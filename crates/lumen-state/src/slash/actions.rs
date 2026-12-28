@@ -93,7 +93,32 @@ impl State {
         }
     }
 
+    pub(super) fn slash_shake(&mut self, rest: &str) {
+        // An agent with its own /shake owns its context: the command is its.
+        if self.forward_to_agent("/shake", rest) {
+            return;
+        }
+        self.shake_command(rest, crate::chat_shake::ShakeMode::current());
+    }
+
+    /// Send `command` to the chat's agent when the agent runs it itself.
+    fn forward_to_agent(&mut self, command: &str, rest: &str) -> bool {
+        if !self.agent_runs_command(command) {
+            return false;
+        }
+        if let Some(refusal) = self.command_refusal(command) {
+            self.push_system(refusal);
+        } else {
+            self.send_prompt_text(format!("{command} {rest}").trim_end());
+        }
+        true
+    }
+
     pub(super) fn slash_compact(&mut self, rest: &str) {
+        // Summarising Lumen's copy would leave the agent's own context as it is.
+        if self.forward_to_agent("/compact", rest) {
+            return;
+        }
         if self.turn_is_here() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
@@ -148,6 +173,7 @@ impl State {
                 crate::model::Msg::system(crate::chat_compact::pending_summary(replaced)),
             );
             session.updated = now_secs();
+            self.checkpoints.move_rows(&session_id, removed, true);
         }
         self.context.invalidate();
         self.scroll_up = 0.0;
@@ -175,7 +201,7 @@ impl State {
                     &focus_worker,
                     std::sync::Arc::clone(&cancel),
                 );
-                crate::chat_compact::summarize_routed(&providers, &request, side.as_deref(), None)
+                crate::chat_compact::summarize_billed(&providers, &request, side.as_deref())
             },
             move |state, result| {
                 apply_compaction_result(state, &session_id, &old, &focus, before, result);
@@ -326,57 +352,50 @@ fn apply_compaction_result(
     old: &[crate::model::Msg],
     focus: &str,
     before: usize,
-    result: Result<crate::chat_compact::SummaryOutcome, String>,
+    (result, billed): (
+        Result<crate::chat_compact::SummaryOutcome, String>,
+        crate::chat_compact::SummaryOutcome,
+    ),
 ) {
     state.context.compacting = false;
+    // What the models asked for the summary is owed however the compaction ends.
+    let cost = if billed.cost_usd > 0.0 {
+        billed.cost_usd
+    } else {
+        state.selected_model().map_or(0.0, |model| {
+            model.model_info().pricing.cost_usd(
+                billed.input_tokens,
+                billed.cached_input_tokens,
+                billed.output_tokens,
+            )
+        })
+    };
+    let tokens = billed.input_tokens.saturating_add(billed.output_tokens);
+    state.total_tokens = state.total_tokens.saturating_add(tokens);
+    state.total_cost += cost;
+    state.record_side_spend(session_id, "compaction", &billed);
     let Some(index) = state.sessions.iter().position(|s| s.id == session_id) else {
         state.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.compaction_stopped_session_no_longer_exists",
         ));
+        state.save();
         return;
     };
-    let Some(at) = state.sessions[index]
-        .messages
-        .iter()
-        .position(crate::chat_compact::is_pending_summary)
-    else {
+    let Some(at) = crate::chat_compact::pending_at(&state.sessions[index].messages) else {
         state.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.session_changed_while_compacting_compaction_skipped",
         ));
+        state.save();
         return;
     };
-    let (text, outcome, local) = match result {
-        Ok(outcome) => (
-            crate::chat_compact::pinned_summary(&outcome.text),
-            outcome,
-            false,
-        ),
-        Err(_) => (
-            crate::chat_compact::local_summary(old, focus),
-            crate::chat_compact::SummaryOutcome::default(),
-            true,
-        ),
+    let (text, local) = match result {
+        Ok(outcome) => (crate::chat_compact::pinned_summary(&outcome.text), false),
+        Err(_) => (crate::chat_compact::local_summary(old, focus), true),
     };
-    // Apply usage from the summary call to the session and the global totals.
-    let cost = if outcome.cost_usd > 0.0 {
-        outcome.cost_usd
-    } else {
-        state.selected_model().map_or(0.0, |model| {
-            model.model_info().pricing.cost_usd(
-                outcome.input_tokens,
-                outcome.cached_input_tokens,
-                outcome.output_tokens,
-            )
-        })
-    };
-    let tokens = outcome.input_tokens.saturating_add(outcome.output_tokens);
-    state.total_tokens = state.total_tokens.saturating_add(tokens);
-    state.total_cost += cost;
-    state.record_side_spend(session_id, "compaction", &outcome);
     let session = &mut state.sessions[index];
     let mut pinned = crate::model::Msg::system(text);
     pinned.tokens = tokens;
-    pinned.cached_tokens = outcome.cached_input_tokens;
+    pinned.cached_tokens = billed.cached_input_tokens;
     pinned.cost_usd = cost;
     session.messages[at] = pinned;
     session.updated = now_secs();

@@ -26,13 +26,11 @@ pub struct PaletteCommand {
 
 /// Command ids of `SETTINGS_ALIASES`, in the same order.
 const ALIAS_COMMANDS: [&str; SETTINGS_ALIASES.len()] = [
-    "settings.alias.voice",
     "settings.alias.tasks",
     "settings.alias.account",
     "settings.alias.skills",
     "settings.alias.artifacts",
     "settings.alias.automations",
-    "settings.alias.orchestration",
     "settings.alias.computer-use",
     "settings.alias.quick-commands",
     "settings.alias.experimental",
@@ -1214,10 +1212,19 @@ impl State {
         match kind {
             PickerKind::Models => {
                 if let Some(model) = self.filtered_models().get(index).cloned() {
-                    self.select_model(&model.provider, &model.id);
-                    // A model that cannot answer takes the person to what it needs.
-                    if !model.available {
-                        self.run_provider_fix(&model.provider);
+                    if !model.available && self.provider_fix(&model.provider).is_none() {
+                        // Without a step of its own it cannot be picked: Enter opens the same
+                        // account setup as its Connect button.
+                        self.apply_provider_fix(
+                            &model.provider,
+                            crate::connections::ProviderFix::AddKey,
+                        );
+                    } else {
+                        self.select_model(&model.provider, &model.id);
+                        // A model that cannot answer takes the person to what it needs.
+                        if !model.available {
+                            self.run_provider_fix(&model.provider);
+                        }
                     }
                 }
             }

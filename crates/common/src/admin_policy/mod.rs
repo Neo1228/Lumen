@@ -284,8 +284,10 @@ impl AdminPolicy {
     /// Flags that make Claude Code enforce the policy itself, including in its bypass mode.
     #[must_use]
     pub fn claude_flags(&self) -> Vec<String> {
-        const TOOLS: [&str; 11] = [
+        const TOOLS: [&str; 13] = [
             "Bash",
+            "PowerShell",
+            "Monitor",
             "Edit",
             "Write",
             "MultiEdit",

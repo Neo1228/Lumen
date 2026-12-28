@@ -407,6 +407,7 @@ impl State {
         std::thread::spawn(crate::i18n::inherit(move || {
             crate::i18n::set_current(language);
             let _ = tx.send(read_file_job(root, requested, cleaned_owned, seq));
+            lumen_core::jobs::notify_completion();
         }));
     }
 }

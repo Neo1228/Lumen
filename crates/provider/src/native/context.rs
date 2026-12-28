@@ -24,6 +24,13 @@ pub(super) const CLEARED: &str =
     "[older tool result cleared to save context; run the tool again if needed]";
 /// Characters of the original kept in a cleared result, to say what it was.
 const CLEARED_HINT_CHARS: usize = 120;
+/// A tool argument longer than this is cut once its call is older than the kept results.
+const ARGUMENT_CHARS: usize = 2_000;
+/// What the note left in place of a cut argument counts as.
+const ARGUMENT_NOTE_CHARS: usize = 80;
+/// Fields that carry a provider's proof of its own reasoning: opaque, not billed as text and
+/// never to be touched.
+const SIGNATURE_KEYS: [&str; 2] = ["signature", "thoughtSignature"];
 /// Identical failing calls before the model is told, and before the turn ends.
 const REMIND_AFTER: usize = 3;
 const STOP_AFTER: usize = 8;
@@ -85,17 +92,32 @@ impl Limits {
     }
 }
 
+/// An inline image, `data:<mime>;base64,<bytes>`. Text that merely starts with "data:" (a
+/// captured event stream) is text and counts in full.
+fn is_data_url(text: &str) -> bool {
+    text.strip_prefix("data:")
+        .and_then(|rest| rest.split_once(";base64,"))
+        .is_some_and(|(mime, _)| {
+            !mime.is_empty()
+                && mime
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"/+-.".contains(&byte))
+        })
+}
+
 /// Approximate size of a request part; inline images count as a fixed amount.
 pub(crate) fn chars(value: &Value) -> usize {
     match value {
-        Value::String(text) if text.starts_with("data:") => IMAGE_CHARS,
+        Value::String(text) if is_data_url(text) => IMAGE_CHARS,
         Value::String(text) => text.len(),
         Value::Array(items) => items.iter().map(chars).sum(),
         Value::Object(map) => map
             .iter()
             .map(|(key, value)| {
                 key.len()
-                    + if key == "data" && value.is_string() {
+                    + if SIGNATURE_KEYS.contains(&key.as_str()) && value.is_string() {
+                        0
+                    } else if key == "data" && value.is_string() {
                         IMAGE_CHARS
                     } else {
                         chars(value)
@@ -145,48 +167,256 @@ pub(super) fn result_slots(messages: &mut [Value]) -> Vec<&mut Value> {
     slots
 }
 
-/// Replace old tool results with a stub, in one batch, once the request passes the limit.
-/// `fixed` is the size of what is not in `messages` (system prompt and tool definitions).
-/// Returns how many results were cleared.
+/// Where one call or result sits: the message and, in the block shapes, the list and position.
+#[derive(Clone, Copy)]
+struct Place {
+    message: usize,
+    block: usize,
+}
+
+/// The id a call or result names itself by; `""` when the shape matches them by order.
+fn id_of<'a>(value: &'a Value, key: &str) -> &'a str {
+    value[key].as_str().unwrap_or_default()
+}
+
+/// The place of the call the next result answers: by id, else the oldest one open.
+fn take_answered(open: &mut Vec<(Place, &str)>, id: &str) -> Option<Place> {
+    let at = open.iter().position(|(_, open_id)| *open_id == id);
+    at.or_else(|| (!open.is_empty()).then_some(0))
+        .map(|at| open.remove(at).0)
+}
+
+/// `(result position, the call it answers)`, in transcript order.
+fn answered_calls(messages: &[Value]) -> Vec<(usize, Place)> {
+    let mut open: Vec<(Place, &str)> = Vec::new();
+    let mut found = Vec::new();
+    let mut results = 0usize;
+    for (index, message) in messages.iter().enumerate() {
+        let mut calls: Vec<(Place, &str)> = Vec::new();
+        for (block, call) in message["tool_calls"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            calls.push((
+                Place {
+                    message: index,
+                    block,
+                },
+                id_of(call, "id"),
+            ));
+        }
+        for (block, part) in message["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if part["type"] == "tool_use" {
+                calls.push((
+                    Place {
+                        message: index,
+                        block,
+                    },
+                    id_of(part, "id"),
+                ));
+            }
+        }
+        for (block, part) in message["parts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .enumerate()
+        {
+            if part.get("functionCall").is_some() {
+                calls.push((
+                    Place {
+                        message: index,
+                        block,
+                    },
+                    "",
+                ));
+            }
+        }
+        if !calls.is_empty() {
+            open = calls;
+            continue;
+        }
+        // The same results [`result_slots`] counts, in the same order.
+        let mut answered: Vec<&str> = Vec::new();
+        if message["role"] == "tool" {
+            if message["content"].is_string() {
+                answered.push(id_of(message, "tool_call_id"));
+            }
+        } else {
+            for part in message["content"].as_array().into_iter().flatten() {
+                if part["type"] == "tool_result"
+                    && (part["content"].is_string() || part.pointer("/content/0/text").is_some())
+                {
+                    answered.push(id_of(part, "tool_use_id"));
+                }
+            }
+            for part in message["parts"].as_array().into_iter().flatten() {
+                if part
+                    .pointer("/functionResponse/response/result")
+                    .is_some_and(Value::is_string)
+                {
+                    answered.push("");
+                }
+            }
+        }
+        for id in answered {
+            found.extend(take_answered(&mut open, id).map(|place| (results, place)));
+            results += 1;
+        }
+    }
+    found
+}
+
+/// How much cutting the long strings of `value` would save.
+fn long_argument_chars(value: &Value) -> usize {
+    match value {
+        Value::String(text) if text.len() > ARGUMENT_CHARS => text.len() - ARGUMENT_NOTE_CHARS,
+        Value::Array(items) => items.iter().map(long_argument_chars).sum(),
+        Value::Object(map) => map.values().map(long_argument_chars).sum(),
+        _ => 0,
+    }
+}
+
+/// Replace every long string of `value` by a note of where it went.
+fn cut_long_arguments(value: &mut Value) {
+    match value {
+        Value::String(text) if text.len() > ARGUMENT_CHARS => {
+            let count = text.chars().count();
+            *text = match crate::spill::put(text) {
+                Some(id) => format!("[shaken: {count} chars; read_file shake:{id}]"),
+                None => format!("[shaken: {count} chars]"),
+            };
+        }
+        Value::Array(items) => items.iter_mut().for_each(cut_long_arguments),
+        Value::Object(map) => map.values_mut().for_each(cut_long_arguments),
+        _ => {}
+    }
+}
+
+/// The arguments of the call at `place`, parsed, when they may be rewritten. `signed` is a
+/// transcript with signed thinking, whose `tool_use` blocks stay as the model wrote them.
+fn editable_arguments(messages: &[Value], place: Place, signed: bool) -> Option<Value> {
+    let message = &messages[place.message];
+    if let Some(call) = message["tool_calls"].get(place.block) {
+        let text = call["function"]["arguments"].as_str()?;
+        return serde_json::from_str(text).ok();
+    }
+    if let Some(part) = message["content"].get(place.block) {
+        return (!signed).then(|| part["input"].clone());
+    }
+    let part = message["parts"].get(place.block)?;
+    part.get("thoughtSignature")
+        .is_none()
+        .then(|| part["functionCall"]["args"].clone())
+}
+
+fn set_arguments(messages: &mut [Value], place: Place, arguments: Value) {
+    let message = &mut messages[place.message];
+    if message.get("tool_calls").is_some() {
+        message["tool_calls"][place.block]["function"]["arguments"] =
+            Value::String(arguments.to_string());
+    } else if message.get("content").is_some_and(Value::is_array) {
+        message["content"][place.block]["input"] = arguments;
+    } else {
+        message["parts"][place.block]["functionCall"]["args"] = arguments;
+    }
+}
+
+fn has_signed_thinking(messages: &[Value]) -> bool {
+    messages
+        .iter()
+        .filter_map(|message| message["content"].as_array())
+        .flatten()
+        .any(|block| block["type"] == "thinking" || block["type"] == "redacted_thinking")
+}
+
+/// The stand-in for a cleared result: what it was, and where the whole of it went.
+fn cleared_result(text: &str) -> String {
+    let hint: String = text
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(CLEARED_HINT_CHARS)
+        .collect();
+    match crate::spill::put(text) {
+        Some(id) => format!("{CLEARED}\n{hint}\n[full output: read_file shake:{id}]"),
+        None => format!("{CLEARED}\n{hint}"),
+    }
+}
+
+/// Replace old tool results with a stub and cut the long arguments of their calls, in one batch,
+/// once the request passes the limit. `fixed` is the size of what is not in `messages` (system
+/// prompt and tool definitions). Returns how many results and calls were cut.
 pub(crate) fn trim(messages: &mut [Value], fixed: usize, limits: Limits) -> usize {
     let size = fixed + messages.iter().map(chars).sum::<usize>();
     if size <= limits.trigger {
         return 0;
     }
-    let mut slots = result_slots(messages);
+    let lengths: Vec<usize> = result_slots(messages)
+        .iter()
+        .map(|slot| slot.as_str().map_or(0, str::len))
+        .collect();
+    let signed = has_signed_thinking(messages);
+    // The long arguments of a call weigh on the request like its result does.
+    let calls: Vec<(usize, Place, Value, usize)> = answered_calls(messages)
+        .into_iter()
+        .filter_map(|(at, place)| {
+            let arguments = editable_arguments(messages, place, signed)?;
+            let saving = long_argument_chars(&arguments);
+            (saving > 0).then_some((at, place, arguments, saving))
+        })
+        .collect();
+    let mut weights = lengths;
+    for (at, _, _, saving) in &calls {
+        if let Some(weight) = weights.get_mut(*at) {
+            *weight += saving;
+        }
+    }
     let mut recent = 0usize;
-    let mut cut = slots.len();
+    let mut cut = weights.len();
     // The newest result always stays.
-    for (index, slot) in slots.iter().enumerate().rev() {
-        recent += slot.as_str().map_or(0, str::len);
-        if recent > limits.keep && index + 1 < slots.len() {
+    for (index, weight) in weights.iter().enumerate().rev() {
+        recent += weight;
+        if recent > limits.keep && index + 1 < weights.len() {
             break;
         }
         cut = index;
     }
     let clearable = |text: &str| text.len() > SMALL_RESULT_CHARS && !text.starts_with(CLEARED);
-    let saving: usize = slots[..cut]
+    let results_saving: usize = result_slots(messages)
         .iter()
+        .take(cut)
         .filter_map(|slot| slot.as_str())
         .filter(|text| clearable(text))
         .map(|text| text.len() - CLEARED.len() - CLEARED_HINT_CHARS)
         .sum();
-    if saving < limits.min_saving {
+    let calls: Vec<(Place, Value, usize)> = calls
+        .into_iter()
+        .filter(|(at, ..)| *at < cut)
+        .map(|(_, place, arguments, saving)| (place, arguments, saving))
+        .collect();
+    let arguments_saving: usize = calls.iter().map(|(_, _, saving)| saving).sum();
+    if results_saving + arguments_saving < limits.min_saving {
         return 0;
     }
-    let mut cleared = 0;
-    for slot in slots.iter_mut().take(cut) {
+    let mut cleared = calls.len();
+    for (place, mut arguments, _) in calls {
+        cut_long_arguments(&mut arguments);
+        set_arguments(messages, place, arguments);
+    }
+    for slot in result_slots(messages).into_iter().take(cut) {
         let Some(text) = slot.as_str().filter(|text| clearable(text)) else {
             continue;
         };
-        let hint: String = text
-            .lines()
-            .next()
-            .unwrap_or_default()
-            .chars()
-            .take(CLEARED_HINT_CHARS)
-            .collect();
-        **slot = json!(format!("{CLEARED}\n{hint}"));
+        *slot = json!(cleared_result(text));
         cleared += 1;
     }
     cleared
@@ -312,6 +542,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_result_that_starts_with_data_is_not_an_image() {
+        let capture = "data: {\"delta\":\"x\"}\n\n".repeat(10_000);
+        assert_eq!(chars(&Value::String(capture.clone())), capture.len());
+        let image = format!("data:image/png;base64,{}", "A".repeat(100_000));
+        assert_eq!(chars(&Value::String(image)), IMAGE_CHARS);
+    }
+
+    #[test]
     fn head_tail_keeps_both_ends_on_char_boundaries() {
         let text = format!("start\n{}end é", "é\n".repeat(400));
         let cut = head_tail(&text, 100);
@@ -349,6 +587,141 @@ mod tests {
             assert!(text.contains(&"x".repeat(5_000)), "newest stays whole");
             assert_eq!(trim(&mut messages, 0, limits), 0, "prefix stays stable");
         }
+    }
+
+    const SMALL_LIMITS: Limits = Limits {
+        trigger: 8_000,
+        keep: 6_000,
+        min_saving: 1_000,
+    };
+
+    /// Four write calls and their results, in the OpenAI, Anthropic and Gemini shapes.
+    fn write_loops(body: &str) -> [Vec<Value>; 3] {
+        let args = |i: usize| json!({"path": format!("src/{i}.rs"), "content": body});
+        let openai = (0..4)
+            .flat_map(|i| {
+                [
+                    json!({"role": "assistant", "content": null, "tool_calls": [{"id": "call_0", "type": "function",
+                        "function": {"name": "write_file", "arguments": args(i).to_string()}}]}),
+                    json!({"role": "tool", "tool_call_id": "call_0", "content": big()}),
+                ]
+            })
+            .collect();
+        let anthropic = (0..4)
+            .flat_map(|i| {
+                [
+                    json!({"role": "assistant", "content": [{"type": "tool_use", "id": i.to_string(), "name": "write_file", "input": args(i)}]}),
+                    json!({"role": "user", "content": [{"type": "tool_result", "tool_use_id": i.to_string(), "content": big()}]}),
+                ]
+            })
+            .collect();
+        let gemini = (0..4)
+            .flat_map(|i| {
+                [
+                    json!({"role": "model", "parts": [{"functionCall": {"name": "write_file", "args": args(i)}}]}),
+                    json!({"role": "user", "parts": [{"functionResponse": {"name": "write_file", "response": {"result": big()}}}]}),
+                ]
+            })
+            .collect();
+        [openai, anthropic, gemini]
+    }
+
+    #[test]
+    fn cleared_results_and_long_arguments_stay_readable_in_the_store() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-trim", "spill");
+        crate::spill::set_root(&dir.join("shake"));
+        let body = "fn f() {}\n".repeat(600);
+        for mut messages in write_loops(&body) {
+            assert!(trim(&mut messages, 0, SMALL_LIMITS) >= 6);
+            let text = serde_json::to_string(&messages).unwrap();
+            let id = crate::spill::id_of(&body);
+            assert_eq!(
+                text.matches(&format!("read_file shake:{id}")).count(),
+                3,
+                "{text}"
+            );
+            assert_eq!(text.matches(CLEARED).count(), 3);
+            let whole = crate::spill::id_of(&big());
+            assert!(text.contains(&format!("[full output: read_file shake:{whole}]")));
+            let stored = crate::spill::resolve(&format!("shake:{id}")).unwrap();
+            assert_eq!(std::fs::read_to_string(stored).unwrap(), body);
+            // The newest call keeps its arguments, and they are still JSON.
+            assert!(
+                text.contains("src/3.rs") && text.contains("fn f() {}"),
+                "{text}"
+            );
+            for message in &messages {
+                if let Some(arguments) = message["tool_calls"][0]["function"]["arguments"].as_str()
+                {
+                    let value: Value = serde_json::from_str(arguments).unwrap();
+                    assert!(value["path"].as_str().unwrap().starts_with("src/"));
+                }
+            }
+            for result in result_slots(&mut messages).iter().take(3) {
+                assert!(result.as_str().unwrap().starts_with(CLEARED));
+            }
+            let before = serde_json::to_string(&messages).unwrap();
+            assert_eq!(
+                trim(&mut messages, 0, SMALL_LIMITS),
+                0,
+                "prefix stays stable"
+            );
+            assert_eq!(serde_json::to_string(&messages).unwrap(), before);
+        }
+    }
+
+    #[test]
+    fn signed_reasoning_is_neither_counted_nor_touched() {
+        let signature = "s".repeat(50_000);
+        assert!(chars(&json!({"type": "thinking", "thinking": "t", "signature": signature})) < 100);
+        assert!(chars(&json!({"text": "t", "thoughtSignature": signature})) < 100);
+        let body = "x".repeat(5_000);
+        let [_, mut anthropic, mut gemini] = write_loops(&body);
+        for message in &mut anthropic {
+            if message["role"] == "assistant" {
+                let call = message["content"][0].clone();
+                message["content"] =
+                    json!([{"type": "thinking", "thinking": "t", "signature": "sig"}, call]);
+            }
+        }
+        for message in &mut gemini {
+            if message["role"] == "model" {
+                message["parts"][0]["thoughtSignature"] = json!("sig");
+            }
+        }
+        for mut messages in [anthropic, gemini] {
+            let calls: Vec<Value> = messages.iter().step_by(2).cloned().collect();
+            assert!(trim(&mut messages, 0, SMALL_LIMITS) > 0);
+            let after: Vec<Value> = messages.iter().step_by(2).cloned().collect();
+            assert_eq!(
+                after, calls,
+                "calls beside signed reasoning are left as they were"
+            );
+        }
+    }
+
+    /// The long write-heavy loop of the offline measurement: run with `--no-capture` to read it.
+    #[test]
+    fn a_long_write_loop_shrinks_the_next_request() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-trim", "measure");
+        crate::spill::set_root(&dir.join("shake"));
+        let (provider, model) = ("lumen-native", "deepseek/deepseek-v4.1-flash-eco");
+        let limits = Limits::for_model(provider, model);
+        let mut messages = vec![json!({"role": "user", "content": "refactor the parser"})];
+        for i in 0..40 {
+            let content = format!("fn step_{i}() {{}}\n").repeat(600);
+            messages.push(json!({"role": "assistant", "content": null, "tool_calls": [{"id": format!("c{i}"), "type": "function",
+                "function": {"name": "write_file", "arguments": json!({"path": format!("src/{i}.rs"), "content": content}).to_string()}}]}));
+            messages.push(json!({"role": "tool", "tool_call_id": format!("c{i}"), "content": format!("wrote src/{i}.rs\n{}", "ok\n".repeat(400))}));
+        }
+        let tokens = |messages: &[Value]| {
+            crate::estimate_tokens(provider, model, &serde_json::to_string(messages).unwrap())
+        };
+        let before = tokens(&messages);
+        assert!(trim(&mut messages, 0, limits) > 0);
+        let after = tokens(&messages);
+        println!("in-loop write loop (40 calls): {before} -> {after} input tokens");
+        assert!(after * 2 < before, "{before} -> {after}");
     }
 
     #[test]

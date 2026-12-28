@@ -311,8 +311,13 @@ impl State {
     /// `AppSpec::wants_text_input`: Space, Enter, Shift+Enter and Escape must reach `on_key` as
     /// text/keys instead of activating a focused button.
     pub fn wants_text_input(&self) -> bool {
-        if self.browser_page_focused() {
+        // An open menu reads Enter and Space itself: they must not press what it covers.
+        if self.context_menu.is_some() || self.browser_page_focused() {
             return true;
+        }
+        // Confirmations have no text field: Enter and Space press their focused button.
+        if self.side_confirm_open() {
+            return false;
         }
         if self.scm_input_active() || self.search_input_active() || self.approval_field_focused() {
             return true;

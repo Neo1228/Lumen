@@ -262,9 +262,13 @@ fn text_event<S: 'static>(
         }
         "key" => {
             let name = field("key", "key")?;
-            let key = key_named(name)
-                .ok_or_else(|| ScriptError::UnsupportedEvent(format!("key {name}")))?;
-            deliver_key(spec, runtime, key);
+            if matches!(name, "ContextMenu" | "Shift+F10") {
+                crate::context_key::keyboard_context_menu(spec, runtime);
+            } else {
+                let key = key_named(name)
+                    .ok_or_else(|| ScriptError::UnsupportedEvent(format!("key {name}")))?;
+                deliver_key(spec, runtime, key);
+            }
         }
         "preedit" => {
             let text = field("text", "preedit")?.to_owned();
@@ -310,6 +314,7 @@ const HEADLESS_SETTLE_BUDGET: Duration = Duration::from_secs(20);
 /// wall-clock budget and the iteration cap apply to what remains (a persistent ticker, such as a
 /// live terminal) and are counted without the time spent settling.
 pub(crate) fn pump_ticks<S: 'static>(spec: &AppSpec<S>, runtime: &mut Runtime<S>) {
+    crate::context_key::deliver_queued_key(spec, runtime);
     if spec.on_tick.is_none() {
         apply_focus_request(spec, runtime);
         drain_announcements(spec, runtime);

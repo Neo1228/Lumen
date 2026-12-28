@@ -53,15 +53,11 @@ pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total = 0.0_f32;
 
-    blocks.push(toolbar(state, width, &snapshot));
+    blocks.push(toolbar(state, width));
     total += TOOLBAR_H + BLOCK_GAP;
 
     blocks.push(summary_row(width, &snapshot));
     total += SUMMARY_H + BLOCK_GAP;
-
-    let (external, external_h) = external_usage_card(state, width);
-    blocks.push(external);
-    total += external_h + BLOCK_GAP;
 
     if snapshot.days.is_empty() {
         let h = 120.0;
@@ -73,6 +69,11 @@ pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(cost_chart_card(width, &snapshot, CHART_CARD_H));
         total += CHART_CARD_H + BLOCK_GAP;
     }
+
+    // Other agents' history comes after Lumen's own charts: it is often empty.
+    let (external, external_h) = external_usage_card(state, width);
+    blocks.push(external);
+    total += external_h + BLOCK_GAP;
 
     let model_rows = snapshot.models.len().max(1);
     let models_h = CARD_PAD_Y * 2.0 + CARD_TITLE_H + model_rows as f32 * (MODEL_ROW_H + CARD_GAP);
@@ -93,23 +94,9 @@ pub(super) fn stats_body(state: &State, width: f32) -> (El, f32) {
     (body, total)
 }
 
-fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
+/// Range pills and Export. The totals are the four cards below, so the bar does not repeat them.
+fn toolbar(state: &State, width: f32) -> El {
     let range = state.stats_range();
-    let export_note = if snapshot.turns == 0 {
-        tr("stats.no_turns")
-    } else {
-        tr_args(
-            "stats.turns_summary",
-            &[
-                ("turns", Arg::Usize(snapshot.turns as usize)),
-                (
-                    "tokens",
-                    Arg::Str(format_tokens(snapshot.total_tokens()).as_str()),
-                ),
-                ("cost", Arg::Str(format_cost(snapshot.cost).as_str())),
-            ],
-        )
-    };
     let mut pills: Vec<ToolPill> = crate::state::StatsRange::ALL
         .iter()
         .map(|option| {
@@ -135,14 +122,7 @@ fn toolbar(state: &State, width: f32, snapshot: &StatsSnapshot) -> El {
         )
         .trailing(),
     );
-    pill_toolbar(
-        state,
-        "stats.toolbar",
-        width,
-        TOOLBAR_H,
-        pills,
-        Some((export_note, FS_SMALL, muted(), 18.0)),
-    )
+    pill_toolbar(state, "stats.toolbar", width, TOOLBAR_H, pills, None)
 }
 
 /// The word on a range pill: "All" from the catalog, the day counts in the language's unit.

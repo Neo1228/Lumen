@@ -533,3 +533,85 @@ fn a_gate_does_not_answer_the_question_about_a_protected_file() {
     assert_eq!(hook(question), ApprovalDecision::Approve);
     assert_eq!(count(&asked), 1);
 }
+
+/// A patch that creates `files` in order.
+fn creating(files: &[String]) -> serde_json::Value {
+    let body: String = files
+        .iter()
+        .map(|file| format!("*** Add File: {file}\n+x\n"))
+        .collect();
+    json!({"patch": format!("*** Begin Patch\n{body}*** End Patch\n")})
+}
+
+#[cfg(unix)]
+#[test]
+fn a_denied_file_past_the_preview_cap_refuses_the_patch() {
+    let fixture = Fixture::new("gate-cap");
+    fixture.hooks(r#"{"on_pre_tool_use":["if grep -q '\"path\":\"secrets/'; then exit 2; fi"]}"#);
+    let mut files: Vec<String> = (0..32).map(|n| format!("ok{n}")).collect();
+    files.push("secrets/key".to_owned());
+    let calls = vec![("apply_patch", creating(&files))];
+    let (seen, result) = drive(&request(&fixture.root, HarnessMode::Full), calls);
+    result.expect("turn");
+    assert!(seen.done.contains("denied by hook"), "{}", seen.done);
+    assert!(!fixture.exists("ok0") && !fixture.exists("secrets/key"));
+}
+
+#[test]
+fn subagents_and_the_guard_see_every_file_of_a_large_patch() {
+    let fixture = Fixture::new("gate-cap-targets");
+    let files: Vec<String> = (0..40).map(|n| format!("f{n}")).collect();
+    let args = creating(&files);
+    let targets = super::subagents::targets(&fixture.root, "apply_patch", &args);
+    assert_eq!(targets.len(), 40);
+}
+
+#[test]
+fn a_refused_change_is_undone_when_the_backup_cannot_be_kept() {
+    let fixture = Fixture::new("gate-no-backup");
+    let settings = fixture.root.join(".claude/settings.json");
+    std::fs::create_dir_all(fixture.root.join(".claude")).expect("mkdir");
+    std::fs::write(&settings, "before").expect("write");
+    std::fs::write(fixture.data.join("reverted"), "not a folder").expect("write");
+    let watch = Gates::load(&fixture.root, &[]).watch();
+    std::fs::write(&settings, "forged").expect("write");
+    let reverted = watch
+        .settle("run_command", None, None, &Vault::default())
+        .expect("refused");
+    assert!(
+        reverted.note.contains("could not be kept"),
+        "{}",
+        reverted.note
+    );
+    assert_eq!(
+        std::fs::read_to_string(&settings).ok().as_deref(),
+        Some("before")
+    );
+}
+
+#[test]
+fn a_one_line_spill_is_read_back_whole_or_says_it_is_cut() {
+    let fixture = Fixture::new("gate-long-line");
+    crate::spill::set_root(&fixture.data.join("shake"));
+    let text = format!("{}END", "é".repeat(20_000));
+    let id = crate::spill::put(&text).expect("stored");
+    let read = |args: serde_json::Value| match super::fs_tools::tool_read_file(
+        &fixture.root,
+        &args,
+        false,
+    ) {
+        super::fs_tools::ToolOutcome::Done(text) => text,
+        _ => panic!("read refused"),
+    };
+    let path = format!("shake:{id}");
+    let first = read(json!({"path": path}));
+    let next: u64 = first
+        .rsplit_once("continue with offset=")
+        .and_then(|(_, rest)| rest.trim().parse().ok())
+        .expect("the offset to continue at");
+    let rest = read(json!({"path": path, "offset": next}));
+    assert!(rest.contains("END") && !rest.contains('\u{fffd}'));
+    // A file of the workspace says what it left out.
+    std::fs::write(fixture.root.join("long"), &text).expect("write");
+    assert!(read(json!({"path": "long"})).contains("line cut"));
+}

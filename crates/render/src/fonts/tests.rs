@@ -14,7 +14,9 @@ use glyphon::fontdb::{Database, FaceInfo, Source};
 use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight};
 
 use super::scan_cache::{self, ScanInputs};
-use super::{GEIST_BOLD, GEIST_REGULAR, JETBRAINS_MONO, PRETENDARD};
+use super::{
+    BASE_LOCALE, BUILDS, GEIST_BOLD, GEIST_REGULAR, JETBRAINS_MONO, PRETENDARD, font_system,
+};
 
 /// A fake "system font" directory holding the bundled fonts, one in a subdirectory.
 fn font_dir() -> TestDir {
@@ -264,4 +266,44 @@ fn bundled_faces_alone_cover_han_ui_text() {
             assert!(ch == ' ' || id != 0, "{ch:?} is .notdef in {face}");
         }
     }
+}
+
+/// The system's own locale and the interface language spell one choice the same way, so a
+/// Korean, Japanese or Chinese start-up does not build the font system twice.
+#[test]
+fn a_system_locale_and_the_matching_interface_language_ask_for_one_font_system() {
+    for (system, ui, wanted) in [
+        ("ko-KR", "ko", "ko"),
+        ("ja-JP", "ja", "ja"),
+        ("zh-Hans-CN", "zh-CN", "zh-CN"),
+        ("zh-Hant-TW", "zh-TW", "zh-TW"),
+        ("zh-HK", "zh-HK", "zh-HK"),
+    ] {
+        assert_eq!(super::effective_locale(system, None), wanted, "{system}");
+        assert_eq!(
+            super::effective_locale(system, super::ui_fallback_locale(ui).as_deref()),
+            wanted,
+            "{system} with {ui}"
+        );
+    }
+    // An interface language with no Han variant of its own keeps the system's.
+    assert_eq!(
+        super::effective_locale("ja-JP", super::ui_fallback_locale("en").as_deref()),
+        "ja"
+    );
+    assert_eq!(super::effective_locale("de-DE", None), "de-DE");
+}
+
+/// Start-up builds the font system once, whatever the system locale is.
+#[test]
+fn locking_the_font_system_again_does_not_rebuild_it() {
+    drop(font_system());
+    let built = BUILDS.load(std::sync::atomic::Ordering::Relaxed);
+    let locale = font_system().locale().to_owned();
+    drop(font_system());
+    assert_eq!(BUILDS.load(std::sync::atomic::Ordering::Relaxed), built);
+    let system = BASE_LOCALE
+        .get()
+        .map(|base| super::effective_locale(base, None));
+    assert_eq!(Some(locale), system, "no interface locale set");
 }

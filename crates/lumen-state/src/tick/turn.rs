@@ -68,6 +68,10 @@ impl State {
         }
         let elapsed = self.elapsed_secs(id);
         self.apply_turn_text(id, &drain, elapsed);
+        // The find counter follows the reply as it streams.
+        if drain.changed && self.session_on_screen(id) {
+            self.refresh_chat_find(false);
+        }
         let outcome = drain
             .error
             .as_ref()
@@ -189,21 +193,30 @@ impl State {
                     }
                 }
                 ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
+                ChatEvent::CacheWrite { tokens } => self.apply_cache_write(slot, tokens),
+                // A summary that arrived is paid for and complete: stopping keeps it.
+                ChatEvent::Compacted { summary } => self.apply_compacted(id, summary),
                 // The reply was marked stopped: nothing more is added to its text.
                 ChatEvent::Status(_)
                 | ChatEvent::Thought(_)
                 | ChatEvent::Delta(_)
-                | ChatEvent::Compacted { .. }
                 | ChatEvent::Done { .. }
                 | ChatEvent::Error(_) => {}
             }
         }
         if settled {
+            self.retire_pending_summaries(id);
             self.checkpoint_commit_turn(id);
             self.scm_reread_turn_scope();
             self.save();
         }
         changed
+    }
+
+    fn apply_cache_write(&mut self, slot: Option<(usize, usize)>, tokens: u64) {
+        if let Some(msg) = self.msg_at(slot) {
+            msg.cache_write_tokens = msg.cache_write_tokens.saturating_add(tokens);
+        }
     }
 
     fn msg_at(&mut self, slot: Option<(usize, usize)>) -> Option<&mut crate::model::Msg> {
@@ -306,6 +319,11 @@ impl State {
                     self.record_chat_headers(id, headers);
                     drain.changed = true;
                 }
+                Ok(ChatEvent::CacheWrite { tokens }) => {
+                    let slot = self.turn_slot(id);
+                    self.apply_cache_write(slot, tokens);
+                    drain.changed = true;
+                }
                 Ok(ChatEvent::Compacted { summary }) => {
                     self.apply_compacted(id, summary);
                     drain.changed = true;
@@ -317,11 +335,7 @@ impl State {
                     cost_usd,
                 }) => {
                     let slot = self.turn_slot(id);
-                    let asked = self
-                        .turn
-                        .chat(id)
-                        .and_then(|machine| machine.current())
-                        .map(|run| (run.provider.clone(), run.model.clone()));
+                    let asked = self.running_model(id);
                     self.apply_usage_event(
                         id,
                         slot,
@@ -384,6 +398,12 @@ impl State {
             }
         }
         drain
+    }
+
+    /// Provider and model of the run that owns turn `id`.
+    fn running_model(&self, id: &str) -> Option<(String, String)> {
+        let run = self.turn.chat(id)?.current()?;
+        Some((run.provider.clone(), run.model.clone()))
     }
 
     /// A joined turn repeats its reply from the start: drop what is shown the first time it does.
@@ -463,31 +483,37 @@ impl State {
         }
     }
 
-    /// Replace the pinned pending placeholder with the summary the compactor produced.
-    fn apply_compacted(&mut self, id: &str, summary: String) {
-        let session_index = self
+    /// Replace the pinned pending placeholder with the summary the compactor produced. Without
+    /// one (the chat was rewound or deleted meanwhile) nothing is written: another row would
+    /// lose what it holds.
+    pub(crate) fn apply_compacted(&mut self, id: &str, summary: String) {
+        if let Some(session) = self
             .session_position(id)
-            .unwrap_or_else(|| self.active_index());
-        if let Some(session) = self.sessions.get_mut(session_index) {
-            let target = session
-                .messages
-                .iter()
-                .position(crate::chat_compact::is_pending_summary)
-                .or_else(|| {
-                    session.messages.iter().position(|msg| {
-                        msg.role == crate::model::RoleKind::System
-                            && crate::model::is_compact_summary(&msg.text)
-                    })
-                });
-            if let Some(index) = target {
-                session.messages[index].text = summary;
-                session.updated = now_secs();
-            }
+            .and_then(|index| self.sessions.get_mut(index))
+            && let Some(at) = crate::chat_compact::pending_at(&session.messages)
+        {
+            session.messages[at].text = summary;
+            session.updated = now_secs();
         }
         self.turn_status(
             id,
             StatusMessage::info(crate::i18n::tr("state.msg.compacted_context")),
         );
+    }
+
+    /// A turn that ended leaves no compaction to fill its placeholder. True when one was left.
+    pub(crate) fn retire_pending_summaries(&mut self, id: &str) -> bool {
+        let Some(session) = self
+            .session_position(id)
+            .and_then(|index| self.sessions.get_mut(index))
+        else {
+            return false;
+        };
+        let any = crate::chat_compact::retire_pending(&mut session.messages);
+        if any {
+            session.updated = now_secs();
+        }
+        any
     }
 
     /// Add `usage` to the reply at `slot`, priced for the provider and model that were asked.
@@ -511,6 +537,9 @@ impl State {
         let model = asked
             .as_ref()
             .map_or_else(|| self.model.clone(), |(_, model)| model.clone());
+        let provider = asked
+            .as_ref()
+            .map_or_else(|| self.provider.clone(), |(provider, _)| provider.clone());
         let priced = if cost_usd > 0.0 {
             cost_usd
         } else {
@@ -550,8 +579,12 @@ impl State {
             priced,
         );
         // The estimate it calibrates against is the context of the chat on screen; another
-        // model's request says nothing about it.
-        if routed.is_none() && self.session_on_screen(id) {
+        // model's request says nothing about it. A turn that called tools sent several requests
+        // and reports their sum, and an agent adds a context of its own: neither says what this
+        // chat's prompt measures.
+        let one_request = self.msg_at(slot).is_some_and(|msg| msg.tools.is_empty())
+            && !crate::agent_backend::is_external_agent(&provider);
+        if routed.is_none() && one_request && self.session_on_screen(id) {
             self.record_token_calibration(input_tokens);
         }
     }
@@ -637,6 +670,7 @@ impl State {
             return;
         };
         self.forget_held_turn(id);
+        self.retire_pending_summaries(id);
         self.checkpoint_commit_turn(id);
         self.scm_reread_turn_scope();
         self.flush_agent_sessions();

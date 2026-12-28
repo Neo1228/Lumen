@@ -13,7 +13,10 @@ use super::http::{Header, HttpError, Request, Response};
 use super::inner::Inner;
 use super::secret_inbox::submit_secret;
 use super::store::snapshot::Sessions;
-use super::store::{Decision, append_approval, state_body};
+use super::store::{
+    Answer, Decision, Refused, answer_from_phone, approval_answer, part, readable_content,
+    seen_token, state_body, waiting_ids,
+};
 use super::types::{CompanionAction, PairedDevice};
 use crate::cli_queue::{CliRequest, enqueue};
 
@@ -183,8 +186,11 @@ fn workspace_changes(
 ) -> Result<(String, Option<super::changes::Changes>), HttpError> {
     let requested = query_param(query, "workspace").unwrap_or_default();
     let workspace = known_workspace(inner, &requested)?;
-    let changes =
+    let mut changes =
         super::changes::changes(std::path::Path::new(&workspace)).map_err(HttpError::internal)?;
+    if let Some(changes) = &mut changes {
+        changes.hide(&inner.config.data_dir.join("restore"));
+    }
     Ok((workspace, changes))
 }
 
@@ -215,6 +221,73 @@ pub(crate) fn diff(inner: &Inner, req: &Request) -> ApiResult {
     Ok(Response::json(200, &diff))
 }
 
+/// The card of request `id` as phones are shown it.
+fn shown_card(data_dir: &std::path::Path, id: u64) -> Option<serde_json::Value> {
+    let state: serde_json::Value = serde_json::from_slice(&state_body(data_dir)?).ok()?;
+    state
+        .get("approvals")?
+        .as_array()?
+        .iter()
+        .find(|card| card.get("id").and_then(serde_json::Value::as_u64) == Some(id))
+        .cloned()
+}
+
+/// `GET /api/approval/content?id=..&from=..`: one part of a diff too large for the snapshot.
+/// The last part carries `seen`, which an approval of this request must send back.
+pub(crate) fn approval_content(inner: &Inner, req: &Request) -> ApiResult {
+    let query = req.target.split_once('?').map_or("", |(_, query)| query);
+    let number = |key: &str| query_param(query, key).and_then(|raw| raw.parse::<u64>().ok());
+    let id = number("id").ok_or(HttpError::bad_request("missing id"))?;
+    let from = usize::try_from(number("from").unwrap_or(0))
+        .map_err(|_too_big| HttpError::bad_request("bad from"))?;
+    let data_dir = &inner.config.data_dir;
+    let gone = || HttpError::new(404, "the full change is not available");
+    let offered = shown_card(data_dir, id)
+        .is_some_and(|card| card.get("content") == Some(&serde_json::Value::Bool(true)));
+    if !offered {
+        return Err(gone());
+    }
+    let text = readable_content(data_dir, id).ok_or_else(gone)?;
+    let (piece, next) = part(&text, from).ok_or(HttpError::bad_request("bad from"))?;
+    Ok(Response::json(
+        200,
+        &serde_json::json!({
+            "diff": piece,
+            "next": next,
+            "seen": next.is_none().then(|| seen_token(&text)),
+        }),
+    ))
+}
+
+/// Why this phone may not approve request `id`: it was not given all of it. Denying is always
+/// open.
+fn unread_on_phone(
+    data_dir: &std::path::Path,
+    id: u64,
+    seen: Option<&str>,
+    without_viewing: bool,
+) -> Option<&'static str> {
+    let card = shown_card(data_dir, id)?;
+    let flag = |key: &str| card.get(key) == Some(&serde_json::Value::Bool(true));
+    if flag("hidden") {
+        return Some("approve this request on the computer: it cannot be shown here");
+    }
+    let unseen = card
+        .get("unseen")
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|files| !files.is_empty());
+    if unseen && !without_viewing {
+        return Some("part of this change cannot be shown: use Approve without viewing, or deny");
+    }
+    if flag("content") {
+        let token = readable_content(data_dir, id).map(|text| seen_token(&text));
+        if token.is_none() || token.as_deref() != seen {
+            return Some("read the whole change before approving it");
+        }
+    }
+    None
+}
+
 pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
     let mut value = json_body(req)?;
     let id = value
@@ -226,18 +299,56 @@ pub(crate) fn approval(inner: &Inner, req: &Request) -> ApiResult {
         Some(serde_json::Value::String(typed)) => Some(Secret::new(typed)),
         _ => None,
     };
+    if let Some(how) = approval_answer(&inner.config.data_dir, id) {
+        return Ok(already_answered(&how));
+    }
+    // A card from before a restart or a timeout: "ok" would look as if it had been applied.
+    if waiting_ids(&inner.config.data_dir).is_some_and(|ids| !ids.contains(&id)) {
+        return Ok(Response::json(
+            410,
+            &serde_json::json!({
+                "ok": false,
+                "error": "this request is no longer waiting on the computer",
+            }),
+        ));
+    }
     if let Some(secret) = typed {
         return provide_secret(inner, id, secret);
     }
     let raw = str_field(&value, "decision").ok_or(HttpError::bad_request("missing decision"))?;
     let decision = Decision::from_request(raw)
         .ok_or(HttpError::bad_request("decision must be approve or deny"))?;
-    append_approval(&inner.config.data_dir, id, decision).map_err(HttpError::internal)?;
+    let without_viewing = value.get("without_viewing") == Some(&serde_json::Value::Bool(true));
+    if decision.as_str() == "approve"
+        && let Some(why) = unread_on_phone(
+            &inner.config.data_dir,
+            id,
+            str_field(&value, "seen"),
+            without_viewing,
+        )
+    {
+        return Err(HttpError::new(403, why));
+    }
+    match answer_from_phone(&inner.config.data_dir, id, decision) {
+        Ok(()) => {}
+        Err(Refused::Answered(how)) => return Ok(already_answered(&how)),
+        Err(Refused::Io(err)) => return Err(HttpError::internal(err)),
+    }
     inner.actions.record(CompanionAction::Approval {
         id,
         decision: decision.as_str().to_owned(),
     });
     Ok(Response::json_ok())
+}
+
+/// 409 Conflict (RFC 9110 15.5.10) for an answer to a request that was answered before: a late
+/// tap, one sent again after a reconnect, or the slower of two phones. The body says how it
+/// was answered, so the page can show that instead of a success.
+fn already_answered(how: &Answer) -> Response {
+    Response::json(
+        409,
+        &serde_json::json!({ "ok": false, "error": "already answered", "resolved": how }),
+    )
 }
 
 /// A secret typed on the phone. It is accepted only where nothing on the way can read it, and
@@ -339,7 +450,7 @@ pub(crate) fn state(inner: &Inner, req: &Request) -> ApiResult {
 pub(crate) fn devices(inner: &Inner, caller: &str) -> ApiResult {
     let devices: Vec<serde_json::Value> = inner
         .devices
-        .snapshot()
+        .live(lumen_core::timeutil::now_secs())
         .iter()
         .map(|device: &PairedDevice| {
             serde_json::json!({
@@ -703,9 +814,9 @@ pub(crate) fn tls_info(inner: &Inner) -> ApiResult {
         &TlsInfoBody {
             ca_fingerprint: tls.ca_fingerprint.as_deref(),
             ca_url: tls.ca_pem.as_ref().map(|_| "/tls/ca.pem"),
-            fingerprint: tls.fingerprint.as_deref(),
+            fingerprint: tls.fingerprint(),
             mode: tls.mode.as_str(),
-            not_after: tls.not_after_unix,
+            not_after: tls.not_after(),
             ok: true,
         },
     ))

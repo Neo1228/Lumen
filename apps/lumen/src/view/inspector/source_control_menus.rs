@@ -23,11 +23,10 @@ fn item_h() -> f32 {
     crate::theme_tokens::dense(26.0, 24.0)
 }
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
-const DIALOG_PAD: f32 = 20.0;
+use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD};
 const DIALOG_TITLE_FS: f32 = 18.0;
 const DIALOG_TITLE_LH: f32 = 24.0;
 const DIALOG_DESC_LH: f32 = 20.0;
-const DIALOG_GAP: f32 = 12.0;
 const DIALOG_BTN_H: f32 = 32.0;
 
 /// A click-away layer under a popover.

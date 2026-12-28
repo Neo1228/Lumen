@@ -8,11 +8,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use super::approval::preview_for_call;
 use super::defs::arg_str;
 use super::error::ToolError;
 use super::paths::{is_within, resolve_tool_path};
-use crate::types::{ApprovalPreview, FileChange, HarnessMode};
+use crate::types::{ApprovalPreview, FileChange};
 
 /// The root a call works in. Relative paths always belong to `primary`; an absolute path inside
 /// an extra root selects that root. A call that would change files of two roots is refused.
@@ -26,11 +25,7 @@ pub(crate) fn root_for_call<'a>(
         return Ok(primary);
     }
     let requested: Vec<String> = match name {
-        "apply_patch" | "edit" => preview_for_call(primary, HarnessMode::Full, name, args)
-            .ok()
-            .flatten()
-            .map(|preview| preview.files.into_iter().map(|file| file.path).collect())
-            .unwrap_or_default(),
+        "apply_patch" | "edit" => super::subagents::written_files(primary, name, args),
         _ => arg_str(args, "path")
             .filter(|path| !path.trim().is_empty())
             .map(str::to_owned)

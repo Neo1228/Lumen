@@ -122,6 +122,8 @@ impl Turn<'_> {
     /// Rebuild the turn from `history`, answer what the agent waits for and finish it.
     pub(super) fn resume_history(&mut self, history: History) -> Result<(), ProviderError> {
         let mut replay = Replay::default();
+        // What the kept lines report was checked by the run that saw it.
+        self.history = true;
         for event in history.0 {
             match event {
                 HostedEvent::Client(line) => self.replay_ours(&mut replay, &line),
@@ -133,6 +135,7 @@ impl Turn<'_> {
             }
         }
         self.replaying = false;
+        self.history = false;
         if let Some(slot) = &self.request.agent_session {
             slot.set_id(self.session_id.clone());
         }
@@ -164,6 +167,8 @@ impl Turn<'_> {
                 match method.as_str() {
                     "session/prompt" => {
                         replay.prompt = Some(id);
+                        // A stop check sent the agent back: only the last answer ends the turn.
+                        replay.outcome = None;
                         self.session_id = session.map(str::to_string);
                     }
                     "session/resume" | "session/load" => {
@@ -391,5 +396,41 @@ mod tests {
         assert_eq!(deltas(&events), "all of it");
         let (lost, _) = turn(vec![update("x")]);
         assert!(lost.is_err_and(|err| err.to_string().contains("had not received the prompt")));
+    }
+
+    #[test]
+    fn a_follow_up_prompt_is_waited_for_not_ended_by_the_first_answer() {
+        let prompt = |id: u64| {
+            client(
+                json!({"jsonrpc":"2.0","id":id,"method":"session/prompt","params":{"sessionId":"s"}}),
+            )
+        };
+        // The stop check sent the agent back, and the app closed while it worked on that.
+        let history = vec![
+            prompt(3),
+            update("first "),
+            agent(json!({"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}})),
+            prompt(4),
+        ];
+        let wire = crate::agentproto::testkit::connect(|mut joined| {
+            let HostedEvent::Agent(line) = update("second") else {
+                return;
+            };
+            joined.send(serde_json::from_str(&line).unwrap_or_default());
+            joined.send(json!({"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}));
+            while joined.read().is_some() {}
+        });
+        let mut events = Vec::new();
+        let result = run_turn(
+            wire,
+            "Agent",
+            Quirks::NONE,
+            &|_| false,
+            &request(HarnessMode::Build, None),
+            &mut collect(&mut events),
+            Some(History(history)),
+        );
+        assert!(result.is_ok(), "{result:?}");
+        assert_eq!(deltas(&events), "first second");
     }
 }

@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use super::log::{Delta, apply_delta};
 use super::read::split_store;
-use super::store::{PERSIST_VERSION, Persisted};
+use super::store::{PERSIST_VERSION, Persisted, per_session};
 use super::stream::{Blob, RecordPayload};
 
 /// The journal header line: schema marker and snapshot digest it extends.
@@ -39,13 +39,8 @@ pub(super) fn snapshot_digest(rest_json: &str, list_fingerprint: u64) -> u64 {
 
 /// Digest of a parsed store: settings without sessions plus the session-list fingerprint.
 pub(super) fn persisted_digest(persisted: &mut Persisted) -> Option<u64> {
-    let list = combine_fingerprints(
-        &persisted
-            .sessions
-            .iter()
-            .map(session_fingerprint)
-            .collect::<Vec<_>>(),
-    );
+    let borrowed: Vec<_> = persisted.sessions.iter().collect();
+    let list = combine_fingerprints(&per_session(&borrowed, session_fingerprint));
     let sessions = std::mem::take(&mut persisted.sessions);
     let rest = serde_json::to_string(&*persisted).ok();
     persisted.sessions = sessions;
@@ -299,8 +294,20 @@ pub(super) fn append_delta(path: &Path, delta: &DeltaPayload) -> std::io::Result
     Ok(bytes + u64::from(torn))
 }
 
+/// Remove the journal a rotation kept beside `path`. False when one is left.
+pub(super) fn remove_previous(path: &Path) -> bool {
+    match fs::remove_file(PathBuf::from(format!("{}.1", path.display()))) {
+        Err(err) => err.kind() == std::io::ErrorKind::NotFound,
+        Ok(()) => true,
+    }
+}
+
+/// Journals this large do not keep their predecessor: it is a third full copy of the history
+/// beside the snapshot and the new journal's own checkpoint.
+const KEEP_PREVIOUS_BELOW: u64 = 32 * 1024 * 1024;
+
 /// Replace the journal with a new header, checkpoint and optional small delta. The previous
-/// journal is kept as `.1` so a damaged snapshot still has a recovery copy.
+/// journal is kept as `.1` until the new one is written, and after that too while it is small.
 pub(super) fn write_compacted(
     path: &Path,
     base: u64,
@@ -329,7 +336,15 @@ pub(super) fn write_compacted(
         out.flush()
     });
     match result {
-        Ok(()) => Ok(written),
+        Ok(()) => {
+            // Dropped only once the new journal is on disk at its full length.
+            if written >= KEEP_PREVIOUS_BELOW
+                && fs::metadata(path).is_ok_and(|meta| meta.len() == written)
+            {
+                let _ = fs::remove_file(&rotated);
+            }
+            Ok(written)
+        }
         Err(err) => {
             // The old journal is still in `.1`; keep the name lookup on it working.
             if !path.exists() && rotated.exists() {
@@ -337,6 +352,34 @@ pub(super) fn write_compacted(
             }
             Err(err)
         }
+    }
+}
+
+#[cfg(test)]
+mod rotation_tests {
+    #![allow(clippy::expect_used, reason = "test assertions")]
+
+    use super::*;
+
+    fn checkpoint(bytes: u64) -> RecordPayload {
+        RecordPayload {
+            head: "x".repeat(usize::try_from(bytes).expect("size")),
+            blobs: Vec::new(),
+            tail: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_small_journal_keeps_its_predecessor_and_a_large_one_does_not() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-journal", "rotate");
+        let path = dir.join("sessions.log.jsonl");
+        let previous = dir.join("sessions.log.jsonl.1");
+        write_compacted(&path, 1, &checkpoint(10), None).expect("first");
+        write_compacted(&path, 2, &checkpoint(10), None).expect("second");
+        assert!(previous.exists());
+        write_compacted(&path, 3, &checkpoint(KEEP_PREVIOUS_BELOW), None).expect("large");
+        assert!(!previous.exists(), "the large journal stands alone");
+        assert_eq!(read_header(&path).expect("header").base, 3);
     }
 }
 

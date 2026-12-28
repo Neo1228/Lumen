@@ -207,11 +207,11 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
         SettingsPane::Agent => {
             let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
             rows.extend(agent::agent_rows(state, cols, kp));
-            rows.extend(agent::dictation_rows(state, cols, kp));
             rows.extend(extensions::automations_rows(state, cols, kp));
-            rows.extend(orchestration::orchestration_rows(state, cols, kp));
             rows
         }
+        SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
+        SettingsPane::Orchestration => orchestration::orchestration_rows(state, cols, kp),
         SettingsPane::Accounts => accounts::accounts_rows(state, cols, kp),
         SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
         SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
@@ -239,12 +239,7 @@ fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) ->
             rows
         }
         SettingsPane::About => about::about_rows(state, cols, kp),
-        SettingsPane::Sharing => {
-            let mut rows = sharing::sharing_rows(state, cols, kp);
-            rows.extend(skills::skills_rows(state, cols, kp));
-            rows.extend(artifacts::artifacts_rows(state, cols, kp));
-            rows
-        }
+        SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
         SettingsPane::Usage => usage::usage_rows(state, cols, kp),
         SettingsPane::Bots => bots::bots_rows(state, cols, kp),
         SettingsPane::Integrations => {

@@ -32,8 +32,9 @@ mod text;
 mod tests;
 
 pub(crate) use gateway::{
-    direct_api_base, direct_api_keys, direct_api_models, ollama_base, openai_base,
-    openai_chat_keys, openai_keys, openai_models, opengateway_bases, opengateway_keys,
+    DEFAULT_ANTHROPIC_BASE, default_direct_models, direct_api_base, direct_api_keys,
+    direct_api_models, ollama_base, openai_base, openai_chat_keys, openai_keys, openai_models,
+    opengateway_bases, opengateway_keys,
 };
 pub(crate) use models_yml::opengateway_models;
 pub(crate) use paths::find_on_path;
@@ -41,8 +42,8 @@ pub(crate) use paths::find_on_path;
 pub use paths::use_data_dir_for_tests;
 pub use paths::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};
 pub(crate) use text::{
-    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt,
-    slash_command, truncate_bytes, truncate_chars,
+    DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, STDERR_TEXT_BYTES, build_prompt, slash_command,
+    truncate_bytes, truncate_chars,
 };
 
 #[cfg(test)]

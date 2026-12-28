@@ -198,7 +198,7 @@ fn mode_icon(mode: HarnessMode) -> &'static str {
     match mode {
         HarnessMode::Plan => HAND,
         HarnessMode::Build => icons::svg(AppIcon::Pencil),
-        HarnessMode::AcceptEdits => icons::svg(AppIcon::Check),
+        HarnessMode::AcceptEdits => icons::svg(AppIcon::FilePen),
         HarnessMode::Full => SHIELD_ALERT,
     }
 }

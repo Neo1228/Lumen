@@ -16,8 +16,11 @@ use lumen_provider::{
 };
 
 use crate::State;
-use crate::chat_context::{MemoryFile, base_system_prompt, pinned_memory_files, replay_content};
-use crate::model::{RoleKind, is_compact_summary};
+use crate::chat_context::{
+    MemoryFile, applies_shake, base_system_prompt, is_live_summary, live_start,
+    pinned_memory_files, replay_content, replayed_images,
+};
+use crate::model::RoleKind;
 use crate::types::PickerKind;
 use crate::util::truncate_output;
 
@@ -27,6 +30,11 @@ const SYSTEM_OVERHEAD_TOKENS: usize = 128;
 const MEMORY_PREVIEW_CHARS: usize = 96;
 /// Bounded number of cached remote count results.
 const REMOTE_CACHE_CAP: usize = 32;
+/// How long a prompt rests unchanged before a provider is asked to count it: not once per
+/// keystroke or streamed token.
+const REMOTE_IDLE: Duration = Duration::from_millis(800);
+/// Newest messages whose content is hashed on every pass: a stream rewrites its reply in place.
+const REHASHED_TAIL: usize = 4;
 /// A failed remote count for an unchanged prompt is not retried for this long.
 const REMOTE_RETRY_AFTER: Duration = Duration::from_secs(60);
 /// A failed vocabulary download is not retried for this long.
@@ -180,6 +188,12 @@ struct UsageCache {
     summary: ContextSummary,
 }
 
+/// What the shake marks of one chat save, recounted when the chat or the model changes.
+struct ShakenCache {
+    key: (String, usize, u64, String, String),
+    totals: (usize, usize),
+}
+
 struct MemoryCache {
     cwd: PathBuf,
     files: Vec<MemoryFile>,
@@ -187,6 +201,10 @@ struct MemoryCache {
 
 struct RemoteJob {
     key: u64,
+    /// Which endpoint was asked, by [`endpoint_of`].
+    endpoint: u64,
+    /// The image allowance the count endpoint does not include, added to its answer.
+    image_tokens: usize,
     rx: Receiver<Result<usize, String>>,
 }
 
@@ -194,7 +212,14 @@ struct RemoteJob {
 struct RemoteState {
     cache: HashMap<u64, usize>,
     failed: Option<(u64, Instant)>,
+    /// Endpoints whose last count failed (offline, rate limited) and when: no prompt is counted
+    /// there again until [`REMOTE_RETRY_AFTER`] passed.
+    down: HashMap<u64, Instant>,
     inflight: Option<RemoteJob>,
+    /// The uncounted prompt and since when it has been unchanged.
+    waiting: Option<(u64, Instant)>,
+    /// Count the next uncounted prompt without waiting (it was just sent).
+    now: bool,
 }
 
 #[derive(Default)]
@@ -206,6 +231,10 @@ struct VocabState {
 /// State-private caches plus the manual compaction busy flag.
 pub(crate) struct ContextState {
     pub(crate) compacting: bool,
+    /// The provider, model and effort each chat's last turn went with (its prompt cache is
+    /// theirs: a change of any of them makes the cached history unusable).
+    pub(crate) sent_to: HashMap<String, (String, String, lumen_provider::Effort)>,
+    shaken: RefCell<Option<ShakenCache>>,
     usage: RefCell<Option<UsageCache>>,
     message_counts: RefCell<MessageCounts>,
     memory: RefCell<Option<MemoryCache>>,
@@ -218,6 +247,8 @@ impl Default for ContextState {
     fn default() -> Self {
         Self {
             compacting: false,
+            sent_to: HashMap::new(),
+            shaken: RefCell::new(None),
             usage: RefCell::new(None),
             message_counts: RefCell::default(),
             memory: RefCell::new(None),
@@ -232,6 +263,7 @@ impl ContextState {
     pub(crate) fn invalidate(&self) {
         *self.usage.borrow_mut() = None;
         *self.memory.borrow_mut() = None;
+        *self.shaken.borrow_mut() = None;
     }
 
     /// Shared token counter for this state's data directory.
@@ -247,7 +279,60 @@ impl ContextState {
 
     /// True while a remote count or vocabulary download is running.
     pub(crate) fn has_inflight(&self) -> bool {
-        self.remote.borrow().inflight.is_some() || self.vocab.borrow().inflight.is_some()
+        let remote = self.remote.borrow();
+        remote.inflight.is_some()
+            || remote.waiting.is_some()
+            || self.vocab.borrow().inflight.is_some()
+    }
+
+    /// True once the waiting prompt has rested long enough; it then counts as due, so a chat
+    /// that is no longer counted remotely leaves nothing behind.
+    fn remote_rested(&self) -> bool {
+        let mut state = self.remote.borrow_mut();
+        let rested = state.inflight.is_none()
+            && state
+                .waiting
+                .is_some_and(|(_, since)| since.elapsed() >= REMOTE_IDLE);
+        if rested {
+            state.waiting = None;
+            state.now = true;
+        }
+        rested
+    }
+
+    /// Whether to ask for this prompt's count now. `now` skips the wait; otherwise the prompt
+    /// has to stay the same for [`REMOTE_IDLE`].
+    fn remote_due(&self, key: u64, now: bool) -> bool {
+        let mut state = self.remote.borrow_mut();
+        let failed = state
+            .failed
+            .as_ref()
+            .is_some_and(|(failed, at)| *failed == key && at.elapsed() < REMOTE_RETRY_AFTER);
+        if failed {
+            state.waiting = None;
+            return false;
+        }
+        let since = match state.waiting {
+            Some((known, since)) if known == key => since,
+            _ => Instant::now(),
+        };
+        let due = state.inflight.is_none() && (now || since.elapsed() >= REMOTE_IDLE);
+        state.waiting = (!due).then_some((key, since));
+        due
+    }
+
+    /// True while the count endpoint of `(provider, model)` is left alone after a failure; no
+    /// prompt stays waiting for it.
+    fn remote_down(&self, provider: &str, model: &str) -> bool {
+        let mut state = self.remote.borrow_mut();
+        let down = state
+            .down
+            .get(&endpoint_of(provider, model))
+            .is_some_and(|at| at.elapsed() < REMOTE_RETRY_AFTER);
+        if down {
+            state.waiting = None;
+        }
+        down
     }
 
     /// Poll background count/download jobs; true when a cache or vocabulary changed.
@@ -273,19 +358,24 @@ impl ContextState {
         let Some((key, result)) = outcome else {
             return false;
         };
-        state.inflight = None;
+        let (images, endpoint) = state
+            .inflight
+            .take()
+            .map_or((0, 0), |job| (job.image_tokens, job.endpoint));
         match result {
             Ok(tokens) if tokens > 0 => {
                 if state.cache.len() >= REMOTE_CACHE_CAP {
                     state.cache.clear();
                 }
-                state.cache.insert(key, tokens);
+                state.cache.insert(key, tokens.saturating_add(images));
                 state.failed = None;
+                state.down.remove(&endpoint);
                 true
             }
             Ok(_) => false,
             Err(_) => {
                 state.failed = Some((key, Instant::now()));
+                state.down.insert(endpoint, Instant::now());
                 false
             }
         }
@@ -352,28 +442,23 @@ impl ContextState {
         key: u64,
         provider: String,
         model: String,
-        system: String,
-        messages: Vec<(Role, String)>,
+        (system, messages, image_tokens): (String, Vec<(Role, String)>, usize),
     ) {
         let mut state = self.remote.borrow_mut();
-        if state.cache.contains_key(&key) || state.inflight.is_some() {
-            return;
-        }
-        if state
-            .failed
-            .as_ref()
-            .is_some_and(|(failed, at)| *failed == key && at.elapsed() < REMOTE_RETRY_AFTER)
-        {
-            return;
-        }
         let (tx, rx) = mpsc::channel();
+        let endpoint = endpoint_of(&provider, &model);
         std::thread::spawn(crate::i18n::inherit(move || {
             let result =
                 lumen_provider::count_remote_provider(&provider, &model, &system, &messages)
                     .map_err(|err| err.to_string());
             let _ = tx.send(result);
         }));
-        state.inflight = Some(RemoteJob { key, rx });
+        state.inflight = Some(RemoteJob {
+            key,
+            endpoint,
+            image_tokens,
+            rx,
+        });
     }
 }
 
@@ -525,8 +610,49 @@ impl State {
                 emphasis: false,
             },
         ];
+        let (tokens, messages) = self.shaken_totals_cached();
+        if messages > 0 {
+            rows.push(ContextPanelRow {
+                key: "context.shaken".into(),
+                label: crate::i18n::tr("shake.panel.label"),
+                value: crate::i18n::tr_args(
+                    "shake.panel.value",
+                    &[
+                        (
+                            "tokens",
+                            crate::i18n::Arg::Str(&format_context_tokens(tokens)),
+                        ),
+                        ("messages", crate::i18n::Arg::Usize(messages)),
+                    ],
+                ),
+                emphasis: false,
+            });
+        }
         push_memory_rows(&mut rows, &summary.memory_files);
         rows
+    }
+
+    /// `(tokens saved, messages)` of the shake marks in force on the chat on screen.
+    fn shaken_totals_cached(&self) -> (usize, usize) {
+        let Some(session) = self.active_session() else {
+            return (0, 0);
+        };
+        let key = (
+            session.id.clone(),
+            session.messages.len(),
+            session.updated,
+            self.provider.clone(),
+            self.model.clone(),
+        );
+        if let Some(cache) = self.context.shaken.borrow().as_ref()
+            && cache.key == key
+        {
+            return cache.totals;
+        }
+        let totals =
+            crate::chat_shake::shaken_totals(&session.messages, &self.provider, &self.model);
+        *self.context.shaken.borrow_mut() = Some(ShakenCache { key, totals });
+        totals
     }
 
     fn context_key_matches(
@@ -551,10 +677,22 @@ impl State {
     /// Tick hook: poll background count/download jobs and drop the summary cache when one landed.
     pub(crate) fn drain_context_jobs(&mut self) -> bool {
         let changed = self.context.poll_background();
-        if changed {
+        let rested = self.context.remote_rested();
+        if changed || rested {
             *self.context.usage.borrow_mut() = None;
         }
+        if rested {
+            // Recounting the chat on screen starts the request.
+            self.context_usage();
+        }
         changed
+    }
+
+    /// The prompt just sent is counted without waiting for it to rest.
+    pub(crate) fn count_sent_prompt(&mut self) {
+        self.context.remote.borrow_mut().now = true;
+        *self.context.usage.borrow_mut() = None;
+        self.context_usage();
     }
 
     /// Context panel facts for the active session and selected model.
@@ -605,10 +743,7 @@ impl State {
             session_cost,
         ) = match session {
             Some(session) => {
-                let compacted = session
-                    .messages
-                    .iter()
-                    .any(|msg| msg.role == RoleKind::System && is_compact_summary(&msg.text));
+                let compacted = session.messages.iter().any(is_live_summary);
                 let omitted = session
                     .messages
                     .iter()
@@ -709,26 +844,33 @@ impl State {
         let mut counts = self.context.message_counts.borrow_mut();
         let mut scope = DefaultHasher::new();
         (&self.provider, &self.model, exact_vocab).hash(&mut scope);
+        session.map(|session| &session.id).hash(&mut scope);
         counts.reset_for(scope.finish());
+        counts.begin(session.map_or((0, 0), |s| (s.messages.len(), s.updated)));
+        let shake = applies_shake(&self.provider);
+        // What the replayed history is made of, for the remote count's cache.
+        let mut replayed = DefaultHasher::new();
         let history = session.map_or(0, |session| {
+            // Rows a compaction summarized are not sent, so they do not count.
             session
                 .messages
                 .iter()
                 .enumerate()
+                .skip(live_start(&session.messages))
                 .filter(|(_, msg)| !msg.error)
                 .filter(|(_, msg)| match msg.role {
                     RoleKind::User => true,
                     RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
-                    RoleKind::System => {
-                        !msg.text.trim().is_empty() && is_compact_summary(&msg.text)
-                    }
+                    RoleKind::System => is_live_summary(msg),
                 })
                 .map(|(index, msg)| {
-                    counts
-                        .get_or_count(index, replay_hash(msg), || {
-                            count_tokens(&replay_content(msg))
-                        })
-                        .saturating_add(msg.images.len().saturating_mul(IMAGE_TOKENS))
+                    let tail = index + REHASHED_TAIL >= session.messages.len();
+                    let (hash, tokens) = counts.get_or_count(index, msg, tail, || {
+                        count_tokens(&replay_content(msg, shake))
+                    });
+                    let images = replayed_images(msg, shake);
+                    (msg.role as u8, hash, images).hash(&mut replayed);
+                    tokens.saturating_add(images.saturating_mul(IMAGE_TOKENS))
                 })
                 .sum()
         });
@@ -745,40 +887,50 @@ impl State {
             used,
             exact: exact_vocab,
         };
-        self.apply_remote_count(base, memory, &mut parts);
+        self.apply_remote_count(base, memory, replayed.finish(), &mut parts);
         self.maybe_autoload_vocab(&counter, exact_encoding, exact_vocab, parts.exact);
         parts
     }
 
-    fn apply_remote_count(&self, base: &str, memory: &[MemoryFile], parts: &mut TokenParts) {
+    /// Replace the estimate with the provider's own count of this prompt when there is one. The
+    /// prompt itself is built only when a count is requested.
+    fn apply_remote_count(
+        &self,
+        base: &str,
+        memory: &[MemoryFile],
+        replayed: u64,
+        parts: &mut TokenParts,
+    ) {
+        let now = std::mem::take(&mut self.context.remote.borrow_mut().now);
         if parts.exact || !provider_count_available(&self.provider) {
             return;
         }
-        let (system, messages, image_tokens) = self.remote_prompt(base, memory);
-        if messages.is_empty() {
+        if parts.history == 0 && self.draft.trim().is_empty() {
             return;
         }
-        let key = remote_fingerprint(&self.provider, &self.model, &system, &messages);
-        let measured = self.context.cached_remote(key).or_else(|| {
+        let key = self.remote_key(base, memory, replayed);
+        let Some(measured) = self.context.cached_remote(key) else {
             let installed = self
                 .providers
                 .find(&self.provider, &self.model)
                 .is_some_and(|spec| spec.available);
-            if installed {
-                self.context.start_remote(
-                    key,
-                    self.provider.clone(),
-                    self.model.clone(),
-                    system,
-                    messages,
-                );
+            if installed
+                && !self.context.remote_down(&self.provider, &self.model)
+                && self.context.remote_due(key, now)
+            {
+                let prompt = self.remote_prompt(base, memory);
+                if !prompt.1.is_empty() {
+                    self.context.start_remote(
+                        key,
+                        self.provider.clone(),
+                        self.model.clone(),
+                        prompt,
+                    );
+                }
             }
-            None
-        });
-        let Some(measured) = measured else {
             return;
         };
-        let measured = measured.saturating_add(image_tokens);
+        self.context.remote.borrow_mut().waiting = None;
         let scaled = scale_breakdown(
             [parts.system, parts.memory, parts.history, parts.draft],
             parts.used,
@@ -814,6 +966,16 @@ impl State {
         }
     }
 
+    /// Identifies the prompt a remote count would send, from hashes already at hand.
+    fn remote_key(&self, base: &str, memory: &[MemoryFile], replayed: u64) -> u64 {
+        let mut key = DefaultHasher::new();
+        (&self.provider, &self.model, base, replayed, &self.draft).hash(&mut key);
+        for file in memory {
+            (&file.display, &file.text).hash(&mut key);
+        }
+        key.finish()
+    }
+
     /// System text and normalized user/assistant messages for a provider count endpoint,
     /// plus the fixed image-token allowance for the visible history.
     fn remote_prompt(
@@ -830,8 +992,9 @@ impl State {
         }
         let mut messages: Vec<(Role, String)> = Vec::new();
         let mut image_tokens = 0usize;
+        let shake = applies_shake(&self.provider);
         if let Some(session) = self.active_session() {
-            for msg in &session.messages {
+            for msg in session.messages.iter().skip(live_start(&session.messages)) {
                 if msg.error {
                     continue;
                 }
@@ -840,19 +1003,15 @@ impl State {
                     RoleKind::Assistant if !msg.text.trim().is_empty() || !msg.tools.is_empty() => {
                         Role::Assistant
                     }
-                    RoleKind::System
-                        if !msg.text.trim().is_empty() && is_compact_summary(&msg.text) =>
-                    {
-                        Role::System
-                    }
+                    RoleKind::System if is_live_summary(msg) => Role::System,
                     _ => continue,
                 };
-                let content = replay_content(msg);
+                let content = replay_content(msg, shake);
                 if content.trim().is_empty() {
                     continue;
                 }
-                image_tokens =
-                    image_tokens.saturating_add(msg.images.len().saturating_mul(IMAGE_TOKENS));
+                image_tokens = image_tokens
+                    .saturating_add(replayed_images(msg, shake).saturating_mul(IMAGE_TOKENS));
                 push_remote_message(&mut messages, role, content);
             }
         }
@@ -891,12 +1050,26 @@ fn last_len(session: Option<&crate::model::Session>) -> usize {
         .map_or(0, |msg| msg.text.len() + msg.tools.len())
 }
 
-/// Token counts of the replayed messages, so a stream delta recounts only the message it grew.
-/// Row `i` holds message `i`'s content hash and count for the tokenizer named by `scope`.
+/// Token counts of the replayed messages, so a change recounts only what it touched. Row `i`
+/// holds message `i` for the tokenizer and chat named by `scope`.
+///
+/// Hashing a long history on every keystroke costs more than the counting it saves, so a row
+/// is trusted by its [`stamp`] while the chat keeps its length and update time; the newest rows
+/// are always hashed.
 #[derive(Default)]
 pub(crate) struct MessageCounts {
     scope: u64,
-    rows: Vec<(u64, usize)>,
+    /// Message count and update time of the last pass.
+    seen: (usize, u64),
+    trusted: bool,
+    rows: Vec<CountRow>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct CountRow {
+    stamp: u64,
+    hash: u64,
+    tokens: usize,
 }
 
 impl MessageCounts {
@@ -907,27 +1080,93 @@ impl MessageCounts {
         }
     }
 
-    fn get_or_count(&mut self, index: usize, hash: u64, count: impl FnOnce() -> usize) -> usize {
-        match self.rows.get(index) {
-            Some((known, tokens)) if *known == hash => *tokens,
-            _ => {
-                let tokens = count();
-                if self.rows.len() <= index {
-                    self.rows.resize(index + 1, (0, 0));
-                }
-                if let Some(row) = self.rows.get_mut(index) {
-                    *row = (hash, tokens);
-                }
-                tokens
-            }
+    fn begin(&mut self, seen: (usize, u64)) {
+        self.trusted = self.seen == seen;
+        self.seen = seen;
+    }
+
+    /// `(content hash, tokens)` of message `index`; `rehash` forces reading its content.
+    fn get_or_count(
+        &mut self,
+        index: usize,
+        msg: &crate::model::Msg,
+        rehash: bool,
+        count: impl FnOnce() -> usize,
+    ) -> (u64, usize) {
+        let stamp = stamp(msg);
+        let known = self.rows.get(index).copied();
+        if let Some(row) = known
+            && self.trusted
+            && !rehash
+            && row.stamp == stamp
+        {
+            return (row.hash, row.tokens);
+        }
+        let hash = replay_hash(msg);
+        let tokens = match known {
+            Some(row) if row.hash == hash => row.tokens,
+            _ => count(),
+        };
+        if self.rows.len() <= index {
+            self.rows.resize(index + 1, CountRow::default());
+        }
+        if let Some(row) = self.rows.get_mut(index) {
+            *row = CountRow {
+                stamp,
+                hash,
+                tokens,
+            };
+        }
+        (hash, tokens)
+    }
+}
+
+/// Where each thing [`replay_content`] reads lives and how long it is, without reading it: an
+/// appended, replaced or newly marked part changes this.
+fn stamp(msg: &crate::model::Msg) -> u64 {
+    let mut hash = 1u64;
+    let mut mix = |value: usize| {
+        hash = (hash ^ value as u64)
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+            .rotate_left(29);
+    };
+    let mut text = |part: &str| {
+        mix(part.as_ptr().addr());
+        mix(part.len());
+    };
+    text(&msg.text);
+    text(msg.attached.as_deref().unwrap_or_default());
+    for tool in &msg.tools {
+        for part in [
+            &tool.name,
+            &tool.detail,
+            &tool.status,
+            &tool.result,
+            &tool.id,
+            &tool.parent,
+        ] {
+            text(part);
         }
     }
+    mix(msg.tools.len());
+    mix(usize::from(msg.shake.tools) | usize::from(msg.shake.images) << 1);
+    mix(msg.shake.blocks_over as usize);
+    hash
 }
 
 /// Hash of everything [`replay_content`] reads. Four independent lanes over 32-byte blocks keep
 /// it at memory speed for a transcript of many megabytes.
 fn replay_hash(msg: &crate::model::Msg) -> u64 {
     let mut hash = hash_bytes(1, msg.text.as_bytes());
+    // Only what is set is mixed in: a plain message keeps the hash it had.
+    if let Some(attached) = &msg.attached {
+        hash = hash_bytes(hash, attached.as_bytes());
+    }
+    if !msg.shake.is_none() {
+        let mark = [u8::from(msg.shake.tools), u8::from(msg.shake.images)];
+        hash = hash_bytes(hash, &mark);
+        hash = hash_bytes(hash, &msg.shake.blocks_over.to_le_bytes());
+    }
     for tool in &msg.tools {
         for part in [
             &tool.name,
@@ -969,6 +1208,12 @@ fn hash_bytes(seed: u64, bytes: &[u8]) -> u64 {
         })
 }
 
+fn endpoint_of(provider: &str, model: &str) -> u64 {
+    let mut hash = DefaultHasher::new();
+    (provider, model).hash(&mut hash);
+    hash.finish()
+}
+
 fn push_remote_message(messages: &mut Vec<(Role, String)>, role: Role, content: String) {
     if let Some((last_role, last_content)) = messages.last_mut()
         && *last_role == role
@@ -978,24 +1223,6 @@ fn push_remote_message(messages: &mut Vec<(Role, String)>, role: Role, content: 
         return;
     }
     messages.push((role, content));
-}
-
-fn remote_fingerprint(
-    provider: &str,
-    model: &str,
-    system: &str,
-    messages: &[(Role, String)],
-) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    provider.hash(&mut hasher);
-    model.hash(&mut hasher);
-    system.hash(&mut hasher);
-    messages.len().hash(&mut hasher);
-    for (role, content) in messages {
-        role.as_str().hash(&mut hasher);
-        content.hash(&mut hasher);
-    }
-    hasher.finish()
 }
 
 /// Split a measured total across the four estimate buckets in proportion to their estimates.
@@ -1129,27 +1356,135 @@ mod tests {
     }
 
     #[test]
-    fn remote_fingerprint_changes_with_text_and_roles() {
-        let messages = vec![(Role::User, "hello".to_string())];
-        let base = remote_fingerprint("anthropic", "claude-sonnet-4-5", "sys", &messages);
-        assert_eq!(
-            base,
-            remote_fingerprint("anthropic", "claude-sonnet-4-5", "sys", &messages)
+    fn remote_key_changes_with_model_text_and_history() {
+        let dir = temp_dir("remote-key");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.provider = "anthropic".into();
+        state.model = "claude-sonnet-5-6".into();
+        let base = state.remote_key("sys", &[], 1);
+        assert_eq!(base, state.remote_key("sys", &[], 1));
+        assert_ne!(base, state.remote_key("other", &[], 1));
+        assert_ne!(base, state.remote_key("sys", &[], 2), "history changed");
+        state.draft = "hello".into();
+        assert_ne!(base, state.remote_key("sys", &[], 1));
+        state.draft.clear();
+        state.model = "claude-opus-5-6".into();
+        assert_ne!(base, state.remote_key("sys", &[], 1));
+    }
+
+    #[test]
+    fn a_remote_count_waits_until_the_prompt_rests_or_is_sent() {
+        let context = ContextState::default();
+        assert!(!context.remote_due(1, false), "typing has not paused");
+        assert!(context.has_inflight(), "the host keeps ticking until then");
+        assert!(!context.remote_rested());
+        // Another key: the wait starts over.
+        assert!(!context.remote_due(2, false));
+        let past = Instant::now().checked_sub(REMOTE_IDLE).unwrap();
+        context.remote.borrow_mut().waiting = Some((2, past));
+        assert!(context.remote_due(2, false));
+        assert!(!context.has_inflight());
+        // A sent prompt is counted at once, and a rested one leaves nothing waiting.
+        assert!(context.remote_due(3, true));
+        context.remote.borrow_mut().waiting = Some((4, past));
+        assert!(context.remote_rested());
+        assert!(!context.has_inflight());
+        context.remote.borrow_mut().failed = Some((5, Instant::now()));
+        assert!(
+            !context.remote_due(5, true),
+            "a failed prompt is left alone"
         );
-        assert_ne!(
-            base,
-            remote_fingerprint("anthropic", "claude-opus-4", "sys", &messages)
-        );
-        assert_ne!(
-            base,
-            remote_fingerprint(
-                "anthropic",
-                "claude-sonnet-4-5",
-                "other",
-                &[(Role::Assistant, "hello".to_string())]
-            )
+        assert!(!context.has_inflight());
+    }
+
+    #[test]
+    fn a_remote_count_leaves_compacted_rows_out() {
+        let dir = temp_dir("remote-compacted");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.new_session();
+        state.active_session_mut().unwrap().messages = vec![
+            crate::model::Msg::user("summarized away"),
+            crate::model::Msg::system(crate::chat_compact::pinned_summary("the summary")),
+            crate::model::Msg::user("still sent"),
+        ];
+        let (_, messages, _) = state.remote_prompt("base", &[]);
+        let prompt: String = messages.iter().map(|(_, text)| text.as_str()).collect();
+        assert!(prompt.contains("the summary") && prompt.contains("still sent"));
+        assert!(!prompt.contains("summarized away"), "{prompt}");
+    }
+
+    #[test]
+    fn a_failed_count_endpoint_is_left_alone_for_every_prompt() {
+        let context = ContextState::default();
+        let (tx, rx) = mpsc::channel();
+        tx.send(Err("offline".to_owned())).unwrap();
+        context.remote.borrow_mut().inflight = Some(RemoteJob {
+            key: 1,
+            endpoint: endpoint_of("anthropic", "a"),
+            image_tokens: 0,
+            rx,
+        });
+        context.poll_background();
+        context.remote.borrow_mut().waiting = Some((2, Instant::now()));
+        assert!(context.remote_down("anthropic", "a"), "the next prompt too");
+        assert!(!context.has_inflight(), "nothing stays waiting for it");
+        assert!(
+            !context.remote_down("anthropic", "b"),
+            "another model is asked"
         );
     }
+
+    /// The counts after any edit equal those of a state that never cached anything.
+    #[test]
+    fn cached_message_counts_match_a_fresh_count_after_edits() {
+        let dir = temp_dir("counts-identical");
+        let history: Vec<crate::model::Msg> = (0..12)
+            .map(|i| {
+                let mut msg = crate::model::Msg::assistant(format!("turn {i} reads a file"));
+                msg.tools.push(lumen_core::session::ToolNote {
+                    name: "read".into(),
+                    detail: "read notes".into(),
+                    status: "completed".into(),
+                    result: "alpha beta ".repeat(40),
+                    id: String::new(),
+                    parent: String::new(),
+                });
+                msg
+            })
+            .collect();
+        let count = |state: &State| {
+            *state.context.usage.borrow_mut() = None;
+            state.context_summary().history_tokens
+        };
+        let state_with = |messages: &[crate::model::Msg]| {
+            let mut state = State::new_with_data_dir(dir.to_path_buf());
+            state.provider = "opengateway".into();
+            state.model = "deepseek/deepseek-v4.1-flash-eco".into();
+            state.sessions[0].messages = messages.to_vec();
+            state
+        };
+        let mut state = state_with(&history);
+        let first = count(&state);
+        // Early messages (outside the rehashed tail), edited without the chat saying so.
+        state.sessions[0].messages[1]
+            .text
+            .push_str(" and more words than before");
+        state.sessions[0].messages[2].tools[0].result = "gamma delta epsilon ".repeat(90);
+        state.sessions[0].messages[3].shake.tools = true;
+        let edited = count(&state);
+        assert_ne!(edited, first);
+        assert_eq!(edited, count(&state_with(&state.sessions[0].messages)));
+        // The newest reply rewritten in place at the same length.
+        let last = &mut state.sessions[0].messages[11].tools[0].result;
+        let len = last.len();
+        last.clear();
+        last.push_str(&"x".repeat(len));
+        assert_eq!(
+            count(&state),
+            count(&state_with(&state.sessions[0].messages))
+        );
+    }
+
     #[test]
     fn measured_usage_calibrates_the_heuristic_and_stays_estimated() {
         let dir = temp_dir("calibrate");

@@ -87,9 +87,11 @@ Text from a model or a file never fetches anything by being shown:
 
 Keys Lumen reads from its provider config or the credential store are never put into a child's environment. `LUMEN_IPC_TOKEN` stays, because the `lumen` command an agent runs signs in with it. API keys held by the provider layer are wrapped in a type that prints nothing and is overwritten when dropped.
 
-## Policy engine and scope checks
+## Console harness: policy engine and scope checks
 
-`lumen-agent-policy` is a pure engine with no file, network, or credential access. The runtime enforces its decision and fails closed if evaluation fails.
+This section describes the `lumen-agent-core`, `lumen-agent-policy` and `lumen-agent-runtime` crates, which only the console harness (`apps/agent-console`) uses. The Lumen app does not depend on them: none of the checks below protect a chat, a bot or an agent CLI. The app's own tool calls pass the administrator policy, the [gate hooks](../guide/extensions.md#gate-hooks), the approval mode, the protected-file guard and the command sandbox.
+
+`lumen-agent-policy` is a pure engine with no file, network, or credential access. The harness runtime enforces its decision and fails closed if evaluation fails.
 
 | Call | Decision |
 | --- | --- |

@@ -145,3 +145,307 @@ fn agent_completion_routes_to_originating_session() {
     assert!(!state.agent_sessions.contains_key(&id));
     let _ = fs::remove_dir_all(&dir);
 }
+
+/// What a paired phone's tap leaves in the approvals queue.
+fn tap(data_dir: &Path, id: u64, decision: &str) {
+    let line = serde_json::json!({
+        "decision": decision,
+        "id": id,
+        "kind": "approval",
+        "unix": now_secs(),
+    });
+    fs::write(data_dir.join("approvals.queue.json"), format!("{line}\n")).unwrap();
+}
+
+#[test]
+fn a_bot_request_is_listed_shown_to_phones_and_answered_from_there() {
+    use crate::attention_list::AttentionOwner;
+    let (mut state, dir) = fresh_state("attention-bot");
+    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
+    let hook = pending.hook(
+        "attention:1".into(),
+        "owner".into(),
+        Box::new(|_| true),
+        Arc::new(AtomicBool::new(false)),
+        Duration::from_secs(30),
+    );
+    let waiter =
+        std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "cargo publish")));
+    let mine = AttentionOwner::Bot {
+        conversation: "attention:1".into(),
+    };
+    assert!(wait_until(|| {
+        state.poll_companion_approvals();
+        state.attention().iter().any(|item| item.owner == mine)
+    }));
+    let item = state
+        .attention()
+        .into_iter()
+        .find(|item| item.owner == mine)
+        .unwrap();
+    assert_eq!(item.detail, "cargo publish");
+    let shown = fs::read_to_string(state.data_dir.join("companion-attention.json")).unwrap();
+    assert!(shown.contains(&item.id.to_string()), "{shown}");
+    tap(&state.data_dir, item.id, "approve");
+    assert!(state.poll_companion_approvals());
+    // The same tap resent after a reconnect, and a late answer on this computer.
+    tap(&state.data_dir, item.id, "deny");
+    state.poll_companion_approvals();
+    assert!(
+        !state.answer_attention(item.id, false),
+        "the first answer stands"
+    );
+    assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
+    assert!(!state.data_dir.join("companion-attention.json").exists());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn the_first_answer_to_a_card_wins_and_the_ledger_says_where_it_came_from() {
+    let (mut state, dir) = fresh_state("attention-first");
+    let gate = Arc::clone(&state.approval.gate);
+    let asking = Arc::clone(&gate);
+    let waiter = std::thread::spawn(move || {
+        asking.request(
+            MAIN_TURN_OWNER,
+            ApprovalRequest::tool("run_command", "cargo build"),
+        )
+    });
+    assert!(wait_until(|| gate.pending_count() == 1));
+    let id = state.pending_approvals()[0].id;
+    let session = state.active_session_id();
+    let index = state.active_index();
+    state.sessions[index].messages.push(Msg::assistant(""));
+    tap(&state.data_dir, id, "approve");
+    state.poll_companion_approvals();
+    state.decide_approval(id, ApprovalDecision::Deny);
+    tap(&state.data_dir, id, "deny");
+    state.poll_companion_approvals();
+    assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
+    let ledger = evidence::ledger_path(&state.data_dir, &session);
+    let rows = fs::read_to_string(ledger).unwrap();
+    let answers: Vec<&str> = rows
+        .lines()
+        .filter(|line| line.contains("\"kind\":\"approval\""))
+        .collect();
+    assert_eq!(answers.len(), 1, "{rows}");
+    assert!(answers[0].contains("\"allowed\":true"), "{rows}");
+    assert!(answers[0].contains("\"by\":\"phone\""), "{rows}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_worker_permission_is_listed_and_denied_through_its_run() {
+    use crate::attention_list::AttentionOwner;
+    use lumen_orchestration::model::{PermissionStatus, TaskSpec};
+    let (mut state, dir) = fresh_state("attention-worker");
+    let mut engine = lumen_orchestration::Orchestrator::open(&state.data_dir);
+    let workspace = TestDir::with_prefix("lumen-attention", "ws");
+    let spec = TaskSpec {
+        id: "t1".into(),
+        title: "Task".into(),
+        prompt: "Do it".into(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: Vec::new(),
+        max_retries: None,
+        timeout_secs: None,
+    };
+    let run = engine
+        .start_with_specs("goal", None, None, vec![spec], workspace.to_path_buf())
+        .unwrap()
+        .meta
+        .id;
+    let request = engine
+        .request_permission(&run, "t1", "rm -rf build", "clean")
+        .unwrap();
+    state.poll_companion_approvals();
+    let item = state
+        .attention()
+        .into_iter()
+        .find(|item| {
+            item.owner
+                == AttentionOwner::Worker {
+                    run: run.clone(),
+                    task: "t1".into(),
+                }
+        })
+        .expect("listed");
+    assert!(state.answer_attention(item.id, false));
+    assert_eq!(
+        engine.permission(&run, &request.id).unwrap().status,
+        PermissionStatus::Denied
+    );
+    assert!(state.attention().is_empty());
+    assert!(!state.answer_attention(item.id, true), "it no longer waits");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_spawned_agent_follows_the_saved_command_rules() {
+    let (mut state, dir) = fresh_state("agent-saved-rules");
+    let workspace = TestDir::with_prefix("lumen-agent-rules", "ws");
+    state.cwd = lumen_common::paths::canonicalize(&workspace).unwrap();
+    state.approval_mode = ApprovalMode::Ask;
+    // The user once chose "always allow" for this command in this project.
+    let remember = approval_rules::wrap(
+        Arc::new(|_| ApprovalDecision::ApproveAlways),
+        state.data_dir.clone(),
+        &state.cwd,
+        "Always allow".into(),
+    );
+    remember(ApprovalRequest::tool(
+        "run_command",
+        "run_command echo remembered",
+    ));
+    let (answered, answers) = mpsc::channel();
+    let answered = std::sync::Mutex::new(answered);
+    assert!(state.add_fake_model("fake", "rules", move |request, _| {
+        let ask = request.approval.clone().expect("approval hook");
+        let decision = ask(ApprovalRequest::tool(
+            "run_command",
+            "run_command echo remembered",
+        ));
+        let _ = answered.lock().unwrap().send(decision);
+    }));
+    state.provider = "fake".into();
+    state.model = "rules".into();
+    let id = state
+        .spawn_agent(AgentRole::Worker, "run it")
+        .expect("agent");
+    let decision = answers.recv_timeout(Duration::from_secs(20));
+    state.cancel_agent(id);
+    assert_eq!(decision.ok(), Some(ApprovalDecision::Approve));
+    assert!(state.pending_approvals().is_empty());
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// A card asked with `cargo build`, with its thread.
+fn ask_build(state: &State) -> (u64, std::thread::JoinHandle<ApprovalDecision>) {
+    let gate = Arc::clone(&state.approval.gate);
+    let asking = Arc::clone(&gate);
+    let waiter = std::thread::spawn(move || {
+        asking.request(
+            MAIN_TURN_OWNER,
+            ApprovalRequest::tool("run_command", "cargo build"),
+        )
+    });
+    assert!(wait_until(|| gate.pending_count() == 1));
+    (gate.pending()[0].id, waiter)
+}
+
+#[test]
+fn a_queued_phone_answer_beats_a_later_one_on_this_computer() {
+    let (mut state, dir) = fresh_state("attention-overtaken");
+    let (id, waiter) = ask_build(&state);
+    // What the server leaves when it takes a phone's tap that the desktop has not read yet.
+    assert!(lumen_companion::pwa::claim_approval(&state.data_dir, id, false, "phone").is_none());
+    state.decide_approval(id, ApprovalDecision::Approve);
+    assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Deny));
+    let answer = lumen_companion::pwa::approval_answer(&state.data_dir, id).expect("answer");
+    assert!(!answer.allowed && answer.by == "phone", "{answer:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_card_nobody_answers_is_denied_and_the_ledger_says_it_ran_out() {
+    let (mut state, dir) = fresh_state("attention-timeout");
+    state
+        .approval
+        .gate
+        .limit
+        .set(Duration::from_millis(400))
+        .expect("limit");
+    let session = state.active_session_id();
+    let index = state.active_index();
+    state.sessions[index].messages.push(Msg::assistant(""));
+    // Sets where phones are told the outcome.
+    let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
+    let waiter =
+        std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "cargo build")));
+    let gate = Arc::clone(&state.approval.gate);
+    assert!(wait_until(|| gate.pending_count() == 1));
+    let id = gate.pending()[0].id;
+    state.poll_companion_approvals();
+    assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Deny));
+    state.poll_companion_approvals();
+    state.poll_companion_approvals();
+    let rows =
+        fs::read_to_string(evidence::ledger_path(&state.data_dir, &session)).expect("ledger");
+    let answers: Vec<&str> = rows
+        .lines()
+        .filter(|line| line.contains("\"kind\":\"approval\""))
+        .collect();
+    assert_eq!(answers.len(), 1, "{rows}");
+    assert!(answers[0].contains("\"allowed\":false"), "{rows}");
+    assert!(answers[0].contains("\"by\":\"timeout\""), "{rows}");
+    let answer = lumen_companion::pwa::approval_answer(&state.data_dir, id).expect("answer");
+    assert!(!answer.allowed && answer.by == "timeout", "{answer:?}");
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_waiting_bot_and_worker_are_pushed_to_phones_once_without_what_they_ask() {
+    use crate::attention_list::{AttentionOwner, push_text};
+    use lumen_orchestration::model::TaskSpec;
+    let (mut state, dir) = fresh_state("attention-push");
+    state.notifications = true;
+    let pending = Arc::new(lumen_bots::owner_approval::PendingApprovals::default());
+    let cancel = Arc::new(AtomicBool::new(false));
+    let hook = pending.hook(
+        "push:4471".into(),
+        "owner".into(),
+        Box::new(|_| true),
+        Arc::clone(&cancel),
+        Duration::from_secs(30),
+    );
+    let waiter = std::thread::spawn(move || {
+        hook(ApprovalRequest::tool(
+            "run_command",
+            "deploy --token hunter2",
+        ))
+    });
+    let mut engine = lumen_orchestration::Orchestrator::open(&state.data_dir);
+    let workspace = TestDir::with_prefix("lumen-attention", "push-ws");
+    let spec = TaskSpec {
+        id: "t1".into(),
+        title: "Task".into(),
+        prompt: "Do it".into(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: Vec::new(),
+        max_retries: None,
+        timeout_secs: None,
+    };
+    let run = engine
+        .start_with_specs("goal", None, None, vec![spec], workspace.to_path_buf())
+        .expect("run")
+        .meta
+        .id;
+    engine
+        .request_permission(&run, "t1", "cat secrets.env", "read")
+        .expect("request");
+    let mine = |item: &attention_list::AttentionItem| match &item.owner {
+        AttentionOwner::Bot { conversation } => conversation == "push:4471",
+        AttentionOwner::Worker { run: of, .. } => *of == run,
+        _ => false,
+    };
+    assert!(wait_until(|| {
+        state.poll_companion_approvals();
+        state.attention().iter().filter(|item| mine(item)).count() == 2
+    }));
+    let before = state.sent_phone_notices().len();
+    assert!(before >= 2, "{:?}", state.sent_phone_notices());
+    state.poll_companion_approvals();
+    assert_eq!(state.sent_phone_notices().len(), before, "told once");
+    for item in state.attention().into_iter().filter(|item| mine(item)) {
+        let (title, body) = push_text(&item.owner).expect("words");
+        assert!(state.sent_phone_notices().contains(&(title.clone(), None)));
+        for secret in [item.detail.as_str(), "4471", "hunter2", "secrets.env"] {
+            assert!(!title.contains(secret) && !body.contains(secret), "{body}");
+        }
+    }
+    cancel.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Deny));
+    let _ = fs::remove_dir_all(&dir);
+}

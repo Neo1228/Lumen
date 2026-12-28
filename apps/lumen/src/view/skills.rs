@@ -9,14 +9,19 @@ use crate::state::{
 };
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
-use crate::view::pages::{ToolPill, pill_button, pill_toolbar, pill_width};
+use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
+use crate::view::settings::select;
+use crate::view::text::{fit_text, mono_width, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider,
+    ALPHA_SOFT, FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, divider,
     edges, fg_text, green, muted, red, yellow,
 };
 use crate::view::theme::{ICON_MD, RADIUS_LG};
+use crate::view::widgets::controls::{
+    Button, ButtonSize, ButtonSpec, ButtonVariant, DIALOG_GAP, DIALOG_PAD, DIALOG_TITLE_LINE,
+    DIALOG_TITLE_PX, OVERFLOW_W, footer_button, row_overflow,
+};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, modal_overlay, scrim,
     spacer,
@@ -39,36 +44,65 @@ pub(super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     let mut blocks: Vec<El> = Vec::new();
     let mut total_h = 0.0_f32;
     let active_tab = state.skills_tab();
-    let mut tabs = row()
-        .key("skills.tabs")
-        .role("tablist")
-        .label(tr("settings_a.skills.page_title"))
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .align(Align::Center)
-        .gap(6.0);
-    for tab in SkillTab::ALL {
-        let key = match tab {
+    let tab_label = |tab: SkillTab| {
+        tr(match tab {
             SkillTab::All => "settings_a.skills.tab.all",
             SkillTab::Home => "settings_a.skills.tab.home",
             SkillTab::Workspace => "settings_a.skills.tab.workspace",
             SkillTab::Bundled => "settings_a.skills.tab.bundled",
             SkillTab::Plugins => "settings_a.skills.tab.plugins",
             SkillTab::SharedLinks => "settings_a.skills.tab.shared",
-        };
-        let active = tab == active_tab;
-        tabs = tabs.child(
-            pill_button(
-                state,
-                &tr(key),
-                &format!("skills.tab.{}", tab.key()),
-                80.0,
-                active,
-            )
-            .on_press(move |s: &mut State| s.skills_set_tab(tab)),
-        );
+        })
+    };
+    // A narrow window drops the common minimum, then wraps the tabs, so no tab is cut off.
+    let gaps = 6.0 * (SkillTab::ALL.len() - 1) as f32;
+    let even: f32 = SkillTab::ALL
+        .iter()
+        .map(|tab| pill_width(&tab_label(*tab), 80.0).ceil())
+        .sum();
+    let min_w = if even + gaps <= width { 80.0 } else { 0.0 };
+    let mut lines: Vec<Vec<SkillTab>> = vec![Vec::new()];
+    let mut used = 0.0_f32;
+    for tab in SkillTab::ALL {
+        let w = pill_width(&tab_label(tab), min_w).ceil();
+        if used > 0.0 && used + 6.0 + w > width {
+            lines.push(Vec::new());
+            used = 0.0;
+        }
+        used += if used > 0.0 { 6.0 + w } else { w };
+        if let Some(line) = lines.last_mut() {
+            line.push(tab);
+        }
+    }
+    let tabs_h = lines.len() as f32 * 32.0 + (lines.len() - 1) as f32 * 4.0;
+    let mut tabs = col()
+        .key("skills.tabs")
+        .role("tablist")
+        .label(tr("settings_a.skills.page_title"))
+        .size(Size::Fixed(width), Size::Fixed(tabs_h))
+        .gap(4.0);
+    for line in lines {
+        let mut strip = row()
+            .size(Size::Fixed(width), Size::Fixed(32.0))
+            .align(Align::Center)
+            .gap(6.0);
+        for tab in line {
+            strip = strip.child(
+                pill_button_capped(
+                    state,
+                    &tab_label(tab),
+                    &format!("skills.tab.{}", tab.key()),
+                    min_w,
+                    width,
+                    tab == active_tab,
+                )
+                .on_press(move |s: &mut State| s.skills_set_tab(tab)),
+            );
+        }
+        tabs = tabs.child(strip);
     }
     blocks.push(tabs);
-    total_h += 32.0 + GAP;
+    total_h += tabs_h + GAP;
     blocks.push(search_row(state, width));
     total_h += SEARCH_H + GAP;
     blocks.push(toolbar(state, width, enabled, total));
@@ -190,58 +224,42 @@ fn search_row(state: &State, width: f32) -> El {
 
 fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
     let filter = state.skills_filter();
-    let pills = vec![
-        ToolPill::new(
-            tr_args(
-                "skills.filter",
-                &[(
-                    "label",
-                    Arg::Str(&crate::state::i18n::tr_source(filter.label())),
-                )],
-            ),
-            "skills.filter",
-            116.0,
-            filter != crate::state::SkillFilter::All,
-            |s: &mut State| s.skills_cycle_filter(),
-        ),
-        ToolPill::new(
-            tr("skills.new_skill"),
-            "skills.new.skill",
-            78.0,
-            false,
-            |s: &mut State| {
-                s.skills_new(SkillKind::Skill);
-            },
-        ),
-        ToolPill::new(
-            tr("skills.new_command"),
-            "skills.new.command",
-            98.0,
-            false,
-            |s: &mut State| {
-                s.skills_new(SkillKind::Command);
-            },
-        ),
-    ];
-    pill_toolbar(
-        state,
-        "skills.toolbar",
-        width,
-        TOOLBAR_H,
-        pills,
-        Some((
-            tr_args(
-                "skills.enabled_n",
-                &[
-                    ("enabled", Arg::Usize(enabled)),
-                    ("total", Arg::Usize(total)),
-                ],
-            ),
+    let shown = tr_args(
+        "skills.filter",
+        &[(
+            "label",
+            Arg::Str(&crate::state::i18n::tr_source(filter.label())),
+        )],
+    );
+    let select_w = (text_width_px_weight(&shown, FS_SMALL, lumen_framework::FontWeight::Medium)
+        + select::TRIGGER_CHROME_W)
+        .ceil()
+        .max(116.0)
+        .min(width);
+    let count = tr_args(
+        "skills.enabled_n",
+        &[
+            ("enabled", Arg::Usize(enabled)),
+            ("total", Arg::Usize(total)),
+        ],
+    );
+    row()
+        .key("skills.toolbar")
+        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(
+            select::filter_button(state, "skills.filter", &shown, select_w)
+                .access(lumen_framework::AccessInfo::default().with_menu_popup())
+                .on_press(|s: &mut State| s.open_row_menu("skills.filter")),
+        )
+        .child(spacer())
+        .child(fixed_label(
+            &fit_text(&count, FS_SMALL, (width - select_w - 8.0).max(24.0), false),
             FS_SMALL,
             muted(),
             17.0,
-        )),
-    )
+        ))
 }
 
 fn scope_badge(scope: SkillScope, source: &str) -> String {
@@ -251,6 +269,26 @@ fn scope_badge(scope: SkillScope, source: &str) -> String {
         SkillScope::Plugin => tr("skills.scope.plugin"),
     };
     format!("{place} · {source}")
+}
+
+/// Title and one-line description at the top of the install and share dialogs.
+const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
+
+/// Inner side padding of the kind badge.
+const KIND_PAD: f32 = 6.0;
+
+/// Width of the kind column: the longest kind name of the current language, so every row's badge
+/// and title start at the same place.
+fn kind_column_width() -> f32 {
+    [
+        SkillKind::Skill,
+        SkillKind::Command,
+        SkillKind::Instructions,
+    ]
+    .into_iter()
+    .map(|kind| text_width_px(&kind_label(kind), FS_TINY, false) + 2.0 * KIND_PAD)
+    .fold(56.0, f32::max)
+    .ceil()
 }
 
 fn kind_label(kind: SkillKind) -> String {
@@ -462,6 +500,7 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     };
     let toggle_path_b = path_text.clone();
     let open_path = path_text.clone();
+    let row_key = format!("skills.item.{index}");
     let kind_color = match entry.kind {
         SkillKind::Skill => accent(),
         SkillKind::Command => cyan(),
@@ -488,46 +527,30 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
     } else {
         tr("skills.enable")
     };
+    let toggle_label = tr_args(
+        "ui_polish.skills.toggle_aria",
+        &[
+            ("action", Arg::Str(&toggle_label)),
+            ("name", Arg::Str(&entry.name)),
+        ],
+    );
     let update_label = tr("skills.update");
-    let open_label = tr("skills.open");
-    let share_label = tr("skills.share");
-    let compact = width < 520.0;
     let update_w = if entry.freshness == SkillFreshness::UpdateAvailable {
         pill_width(&update_label, 52.0) + 4.0
     } else {
         0.0
     };
-    // A plugin owns its skills; anything else can go to the Trash.
-    let removable = !compact && installable && entry.scope != SkillScope::Plugin;
-    let armed = state.skills_remove_armed(&path_text);
-    let remove_label = tr(if armed {
-        "fixup.skills.remove_confirm"
-    } else {
-        "settings.remove"
-    });
-    let cluster_actions = 1.0 + if compact { 0.0 } else { 2.0 } + if removable { 1.0 } else { 0.0 };
-    let remove_w = if removable {
-        pill_width(&remove_label, 56.0) + 4.0
-    } else {
-        0.0
-    };
+    // The state of the entry (update, review, switch) stays on the row; the rest is in ⋯.
     let cluster_w = update_w
-        + remove_w
-        + review_w
+        + if review_w > 0.0 { review_w + 4.0 } else { 0.0 }
         + if installable {
-            pill_width(&toggle_label, 62.0)
+            crate::view::widgets::SWITCH_W + 4.0
         } else {
             0.0
         }
-        + if compact {
-            0.0
-        } else if installable {
-            pill_width(&open_label, 48.0) + pill_width(&share_label, 48.0) + 2.0 * 4.0
-        } else {
-            pill_width(&open_label, 48.0)
-        }
-        + cluster_actions * 4.0;
-    let text_budget = (width - 20.0 - 56.0 - 8.0 - cluster_w - 4.0 * 8.0).max(12.0);
+        + OVERFLOW_W;
+    let kind_w = kind_column_width();
+    let text_budget = (width - 20.0 - kind_w - 8.0 - cluster_w - 4.0 * 8.0).max(12.0);
     let changed_badge = entry
         .review
         .held
@@ -604,16 +627,16 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
         .padding(Edges::xy(10.0, 0.0))
         .align(Align::Center)
         .gap(8.0)
-        .on_press(move |s: &mut State| s.skills_select(index))
+        .on_press(move |s: &mut State| {
+            s.skills_select(index);
+            s.skills_open_path(&open_path);
+        })
         .hover_wash(state)
         .child(
             row()
-                .size(Size::Fixed(56.0), Size::Fixed(20.0))
-                .fill(if entry.kind == SkillKind::Skill {
-                    t().accent
-                } else {
-                    t().panel_surface
-                })
+                .size(Size::Fixed(kind_w), Size::Fixed(20.0))
+                // A foreground wash stays visible on the plain, hovered and selected row.
+                .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
                 .radius(RADIUS_LG)
                 .center()
                 .child(fixed_label(
@@ -699,17 +722,21 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                 .justify(Justify::End)
                 .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
                     let update_path = path_text.clone();
+                    // The one action this row waits for, so it carries the primary fill.
                     el.child(
-                        pill_button(
-                            state,
-                            &tr("skills.update"),
-                            &format!("skills.update.{index}"),
-                            52.0,
-                            false,
+                        Button::new(
+                            ButtonSpec::new(
+                                &format!("skills.update.{index}"),
+                                &tr("skills.update"),
+                            )
+                            .variant(ButtonVariant::Primary)
+                            .size(ButtonSize::Sm24)
+                            .width(update_w - 4.0),
                         )
                         .on_press(move |s: &mut State| {
                             s.skills_update_path_task(&update_path);
-                        }),
+                        })
+                        .build(state),
                     )
                 })
                 .then_if(reviewable, |el| {
@@ -726,60 +753,21 @@ fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEntry) -> El 
                     )
                 })
                 .then_if(installable, |el| {
-                    el.child(
-                        pill_button(
-                            state,
-                            &toggle_label,
-                            &format!("skills.toggle.{index}"),
-                            62.0,
-                            false,
-                        )
-                        .on_press(move |s: &mut State| s.skills_toggle_path(&toggle_path_b)),
-                    )
+                    el.child(crate::view::widgets::switch_control_with(
+                        state,
+                        &format!("skills.toggle.{index}"),
+                        &toggle_label,
+                        entry.enabled,
+                        move |s: &mut State, _| s.skills_toggle_path(&toggle_path_b),
+                    ))
                 })
-                .then_if(!compact, |el| {
-                    el.child(
-                        pill_button(
-                            state,
-                            &tr("skills.open"),
-                            &format!("skills.open.{index}"),
-                            48.0,
-                            false,
-                        )
-                        .on_press(move |s: &mut State| {
-                            s.skills_open_path(&open_path);
-                        }),
-                    )
-                    .then_if(installable, |el| {
-                        let share_path = path_text.clone();
-                        el.child(
-                            pill_button(
-                                state,
-                                &tr("skills.share"),
-                                &format!("skills.share.{index}"),
-                                48.0,
-                                false,
-                            )
-                            .on_press(move |s: &mut State| {
-                                s.skills_share_path(&share_path);
-                            }),
-                        )
-                    })
-                })
-                .then_if(removable, |el| {
-                    let remove_path = path_text.clone();
-                    el.child(
-                        pill_button(
-                            state,
-                            &remove_label,
-                            &format!("skills.remove.{index}"),
-                            56.0,
-                            false,
-                        )
-                        .on_press(move |s: &mut State| s.skills_remove_press(&remove_path)),
-                    )
-                }),
+                .child(row_overflow(
+                    state,
+                    &format!("skills.more.{index}"),
+                    &entry.name,
+                )),
         )
+        .key(row_key)
 }
 
 /// Overlay layer for the Skills install dialog and share result dialog.
@@ -793,6 +781,21 @@ pub(in crate::view) fn skills_overlay(state: &State, width: f32, height: f32) ->
     None
 }
 
+/// The title line of a skills dialog: the type size every dialog of the app uses.
+fn dialog_title(title: &str, width: f32) -> El {
+    fixed_label_semibold(
+        &fit_text(title, DIALOG_TITLE_PX, width, true),
+        DIALOG_TITLE_PX,
+        fg_text(),
+        DIALOG_TITLE_LINE,
+    )
+}
+
+/// Two or three lines that belong together, spaced closer than the dialog's blocks.
+fn dialog_block(width: f32, height: f32) -> El {
+    col().size(Size::Fixed(width), Size::Fixed(height)).gap(6.0)
+}
+
 fn install_dialog(state: &State, width: f32, height: f32) -> El {
     if let Some(preview) = state.skills_import_preview() {
         return import_preview_dialog(state, preview, width, height);
@@ -801,7 +804,7 @@ fn install_dialog(state: &State, width: f32, height: f32) -> El {
     let dialog_h = 196.0;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 40.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     let placeholder = tr("skills.install_placeholder");
     let field_key = "skills.field.install";
     let field_body = state.skills_install_field().clone();
@@ -822,82 +825,67 @@ fn install_dialog(state: &State, width: f32, height: f32) -> El {
             placeholder_color: dim(),
             height: 18.0,
         },
-        Some((left + 20.0 + 11.0, top + 58.0 + 8.0)),
+        // Border and padding, then the heading block, the block gap and the field inset.
+        Some((
+            left + 1.0 + DIALOG_PAD + 10.0,
+            top + 1.0 + DIALOG_PAD + INSTALL_HEAD_H + DIALOG_GAP + 8.0,
+        )),
     );
+    let field = crate::view::widgets::press::Pressable::new(field_key, placeholder.clone())
+        .frame(row())
+        .role("text")
+        .size(Size::Fixed(inner), Size::Fixed(34.0))
+        .fill(t().background)
+        .border(t().ring, 1.0)
+        .radius(RADIUS_MD)
+        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .align(Align::Center)
+        .child(body);
     let panel = dialog_surface("skills.install.dialog")
         .role("dialog")
         .label(tr("skills.install_title"))
         .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
         .absolute(left, top)
-        .padding(edges(20.0, 18.0, 20.0, 16.0))
-        .gap(8.0)
-        .child(fixed_label_semibold(
-            &tr("skills.install_title"),
-            FS_LABEL,
-            fg_text(),
-            18.0,
-        ))
-        .child(fixed_label(
-            &fit_text(&tr("skills.install_detail"), FS_SMALL, inner, false),
-            FS_SMALL,
-            muted(),
-            18.0,
-        ))
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(DIALOG_GAP)
         .child(
-            crate::view::widgets::press::Pressable::new(field_key, placeholder.clone())
-                .frame(row())
-                .role("text")
-                .size(Size::Fixed(inner), Size::Fixed(34.0))
-                .fill(t().background)
-                .border(t().ring, 1.0)
-                .radius(RADIUS_MD)
-                .padding(edges(10.0, 0.0, 10.0, 0.0))
-                .align(Align::Center)
-                .child(body),
+            dialog_block(inner, INSTALL_HEAD_H)
+                .child(dialog_title(&tr("skills.install_title"), inner))
+                .child(fixed_label(
+                    &fit_text(&tr("skills.install_detail"), FS_SMALL, inner, false),
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                )),
         )
-        .child(fixed_label(
+        .child(dialog_block(inner, 56.0).child(field).child(fixed_label(
             &fit_text(&tr("skills.install_hint"), FS_TINY, inner, false),
             FS_TINY,
             dim(),
             16.0,
-        ))
-        .child(spacer())
+        )))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(32.0))
                 .gap(8.0)
                 .justify(Justify::End)
                 .align(Align::Center)
-                .child(
-                    pill_button(
-                        state,
-                        &tr("skills.install_cancel"),
-                        "skills.install.cancel",
-                        72.0,
-                        false,
-                    )
-                    .on_press(|s: &mut State| s.skills_install_close()),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "skills.install.confirm",
-                        tr("skills.install_confirm"),
-                    )
-                    .rest(t().primary)
-                    .build(
-                        row()
-                            .size(Size::Fixed(84.0), Size::Fixed(30.0))
-                            .radius(RADIUS_MD)
-                            .center()
-                            .child(fixed_label_medium(
-                                &tr("skills.install_confirm"),
-                                FS_SMALL,
-                                t().primary_foreground,
-                                17.0,
-                            )),
-                        |s: &mut State| s.skills_install_submit(),
-                    ),
-                ),
+                .child(footer_button(
+                    state,
+                    "skills.install.cancel",
+                    &tr("skills.install_cancel"),
+                    ButtonVariant::Outline,
+                    true,
+                    |s: &mut State| s.skills_install_close(),
+                ))
+                .child(footer_button(
+                    state,
+                    "skills.install.confirm",
+                    &tr("skills.install_confirm"),
+                    ButtonVariant::Primary,
+                    true,
+                    |s: &mut State| s.skills_install_submit(),
+                )),
         );
     modal_overlay(
         width,
@@ -922,7 +910,7 @@ fn import_preview_dialog(
 ) -> El {
     const WARNINGS_SHOWN: usize = 5;
     let dialog_w = 600.0_f32.min(width - 48.0);
-    let inner = dialog_w - 40.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     let mut warnings: Vec<String> = preview
         .content_warnings
         .iter()
@@ -942,7 +930,10 @@ fn import_preview_dialog(
         warnings.insert(0, tr("sidebar_home.pins.import_warnings"));
     }
     let warnings_h = warnings.len() as f32 * 21.0;
-    let dialog_h = (420.0 + warnings_h).min(height - 32.0);
+    let dialog_h = (440.0 + warnings_h).min(height - 32.0);
+    // Border, padding, title, footer and the two block gaps frame the review text.
+    let content_h =
+        dialog_h - (2.0 + 2.0 * DIALOG_PAD + DIALOG_TITLE_LINE + 32.0 + 2.0 * DIALOG_GAP);
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
     let title = tr("skills.import_preview_title");
@@ -1026,9 +1017,11 @@ fn import_preview_dialog(
         .label(title.clone())
         .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
         .absolute(left, top)
-        .padding(edges(20.0, 18.0, 20.0, 16.0))
-        .gap(6.0)
-        .child(fixed_label_semibold(&title, FS_LABEL, fg_text(), 18.0))
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(DIALOG_GAP)
+        .child(dialog_title(&title, inner));
+    let content = dialog_block(inner, content_h.max(0.0))
+        .clip()
         .child(fixed_label(
             &fit_text(&source, FS_TINY, inner, false),
             FS_TINY,
@@ -1087,47 +1080,32 @@ fn import_preview_dialog(
                 })
                 .collect::<Vec<_>>(),
         )
-        .child(files)
-        .child(spacer())
-        .child(
-            row()
-                .size(Size::Fixed(inner), Size::Fixed(32.0))
-                .gap(8.0)
-                .justify(Justify::End)
-                .align(Align::Center)
-                .child(
-                    pill_button(
-                        state,
-                        &tr("skills.install_cancel"),
-                        "skills.import.cancel",
-                        72.0,
-                        false,
-                    )
-                    .on_press(|s: &mut State| s.skills_import_cancel()),
-                )
-                .child(
-                    crate::view::widgets::press::Pressable::new(
-                        "skills.import.trust",
-                        tr("skills.import_trust"),
-                    )
-                    .rest(t().primary)
-                    .build(
-                        row()
-                            .size(Size::Fixed(132.0), Size::Fixed(30.0))
-                            .radius(RADIUS_MD)
-                            .center()
-                            .child(fixed_label_medium(
-                                &tr("skills.import_trust"),
-                                FS_SMALL,
-                                t().primary_foreground,
-                                17.0,
-                            )),
-                        |s: &mut State| {
-                            s.skills_import_trust();
-                        },
-                    ),
-                ),
-        );
+        .child(files);
+    let panel = panel.child(content).child(
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(32.0))
+            .gap(8.0)
+            .justify(Justify::End)
+            .align(Align::Center)
+            .child(footer_button(
+                state,
+                "skills.import.cancel",
+                &tr("skills.install_cancel"),
+                ButtonVariant::Outline,
+                true,
+                |s: &mut State| s.skills_import_cancel(),
+            ))
+            .child(footer_button(
+                state,
+                "skills.import.trust",
+                &tr("skills.import_trust"),
+                ButtonVariant::Primary,
+                true,
+                |s: &mut State| {
+                    s.skills_import_trust();
+                },
+            )),
+    );
     modal_overlay(
         width,
         height,
@@ -1149,29 +1127,27 @@ fn share_dialog(state: &State, width: f32, height: f32) -> El {
         .unwrap_or_default()
         .to_owned();
     let dialog_w = 460.0_f32.min(width - 48.0);
-    let dialog_h = 168.0;
+    let dialog_h = 2.0 + 2.0 * DIALOG_PAD + INSTALL_HEAD_H + 30.0 + 32.0 + 2.0 * DIALOG_GAP;
     let left = ((width - dialog_w) / 2.0).round().max(0.0);
     let top = ((height - dialog_h) / 2.0).round().max(0.0);
-    let inner = dialog_w - 40.0;
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
     let panel = dialog_surface("skills.share.dialog")
         .role("dialog")
         .label(tr("skills.share_title"))
         .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
         .absolute(left, top)
-        .padding(edges(20.0, 18.0, 20.0, 16.0))
-        .gap(8.0)
-        .child(fixed_label_semibold(
-            &tr("skills.share_title"),
-            FS_LABEL,
-            fg_text(),
-            18.0,
-        ))
-        .child(fixed_label(
-            &fit_text(&tr("skills.share_detail"), FS_SMALL, inner, false),
-            FS_SMALL,
-            muted(),
-            18.0,
-        ))
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(DIALOG_GAP)
+        .child(
+            dialog_block(inner, INSTALL_HEAD_H)
+                .child(dialog_title(&tr("skills.share_title"), inner))
+                .child(fixed_label(
+                    &fit_text(&tr("skills.share_detail"), FS_SMALL, inner, false),
+                    FS_SMALL,
+                    muted(),
+                    18.0,
+                )),
+        )
         .child(
             row()
                 .key("skills.share.path")
@@ -1188,22 +1164,19 @@ fn share_dialog(state: &State, width: f32, height: f32) -> El {
                     17.0,
                 )),
         )
-        .child(spacer())
         .child(
             row()
-                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
                 .justify(Justify::End)
                 .align(Align::Center)
-                .child(
-                    pill_button(
-                        state,
-                        &tr("skills.share_close"),
-                        "skills.share.close",
-                        72.0,
-                        false,
-                    )
-                    .on_press(|s: &mut State| s.skills_close_share()),
-                ),
+                .child(footer_button(
+                    state,
+                    "skills.share.close",
+                    &tr("skills.share_close"),
+                    ButtonVariant::Outline,
+                    true,
+                    |s: &mut State| s.skills_close_share(),
+                )),
         );
     modal_overlay(
         width,

@@ -453,7 +453,7 @@ impl State {
                 if pending
                     .files
                     .iter()
-                    .any(|(_, text)| !lumen_workspace::hook_gate::unsandboxed(text).is_empty()) =>
+                    .any(|(_, text)| crate::hooks_trust::review_note(text).is_some()) =>
             {
                 self.open_trust_workspace_dialog();
             }

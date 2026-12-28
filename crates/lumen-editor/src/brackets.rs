@@ -64,7 +64,7 @@ fn masked(text: &str, at: usize) -> bool {
 }
 
 fn scan_forward(text: &str, from: usize, open: char, close: char) -> Option<usize> {
-    let limit = (from + SCAN_LIMIT).min(text.len());
+    let limit = text.floor_char_boundary(from.saturating_add(SCAN_LIMIT));
     let mut depth = 0usize;
     for (i, ch) in text[from..limit].char_indices() {
         let at = from + i;
@@ -72,7 +72,8 @@ fn scan_forward(text: &str, from: usize, open: char, close: char) -> Option<usiz
             if ch == open {
                 depth += 1;
             } else {
-                depth -= 1;
+                // A closer with nothing open: the bracket scanned from is itself masked.
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(at);
                 }
@@ -83,8 +84,7 @@ fn scan_forward(text: &str, from: usize, open: char, close: char) -> Option<usiz
 }
 
 fn scan_backward(text: &str, from: usize, open: char, close: char) -> Option<usize> {
-    let floor = from.saturating_sub(SCAN_LIMIT);
-    let start = text.ceil_char(floor);
+    let start = text.ceil_char_boundary(from.saturating_sub(SCAN_LIMIT));
     let mut depth = 0usize;
     for (i, ch) in text[start..from + close.len_utf8()].char_indices().rev() {
         let at = start + i;
@@ -92,7 +92,7 @@ fn scan_backward(text: &str, from: usize, open: char, close: char) -> Option<usi
             if ch == close {
                 depth += 1;
             } else {
-                depth -= 1;
+                depth = depth.checked_sub(1)?;
                 if depth == 0 {
                     return Some(at);
                 }
@@ -100,19 +100,6 @@ fn scan_backward(text: &str, from: usize, open: char, close: char) -> Option<usi
         }
     }
     None
-}
-
-trait CeilChar {
-    fn ceil_char(&self, index: usize) -> usize;
-}
-
-impl CeilChar for str {
-    fn ceil_char(&self, mut index: usize) -> usize {
-        while index < self.len() && !self.is_char_boundary(index) {
-            index += 1;
-        }
-        index
-    }
 }
 
 #[cfg(test)]
@@ -140,6 +127,21 @@ mod tests {
         assert_eq!(matching_pair(text, 5), Some((5, 7)));
         assert_eq!(matching_pair(text, 0), None, "a caret next to no bracket");
         assert_eq!(matching_pair("(unclosed", 0), None);
+    }
+
+    #[test]
+    fn a_bracket_in_a_comment_before_a_stray_closer_has_no_partner() {
+        assert_eq!(matching_pair("// (\n)", 3), None);
+        assert_eq!(matching_pair("(\n// )", 5), None);
+    }
+
+    #[test]
+    fn the_scan_limit_may_fall_inside_a_character() {
+        // Byte `SCAN_LIMIT` is in the middle of a three-byte character, both ways round.
+        let long = "가".repeat(SCAN_LIMIT / 3 + 8);
+        assert_eq!(matching_pair(&format!("({long})"), 0), None);
+        let text = format!("({long})");
+        assert_eq!(matching_pair(&text, text.len() - 1), None);
     }
 
     #[test]

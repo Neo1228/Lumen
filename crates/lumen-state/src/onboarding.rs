@@ -467,7 +467,7 @@ impl State {
         true
     }
 
-    /// True while a modal dialog (crash report or onboarding) owns the keyboard.
+    /// True while a modal dialog or confirmation owns the keyboard.
     pub fn modal_open(&self) -> bool {
         self.crash_report.is_some()
             || self.platform_modal_open()
@@ -476,14 +476,17 @@ impl State {
             || self.agent_status_consent_pending()
             || self.agent_command_prompt().is_some()
             || self.remote_panel().is_some()
+            || self.side_confirm_open()
     }
 
-    /// Route a key to the active modal dialog; true when one consumed it.
+    /// Route a key to the active modal dialog; true when one consumed it. The order is the
+    /// paint order, topmost first.
     pub fn modal_key(&mut self, key: &KeyInput) -> bool {
-        // The remote host dialog's fields take their own text; Escape closes it.
-        if self.remote_panel().is_some() {
-            if matches!(key, KeyInput::Escape) {
-                self.remote_panel_close();
+        if self.agent_status_consent_pending() {
+            match key {
+                KeyInput::Escape => self.agent_status_cancel_consent(),
+                KeyInput::Enter => self.agent_status_confirm_hooks(),
+                _ => {}
             }
             return true;
         }
@@ -495,13 +498,8 @@ impl State {
             }
             return true;
         }
-        if self.agent_status_consent_pending() {
-            match key {
-                KeyInput::Escape => self.agent_status_cancel_consent(),
-                KeyInput::Enter => self.agent_status_confirm_hooks(),
-                _ => {}
-            }
-            return true;
+        if self.platform_modal_open() {
+            return self.platform_modal_key(key);
         }
         if self.overlay_dialogs.any_open() {
             return self.overlay_modal_key(key);
@@ -509,10 +507,17 @@ impl State {
         if self.crash_report.is_some() {
             return self.crash_key(key);
         }
-        if self.platform_modal_open() {
-            return self.platform_modal_key(key);
+        if self.onboarding_key(key) {
+            return true;
         }
-        self.onboarding_key(key)
+        // The remote host dialog's fields take their own text; Escape closes it.
+        if self.remote_panel().is_some() {
+            if matches!(key, KeyInput::Escape) {
+                self.remote_panel_close();
+            }
+            return true;
+        }
+        self.side_confirm_key(key)
     }
 }
 

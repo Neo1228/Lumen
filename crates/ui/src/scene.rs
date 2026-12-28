@@ -393,6 +393,9 @@ pub struct HitTarget {
     /// Wrapper created by `El::accessible_tree`: exposed as a group even
     /// though its children paint and hit-test normally.
     pub access_tree: bool,
+    /// Inside a region that floats over the page without blocking it (a notification stack).
+    /// See [`crate::El::modeless`].
+    pub modeless: bool,
 }
 
 impl HitTarget {
@@ -411,6 +414,14 @@ impl HitTarget {
     pub fn with_key(mut self, key: impl Into<Arc<str>>) -> Self {
         self.key = Some(key.into());
         self
+    }
+
+    /// Whether the keyboard and assistive technology reach this target while `input_layer`
+    /// (see [`Scene::input_layer`]) holds input: its own layer, or a modeless region while no
+    /// overlay is open.
+    #[must_use]
+    pub const fn takes_input(&self, input_layer: u8) -> bool {
+        self.layer == input_layer || (self.modeless && input_layer == 0)
     }
 
     /// The element's own per-corner radii `[tl, tr, br, bl]`.
@@ -563,6 +574,19 @@ impl Scene {
     pub fn with_hits(mut self, hits: Vec<HitTarget>) -> Self {
         self.hits = hits;
         self
+    }
+
+    /// The layer that takes input: the topmost one holding an interactive target outside a
+    /// modeless region. An overlay (menu, dialog) raises it and so blocks what lies below; a
+    /// modeless region does not.
+    #[must_use]
+    pub fn input_layer(&self) -> u8 {
+        self.hits
+            .iter()
+            .filter(|hit| (hit.press || hit.focusable) && !hit.modeless)
+            .map(|hit| hit.layer)
+            .max()
+            .unwrap_or(0)
     }
 
     /// Whether the scene has no primitives (hit targets are not counted).
@@ -813,6 +837,7 @@ impl Scene {
                 parent: item.parent,
                 access: item.access.clone(),
                 access_tree: item.access_tree,
+                modeless: item.modeless,
             });
         }
         out.inputs.clear();

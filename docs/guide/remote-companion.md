@@ -53,6 +53,12 @@ stream into the chat like local ones.
   every mode, and typed answers go back to the agent.
 - The composer's model button lists the models of the host, with their effort levels. The choice
   belongs to that chat; **Host model** leaves it to the host.
+- What a turn spends on the host counts here too: Stats, the chat's spending pause and the chat's
+  [evidence ledger](evidence-and-costs.md). The ledger also lists the files the host's agent
+  reported changing, with line counts; their contents stay on the host, and no checkpoint of a
+  folder on this computer is made. A host running an older Lumen sends none of this.
+- After a turn that changed files, the chat says so. Send `/rewind files` to put the files of the
+  chat's latest changing turn back, on the host, which backs up the current ones first.
 - **Stop** ends the turn on the host. A turn has no time limit.
 - A turn keeps running on the host when the connection drops, when you disconnect, or when Lumen
   quits. Connect again and the chat shows the rest of it. An approval that nobody answers for five
@@ -111,7 +117,8 @@ stdout; see [CLI reference](../reference/cli.md#remote). Its requests are `hello
 `git_diff`, `ports`, `prompt`, `approve`, `deny`, `stop`, `turns`, `attach` and `quit`. A `prompt`
 with `"stream": true` also writes event lines (`started`, `thought`, `delta`, `tool`, `approval`)
 before its reply; tools are refused unless the request sets `"approvals": true`. Each turn is
-logged under `<data dir>/remote-turns/` for a day, so `attach` can replay it.
+logged under `<data dir>/remote-turns/` for a day, so `attach` can replay it. An `approve` for a
+change with files that cannot be shown needs `"without_viewing": true`.
 
 ## SSH REPL: `lumen remote`
 
@@ -125,6 +132,7 @@ lumen remote --show-password
 - Login accepts `authorized_keys` or the generated password stored in `remote_password`. `LUMEN_REMOTE_PASSWORD` fixes the password; `--show-password` prints the stored generated password once.
 - Prefer public-key authentication and keep the listener on loopback with an SSH tunnel or private network.
 - The REPL handles `/help`, `/new`, `/sessions`, `/open`, `/diff`, `/git`, `/spawn`, `/agents`, `/approvals`, `/keepawake`, `/approve`, `/deny`, `/stop`, and `/quit`. `/approvals auto` is refused remotely.
+- `/approve` answers only a request whose words and diff were printed. A file that cannot be shown (binary, over 8 MiB, or a change the agent did not describe) is listed instead, and allowing it takes `/approve unseen`. A request that cannot be printed in full can only be denied.
 - `!cmd` shell lines and any other slash command are refused, never forwarded to the model or shell. Plain text goes to the active session's agent.
 - `--stdio [--data-dir DIR] [--workspace DIR]` serves the JSON line protocol on stdin/stdout instead of opening a listener (used by SSH remote workspaces). Its requests are listed above; file paths outside the active workspace are refused.
 - REPL input lines are capped at 16,000 bytes (8 MiB for the JSON protocol). Client library: `lumen-remote` (feature `ssh`, enabled by default).
@@ -144,16 +152,19 @@ lumen companion --bind 127.0.0.1:7341 --workspace /path/to/repo
 - **Replies and new tasks** run in the session's own folder (or the chosen one) without switching the desktop workspace or selecting the session. The page says whether the computer delivered the message, queued it behind a running reply, or refused it, and why. Slash commands are not accepted from a phone.
 - **Changed files**: the uncommitted files of a workspace with their line counts, and the diff of each. Read only; only workspaces the computer offers can be read. Credential files such as `.env` and private keys show no content, and credential-shaped values are masked, in diffs and tool output.
 - **Terminal mirror**: **Fit phone** leases the active terminal's grid (30–240 columns by 6–80 rows) to the phone's measured size and resizes the PTY; **Release** hands control back after the Settings → Mobile **Terminal size after leaving mobile** delay (keep phone size, 1, 5 or 30 minutes), and **Restore desktop** reclaims immediately. Rotation refits a fitted terminal; the card also lists terminal tabs (select, New tab, Close tab) and offers Ctrl+C, Esc, Tab, arrows and copying the visible output.
-- Pairing uses a one-time numeric code shown at startup and in **Settings → Mobile**. The code is valid for 10 minutes and single-use.
-- Paired devices receive tokens. A phone can unpair itself only (**Unpair this phone**); remove other devices on the computer (Settings, or `lumen pair revoke <id>`).
+- **Read all before approving**: **Approve** turns on once the end of the request was on screen. A diff too large for the state is loaded in parts, and the last part returns the `seen` token that the approval must send back. For files that cannot be shown, the button reads **Approve without viewing** with their names, and the request sends `without_viewing: true`. What the phone is not shown at all (such as a change to a credential file) is approved on the computer. Denying is always open.
+- **Answered once**: `POST /api/approval` accepts the first answer to a request. A late, repeated or second phone's answer gets `409 Conflict` with `{"error":"already answered","resolved":{"id","allowed","by","at"}}`, where `by` is `local`, `phone`, `remote`, `chat`, `app`, `coordinator`, `timeout` or `cancelled`. `/api/state` lists the answers of the last ten minutes under `resolved`. The desktop keeps them in `approvals.resolved.json`.
+- Pairing uses a one-time numeric code shown at startup and in **Settings → Mobile**. The code is valid for 10 minutes, counting sleep, and single-use.
+- Paired devices receive tokens that expire 30 days after pairing. A full list (16 devices) drops expired entries, then the least recently used one; `POST /api/pair` names it under `removed`. A phone can unpair itself only (**Unpair this phone**); remove other devices on the computer (Settings, or `lumen pair revoke <id>`).
+- `POST /api/approval` for a request the computer no longer lists answers `410 Gone` and queues nothing. A decision that cannot be recorded answers `500` and is taken off the queue again.
 - Ten wrong pairing guesses in a minute get 429; a code with 30 wrong guesses is burned. Press **New code** or run `lumen pair new` for another.
-- **Web Push**: a paired phone can turn notifications on from the page, so approvals and finished turns arrive while the page is closed. Tapping one opens its session. It needs trusted HTTPS (on iPhone, add the page to the Home Screen first). Messages are end-to-end encrypted to the browser and go only to the browser vendor's push service. Subscriptions are stored in `push-subscriptions.json` and the signing key in `push-vapid.p8`.
+- **Web Push**: a paired phone can turn notifications on from the page, so approvals and finished turns arrive while the page is closed. Tapping one opens its session. It needs trusted HTTPS (on iPhone, add the page to the Home Screen first). Messages are end-to-end encrypted to the browser and go only to the browser vendor's push service. Subscriptions are stored in `push-subscriptions.json` and the signing key in `push-vapid.p8`. A damaged key is replaced, the old subscriptions are dropped and each app subscribes again when opened.
 - Persists device records in `companion.json` and actions in `companion-actions.jsonl`. Approval queue files coordinate with a running desktop or daemon.
 - `lumen companion` serves the UI and queue files; run `lumen serve` or the desktop app for agent execution.
 - **Settings → Mobile → Generate QR code** starts the same server. A phone cannot reach a server that listens on this computer only, so the first press asks to **Allow this Wi-Fi**, which switches the listener to HTTPS with the local CA. No QR code is shown for an address only this computer can open. The pane shows the connection security mode, the leaf certificate fingerprint, the CA address and a QR code carrying the pinned fingerprint.
 - A server started from the desktop is started again, with the same network choice, the next time Lumen opens, until you press **Stop**. **Machine name** is what phones and network discovery show.
 - Companion share links are only made for an address another device can reach (the local network, Tailscale, or an address you set); otherwise Lumen says why.
-- **Tailscale**: when the `tailscale` CLI is installed and connected, Settings → Mobile shows the MagicDNS name and offers **Serve on tailnet** (`tailscale serve --bg <port>` in front of the loopback listener with Secure cookies) and **Get certificate** / **Remove certificate** (`tailscale cert` into `<data dir>/companion-tailscale/`, served directly on a tailnet-reachable bind). Either flow shows a copyable `https://<magicdns>/pair` address and QR code; phones need no CA profile. Through Serve only this computer's Tailscale account is answered unless you choose the whole tailnet. See [Tailscale](tailscale.md) and [companion TLS](../architecture/companion-tls.md#tailscale).
+- **Tailscale**: when the `tailscale` CLI is installed and connected, Settings → Mobile shows the MagicDNS name and offers **Serve on tailnet** (`tailscale serve --bg <port>` in front of the loopback listener with Secure cookies) and **Get certificate** / **Remove certificate** (`tailscale cert` into `<data dir>/companion-tailscale/`, served directly on a tailnet-reachable bind). Either flow shows a copyable `https://<magicdns>/pair` address and QR code; phones need no CA profile. Through Serve only this computer's Tailscale account is answered unless you choose the whole tailnet. A certificate served from those files is [renewed while Lumen runs](tailscale.md#certificate-renewal). See [Tailscale](tailscale.md) and [companion TLS](../architecture/companion-tls.md#tailscale).
 - **Local discovery**: while serving, the companion advertises `_lumen._tcp` on the `local` domain with `dns-sd` (macOS) or `avahi-publish-service` (Linux) and TXT records `path=/pair`, `proto=https|http` and, with built-in HTTPS, `fp=<leaf sha256>`. `--no-mdns` turns it off.
 - On a network bind the server owns a local CA and leaf under `<data dir>/companion-tls/` (files `0600`): the CA is valid 10 years and stays stable, the leaf is valid 397 days and reissued before expiry or when the host set changes. `GET /api/tls` reports the fingerprints; `GET /tls/ca.pem` serves the CA profile for the phone.
 

@@ -3,8 +3,9 @@
 //! (an answer, or "what to change") comes from the composer, so the card keeps fixed metrics.
 
 use crate::icons::{self, AppIcon};
+use crate::state::approval_reading::{approval_text_is_long, approval_text_key};
 use crate::state::i18n::Arg;
-use crate::view::approval::shield_icon;
+use crate::view::approval::{Excerpt, excerpt, shield_icon, show_all};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -74,7 +75,7 @@ const PLAN_SIDE: f32 = 17.0;
 
 /// The plan rendered as the chat's Markdown (`variant="document"`, `text-sm`), cut at the body's
 /// `max-h-72` with a trailing "more lines" note. Returns the rows and their total height.
-fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>) {
+fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>, bool) {
     let blocks = crate::markdown::parse_blocks(markdown);
     let items = build_markdown_items(
         state,
@@ -97,7 +98,8 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
         height += h;
         kept.push((h, el));
     }
-    if kept.len() < total {
+    let cut = kept.len() < total;
+    if cut {
         let note = tr_args(
             "a11y_i18n.plural.chat.agent_card.more_lines",
             &[("n", Arg::Usize(total - kept.len()))],
@@ -108,7 +110,33 @@ fn plan_body(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>
         ));
         height += 20.0;
     }
-    (height, kept)
+    (height, kept, cut)
+}
+
+/// The plan's words for reading it through, when the card cuts the rendered plan.
+fn plan_excerpt(state: &State, markdown: &str, chat_w: f32, cut: bool) -> Option<Excerpt> {
+    let width = (chat_w - 2.0 * PLAN_SIDE).max(80.0);
+    let key = approval_text_key(markdown);
+    if state.approval_part(key).is_some() {
+        Some(excerpt(state, markdown, FS_SMALL, width))
+    } else {
+        (cut || approval_text_is_long(markdown)).then(|| show_all(state, markdown, FS_SMALL, width))
+    }
+}
+
+/// The body's height and rows: the rendered plan, or the part of it being read; then the
+/// controls of a long one.
+fn plan_view(state: &State, markdown: &str, chat_w: f32) -> (f32, Vec<(f32, El)>, Option<Excerpt>) {
+    let (height, items, cut) = plan_body(state, markdown, chat_w);
+    // Noted before the footer is built: it keeps Approve off while something is not shown.
+    state.note_approval_cut(approval_text_key(markdown), cut);
+    let request = plan_excerpt(state, markdown, chat_w, cut);
+    if state.approval_part(approval_text_key(markdown)).is_some() {
+        let height = request.as_ref().map_or(0.0, Excerpt::height);
+        return (height, Vec::new(), request);
+    }
+    let extra = request.as_ref().map_or(0.0, Excerpt::height);
+    (height + extra, items, request)
 }
 
 pub(super) fn plan_metrics(
@@ -117,7 +145,7 @@ pub(super) fn plan_metrics(
     chat_w: f32,
     footer_h: f32,
 ) -> AgentCardMetrics {
-    let (body_h, _) = plan_body(state, markdown, chat_w);
+    let (body_h, _, _) = plan_view(state, markdown, chat_w);
     // border + pt-3 + header 24 + gap 8 + body + pb-3 + footer + border.
     let card_h = 1.0 + 12.0 + 24.0 + 8.0 + body_h + 12.0 + footer_h + 1.0;
     let mut announce: Vec<String> = plan_lines(markdown, card_width(chat_w))
@@ -145,11 +173,12 @@ fn q_header_right(state_total: usize, pager: &str, answered: bool) -> f32 {
         text_width_px(pager, FS_SMALL, true).ceil()
             + 1.0
             + 4.0
-            + 24.0 * 3.0
+            + 24.0 * 2.0
+            + crate::view::approval::stop_run_width()
             + 4.0 * 2.0
             + if answered { 12.0 + 4.0 } else { 0.0 }
     } else {
-        24.0
+        crate::view::approval::stop_run_width()
     }
 }
 
@@ -509,18 +538,6 @@ fn q_icon_button(state: &State, key: String, label: String, icon: AppIcon, enabl
         .child(El::icon(icons::svg(icon), ICON_SM, ink))
 }
 
-/// The question header's cancel button: stops the turn that asked.
-fn approval_cancel_icon(state: &State) -> El {
-    q_icon_button(
-        state,
-        "approval.cancel".to_owned(),
-        tr("chat.approval.cancel"),
-        AppIcon::Close,
-        true,
-    )
-    .on_press(|s: &mut State| s.stop())
-}
-
 /// The question card: header bar (question, pager, cancel), numbered options, the typed-answer
 /// row (it shows what the composer holds; pressing it focuses the composer) and the footer buttons.
 pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra: &str) -> El {
@@ -603,7 +620,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             .child(prev)
             .child(next);
     }
-    right = right.child(approval_cancel_icon(state));
+    right = right.child(crate::view::approval::approval_cancel(state));
     let primary = t().primary;
     let header_bar = row()
         .size(Size::Grow(1.0), Size::Fixed(head_h))
@@ -891,7 +908,7 @@ pub(super) fn plan_card(
     cancel: El,
     footer: El,
 ) -> El {
-    let (body_h, items) = plan_body(state, markdown, chat_w);
+    let (body_h, items, request) = plan_view(state, markdown, chat_w);
     let top = col()
         .size(
             Size::Grow(1.0),
@@ -906,6 +923,11 @@ pub(super) fn plan_card(
         .clip();
     for (h, el) in items {
         body = body.child(el.size(Size::Grow(1.0), Size::Fixed(h)));
+    }
+    if let Some(request) = &request {
+        for el in request.elements(state, FS_SMALL, fg_body(), 0.0) {
+            body = body.child(el);
+        }
     }
     card.padding(edges(1.0, 1.0, 1.0, 1.0))
         .gap(0.0)

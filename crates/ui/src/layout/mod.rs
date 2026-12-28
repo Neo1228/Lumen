@@ -388,9 +388,20 @@ fn push_hit(el: &El, frame: Frame, scene: &mut Scene) -> Option<u32> {
     if access_tree {
         scene.has_access_tree = true;
     }
-    if !access_tree && el.key.is_none() && el.handlers.is_empty() && !el.focusable {
+    if !access_tree
+        && el.key.is_none()
+        && el.handlers.is_empty()
+        && !el.focusable
+        && !el.style.modeless
+    {
         return None;
     }
+    // The flag follows the hit parent chain, so a whole region needs it only on its root.
+    let modeless = el.style.modeless
+        || frame
+            .parent
+            .and_then(|at| scene.hits.get(at as usize))
+            .is_some_and(|hit| hit.modeless);
     let hit_rect = frame
         .clip
         .rect
@@ -424,6 +435,7 @@ fn push_hit(el: &El, frame: Frame, scene: &mut Scene) -> Option<u32> {
             parent: frame.parent,
             access: el.access.clone(),
             access_tree,
+            modeless,
         });
         return Some((scene.hits.len() - 1) as u32);
     }

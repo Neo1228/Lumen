@@ -105,17 +105,21 @@ The last three events are policy, not notifications. They run under the same tru
 
 Each command receives JSON on stdin: `event`, `cwd`, `agent` (`lumen` or the provider id), `subagent`, and for tool events `tool` and `arguments` (`on_post_tool_use` also gets `result` and `failed`).
 
+`arguments` is the tool's own argument object for the built-in agent and Claude Code. For Codex and ACP agents it holds `path`, `paths`, `command`, `detail` (the line on the approval card) and `raw` (what the agent sent).
+
+Write path rules against `arguments.path`. For every agent it names the file as it is on disk: symlinks, `..` and letter case resolved, relative to the workspace with `/` separators when inside it. When the agent wrote the path differently, its spelling is kept in `requested_path` (`file_path` stays as it was). A call that writes several files, such as a patch, runs the pre-tool hooks once per file; post-tool hooks run once.
+
 | Event | Exit 0 | Exit 2 | Any other exit, a timeout or a crash |
 | --- | --- | --- | --- |
 | `on_pre_tool_use` | Allowed, unless it printed a decision | Denied; the output is the reason | Denied |
 | `on_post_tool_use` | Nothing | The output is reported to the agent | The output is reported to the agent |
 | `on_stop` | May finish | Sent back with the output | Sent back with the output |
 
-A command may print `{"decision": "allow" | "ask" | "deny", "reason": "…"}` (Claude Code's `hookSpecificOutput.permissionDecision` form is read too). Deny wins over ask, and ask over allow. The administrator policy is checked first and a hook cannot loosen it. `ask` is answered by a person in every mode: `auto` approvals, full access, saved commands and unattended runs do not answer it, and without anyone to ask the call is denied. Output that starts like JSON and cannot be read counts as a denial.
+A command may print `{"decision": "allow" | "ask" | "deny", "reason": "…"}` (Claude Code's `hookSpecificOutput.permissionDecision` form is read too). Deny wins over ask, and ask over allow. The administrator policy is checked first and a hook cannot loosen it. `ask` is answered by a person in every mode: `auto` approvals, full access, saved commands and unattended runs do not answer it, and without anyone to ask the call is denied. A decision is read also after other output, such as a line your shell profile prints. Output that names a decision and cannot be read, or a pre-tool hook that prints more than 4 KiB without a readable decision, counts as a denial.
 
 A turn that still fails its `on_stop` check after `retries` attempts ends with an error. `on_stop` is skipped in Plan mode.
 
-Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with.
+Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with, and a pre-tool script that is rewritten during the turn refuses its calls. The command-line trust review lists `on_*` keys that no event answers to, such as a misspelt one.
 
 While the [command sandbox](agent-chat.md#command-sandbox) is on, gate hooks run confined like agent commands: they write only to the workspace and temporary folders, cannot read credential folders, and at **No network** have no network. A hook that cannot be confined does not run and counts as failed, so on a system without a sandbox the gates refuse. A check that needs more, such as one that writes to a build cache in your home folder, opts out on its own entry:
 
@@ -129,7 +133,7 @@ A linked worktree without trust of its own takes over the main checkout's `on_pr
 
 ### Protected files
 
-A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json` and `hook-gates.json`. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
+A tool call may not change these on its own: the hook and MCP files (`.lumen/hooks.json`, `.lumen/mcp.json`, `.claude/settings.json`, `.claude/settings.local.json`), the workspace scripts the gate commands run, and the data directory's `approval-rules.json`, `workspace-trust.json`, `content-pins.json`, `hook-gates.json` and its copy `hook-gates.backup.json`. When both gate memory files are damaged, every folder stays refused until you delete them and trust your hook files again. An "always allow" that Claude Code saves in the project settings at your request is not asked about a second time. When a call changes one, Lumen asks you whether to keep the change, in every mode. Without your approval the file is put back and the replaced content is kept in `<data dir>/reverted/`, with a secret you typed for the turn masked. A process a command leaves running outside its process group is not watched.
 
 For a file edit, only the files the edit names are looked at. A command, a tool server or an agent CLI turn can write anything, so every protected file that changed while it ran is put to you, including one you changed yourself in another program meanwhile: allow it then. A save in Lumen's editor is never counted, and a file that changes again while the question is open is left as it is.
 
@@ -139,10 +143,27 @@ For a file edit, only the files the edit names are looked at. A command, a tool 
 | --- | --- | --- | --- | --- |
 | Built-in agent and its subagents (also bots, CLI and unattended runs) | Every call | Yes | Yes | After each call |
 | Claude Code chats | Every call, through its hook protocol | Yes | Main turn only, not its subagents | After the turn |
-| Codex and ACP chats | Only calls the agent asks permission for | No: the protocol has no such event | No: the protocol has no such event | After the turn |
-| Agent CLIs you start in a terminal | No | No | No | No |
+| Codex chats | Every command and patch, and the tool-server calls Codex asks about | Yes, sent back when the turn would end | Yes, as a new prompt | After the turn |
+| ACP chats | The calls the agent asks permission for, and the file writes and terminals it runs through Lumen | Yes, sent back when the turn would end | Yes, as a new prompt | After the turn |
+| Claude Code, Gemini CLI, Droid, Qwen Code, Kimi and Copilot CLI in Lumen's terminals | Yes, with the status hooks on | No | No | No |
+| Other agent CLIs in a terminal, Codex included | No: their hook cannot block or its reply format is unverified | No | No | No |
 
-A Codex or ACP agent in full access asks about nothing, so no gate sees its calls. Terminal agents are not gated because Lumen's status hooks there only observe: a gate that failed closed while Lumen is closed would block your own CLI. Tool names differ per agent; `tools` patterns written for the built-in names also match Claude Code's (`Bash`, `Write`, `Edit`, `Read`, `Grep`, `Glob`, `WebFetch`, `Task`).
+Every file a call touches is judged by the rules of the working directory and of each task folder that holds the file.
+
+While a workspace has pre-tool gates, Lumen keeps Codex and ACP agents asking:
+
+- Codex runs with the approval policy `untrusted`. Its `on-request` policy runs sandboxed commands and edits inside the workspace without asking, and asks nothing in full access. In **Build** you therefore get a card for each command and patch; **Accept edits** and `auto` approvals answer what they normally answer; full access answers after the gates. Commands your own Codex exec-policy rules allow are not asked about. Codex before 0.149 also runs commands it considers safe, such as `cat` and `rg`, without asking; Lumen says so at the start of the turn. Codex 0.149 retired `untrusted` in its configuration files; the app server, which Lumen uses, still accepts it. If it refuses the policy, the turn does not start.
+- An ACP agent is switched out of a bypass or auto-approving mode and started without its full-access flag. What an agent runs without asking, in any mode, no pre-tool gate sees: Lumen reports such a call after it ran, returns an agent that leaves the asking mode, and asks you about an edit that names no file.
+
+Tool names differ per agent; `tools` patterns written for the built-in names also match the other agents' names for the same actions (`Bash`, `Write`, `Edit`, `Execute`, `run_shell_command`, and so on).
+
+### Gates in terminal agents
+
+Turning on agent status hooks also installs a blocking hook for the six agents above. It calls `lumen hook gate --agent <id>`, which reads the trusted `.lumen/hooks.json` files, so it works while the app is closed. The rules of the folder the agent stands in, of every folder above it, of Claude Code's project folder and of every folder above a named file all apply; a nested repository or hook file does not replace them. It acts only inside Lumen's terminal panes; `lumen hook everywhere on` applies it in any terminal. Gemini CLI and Kimi hooks cannot ask you, so there an `ask` refuses the call.
+
+A gate that fails blocks the call, a payload that names no tool is refused, and the gates refuse after 570 seconds, before the agent's own limit. Claude Code entries also set `onFailure: "block"` (2.1.295 or later). Removing Lumen blocks nothing. A project's `.claude/settings.json` with `disableAllHooks: true` turns the terminal gate off.
+
+Installing merges into the config as it is now, keeps the pre-Lumen text beside Lumen's install records, and refuses a file that cannot be read or parsed. Uninstalling removes only Lumen's entries. `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, `COPILOT_HOME`, `KIMI_CODE_HOME`, `QWEN_HOME` and `GEMINI_CLI_HOME` are followed when the app itself was started with them.
 
 ## MCP servers
 

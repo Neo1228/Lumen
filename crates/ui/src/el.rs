@@ -849,6 +849,14 @@ impl El {
         self
     }
 
+    /// Mark a floating region (a notification stack) as not blocking: the page under it keeps
+    /// the keyboard and assistive technology, and the region's controls join the end of the
+    /// Tab order. A menu or dialog still suspends both (WAI-ARIA non-modal regions).
+    pub fn modeless(mut self) -> Self {
+        self.style.modeless = true;
+        self
+    }
+
     /// Move this whole subtree `by` layers up: every explicit layer in it keeps its order,
     /// so a window-level overlay composites above everything a lower one paints.
     pub fn raise(mut self, by: u8) -> Self {

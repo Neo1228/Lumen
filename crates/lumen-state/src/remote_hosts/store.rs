@@ -76,6 +76,18 @@ pub struct RemoteChat {
     /// A turn that was started and has not been seen to finish.
     #[serde(default)]
     pub turn: Option<String>,
+    /// Spend and file records of that turn already recorded here, so that following the turn
+    /// again does not count them twice.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub recorded: usize,
+}
+
+#[allow(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes the field by reference"
+)]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
 }
 
 /// A port forward to start again when its host is connected.

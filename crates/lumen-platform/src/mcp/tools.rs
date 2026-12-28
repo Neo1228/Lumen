@@ -120,7 +120,7 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "lumen_approvals_list",
-        description: "List tool requests waiting for approval.",
+        description: "List tool requests waiting for approval, each with the words and diff it asks to have allowed, its `seen` digest, and in `unseen` the files whose content cannot be shown.",
         method: "approvals.list",
         cap: Cap::Read,
         read_only: true,
@@ -129,12 +129,19 @@ pub const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "lumen_approval_resolve",
-        description: "Approve or deny one pending tool request.",
+        description: "Approve or deny one pending tool request. A long request is approved only with the `seen` digest that lumen_approvals_list returned for it.",
         method: "approvals.resolve",
         cap: Cap::Approve,
         read_only: false,
         destructive: true,
-        schema: || json!({"type": "object", "properties": {"id": {"type": "string"}, "decision": {"type": "string", "enum": ["approve", "deny"]}}, "required": ["id", "decision"], "additionalProperties": false}),
+        schema: || {
+            json!({"type": "object", "properties": {
+            "id": {"type": "string"},
+            "decision": {"type": "string", "enum": ["approve", "deny"]},
+            "seen": {"type": "string", "maxLength": 64, "description": "The `seen` value lumen_approvals_list returned for this request, showing that all of its words and diff were read. Needed to approve a long request or one with unseen files."},
+            "without_viewing": {"type": "boolean", "description": "Approve although the files listed in the request's `unseen` (binary or too large) cannot be shown. Set it only when the user accepted each of those files by name. Needs `seen`."}
+        }, "required": ["id", "decision"], "additionalProperties": false})
+        },
     },
     Tool {
         name: "lumen_notes_list",
@@ -464,5 +471,26 @@ mod tests {
         assert!(validate(&read, &json!({"id": 5})).is_err());
         let prompt = (find("lumen_agent_prompt").expect("tool").schema)();
         assert!(validate(&prompt, &json!({"text": "x".repeat(20001)})).is_err());
+    }
+
+    #[test]
+    fn an_approval_may_name_what_was_read_and_what_goes_unviewed() {
+        let schema = (find("lumen_approval_resolve").expect("tool").schema)();
+        let args = json!({"id": "7", "decision": "approve", "seen": "0123456789abcdef",
+            "without_viewing": true});
+        assert_eq!(validate(&schema, &args), Ok(()));
+        assert!(
+            validate(
+                &schema,
+                &json!({"id": "7", "decision": "approve", "without_viewing": "yes"})
+            )
+            .is_err()
+        );
+        for name in ["seen", "without_viewing"] {
+            assert!(
+                schema["properties"][name]["description"].is_string(),
+                "{name}"
+            );
+        }
     }
 }

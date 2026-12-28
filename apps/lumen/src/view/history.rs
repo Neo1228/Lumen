@@ -4,14 +4,17 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{HistoryRow, State};
+use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, format_tokens, short_time_ago};
+use crate::view::settings::select;
+use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
+use crate::view::theme::{ALPHA_HOVER, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
-use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
+use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
@@ -20,26 +23,6 @@ const SEARCH_H: f32 = 34.0;
 const FILTER_H: f32 = 34.0;
 const BULK_H: f32 = 34.0;
 const ROW_H: f32 = 68.0;
-/// Height of a row whose actions sit under the text (a narrow page).
-const ROW_H_STACKED: f32 = 104.0;
-/// Least width the text column needs beside the action pills.
-const ROW_TEXT_MIN: f32 = 160.0;
-
-/// Pill widths of the four row actions.
-fn row_action_widths() -> [f32; 4] {
-    [
-        pill_width(&tr("history.open"), 48.0),
-        pill_width(&tr("history.fork"), 44.0),
-        pill_width(&tr("history.export"), 54.0),
-        pill_width(&tr("history.delete"), 56.0),
-    ]
-}
-
-/// Whether the row actions drop under the text at this row width.
-fn row_stacked(width: f32) -> bool {
-    let actions_w = row_action_widths().iter().sum::<f32>() + 4.0 * 3.0;
-    width - actions_w - 44.0 < ROW_TEXT_MIN
-}
 const GAP: f32 = 8.0;
 
 fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
@@ -129,11 +112,7 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
         let now = now_secs();
         for (index, row) in rows.iter().enumerate() {
             blocks.push(history_row(state, width, index, row, now));
-            total += if row_stacked(width) {
-                ROW_H_STACKED
-            } else {
-                ROW_H
-            } + GAP;
+            total += ROW_H + GAP;
         }
     }
     total += 8.0;
@@ -205,17 +184,27 @@ struct FilterPill {
     key: &'static str,
     min: f32,
     active: bool,
-    press: fn(&mut State),
+    /// What a press does; `None` opens the list of choices (a select).
+    press: Option<fn(&mut State)>,
     /// The reset pill keeps its natural width; the others yield space.
     flexible: bool,
 }
 
+/// Width the pill needs: a select adds its chevron.
+fn filter_pill_width(pill: &FilterPill) -> f32 {
+    if pill.press.is_some() {
+        pill_width(&pill.label, pill.min)
+    } else {
+        (text_width_px_weight(&pill.label, FS_SMALL, lumen_framework::FontWeight::Medium)
+            + select::TRIGGER_CHROME_W)
+            .ceil()
+            .max(pill.min)
+    }
+}
+
 /// Shrink the flexible pills (widest first) until the pills and their gaps fit `width`.
 fn fit_filter_widths(pills: &[&FilterPill], width: f32) -> Vec<f32> {
-    let mut widths: Vec<f32> = pills
-        .iter()
-        .map(|pill| pill_width(&pill.label, pill.min))
-        .collect();
+    let mut widths: Vec<f32> = pills.iter().map(|pill| filter_pill_width(pill)).collect();
     let gaps = FILTER_GAP * pills.len().saturating_sub(1) as f32;
     let mut excess = widths.iter().sum::<f32>() + gaps - width;
     while excess > 0.0 {
@@ -245,10 +234,18 @@ fn filter_line(state: &State, pills: &[&FilterPill], width: f32) -> El {
         if pill.key == "history.filter.reset" {
             line = line.child(spacer());
         }
-        line = line.child(
-            pill_button_capped(state, &pill.label, pill.key, pill.min, pill_w, pill.active)
-                .on_press(pill.press),
-        );
+        line = line.child(match pill.press {
+            Some(press) => {
+                pill_button_capped(state, &pill.label, pill.key, pill.min, pill_w, pill.active)
+                    .on_press(press)
+            }
+            None => {
+                let key = pill.key;
+                select::filter_button(state, key, &pill.label, pill_w)
+                    .access(lumen_framework::AccessInfo::default().with_menu_popup())
+                    .on_press(move |s: &mut State| s.open_row_menu(key))
+            }
+        });
     }
     line
 }
@@ -264,8 +261,9 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
         .map_or_else(|| tr("history.all_models"), str::to_owned);
     let range = state.history_range().short_label();
     let errors = state.history_errors_only();
+    // Narrow: a picked value says which filter it belongs to. "All …" already does.
     let compact = width < 640.0;
-    let ws_label = if compact {
+    let ws_label = if compact && state.history_workspace_filter().is_some() {
         tr_args(
             "history.ws_filter",
             &[(
@@ -276,7 +274,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
     } else {
         workspace.clone()
     };
-    let model_label = if compact {
+    let model_label = if compact && state.history_model_filter().is_some() {
         tr_args(
             "history.model_filter",
             &[("name", Arg::Str(&fit_text(&model, FS_SMALL, 80.0, false)))],
@@ -290,9 +288,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             key: "history.filter.workspace",
             min: 150.0,
             active: state.history_workspace_filter().is_some(),
-            press: |s| {
-                s.history_cycle_workspace();
-            },
+            press: None,
             flexible: true,
         },
         FilterPill {
@@ -300,9 +296,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             key: "history.filter.model",
             min: 140.0,
             active: state.history_model_filter().is_some(),
-            press: |s| {
-                s.history_cycle_model();
-            },
+            press: None,
             flexible: true,
         },
         FilterPill {
@@ -313,9 +307,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             key: "history.filter.range",
             min: 108.0,
             active: range != "All",
-            press: |s| {
-                s.history_cycle_range();
-            },
+            press: None,
             flexible: true,
         },
         FilterPill {
@@ -327,9 +319,9 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             key: "history.filter.errors",
             min: 100.0,
             active: errors,
-            press: |s| {
+            press: Some(|s| {
                 s.history_toggle_errors();
-            },
+            }),
             flexible: true,
         },
         FilterPill {
@@ -337,16 +329,21 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             key: "history.filter.reset",
             min: 64.0,
             active: false,
-            press: |s| {
+            press: Some(|s| {
                 s.history_clear_filters();
-            },
+            }),
             flexible: false,
         },
     ];
-    let all: Vec<&FilterPill> = pills.iter().collect();
-    let widths = fit_filter_widths(&all, width);
-    let needed = widths.iter().sum::<f32>() + FILTER_GAP * (all.len() - 1) as f32;
-    if needed <= width {
+    // Reset shows only once there is something to reset.
+    let filtered = !state.history_query().is_empty() || pills.iter().any(|pill| pill.active);
+    let all: Vec<&FilterPill> = pills
+        .iter()
+        .filter(|pill| filtered || pill.key != "history.filter.reset")
+        .collect();
+    // A second row before any label is cut: "Model: A…" tells nothing.
+    let natural = all.iter().map(|pill| filter_pill_width(pill)).sum::<f32>();
+    if natural + FILTER_GAP * (all.len() - 1) as f32 <= width {
         return (
             filter_line(state, &all, width)
                 .key("history.filters")
@@ -484,9 +481,6 @@ fn select_box(
 fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: u64) -> El {
     let id = item.session_id.clone();
     let toggle_id = id.clone();
-    let fork_id = id.clone();
-    let export_id = id.clone();
-    let delete_id = id.clone();
     let title = if item.title.trim().is_empty() {
         tr("history.untitled")
     } else {
@@ -505,15 +499,10 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
             ("cost", Arg::Str(&format!("{:.2}", item.cost))),
         ],
     );
-    let actions_w = row_action_widths().iter().sum::<f32>() + 4.0 * 3.0;
-    let stacked = row_stacked(width);
-    let text_w = if stacked {
-        width - 52.0
-    } else {
-        width - actions_w - 52.0
-    };
+    // Checkbox (24), ⋯ button, their gaps and the row padding.
+    let text_w = (width - 24.0 - OVERFLOW_W - 2.0 * GAP - 2.0 * GAP - 4.0).max(40.0);
     let mut content = col()
-        .size(Size::Grow(1.0), Size::Fixed(52.0))
+        .size(Size::Fixed(text_w), Size::Fixed(52.0))
         .justify(Justify::Center)
         .gap(2.0)
         .child(
@@ -583,91 +572,34 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     let checkbox = select_box(item.selected, hovered, &id, select_label, move |s| {
         s.history_toggle_select(&toggle_id);
     });
-    let actions = row()
-        .size(Size::Fixed(actions_w), Size::Fixed(28.0))
+    // The whole text block is the row's Open target.
+    let open_key = format!("history.open.{id}");
+    let open_hovered = is_hovered(state, &open_key);
+    let open_id = id.clone();
+    let open = crate::view::widgets::press::Pressable::new(
+        open_key,
+        tr_args(
+            "ui_polish.history.open_aria",
+            &[("title", Arg::Str(&title)), ("meta", Arg::Str(&meta))],
+        ),
+    )
+    .build(content.radius(RADIUS_SM), move |s: &mut State| {
+        s.history_open(&open_id);
+    });
+    let more = row_overflow(state, &format!("history.more.{id}"), &title);
+    row()
+        .key(format!("history.row.{index}"))
+        .size(Size::Fixed(width), Size::Fixed(ROW_H))
+        .padding(Edges::xy(8.0, 0.0))
         .align(Align::Center)
-        .gap(4.0)
-        .justify(Justify::End)
-        .child(
-            pill_button(
-                state,
-                &tr("history.open"),
-                &format!("history.open.{id}"),
-                48.0,
-                false,
-            )
-            .on_press(move |s: &mut State| {
-                s.history_open(&id);
-            }),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("history.fork"),
-                &format!("history.fork.{fork_id}"),
-                44.0,
-                false,
-            )
-            .on_press(move |s: &mut State| {
-                s.history_fork(&fork_id);
-            }),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("history.export"),
-                &format!("history.export.{export_id}"),
-                54.0,
-                false,
-            )
-            .on_press(move |s: &mut State| {
-                s.history_export(&export_id);
-            }),
-        )
-        .child(
-            pill_button(
-                state,
-                &tr("history.delete"),
-                &format!("history.delete.{delete_id}"),
-                56.0,
-                false,
-            )
-            .on_press(move |s: &mut State| s.history_delete(&delete_id)),
-        );
-    let shell = if stacked {
-        col()
-            .key(format!("history.row.{index}"))
-            .size(Size::Fixed(width), Size::Fixed(ROW_H_STACKED))
-            .padding(Edges::xy(8.0, 8.0))
-            .gap(8.0)
-            .child(
-                row()
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(52.0))
-                    .align(Align::Center)
-                    .gap(8.0)
-                    .child(checkbox)
-                    .child(content),
-            )
-            .child(
-                row()
-                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                    .justify(Justify::End)
-                    .child(actions),
-            )
-    } else {
-        row()
-            .key(format!("history.row.{index}"))
-            .size(Size::Fixed(width), Size::Fixed(ROW_H))
-            .padding(Edges::xy(8.0, 0.0))
-            .align(Align::Center)
-            .gap(8.0)
-            .child(checkbox)
-            .child(content)
-            .child(actions)
-    };
-    shell
+        .gap(GAP)
+        .child(checkbox)
+        .child(open)
+        .child(more)
         .fill(if item.selected {
             t().accent
+        } else if open_hovered {
+            fg_u8(ALPHA_HOVER)
         } else {
             t().panel_surface
         })

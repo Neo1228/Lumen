@@ -38,7 +38,7 @@ fn part_owners_are_unique_and_each_part_is_sorted() {
             previous = entry.id;
         }
     }
-    assert_eq!(PARTS.len(), 18, "the owner list is fixed");
+    assert_eq!(PARTS.len(), 23, "the owner list is fixed");
 }
 
 #[test]

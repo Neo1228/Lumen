@@ -36,6 +36,7 @@ enum Route<'a> {
     Devices,
     Reply,
     Approval,
+    ApprovalContent,
     Stop,
     OpenSession,
     Task,
@@ -86,6 +87,7 @@ impl<'a> Route<'a> {
             "/api/devices" => Self::Devices,
             "/api/reply" => Self::Reply,
             "/api/approval" => Self::Approval,
+            "/api/approval/content" => Self::ApprovalContent,
             "/api/stop" => Self::Stop,
             "/api/open" => Self::OpenSession,
             "/api/terminal" => Self::Terminal,
@@ -134,6 +136,7 @@ impl<'a> Route<'a> {
             | Self::Devices
             | Self::Changes
             | Self::Diff
+            | Self::ApprovalContent
             | Self::Terminal
             | Self::PushKey => (Method::Get, Access::PairedDevice),
             Self::Reply
@@ -306,6 +309,7 @@ fn dispatch(inner: &Inner, req: &Request) -> Result<Response, HttpError> {
         Route::Diff => api::diff(inner, req),
         Route::Strings => Ok(assets::STRINGS.serve(req)),
         Route::Approval => api::approval(inner, req),
+        Route::ApprovalContent => api::approval_content(inner, req),
         Route::Stop => api::stop(inner, req),
         Route::OpenSession => api::open_session(inner, req),
         Route::Terminal => api::terminal(inner),
@@ -368,6 +372,7 @@ mod tests {
             Route::Devices,
             Route::Reply,
             Route::Approval,
+            Route::ApprovalContent,
             Route::Stop,
             Route::OpenSession,
             Route::Task,

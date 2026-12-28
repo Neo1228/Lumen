@@ -5,7 +5,6 @@
 //! same lock and atomically claim the file with a rename before reading.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use lumen_core::fsutil::{FileLock, ensure_private_dir, write_private};
@@ -16,8 +15,11 @@ const MAX_QUEUE_BYTES: u64 = 4 * 1024 * 1024;
 const QUEUE_FILE: &str = "cli-queue.json";
 const LOCK_FILE: &str = "cli-queue.lock";
 const LOCK_TIMEOUT: Duration = Duration::from_secs(2);
-
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+/// How long a request nobody claimed waits for the process it is meant for. Desktops look
+/// every 750 ms.
+const UNCLAIMED_SECS: u64 = 3;
+/// Set on an entry the first time a consumer leaves it.
+const UNTIL: &str = "until";
 
 #[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -75,28 +77,28 @@ pub fn queue_path(data_dir: &Path) -> PathBuf {
     data_dir.join(QUEUE_FILE)
 }
 
-fn temp_path(data_dir: &Path, tag: &str) -> PathBuf {
-    let counter = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-    let pid = std::process::id();
-    data_dir.join(format!("cli-queue.{tag}.{pid}.{counter}.tmp"))
-}
-
-/// Read queued requests, skipping entries this build could not parse (such as a
-/// newer CLI queueing a request kind the running app does not know yet).
-fn read_requests(path: &Path) -> Vec<CliRequest> {
+/// The queued entries as written; a missing, oversized or corrupt file has none.
+fn read_entries(path: &Path) -> Vec<serde_json::Value> {
     if std::fs::metadata(path).is_ok_and(|meta| meta.len() > MAX_QUEUE_BYTES) {
         return Vec::new();
     }
-    let Ok(bytes) = std::fs::read(path) else {
-        return Vec::new();
-    };
-    let Ok(entries) = serde_json::from_slice::<Vec<serde_json::Value>>(&bytes) else {
-        return Vec::new();
-    };
-    entries
-        .into_iter()
-        .filter_map(|entry| serde_json::from_value::<CliRequest>(entry).ok())
-        .collect()
+    std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+/// An entry as a request; `None` for one this build cannot parse (such as a newer CLI
+/// queueing a kind the running app does not know yet).
+fn request_of(entry: &serde_json::Value) -> Option<CliRequest> {
+    serde_json::from_value(entry.clone()).ok()
+}
+
+fn write_entries(path: &Path, entries: &[serde_json::Value]) -> Result<(), String> {
+    let payload = serde_json::to_vec_pretty(entries)
+        .map_err(|err| format!("serialize: could not encode queue: {err}"))?;
+    write_private(path, &payload)
+        .map_err(|err| format!("io: could not replace {}: {err}", path.display()))
 }
 
 fn acquire_lock(data_dir: &Path) -> Result<FileLock, String> {
@@ -111,21 +113,28 @@ pub fn enqueue(data_dir: &Path, request: CliRequest) -> Result<PathBuf, String> 
         .map_err(|err| format!("io: could not create {}: {err}", data_dir.display()))?;
     let _lock = acquire_lock(data_dir)?;
     let path = queue_path(data_dir);
-    let mut requests = read_requests(&path);
-    requests.push(request);
-    if requests.len() > MAX_QUEUED {
-        let overflow = requests.len() - MAX_QUEUED;
-        requests.drain(0..overflow);
+    let mut entries = read_entries(&path);
+    entries.retain(|entry| request_of(entry).is_some());
+    entries.push(
+        serde_json::to_value(request)
+            .map_err(|err| format!("serialize: could not encode queue: {err}"))?,
+    );
+    if entries.len() > MAX_QUEUED {
+        let overflow = entries.len() - MAX_QUEUED;
+        entries.drain(0..overflow);
     }
-    let payload = serde_json::to_vec_pretty(&requests)
-        .map_err(|err| format!("serialize: could not encode queue: {err}"))?;
-    write_private(&path, &payload)
-        .map_err(|err| format!("io: could not replace {}: {err}", path.display()))?;
+    write_entries(&path, &entries)?;
     Ok(path)
 }
 
-/// Atomically claim and drain queued requests. Missing or corrupt files yield empty.
+/// Claim and drain every queued request; see [`take_where`].
 pub fn take_all(data_dir: &Path) -> Vec<CliRequest> {
+    take_where(data_dir, |_| true)
+}
+
+/// Claim the queued requests `mine` names, each exactly once. The others stay a few seconds
+/// for the process they are meant for. Missing or corrupt files yield empty.
+pub fn take_where(data_dir: &Path, mine: impl Fn(&CliRequest) -> bool) -> Vec<CliRequest> {
     let path = queue_path(data_dir);
     if !path.exists() {
         return Vec::new();
@@ -136,13 +145,32 @@ pub fn take_all(data_dir: &Path) -> Vec<CliRequest> {
     if !path.exists() {
         return Vec::new();
     }
-    let claimed = temp_path(data_dir, "take");
-    if std::fs::rename(&path, &claimed).is_err() {
-        return Vec::new();
+    let now = lumen_core::timeutil::now_secs();
+    let before = read_entries(&path);
+    let mut taken = Vec::new();
+    let mut kept = Vec::new();
+    for mut entry in before.clone() {
+        let Some(request) = request_of(&entry) else {
+            continue;
+        };
+        if mine(&request) {
+            taken.push(request);
+        } else if let Some(fields) = entry.as_object_mut() {
+            let until = fields
+                .entry(UNTIL)
+                .or_insert_with(|| (now + UNCLAIMED_SECS).into());
+            if until.as_u64().is_some_and(|until| until > now) {
+                kept.push(entry);
+            }
+        }
     }
-    let requests = read_requests(&claimed);
-    let _ = std::fs::remove_file(&claimed);
-    requests
+    let written = if kept.is_empty() {
+        std::fs::remove_file(&path).is_ok()
+    } else {
+        kept == before || write_entries(&path, &kept).is_ok()
+    };
+    // A queue that cannot be rewritten is read again at the next poll: nothing runs twice.
+    if written { taken } else { Vec::new() }
 }
 
 #[cfg(test)]
@@ -257,6 +285,30 @@ mod tests {
         if unique.len() != 24 {
             return Err("duplicate requests found".into());
         }
+        Ok(())
+    }
+
+    #[test]
+    fn an_unclaimed_request_waits_briefly_for_its_process() -> Result<(), String> {
+        let dir = TempDir::new("unclaimed")?;
+        let stop = CliRequest::StopTurn {
+            session: "s1".into(),
+        };
+        enqueue(&dir, stop.clone())?;
+        assert!(take_where(&dir, |_| false).is_empty());
+        enqueue(&dir, CliRequest::OpenSession { id: "s2".into() })?;
+        assert_eq!(
+            take_where(&dir, |request| *request == stop),
+            std::slice::from_ref(&stop)
+        );
+        assert_eq!(take_all(&dir).len(), 1);
+        // Nobody came for it in time.
+        write_entries(
+            &queue_path(&dir),
+            &[serde_json::json!({"kind": "stop_turn", "session": "s1", "until": 1})],
+        )?;
+        assert!(take_where(&dir, |_| false).is_empty());
+        assert!(!queue_path(&dir).exists());
         Ok(())
     }
 }

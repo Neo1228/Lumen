@@ -5,6 +5,7 @@ use lumen_input::KeyInput;
 use lumen_core::tabs::TabKind;
 
 use crate::State;
+use crate::input::layers::TEXT_MENU;
 use crate::menu_nav::{MenuLevels, MenuNav, MenuOutcome, NavConfig, NavItem, NavKey};
 use crate::types::{ContextMenuState, FocusArea, PickerKind};
 
@@ -28,6 +29,8 @@ pub(crate) struct MenuSession {
     /// In-window application menu bar state (open menu, About dialog).
     pub(crate) app_menu: crate::app_menu::AppMenuState,
     context_return: Option<FocusSnapshot>,
+    /// A key a menu row asked the window to deliver after the menu closes.
+    pub(crate) queued_key: Option<KeyInput>,
     pub(crate) picker_return: Option<FocusSnapshot>,
     pub(crate) picker_nav: MenuNav,
 }
@@ -54,9 +57,10 @@ impl State {
         }
     }
 
-    /// Open the menu for element `key` at `(x, y)`; the first arrow key picks a row.
+    /// A secondary click on element `key` at `(x, y)`: open its menu; the first arrow key picks
+    /// a row.
     pub fn handle_context(&mut self, x: f32, y: f32, key: Option<String>) {
-        if self.browser_context(x, y) {
+        if self.context_request_is_taken(x, y, key.as_deref(), false) {
             return;
         }
         if self.terminal_right_click_paste(x, y, key.as_deref()) {
@@ -68,7 +72,56 @@ impl State {
         {
             return;
         }
+        self.show_context_menu(x, y, key);
+    }
+
+    /// The Menu key or Shift+F10 on the focused element `key` (`text_field`: it takes typed
+    /// text). Never pastes. A text field without a menu of its own gets the edit menu; any
+    /// other control without one gets nothing.
+    pub fn handle_keyboard_context(
+        &mut self,
+        x: f32,
+        y: f32,
+        key: Option<String>,
+        text_field: bool,
+    ) {
+        if self.context_request_is_taken(x, y, key.as_deref(), text_field)
+            || key
+                .as_deref()
+                .is_some_and(super::entries::is_menu_free_chrome)
+        {
+            return;
+        }
+        let keyed = key
+            .as_deref()
+            .is_some_and(|key| self.has_keyed_menu(&self.stable_menu_key(key)));
+        if keyed || (key.is_none() && !text_field) {
+            self.show_context_menu(x, y, key);
+        } else if text_field {
+            let key = format!("{TEXT_MENU}{}", key.unwrap_or_default());
+            self.show_context_menu(x, y, Some(key));
+        }
+    }
+
+    /// Requests that end before a menu is chosen: refused by a dialog, asked from inside the
+    /// open menu, or answered by the live web page.
+    fn context_request_is_taken(
+        &mut self,
+        x: f32,
+        y: f32,
+        key: Option<&str>,
+        text_field: bool,
+    ) -> bool {
+        // Asking again from inside the open menu (Menu key on one of its rows) keeps it.
+        if self.context_menu.is_some() && key.is_some_and(|key| key.starts_with("context.")) {
+            return true;
+        }
+        self.menu_refused_by_dialog(key, text_field) || self.browser_context(x, y)
+    }
+
+    fn show_context_menu(&mut self, x: f32, y: f32, key: Option<String>) {
         self.menu.levels = MenuLevels::default();
+        self.extents.reset_menu();
         self.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
         self.terminal_context_opened(x, y, key.as_deref());
@@ -80,6 +133,7 @@ impl State {
     /// [`Self::handle_context`].
     pub(crate) fn open_context_menu_at(&mut self, x: f32, y: f32, key: &str) {
         self.menu.levels = MenuLevels::default();
+        self.extents.reset_menu();
         self.menu.context_return = Some(self.focus_snapshot());
         self.load_agent_sessions();
         let key = self.stable_menu_key(key);

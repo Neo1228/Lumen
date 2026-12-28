@@ -193,7 +193,7 @@ fn grouped_missing(items: &[Item], index: usize) -> bool {
 fn item_h(item: &Item) -> f32 {
     match item {
         Item::Header { missing, .. } => {
-            if missing.as_ref().is_some_and(|(_, fix)| fix.is_some()) {
+            if missing.is_some() {
                 HEADER_FIX_H
             } else {
                 HEADER_H
@@ -484,6 +484,14 @@ fn search_row(state: &State, w: f32) -> El {
     bar
 }
 
+/// What the button of a provider that cannot answer says and does.
+pub(super) fn connect_action(fix: Option<ProviderFix>) -> (String, ProviderFix) {
+    fix.map_or_else(
+        || (tr("surfaces.picker.connect"), ProviderFix::AddKey),
+        |fix| (tr(fix.label_id()), fix),
+    )
+}
+
 const ACCOUNT_W: f32 = 150.0;
 
 /// The account the models are listed for; pressing it cycles the saved profiles.
@@ -539,9 +547,14 @@ fn header_row(
     } else {
         label.to_owned()
     };
-    let fix = missing.and_then(|(provider, fix)| fix.map(|fix| (provider.clone(), fix)));
-    let button_w = fix.as_ref().map_or(0.0, |(_, fix)| {
-        text_width_px(&tr(fix.label_id()), FS_SMALL, true) + 17.0
+    // Every provider that cannot answer offers a way to set it up: its own step (add a key, sign
+    // in, install) or, without one, its account setup.
+    let fix = missing.map(|(provider, fix)| {
+        let (title, fix) = connect_action(*fix);
+        (provider.clone(), title, fix)
+    });
+    let button_w = fix.as_ref().map_or(0.0, |(_, title, _)| {
+        text_width_px(title, FS_SMALL, true) + 17.0
     });
     let height = if fix.is_some() {
         HEADER_FIX_H
@@ -559,8 +572,7 @@ fn header_row(
             dim(),
             16.0,
         ));
-    if let Some((provider, fix)) = fix {
-        let title = tr(fix.label_id());
+    if let Some((provider, title, fix)) = fix {
         let key = format!("pick.group.fix.{provider}");
         line = line.child(spacer()).child(
             crate::view::widgets::press::Pressable::new(
@@ -600,11 +612,13 @@ fn model_item(
     // The row of a model that cannot answer runs the fix; a CLI without a login keeps its row
     // selectable and offers "Sign in" beside the name.
     let fix = state.provider_fix(&model.provider);
+    // Without a step of its own, an unusable provider is set up under AI Accounts.
+    let connect = (!model.available && fix.is_none()).then(|| model.provider.clone());
     let note = match fix {
         // The group header already says it, once.
         _ if under_header && !model.available => String::new(),
         Some(fix) => tr(fix.label_id()),
-        None if !model.available => tr("visual_fix.picker.no_key"),
+        None if !model.available => tr("surfaces.picker.connect"),
         None => String::new(),
     };
     let note_w = if note.is_empty() {
@@ -628,7 +642,12 @@ fn model_item(
                 "{} ({})",
                 model.label,
                 fix.map_or_else(
-                    || crate::state::localized_error(&model.note),
+                    // No step of its own: the reason, then the way in.
+                    || format!(
+                        "{} · {}",
+                        crate::state::localized_error(&model.note),
+                        tr("surfaces.picker.connect")
+                    ),
                     |fix| tr(fix.label_id())
                 )
             )
@@ -640,7 +659,10 @@ fn model_item(
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .gap(8.0)
         .align(Align::Center)
-        .on_press(move |s: &mut State| s.picker_pick(index))
+        .on_press(move |s: &mut State| match &connect {
+            Some(provider) => s.apply_provider_fix(provider, ProviderFix::AddKey),
+            None => s.picker_pick(index),
+        })
         .child(fixed_label(
             &label,
             FS_BODY + 1.0,
@@ -678,7 +700,9 @@ fn model_item(
         });
     }
     item = item.child(if selected {
-        El::icon(icons::svg(AppIcon::Check), ICON_LG, fg_text())
+        // Dimmed for a model that cannot answer: it is the chosen one, not a usable one.
+        let ink = if model.available { fg_text() } else { dim() };
+        El::icon(icons::svg(AppIcon::Check), ICON_LG, ink)
     } else {
         row().size(Size::Fixed(16.0), Size::Fixed(16.0))
     });
@@ -691,15 +715,19 @@ fn model_item(
 /// Label column, then the slider: `[High] (====o---)`.
 fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     let current = state.settings().effort;
+    // The word alone ("High") did not say what the slider sets.
+    let named = |effort: Effort| {
+        tr_args(
+            "ui_polish.effort_value",
+            &[(
+                "level",
+                Arg::Str(&crate::state::i18n::tr_source(effort.label())),
+            )],
+        )
+    };
     let label_w = stops
         .iter()
-        .map(|e| {
-            text_width_px(
-                &crate::state::i18n::tr_source(e.label()),
-                FS_BODY + 1.0,
-                true,
-            )
-        })
+        .map(|&e| text_width_px(&named(e), FS_BODY + 1.0, true))
         .fold(0.0_f32, f32::max)
         .ceil()
         + 1.0;
@@ -713,13 +741,9 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
         .gap(8.0)
         .align(Align::Center)
         .child(
-            El::text(
-                crate::state::i18n::tr_source(current.label()),
-                FS_BODY + 1.0,
-                fg_text(),
-            )
-            .medium()
-            .size(Size::Fixed(label_w), Size::Fixed(20.0)),
+            El::text(named(current), FS_BODY + 1.0, fg_text())
+                .medium()
+                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
         )
         .child(slider(state, stops, current, track_w, spacing))
 }
@@ -908,5 +932,56 @@ fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
             tr("picker.mode.accept_edits_desc"),
         ),
         HarnessMode::Full => (tr("picker.mode.full"), tr("picker.mode.full_desc")),
+    }
+}
+
+#[cfg(test)]
+mod connect_tests {
+    use lumen_core::testutil::TestDir;
+    use lumen_framework::{Env, KeyInput, Runtime};
+
+    use super::*;
+    use crate::view::view;
+
+    /// Open the model list on the one unusable model of `provider` and press its row.
+    fn press_unusable(provider: &str) -> (TestDir, Runtime<State>) {
+        let dir = TestDir::with_prefix("lumen-view-picker", provider);
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        // The list opens only with a usable connection; do not depend on the machine's CLIs.
+        assert!(state.add_fake_model("fake-ready", "ready", |_, _| {}));
+        assert!(state.add_unavailable_model(provider, "zz-unreachable"));
+        state.set_picker(PickerKind::Models);
+        state.handle_key(KeyInput::Text("zz-unreachable".into()));
+        lumen_framework::install_renderer_measure();
+        let mut runtime = Runtime::new(state, view, (1568.0, 1005.0), Env::default());
+        runtime.frame(0.0);
+        let key = format!("key=pick.{provider}::zz-unreachable ");
+        let line = runtime
+            .tree_text()
+            .lines()
+            .find(|line| line.contains(&key))
+            .unwrap_or_else(|| panic!("missing {key}: {}", runtime.tree_text()))
+            .to_owned();
+        let rect = &line[line.find('[').unwrap_or(0) + 1..line.find(']').unwrap_or(0)];
+        let mut numbers = rect
+            .split([' ', ',', 'x'])
+            .filter_map(|part| part.parse::<f32>().ok());
+        let mut next = || numbers.next().unwrap_or_default();
+        let (x, y, w, h) = (next(), next(), next(), next());
+        let (cx, cy) = (x + w * 0.5, y + h * 0.5);
+        runtime.pointer_move(cx, cy);
+        runtime.pointer_down(cx, cy);
+        runtime.pointer_up(cx, cy);
+        (dir, runtime)
+    }
+
+    #[test]
+    fn connect_opens_the_account_setup_of_the_provider() {
+        for (provider, form) in [("opengateway", "opengateway"), ("ollama", "ollama")] {
+            let (_dir, runtime) = press_unusable(provider);
+            let state = runtime.state();
+            assert_eq!(state.picker().kind, PickerKind::None, "{provider}");
+            assert_eq!(state.accounts_form_provider(), form, "{provider}");
+        }
     }
 }

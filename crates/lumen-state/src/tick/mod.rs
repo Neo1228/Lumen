@@ -112,6 +112,7 @@ impl State {
         changed |= self.goal_tick();
         changed |= self.step_scroll_glides();
         changed |= self.shutdown_signal_tick();
+        self.purge_tick();
         changed
     }
 
@@ -178,6 +179,7 @@ impl State {
         if queues_due && self.poll_companion_approvals() {
             changed = true;
         }
+        changed |= self.poll_answer_guard();
         if self.poll_external_sessions() {
             changed = true;
         }

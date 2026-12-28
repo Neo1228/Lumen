@@ -4,11 +4,12 @@ use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
 use crate::state::i18n::Arg;
-use crate::view::chat::blocks::build_markdown_items;
+use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
-use crate::view::chat::select::{self, Aligner};
+use crate::view::chat::select;
 use crate::view::chat::subagents;
 use crate::view::chat::tools::{ToolPhase, tool_phase, tool_run_sentence};
+use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, WHOLE_ROWS, memo};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -24,40 +25,7 @@ use crate::view::widgets::{
     msg_action_button, msg_action_button_toned, spacer,
 };
 
-/// Reply quote carried by a sent message: `> Replying to <head>:` then the quoted lines, a blank
-/// line and the user's own words. Returns `(head, first quoted line, remaining body)`.
-pub(in crate::view) fn reply_quote(text: &str) -> Option<(&str, &str, &str)> {
-    let (head, after) = text.split_once('\n')?;
-    let head = head.strip_prefix("> Replying to ")?.strip_suffix(':')?; // i18n-ignore
-    let mut excerpt: Option<&str> = None;
-    let mut offset = 0_usize;
-    let mut saw_quote = false;
-    for line in after.split_inclusive('\n') {
-        let stripped = line.strip_suffix('\n').unwrap_or(line);
-        if let Some(quoted) = stripped.strip_prefix("> ") {
-            saw_quote = true;
-            if excerpt.is_none() && !quoted.trim().is_empty() {
-                excerpt = Some(quoted);
-            }
-            offset += line.len();
-            continue;
-        }
-        if stripped == ">" || stripped.trim().is_empty() {
-            offset += line.len();
-            if saw_quote {
-                break;
-            }
-            continue;
-        }
-        if saw_quote {
-            break;
-        }
-        return None;
-    }
-    let excerpt = excerpt?;
-    let rest = after.get(offset..)?;
-    Some((head, excerpt, rest))
-}
+pub(in crate::view) use lumen_core::session::reply_quote;
 
 /// Text of a message without its reply quote header.
 pub(in crate::view) fn message_body(text: &str) -> &str {
@@ -90,6 +58,8 @@ pub(in crate::view) fn user_item(
     chat_w: f32,
     with_actions: bool,
     fold_key: &str,
+    revealed: bool,
+    span: Span,
 ) -> (f32, El) {
     let quote = reply_quote(&msg.text);
     let body = quote.map_or(msg.text.as_str(), |(_, _, rest)| rest);
@@ -97,21 +67,8 @@ pub(in crate::view) fn user_item(
         .clamp(140.0, (chat_w - 4.0).max(140.0))
         .floor();
     let text_w = max_bubble - 30.0;
-    // Inline markdown (`**bold**`, `code`, `*italic*`) resolves per wrapped line in the
-    // user bubble.
-    let lines = wrap_inline_to_width(body, FS_BODY, text_w, text_w);
-    let longest = lines
-        .iter()
-        .map(|line| {
-            rich_line_boundaries(line, FS_BODY)
-                .1
-                .last()
-                .copied()
-                .unwrap_or(0.0)
-                // `rich_line` pads every plain run by 0.6px; measure like its row does.
-                + 1.0
-        })
-        .fold(0.0_f32, f32::max);
+    let bubble_text = bubble_text(body, text_w);
+    let (lines, longest) = (&bubble_text.lines, bubble_text.longest);
     // `max-w-[80%]` with no minimum: the bubble hugs its text.
     let mut bubble_w = (longest + 30.0).ceil().min(max_bubble);
     if let Some((head, excerpt, _)) = quote {
@@ -129,9 +86,10 @@ pub(in crate::view) fn user_item(
     }
     let line_h = 20.0_f32;
     let quote_h = if quote.is_some() { 22.0 } else { 0.0 };
-    let body_h = lines.len() as f32 * line_h;
+    let body_h = lines.lines.len() as f32 * line_h;
     let foldable = body_h > USER_FOLD_MAX_H;
-    let expanded = state.is_detail_expanded(fold_key);
+    // A prompt holding the active find match shows all of itself.
+    let expanded = state.is_detail_expanded(fold_key) || revealed;
     let folded = foldable && !expanded;
     let shown_body_h = if folded { USER_FOLD_MAX_H } else { body_h };
     let fold_h = if foldable { USER_FOLD_BTN_H } else { 0.0 };
@@ -144,6 +102,18 @@ pub(in crate::view) fn user_item(
     };
     // The hover action row below the bubble carries the message's trailing space.
     let outer_h = attach_h + bubble_h + if with_actions { 0.0 } else { 16.0 };
+    // Only measuring, or the message is out of view: the height is all that is wanted.
+    if !span.hits(0.0, outer_h) {
+        return (outer_h, row());
+    }
+    // The rows of a long prompt that are in view (a folded one shows its first ones only).
+    let line_count = lines.lines.len();
+    let body_top = attach_h + 11.0 + quote_h;
+    let mut shown = span.rows(body_top, line_h, line_count);
+    if folded && line_count > WHOLE_ROWS {
+        shown.end = shown.end.min((shown_body_h / line_h).ceil() as usize + 1);
+        shown.start = shown.start.min(shown.end);
+    }
     let mut bubble = col()
         .size(Size::Fixed(bubble_w), Size::Fixed(bubble_h))
         .fill(bubble_fill())
@@ -151,25 +121,16 @@ pub(in crate::view) fn user_item(
         .radius(RADIUS_XL)
         .padding(Edges::xy(15.0, 11.0))
         .gap(0.0);
-    if select::enabled() {
-        let mut aligner = Aligner::new(&crate::markdown::inline_plain(body), false);
-        // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
-        let left = chat_w - bubble_w + 15.0;
-        for (n, line) in lines.iter().enumerate() {
-            let (plain, edges_x) = rich_line_boundaries(line, FS_BODY);
-            if let Some((start, edges)) = aligner.line(&plain, &edges_x) {
-                select::record(select::LineMeta {
-                    item: 0,
-                    dy: attach_h + 11.0 + quote_h + n as f32 * line_h,
-                    h: line_h,
-                    dx: left,
-                    msg: 0,
-                    start,
-                    len: edges.len() - 1,
-                    edges,
-                });
-            }
-        }
+    // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
+    let left = chat_w - bubble_w + 15.0;
+    for n in shown.clone() {
+        lines.record(
+            n,
+            || crate::markdown::inline_plain(body),
+            (0, body_top + n as f32 * line_h, line_h, left),
+            FS_BODY,
+            false,
+        );
     }
     if let Some((head, excerpt, _)) = quote {
         let inner_w = (bubble_w - 30.0).max(20.0);
@@ -209,18 +170,28 @@ pub(in crate::view) fn user_item(
     if folded {
         body_col = body_col.clip();
     }
-    for line in lines {
+    if shown.start > 0 {
+        body_col = body_col.child(blank(shown.start as f32 * line_h));
+    }
+    for line in lines.lines.get(shown.clone()).unwrap_or_default() {
         body_col = body_col.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(line_h))
                 .align(Align::Center)
                 .child(rich_line(
-                    &line,
+                    line,
                     FS_BODY,
                     t().chat_foreground_strong,
                     (bubble_w - 30.0).max(20.0),
                 )),
         );
+    }
+    if shown.end < line_count {
+        body_col = body_col.child(blank((line_count - shown.end) as f32 * line_h));
+    }
+    // Lines that are not built are not there to read (a folded prompt hides them on purpose).
+    if !folded && shown.len() < line_count {
+        body_col = body_col.label(crate::markdown::inline_plain(body));
     }
     bubble = bubble.child(body_col);
     if foldable {
@@ -281,6 +252,36 @@ pub(in crate::view) fn user_item(
         .child(attachment_row(msg, chat_w))
         .child(bubble_row);
     (outer_h, element)
+}
+
+/// The wrapped lines of a prompt and the widest one, which the bubble hugs.
+struct BubbleText {
+    lines: Lines,
+    longest: f32,
+}
+
+/// Inline markdown (`**bold**`, `code`, `*italic*`) resolves per wrapped line in the user bubble.
+fn bubble_text(body: &str, text_w: f32) -> std::rc::Rc<BubbleText> {
+    let key = MemoKey::new(MemoKind::Bubble, [body], &[u64::from(text_w.to_bits())]);
+    memo(key, body.len() * 3 + 64, || {
+        let lines = wrap_inline_to_width(body, FS_BODY, text_w, text_w);
+        let longest = lines
+            .iter()
+            .map(|line| {
+                rich_line_boundaries(line, FS_BODY)
+                    .1
+                    .last()
+                    .copied()
+                    .unwrap_or(0.0)
+                    // `rich_line` pads every plain run by 0.6px; measure like its row does.
+                    + 1.0
+            })
+            .fold(0.0_f32, f32::max);
+        BubbleText {
+            lines: Lines::new(lines),
+            longest,
+        }
+    })
 }
 
 /// Height of the attachment chip row above a user bubble: 28px chips and a 6px gap.
@@ -446,6 +447,12 @@ fn copy_action_button(
     )
 }
 
+/// Height of the row under a prompt: `mt-0.5` + `gap-0.5` under the bubble (4px), the 24px
+/// buttons and the transcript's `gap-4` (16px) below.
+pub(in crate::view) const USER_ACTIONS_H: f32 = 4.0 + 24.0 + 16.0;
+/// Height of the control row under a response.
+pub(in crate::view) const ASSISTANT_ACTIONS_H: f32 = 28.0;
+
 /// `UserMessageMeta` (`NativeChatUserMessageRow.tsx:23-38`): `mt-0.5 flex h-6 gap-1` under the
 /// bubble, end-aligned: Copy, Reply, timestamp, Rewind, revealed on row hover or focus.
 pub(in crate::view) fn user_actions_item(
@@ -519,8 +526,7 @@ pub(in crate::view) fn user_actions_item(
     ));
     let buttons_w = 24.0 * 3.0 + 8.0 + if stamp_w > 0.0 { stamp_w + 4.0 } else { 0.0 };
     let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
-    // `mt-0.5` + `gap-0.5` under the bubble (4px) and the transcript's `gap-4` (16px) below.
-    let height = 4.0 + 24.0 + 16.0;
+    let height = USER_ACTIONS_H;
     (
         height,
         row()
@@ -610,7 +616,7 @@ pub(in crate::view) fn assistant_actions_item(
         buttons_w += 4.0 + label_w;
     }
     let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
-    let mut item = col().size(Size::Grow(1.0), Size::Fixed(28.0));
+    let mut item = col().size(Size::Grow(1.0), Size::Fixed(ASSISTANT_ACTIONS_H));
     // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
     // icon actions with `gap-2`.
     let mut x = buttons_w + 8.0;
@@ -666,7 +672,7 @@ pub(in crate::view) fn assistant_actions_item(
     {
         item = item.child(open.absolute(x, 6.0));
     }
-    (28.0, item.child(buttons.absolute(0.0, 6.0)))
+    (ASSISTANT_ACTIONS_H, item.child(buttons.absolute(0.0, 6.0)))
 }
 
 /// Whether a failed turn's text names a missing key, a refused sign-in or an exhausted quota.
@@ -761,6 +767,10 @@ fn retry_button(state: &State) -> El {
 /// Height of one "You allowed …" line under a reply.
 pub(in crate::view) const DECISION_H: f32 = 20.0;
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "one call site; the arguments are the per-message facts `message_items` holds"
+)]
 pub(in crate::view) fn assistant_items(
     state: &State,
     session_id: &str,
@@ -769,15 +779,18 @@ pub(in crate::view) fn assistant_items(
     streaming: bool,
     chat_w: f32,
     blocks: &[Block],
-) -> Vec<(f32, El)> {
-    let mut items: Vec<(f32, El)> = Vec::new();
+    chat: InChat,
+    span: Span,
+) -> Items {
+    let mut items = Column::new(span);
     let key = format!("{session_id}:{index}");
+    let focus = chat.focus;
     let expanded = state.is_detail_expanded(&key);
     let toggle_key = key.clone();
     // A finished turn's process (reasoning and tool calls) is one "Worked for N" line.
     let fold = worked_fold(msg, streaming);
     if let Some(secs) = fold {
-        let mut label = tr_args(
+        let label = tr_args(
             "chat_agents.turn.worked_for",
             &[(
                 "duration",
@@ -788,17 +801,15 @@ pub(in crate::view) fn assistant_items(
             .iter()
             .filter(|tool| tool_phase(&tool.status) == ToolPhase::Failed)
             .count();
-        if failed > 0 {
-            label.push_str(" · ");
-            label.push_str(&tr_args(
+        let failed = (failed > 0).then(|| {
+            tr_args(
                 "chat_agents.tool.failed_count",
                 &[("n", Arg::Usize(failed))],
-            ));
-        }
+            )
+        });
         let fold_key = format!("thread.worked.{key}");
-        items.push((
-            META_TOGGLE_H,
-            meta_toggle(
+        items.push(META_TOGGLE_H, |_| {
+            let toggle = meta_toggle(
                 AppIcon::Wrench,
                 &label,
                 &fold_key,
@@ -806,8 +817,12 @@ pub(in crate::view) fn assistant_items(
                 expanded,
                 is_hovered(state, &fold_key),
                 true,
-            ),
-        ));
+            );
+            match &failed {
+                Some(failed) => with_failures(toggle, &label, failed),
+                None => toggle,
+            }
+        });
     }
     let process_shown = fold.is_none() || expanded;
     let thought_label = if let Some(secs) = msg.thought_secs {
@@ -829,8 +844,7 @@ pub(in crate::view) fn assistant_items(
         } else {
             thought_label
         };
-        items.push((
-            META_TOGGLE_H,
+        items.push(META_TOGGLE_H, |_| {
             meta_toggle(
                 AppIcon::Brain,
                 &label,
@@ -839,21 +853,20 @@ pub(in crate::view) fn assistant_items(
                 expanded,
                 is_hovered(state, &format!("thread.thought.{key}")),
                 true,
-            ),
-        ));
+            )
+        });
         if expanded && !msg.thought.trim().is_empty() {
             // `NativeChatReasoningBody`: `mt-1 pl-5.5` faint prose at text-sm (13px / 20px).
-            items.push((4.0, blank(4.0)));
-            for line in wrap_to_width(msg.thought.trim(), FS_BODY, chat_w - 22.0, false) {
-                items.push((
-                    20.0,
+            items.push(4.0, |_| blank(4.0));
+            for line in wrapped_plain(msg.thought.trim(), FS_BODY, chat_w - 22.0).iter() {
+                items.push(20.0, |_| {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(20.0))
                         .padding(edges(22.0, 0.0, 0.0, 0.0))
-                        .child(fixed_label(&line, FS_BODY, dim(), 20.0)),
-                ));
+                        .child(fixed_label(line, FS_BODY, dim(), 20.0))
+                });
             }
-            items.push((6.0, blank(6.0)));
+            items.push(6.0, |_| blank(6.0));
         }
     }
     // What was said before the first call introduces it, so it reads above the calls.
@@ -867,10 +880,17 @@ pub(in crate::view) fn assistant_items(
     let (intro, blocks) = blocks.split_at(lead);
     if !intro.is_empty() {
         let mark = select::mark();
-        let built = build_markdown_items(state, intro, chat_w, 13.0, fg_body());
+        let built =
+            build_markdown_items_in(state, intro, chat_w, 13.0, fg_body(), chat, items.rest());
         select::shift(mark, items.len(), 0);
-        items.extend(built);
+        items.append(built);
     }
+    // Where the answer starts in the message's plain text: after what was said before the calls.
+    let answer_start = if select::enabled() || focus.is_some() {
+        intro.iter().map(|block| plain_len(block) + 2).sum()
+    } else {
+        0
+    };
     if process_shown && !msg.tools.is_empty() {
         // A tool left "running" by a turn that has ended reads in the past tense.
         let live = streaming
@@ -928,7 +948,7 @@ pub(in crate::view) fn assistant_items(
         } else {
             None
         };
-        items.push(tool_run_header(
+        let (header_h, header) = tool_run_header(
             state,
             ToolRunHeader {
                 icon: run_icon,
@@ -942,7 +962,8 @@ pub(in crate::view) fn assistant_items(
                 latest: latest.as_deref(),
             },
             chat_w,
-        ));
+        );
+        items.push(header_h, |_| header);
         // NativeChatToolLine.tsx: each plain 26px line owns its detail disclosure (closed by
         // default); a tool with output gets a chevron and opens its card on press. A folded run
         // still shows the subagents at work.
@@ -955,9 +976,10 @@ pub(in crate::view) fn assistant_items(
             for row_el in rows {
                 group = group.child(row_el);
             }
-            items.push((group_h, group));
-            items.push((6.0, blank(6.0)));
+            items.push(group_h, |_| group);
         }
+        // 8px under the tool group, open or closed, so the answer never sits on the summary.
+        items.push(8.0, |_| blank(8.0));
     }
     for decision in &msg.decisions {
         let key = if decision.allowed {
@@ -967,8 +989,7 @@ pub(in crate::view) fn assistant_items(
         };
         let call = decision_call(&decision.tool, &decision.detail);
         let text = tr_args(key, &[("call", Arg::Str(&call))]);
-        items.push((
-            DECISION_H,
+        items.push(DECISION_H, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(DECISION_H))
                 .align(Align::Center)
@@ -977,12 +998,11 @@ pub(in crate::view) fn assistant_items(
                     FS_SMALL,
                     muted(),
                     16.0,
-                )),
-        ));
+                ))
+        });
     }
     if msg.text.trim().is_empty() && streaming {
-        items.push((
-            30.0,
+        items.push(30.0, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(28.0))
                 .gap(8.0)
@@ -992,14 +1012,29 @@ pub(in crate::view) fn assistant_items(
                         .shimmer(fg_text())
                         .fit_content()
                         .height(Size::Fixed(20.0)),
-                ),
-        ));
+                )
+        });
     } else {
         let text_color = if msg.error { red() } else { fg_body() };
         let mark = select::mark();
-        let built = build_markdown_items(state, blocks, chat_w, 13.0, text_color);
+        let built = build_markdown_items_in(
+            state,
+            blocks,
+            chat_w,
+            13.0,
+            text_color,
+            InChat {
+                first_code: intro
+                    .iter()
+                    .filter(|block| matches!(block, Block::Code { .. }))
+                    .count(),
+                plain_start: answer_start,
+                ..chat
+            },
+            items.rest(),
+        );
         select::shift(mark, items.len(), 0);
-        items.extend(built);
+        items.append(built);
     }
     if !streaming {
         let claims = state.evidence_claims(session_id, &msg.text);
@@ -1007,8 +1042,22 @@ pub(in crate::view) fn assistant_items(
             state, session_id, index, &claims, chat_w,
         ));
     }
-    items.push((22.0, blank(22.0)));
-    items
+    items.push(22.0, |_| blank(22.0));
+    items.finish()
+}
+
+/// The "Worked for" line with its failed calls after the label, in the destructive colour so a
+/// failure is not as faint as the rest; assistive technology hears both.
+fn with_failures(mut toggle: El, label: &str, failed: &str) -> El {
+    let text = ["·", failed].join(" ");
+    let width = text_width_px(&text, FS_SMALL, false).ceil() + 1.0;
+    // After the icon and the label, before the disclosure chevron.
+    let at = toggle.children.len().min(2);
+    toggle.children.insert(
+        at,
+        El::text(text, FS_SMALL, red()).size(Size::Fixed(width), Size::Fixed(16.0)),
+    );
+    toggle.label([label, failed].join(" · "))
 }
 
 /// "tool target" for the decision record; a detail that already starts with the tool's name
@@ -1083,7 +1132,9 @@ fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32) -> (f32, 
     let counts = (!marks.is_empty()).then(|| {
         let text = format!("· {}", marks.join(", "));
         let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
-        El::text(text, FS_SMALL, dim()).size(Size::Fixed(w), Size::Fixed(16.0))
+        // A failure must not be as faint as the rest of the summary.
+        let ink = if failed > 0 { red() } else { dim() };
+        El::text(text, FS_SMALL, ink).size(Size::Fixed(w), Size::Fixed(16.0))
     });
     let counts_w = counts.as_ref().map_or(0.0, |_| {
         text_width_px(&format!("· {}", marks.join(", ")), FS_SMALL, false) + 12.0

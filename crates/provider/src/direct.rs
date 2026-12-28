@@ -2,25 +2,38 @@
 //! servers, with the same Plan-mode denial, approval hook and `Tool` events as the native loop.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use serde_json::Value;
 
 use crate::config::truncate_chars;
 use crate::emit::is_cancelled;
 use crate::mcp::McpManager;
-use crate::native::gate::{self, Gates, StopGate};
+use crate::model_table::ModelPricing;
+use crate::native::direct_roots::{
+    absolute_changes, absolute_preview, label_output, root_for_call,
+};
+use crate::native::gate::{self, Gates};
 use crate::native::{
     Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, Vault, approval_detail, asks_first,
-    cancel_scope, execute_tool_traced, is_user_input, parse_tool_arguments, plan_denial_detail,
-    plan_denied, preview_for_call, request_approval, requires_approval, run_user_input,
-    split_image_result, start_mcp, tool_definitions_for, tool_summary, user_input_definitions,
-    vault_scope,
+    cancel_scope, execute_tool_traced, head_tail, is_user_input, parse_tool_arguments,
+    plan_denial_detail, plan_denied, preview_for_call, request_approval, requires_approval,
+    run_user_input, split_image_result, start_mcp, tool_definitions_for, tool_summary,
+    user_input_definitions, vault_scope,
 };
 use crate::types::{ChatEvent, ChatRequest, ProviderError, ToolActivity};
 use lumen_common::ToolStatus;
+use lumen_workspace::tool_pipeline::{Outcome, Pipeline, ToolCall};
 
 /// Longest malformed-argument summary shown for a failed call.
 const ARGS_PREVIEW_CHARS: usize = 160;
+/// Characters of one tool result kept on its transcript row: both ends, so a closing error
+/// stays readable.
+const STORED_RESULT_CHARS: usize = 2_000;
+
+fn stored_result(text: &str) -> String {
+    head_tail(text, STORED_RESULT_CHARS)
+}
 
 /// Tokens billed by the steps of one request, reported once however the request ends.
 #[derive(Default)]
@@ -28,6 +41,11 @@ pub(crate) struct LoopUsage {
     pub(crate) input: u64,
     pub(crate) output: u64,
     pub(crate) cached: u64,
+    /// Prompt tokens written to the provider cache (included in `input`).
+    pub(crate) cache_write: u64,
+    /// Set by an adapter whose cache writes cost more than the input rate the registry's
+    /// fallback would apply.
+    pub(crate) pricing: Option<ModelPricing>,
 }
 
 impl LoopUsage {
@@ -39,13 +57,51 @@ impl LoopUsage {
 
     pub(crate) fn emit(&self, emit: &mut dyn FnMut(ChatEvent)) {
         if self.input > 0 || self.output > 0 || self.cached > 0 {
+            // Zero leaves the price to the registry; with cache writes it has to be said here.
+            let cost_usd = self
+                .pricing
+                .filter(|_| self.cache_write > 0)
+                .map_or(0.0, |pricing| {
+                    pricing.cost_usd_with_cache_write(
+                        self.input,
+                        self.cached,
+                        self.cache_write,
+                        self.output,
+                    )
+                });
+            if self.cache_write > 0 {
+                emit(ChatEvent::CacheWrite {
+                    tokens: self.cache_write,
+                });
+            }
             emit(ChatEvent::Usage {
                 input_tokens: self.input,
                 output_tokens: self.output,
                 cached_input_tokens: self.cached,
-                cost_usd: 0.0,
+                cost_usd,
             });
         }
+    }
+
+    /// True once the request's own token budget is spent; says so on a transcript row.
+    pub(crate) fn over_budget(
+        &self,
+        request: &ChatRequest,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> bool {
+        let cap = request.budget.own;
+        if cap == 0 || self.input.saturating_add(self.output) < cap {
+            return false;
+        }
+        emit(ChatEvent::Tool(ToolActivity {
+            id: String::new(),
+            parent: String::new(),
+            name: crate::SUBAGENT_BUDGET.to_string(),
+            detail: cap.to_string(),
+            status: ToolStatus::Done,
+            result: String::new(),
+        }));
+        true
     }
 }
 
@@ -74,8 +130,9 @@ pub(crate) struct ToolRuntime {
     vault: Vault,
     /// The model kept repeating a failing call.
     pub(crate) stuck: bool,
-    gates: Gates,
-    stop: StopGate,
+    gates: Arc<Gates>,
+    /// The turn's gates, protected files, masking and stop checks.
+    pipeline: Pipeline,
 }
 
 impl ToolRuntime {
@@ -99,16 +156,18 @@ impl ToolRuntime {
         let gates = if request.side {
             Gates::default()
         } else {
-            Gates::load(&root, &[])
+            Gates::load(&root, &request.extra_roots)
         };
+        let vault = Vault::default();
+        let gates = Arc::new(gates);
         Ok(Self {
+            pipeline: gate::builtin_pipeline(&gates, request, false, &vault),
             gates,
-            stop: StopGate::default(),
             root,
             mcp,
             scope,
             repeats: RepeatGuard::default(),
-            vault: Vault::default(),
+            vault,
             stuck: false,
         })
     }
@@ -155,7 +214,7 @@ impl ToolRuntime {
             Ok(args) => args,
             Err(detail) => {
                 emit(ChatEvent::Tool(ToolActivity {
-                    id: String::new(),
+                    id: id.to_string(),
                     parent: String::new(),
                     name: name.to_string(),
                     detail: truncate_chars(&raw_args.to_string(), ARGS_PREVIEW_CHARS),
@@ -169,30 +228,58 @@ impl ToolRuntime {
         if plan_denied(request.mode, name, &args) {
             let detail = plan_denial_detail(name);
             emit(ChatEvent::Tool(ToolActivity {
-                id: String::new(),
+                id: id.to_string(),
                 parent: String::new(),
                 name: name.to_string(),
                 detail: summary,
                 status: ToolStatus::Denied,
-                result: truncate_chars(&detail, 2_000),
+                result: stored_result(&detail),
             }));
             return detail;
         }
-        let screened = crate::native::admin_check(name, &args).and_then(|()| {
-            let call = gate::call(name, &args, false);
-            gate::screened(self.gates.before(call, &self.root, &request.cancel))
-        });
-        let required = match screened {
-            Ok(required) => required.map(|reason| self.vault.scrub(reason)),
+        // The folder this call works in: the working directory or another chosen repository.
+        let target = Pipeline::forbidden(name, &args).map_or_else(
+            || {
+                root_for_call(&self.root, &request.extra_roots, name, &args)
+                    .map(std::path::Path::to_path_buf)
+                    .map_err(|err| err.to_string())
+            },
+            Err,
+        );
+        let root = match target {
+            Ok(root) => root,
             Err(detail) => {
                 let detail = self.vault.scrub(detail);
                 emit(ChatEvent::Tool(ToolActivity {
-                    id: String::new(),
+                    id: id.to_string(),
                     parent: String::new(),
                     name: name.to_string(),
                     detail: summary,
                     status: ToolStatus::Denied,
-                    result: truncate_chars(&detail, 2_000),
+                    result: stored_result(&detail),
+                }));
+                return detail;
+            }
+        };
+        let patched = gate::patched_files(&self.gates, &root, name, &args);
+        let tool = ToolCall {
+            agent: gate::BUILTIN_AGENT,
+            subagent: false,
+            name,
+            args: &args,
+            paths: &patched,
+            root: &root,
+        };
+        let required = match gate::screened(self.pipeline.admit(&tool)) {
+            Ok(required) => required,
+            Err(detail) => {
+                emit(ChatEvent::Tool(ToolActivity {
+                    id: id.to_string(),
+                    parent: String::new(),
+                    name: name.to_string(),
+                    detail: summary,
+                    status: ToolStatus::Denied,
+                    result: stored_result(&detail),
                 }));
                 return detail;
             }
@@ -201,16 +288,16 @@ impl ToolRuntime {
             && requires_approval(name, &args)
             && request.approval.is_some()
         {
-            match preview_for_call(&self.root, request.mode, name, &args) {
-                Ok(preview) => preview,
+            match preview_for_call(&root, request.mode, name, &args) {
+                Ok(preview) => absolute_preview(&self.root, &root, preview),
                 Err(message) => {
                     emit(ChatEvent::Tool(ToolActivity {
-                        id: String::new(),
+                        id: id.to_string(),
                         parent: String::new(),
                         name: name.to_string(),
                         detail: summary,
                         status: ToolStatus::Error,
-                        result: truncate_chars(&message, 2_000),
+                        result: stored_result(&message),
                     }));
                     return message;
                 }
@@ -237,18 +324,18 @@ impl ToolRuntime {
             Err(detail) => {
                 let detail = detail.to_string();
                 emit(ChatEvent::Tool(ToolActivity {
-                    id: String::new(),
+                    id: id.to_string(),
                     parent: String::new(),
                     name: name.to_string(),
                     detail: summary,
                     status: ToolStatus::Denied,
-                    result: truncate_chars(&detail, 2_000),
+                    result: stored_result(&detail),
                 }));
                 return detail;
             }
         };
         emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id: id.to_string(),
             parent: String::new(),
             name: name.to_string(),
             detail: summary.clone(),
@@ -257,7 +344,7 @@ impl ToolRuntime {
         }));
         if is_cancelled(request) {
             emit(ChatEvent::Tool(ToolActivity {
-                id: String::new(),
+                id: id.to_string(),
                 parent: String::new(),
                 name: name.to_string(),
                 detail: summary,
@@ -266,13 +353,7 @@ impl ToolRuntime {
             }));
             return "Request cancelled".to_string();
         }
-        // Only a call that can change something can touch the protected files.
-        let watch = requires_approval(name, &args).then(|| self.gates.watch());
-        let targets = watch
-            .is_some()
-            .then(|| gate::file_tool_targets(&self.root, name, &args))
-            .flatten();
-        let mut reverted_paths = Vec::new();
+        let mut watched = Some(self.pipeline.watch(&tool));
         let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
             match cancel_scope(&request.cancel, || self.mcp.call_tool(name, &args)) {
                 Ok(text) => (text, ToolStatus::Done),
@@ -283,71 +364,64 @@ impl ToolRuntime {
         } else {
             let (outcome, mut changes) = vault_scope(&self.vault, || {
                 cancel_scope(&request.cancel, || {
-                    execute_tool_traced(&self.root, request.mode, name, &args, selection.as_deref())
+                    execute_tool_traced(&root, request.mode, name, &args, selection.as_deref())
                 })
             });
-            let undone = watch.as_ref().and_then(|watch| {
-                let written = gate::written(targets, &self.root, &changes);
-                watch.settle(
-                    name,
-                    written.as_deref(),
-                    request.approval.as_ref(),
-                    &self.vault,
-                )
-            });
+            let changed: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
+            let undone = watched.take().and_then(|watched| watched.settle(&changed));
+            if let Some(reverted) = &undone {
+                changes.retain(|change| {
+                    !reverted
+                        .paths
+                        .iter()
+                        .any(|path| path.ends_with(&change.path))
+                });
+            }
+            absolute_changes(&self.root, &root, &mut changes);
             self.vault.scrub_changes(&mut changes);
             let (text, status) = match outcome {
-                ToolOutcome::Done(text) => (text, ToolStatus::Done),
+                ToolOutcome::Done(text) => (
+                    label_output(&self.root, &root, name, text),
+                    ToolStatus::Done,
+                ),
                 ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
                 ToolOutcome::Error(text) => (text, ToolStatus::Error),
             };
             let (text, status) = match undone {
-                Some(reverted) => {
-                    reverted_paths = reverted.paths;
-                    (text + &reverted.note, ToolStatus::Error)
-                }
+                Some(reverted) => (text + &reverted.note, ToolStatus::Error),
                 None => (text, status),
             };
             for change in changes {
-                if !reverted_paths
-                    .iter()
-                    .any(|path| path.ends_with(&change.path))
-                {
-                    emit(ChatEvent::FileChange(change));
-                }
+                emit(ChatEvent::FileChange(change));
             }
             (text, status)
         };
         if crate::mcp::runs_on_mcp(name)
-            && let Some(reverted) = watch
-                .and_then(|watch| watch.settle(name, None, request.approval.as_ref(), &self.vault))
+            && let Some(reverted) = watched.and_then(|watched| watched.settle(&[]))
         {
             result.push_str(&reverted.note);
             status = ToolStatus::Error;
         }
         // Everything hooks, the model, the transcript and the logs get from here on.
         result = self.vault.scrub(result);
+        let outcome = Outcome {
+            result: split_image_result(&result).0,
+            failed: status == ToolStatus::Error,
+        };
         if status != ToolStatus::Denied
-            && let Some(report) = self.gates.after(
-                gate::call(name, &args, false),
-                split_image_result(&result).0,
-                status == ToolStatus::Error,
-                &self.root,
-                &request.cancel,
-            )
+            && let Some(report) = self.pipeline.settle(&tool, &outcome).checks
             // Appending to an image result would corrupt its data.
             && split_image_result(&result).1.is_none()
         {
-            result = format!("{result}\n{}", self.vault.scrub(report));
+            result = format!("{result}\n{report}");
         }
-        let _ = id;
         emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id: id.to_string(),
             parent: String::new(),
             name: name.to_string(),
             detail: summary,
             status,
-            result: truncate_chars(split_image_result(&result).0, 2_000),
+            result: stored_result(split_image_result(&result).0),
         }));
         let failed = status == ToolStatus::Error;
         match self.repeats.note(name, &args.to_string(), &result, failed) {
@@ -368,13 +442,12 @@ impl ToolRuntime {
         request: &ChatRequest,
         emit: &mut dyn FnMut(ChatEvent),
     ) -> Result<Option<String>, ProviderError> {
-        self.stop
-            .check(&self.gates, request, false, &self.vault, emit)
+        gate::finish_turn(&mut self.pipeline, request, emit)
     }
 
     /// The error of a turn that ran out of steps while a stop check still failed.
     pub(crate) fn unmet_stop(&self) -> Option<ProviderError> {
-        self.stop.unmet()
+        gate::unmet_stop(&self.pipeline)
     }
 }
 

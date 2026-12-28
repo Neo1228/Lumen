@@ -19,14 +19,15 @@
 //! | session id, message index | key |
 //! | chat width (`f32` bits) | key |
 //! | row actions present (interactive pane, not busy, not streaming, non-empty) | key |
-//! | role, text, thought, `thought_secs.is_some()`, `tools.len()` | fingerprint (word-wise hash) |
+//! | role, text, thought, tools, decisions, images, turn timings | revision (see [`revision`]) |
 //! | expanded details of the message, streaming flag | fingerprint |
 //! | wrap toggle of each fenced code block of the message | `wrap_sig`, re-read per frame |
 //!
-//! Anything else in a message (tool detail text, error flag, token counts) does not move a
-//! height. The fingerprint hashes the whole text, so an in-place edit of equal length is still
-//! seen. There is no font-scale setting: text measurement is a pure function of the embedded
-//! fonts, so it needs no key.
+//! A frame does not read every message: a message's revision is where its strings live, how long
+//! they are and a few of their bytes, so appending, replacing or editing one changes it at a
+//! cost that does not grow with the history. The newest messages are read whole (a stream may
+//! rewrite them in place). There is no font-scale setting: text measurement is a pure function of
+//! the embedded fonts, so it needs no key.
 //!
 //! The memo is thread-local, like the measure cache of `lumen_render`: `view()` runs on one
 //! thread and `State` stays a plain data type. Entries are replaced in place (same key), stale
@@ -34,9 +35,10 @@
 
 use crate::markdown::Block;
 use crate::state::{Msg, RoleKind, Session};
-use crate::view::chat::code::stable_key;
+use crate::view::chat::code_block;
 use crate::view::chat::estimate::{Calibration, Shape, shape_of};
 use crate::view::chat::select;
+use crate::view::chat::window::{Span, hash_str, memo_pass, mix};
 use crate::view::chat::{
     MessageCtx, message_ctx, message_has_actions, message_items, push_visible_item, tail_items,
 };
@@ -49,6 +51,10 @@ use std::rc::Rc;
 const CACHE_CAP: usize = 16_384;
 /// Passes an entry may stay unused before an overflow sweep drops it.
 const KEEP_PASSES: u64 = 4;
+/// The newest messages have their content read whole on every pass.
+const REREAD_TAIL: usize = 2;
+/// Text up to this many bytes is read whole; of longer text only spread-out pieces are read.
+const WHOLE_TEXT: usize = 256;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 struct Key {
@@ -75,8 +81,12 @@ struct LayoutCache {
     misses: u64,
 }
 
+/// `(session, message)` to the message revision, the ledger revision and its claim count.
+type ClaimCounts = HashMap<(u64, usize), (u64, u64, usize)>;
+
 thread_local! {
     static CACHE: RefCell<LayoutCache> = RefCell::new(LayoutCache::default());
+    static CLAIMS: RefCell<ClaimCounts> = RefCell::new(HashMap::new());
 }
 
 /// Hit/miss accounting of the layout memo (per thread).
@@ -104,7 +114,9 @@ pub(in crate::view) fn cache_stats() -> CacheStats {
 pub(in crate::view) fn cache_reset() {
     CACHE.with(|cache| *cache.borrow_mut() = LayoutCache::default());
     ANCHOR.with(|cell| cell.set(None));
+    CLAIMS.with(|claims| claims.borrow_mut().clear());
     crate::view::chat::estimate::shapes_reset();
+    crate::view::chat::window::memo_reset();
 }
 
 /// Forget what the estimator learned (tests that compare estimates start from the priors).
@@ -129,29 +141,26 @@ pub(in crate::view) fn estimate_all(
         .collect()
 }
 
-const HASH_MUL: u64 = 0x517c_c1b7_2722_0a95;
-
-fn mix(hash: u64, word: u64) -> u64 {
-    (hash.rotate_left(5) ^ word).wrapping_mul(HASH_MUL)
-}
-
-/// Word-at-a-time hash (a bijection per step, so a one-word difference always shows), far cheaper
-/// than byte-wise FNV: it runs over every message of the transcript on each frame.
-fn hash_str(seed: u64, text: &str) -> u64 {
+/// Fold `text` into a revision: its address and length, then all of it when it is short or
+/// `whole` is asked, else its ends and a word every sixteenth of the way.
+fn revise(seed: u64, text: &str, whole: bool) -> u64 {
+    let hash = mix(mix(seed, text.as_ptr().addr() as u64), text.len() as u64);
+    if whole || text.len() <= WHOLE_TEXT {
+        return hash_str(hash, text);
+    }
     let bytes = text.as_bytes();
-    let mut hash = mix(seed, bytes.len() as u64);
-    let (words, rest) = bytes.as_chunks::<8>();
-    for word in words {
-        hash = mix(hash, u64::from_le_bytes(*word));
-    }
-    let mut tail = 0u64;
-    for (shift, byte) in rest.iter().enumerate() {
-        tail |= u64::from(*byte) << (shift * 8);
-    }
-    mix(hash, tail)
+    let (head, _) = bytes[..64].as_chunks::<8>();
+    let (tail, _) = bytes[bytes.len() - 64..].as_chunks::<8>();
+    let stride = (bytes.len() - 8) / 16;
+    let spread = (1..16).filter_map(|step| bytes[step * stride..].first_chunk::<8>());
+    head.iter()
+        .chain(tail)
+        .chain(spread)
+        .fold(hash, |hash, word| mix(hash, u64::from_le_bytes(*word)))
 }
 
-fn fingerprint(msg: &Msg, expanded: bool, streaming: bool, changes: u64) -> u64 {
+/// What a message's heights were computed from, without reading a long history each frame.
+fn revision(msg: &Msg, expanded: bool, streaming: bool, whole: bool) -> u64 {
     let role = match msg.role {
         RoleKind::User => 1,
         RoleKind::Assistant => 2,
@@ -160,17 +169,62 @@ fn fingerprint(msg: &Msg, expanded: bool, streaming: bool, changes: u64) -> u64 
     let flags = u64::from(expanded)
         | u64::from(streaming) << 1
         | u64::from(msg.thought_secs.is_some()) << 2
+        | u64::from(msg.error) << 3
+        | role << 4
         | (msg.tools.len() as u64) << 8
-        | (msg.images.len() as u64) << 40
-        | role << 4;
-    let hash = mix(0xcbf2_9ce4_8422_2325, flags);
-    let hash = hash_str(hash, &msg.text);
-    let hash = hash_str(hash, &msg.thought);
-    let hash = msg
-        .tools
-        .iter()
-        .fold(hash, |hash, tool| hash_str(hash, &tool.result));
-    mix(hash, changes)
+        | (msg.images.len() as u64) << 40;
+    let mut hash = mix(0xcbf2_9ce4_8422_2325, flags);
+    hash = mix(hash, msg.worked_secs.map_or(0, |secs| 1 + u64::from(secs)));
+    hash = mix(hash, msg.lead.map_or(0, |lead| 1 + lead as u64));
+    hash = revise(hash, &msg.text, whole);
+    hash = revise(hash, &msg.thought, whole);
+    for tool in &msg.tools {
+        for part in [
+            &tool.name,
+            &tool.detail,
+            &tool.status,
+            &tool.result,
+            &tool.id,
+            &tool.parent,
+        ] {
+            hash = revise(hash, part, whole);
+        }
+    }
+    for decision in &msg.decisions {
+        hash = revise(hash, &decision.tool, whole);
+        hash = revise(hash, &decision.detail, whole);
+        hash = mix(hash, u64::from(decision.allowed));
+    }
+    hash
+}
+
+/// Claim notes under reply `index`, asked of the ledger again only when the reply or the ledger
+/// changed (asking hashes the whole reply).
+fn claim_count(
+    state: &State,
+    session: &Session,
+    key: (u64, usize),
+    revision: u64,
+    ledger: u64,
+) -> usize {
+    CLAIMS.with(|claims| {
+        let mut claims = claims.borrow_mut();
+        if let Some(&(seen, at, count)) = claims.get(&key)
+            && seen == revision
+            && at == ledger
+        {
+            return count;
+        }
+        let count = session
+            .messages
+            .get(key.1)
+            .map_or(0, |msg| state.evidence_claims(&session.id, &msg.text).len());
+        if claims.len() >= CACHE_CAP {
+            claims.clear();
+        }
+        claims.insert(key, (revision, ledger, count));
+        count
+    })
 }
 
 /// Current wrap toggle of every fenced block (read each frame: it lives in `State`).
@@ -182,19 +236,16 @@ fn wrap_signature(state: &State, code_keys: &[String]) -> u64 {
 
 /// `code.wrap` keys of the fenced blocks of an assistant message; the numbering mirrors
 /// `build_markdown_items` (`block_seq` counts code blocks only).
-fn code_wrap_keys(state: &State, msg: &Msg) -> Box<[String]> {
+fn code_wrap_keys(state: &State, msg: &Msg, session: u64, ordinal: usize) -> Box<[String]> {
     if msg.role != RoleKind::Assistant || !msg.text.contains("```") {
         return Box::new([]);
     }
     state
         .markdown_blocks(&msg.text)
         .iter()
-        .filter_map(|block| match block {
-            Block::Code { lang, source } => Some((lang, source)),
-            _ => None,
-        })
+        .filter(|block| matches!(block, Block::Code { .. }))
         .enumerate()
-        .map(|(seq, (lang, source))| stable_key("code.wrap", source, lang, seq))
+        .map(|(seq, _)| code_block::wrap_key(session, ordinal, seq))
         .collect()
 }
 
@@ -283,19 +334,19 @@ const MARGIN_MIN: f32 = 600.0;
 /// measuring just the viewport.
 const SETTLE_ROUNDS: usize = 6;
 
-/// Where the first visible message was last frame, so a replaced estimate moves nothing on
-/// screen. Valid only for the same session, width and viewport height.
+/// Where the first visible message was last frame, so a replaced estimate, a change of width or
+/// a reply that shrank moves nothing on screen. Valid only for the same session.
 #[derive(Clone, Copy)]
 struct ScrollAnchor {
     session: u64,
     width_bits: u32,
-    view_bits: u32,
     messages: usize,
     /// Distance from the bottom the transcript was scrolled to.
     scroll: f32,
-    /// First visible message and how far into it the viewport top was.
+    /// First visible message, how far into it the viewport top was, and how tall it was.
     message: usize,
     offset: f32,
+    height: f32,
 }
 
 thread_local! {
@@ -331,6 +382,8 @@ enum Heights {
 struct MsgKey {
     key: Key,
     fingerprint: u64,
+    /// Prompts and replies before this message (see [`code_block::Owner`]).
+    ordinal: usize,
     expanded: bool,
     streaming: bool,
 }
@@ -351,9 +404,19 @@ impl<'a> Measure<'a> {
     fn new(state: &'a State, session: &'a Session, session_index: usize, chat_w: f32) -> Self {
         let ctx = message_ctx(state, session, session_index);
         CACHE.with(|cache| cache.borrow_mut().pass += 1);
+        memo_pass();
         let session_hash = hash_str(0, &session.id);
+        let ledger = state.evidence_claims_revision(&session.id);
+        let open = state.open_details_of(&session.id);
+        let diffs = u64::from(state.turn_diffs_shown());
+        let tail = session.messages.len().saturating_sub(REREAD_TAIL);
         let mut key_buf = String::new();
+        // The active find match opens what would hide it, which changes that message's height.
+        let found = state
+            .chat_find_active()
+            .filter(|_| session_index == state.active_index());
         let mut keys = Vec::with_capacity(session.messages.len());
+        let mut ordinal = 0;
         for (index, msg) in session.messages.iter().enumerate() {
             let streaming = state.streaming() == Some((session_index, index));
             let expanded = match msg.role {
@@ -371,6 +434,10 @@ impl<'a> Measure<'a> {
                 }
                 RoleKind::System => false,
             };
+            let found = found
+                .filter(|(at, _)| *at == index)
+                .map(|(_, offset)| offset);
+            let expanded = expanded || msg.role == RoleKind::User && found.is_some();
             let key = Key {
                 session: session_hash,
                 index,
@@ -379,20 +446,32 @@ impl<'a> Measure<'a> {
             };
             let checkpoint = state.turn_checkpoint(&session.id, index);
             let changes = checkpoint.map_or(0, |_| {
-                crate::view::chat::rollup::signature(state, &session.id, index)
+                mix(
+                    crate::view::chat::rollup::signature(state, &session.id, index),
+                    diffs,
+                )
             });
+            let mut fingerprint = revision(msg, expanded, streaming, index >= tail);
             // Claim notes under a reply change its height.
-            let changes = if msg.role == RoleKind::Assistant && !streaming {
-                changes ^ (state.evidence_claims(&session.id, &msg.text).len() as u64) << 56
-            } else {
-                changes
-            };
+            if ledger != 0 && msg.role == RoleKind::Assistant && !streaming {
+                let claims =
+                    claim_count(state, session, (session_hash, index), fingerprint, ledger);
+                fingerprint = mix(fingerprint, claims as u64);
+            }
             keys.push(MsgKey {
                 key,
-                fingerprint: fingerprint(msg, expanded, streaming, changes),
+                fingerprint: mix(
+                    mix(fingerprint, changes),
+                    mix(
+                        open.get(&index).copied().unwrap_or(0),
+                        found.map_or(0, |offset| 1 + offset as u64),
+                    ),
+                ),
+                ordinal,
                 expanded,
                 streaming,
             });
+            ordinal += usize::from(msg.role != RoleKind::System);
         }
         Self {
             state,
@@ -427,9 +506,11 @@ impl<'a> Measure<'a> {
             self.chat_w,
             index,
             &self.ctx,
+            Span::NONE,
         );
-        let heights: Rc<[f32]> = items.iter().map(|(height, _)| *height).collect();
-        let code_keys = code_wrap_keys(self.state, msg);
+        let heights: Rc<[f32]> = items.heights().into();
+        let code_keys =
+            code_wrap_keys(self.state, msg, self.session_hash, self.keys[index].ordinal);
         let entry = Entry {
             fingerprint,
             wrap_sig: wrap_signature(self.state, &code_keys),
@@ -438,6 +519,11 @@ impl<'a> Measure<'a> {
             used: CACHE.with(|cache| cache.borrow().pass),
         };
         CACHE.with(|cache| cache.borrow_mut().insert(key, entry));
+        // A reply still growing says nothing settled about its kind, and scanning its shape
+        // would cost its whole length on every token.
+        if self.keys[index].streaming {
+            return heights;
+        }
         let total: f32 = heights.iter().sum();
         let shape = self.shape(index);
         CALIBRATION.with(|calibration| {
@@ -460,8 +546,7 @@ impl<'a> Measure<'a> {
             index,
             key.fingerprint,
             &self.session.messages[index],
-            key.expanded,
-            key.streaming,
+            (key.ordinal, key.expanded, key.streaming),
             pass,
         )
     }
@@ -490,6 +575,9 @@ impl<'a> Measure<'a> {
         self.heights = (0..self.keys.len())
             .map(|index| match self.memoised(index) {
                 Some(heights) => Heights::Exact(heights),
+                // Laying out the growing reply costs what it gained; estimating it would scan
+                // all of it.
+                None if self.keys[index].streaming => Heights::Exact(self.build(index)),
                 None => {
                     let shape = self.shape(index);
                     let height = self.estimate(&calibration, &shape, index);
@@ -569,34 +657,62 @@ fn scroll_top_of(total: f32, view_h: f32, scroll: f32) -> f32 {
     (total - view_h - scroll).clamp(0.0, max_scroll)
 }
 
-/// Space kept above a revealed message row so the match does not touch the pane edge.
+/// Space kept above a revealed message so it does not touch the pane edge.
 const REVEAL_CONTEXT: f32 = 24.0;
+/// Space kept above a revealed line inside a message: clear of the find bar.
+const REVEAL_LINE_CONTEXT: f32 = 64.0;
 
-/// Distance from the bottom that puts the revealed message (fraction `frac` into its height)
-/// just below the viewport top.
-fn reveal_scroll(
-    slots: &[Slot],
-    total: f32,
-    view_h: f32,
-    reveal: Option<(usize, usize)>,
-    frac: Option<f32>,
-) -> f32 {
-    let Some((msg, _)) = reveal else {
+/// What a reveal has to bring into view: a message, and the line of it that holds the match
+/// (else how far into the message the match is, by character count).
+#[derive(Clone, Copy)]
+struct Reveal {
+    msg: usize,
+    line: Option<f32>,
+    frac: f32,
+}
+
+/// How far into message `msg` the line holding char `offset` of its plain text is drawn. Builds
+/// the whole message, since only a drawn line knows where it sits.
+fn line_top(
+    state: &State,
+    session: &Session,
+    session_index: usize,
+    chat_w: f32,
+    msg: usize,
+    offset: usize,
+) -> Option<f32> {
+    let ctx = message_ctx(state, session, session_index);
+    select::set_enabled(true);
+    let items = message_items(state, session, session_index, chat_w, msg, &ctx, Span::ALL);
+    let lines = select::take_stash();
+    select::set_enabled(false);
+    let line = lines
+        .iter()
+        .filter(|line| line.start + line.len > offset)
+        .min_by_key(|line| line.start)?;
+    Some(items.heights().iter().take(line.item).sum::<f32>() + line.dy)
+}
+
+/// Distance from the bottom that puts the revealed line (else the message) just below the
+/// viewport top.
+fn reveal_scroll(slots: &[Slot], total: f32, view_h: f32, reveal: Reveal) -> f32 {
+    let Some(slot) = slots.get(reveal.msg) else {
         return 0.0;
     };
-    let Some(slot) = slots.get(msg) else {
-        return 0.0;
+    let top = match reveal.line {
+        Some(line) => slot.start + line - REVEAL_LINE_CONTEXT,
+        None => slot.start + (slot.end - slot.start) * reveal.frac - REVEAL_CONTEXT,
     };
-    let target = slot.start + (slot.end - slot.start) * frac.unwrap_or(0.0);
-    let top = (target - REVEAL_CONTEXT).max(0.0);
-    (total - view_h - top).clamp(0.0, (total - view_h).max(0.0))
+    (total - view_h - top.max(0.0)).clamp(0.0, (total - view_h).max(0.0))
 }
 
 /// Where (distance from the bottom) the transcript must be scrolled so the message that was at
 /// the top of the viewport last frame is still there, given the heights now. `peek` is the
-/// position the state holds: last frame's, plus whatever the user scrolled since.
+/// position the state holds: last frame's, plus whatever the user scrolled since. After a change
+/// of width the text has wrapped again, so the same share of the message stays above the top.
 fn anchored_scroll(
     anchor: &ScrollAnchor,
+    width_bits: u32,
     slots: &[Slot],
     total: f32,
     view_h: f32,
@@ -605,8 +721,13 @@ fn anchored_scroll(
     let Some(slot) = slots.get(anchor.message) else {
         return peek;
     };
+    let offset = if anchor.width_bits == width_bits {
+        anchor.offset
+    } else {
+        anchor.offset / anchor.height.max(1.0) * (slot.end - slot.start)
+    };
     let moved = peek - anchor.scroll;
-    let top = slot.start + anchor.offset - moved;
+    let top = slot.start + offset - moved;
     let wanted = total - view_h - top;
     // Rounding noise must not move the scene every frame.
     if (wanted - peek).abs() < 0.01 {
@@ -614,6 +735,40 @@ fn anchored_scroll(
     } else {
         wanted.clamp(0.0, (total - view_h).max(0.0))
     }
+}
+
+/// Remember the first visible message of this frame (the revealed one while revealing).
+fn record_anchor(
+    layout: &TranscriptLayout,
+    session: u64,
+    chat_w: f32,
+    view_h: f32,
+    scroll: f32,
+    messages: usize,
+    revealed: Option<usize>,
+) {
+    // Recorded at the bottom too: the first wheel step up from a pinned transcript must find
+    // its row by message, not by the distance from the bottom, because the window it opens above
+    // can still replace estimates and move the total.
+    let top = scroll_top_of(layout.total, view_h, scroll);
+    let message = revealed
+        .unwrap_or_else(|| layout.slots.partition_point(|slot| slot.end <= top))
+        .min(layout.slots.len().saturating_sub(1));
+    let (start, height) = layout
+        .slots
+        .get(message)
+        .map_or((0.0, 0.0), |slot| (slot.start, slot.end - slot.start));
+    ANCHOR.with(|cell| {
+        cell.set(Some(ScrollAnchor {
+            session,
+            width_bits: chat_w.to_bits(),
+            messages,
+            scroll,
+            message,
+            offset: top - start,
+            height,
+        }));
+    });
 }
 
 impl TranscriptLayout {
@@ -678,59 +833,85 @@ impl TranscriptLayout {
         source: ScrollSource,
         reveal: Option<(usize, usize)>,
     ) -> Resolved {
-        let reveal = reveal.filter(|(msg, _)| *msg < session.messages.len());
-        let reveal_frac = reveal.map(|(msg, offset)| {
-            let len = state
-                .message_plain_text(msg)
-                .map(|text| text.chars().count())
-                .or_else(|| session.messages.get(msg).map(|m| m.text.chars().count()))
-                .unwrap_or(0);
-            if len == 0 {
-                0.0
-            } else {
-                (offset.min(len) as f32 / len as f32).clamp(0.0, 1.0)
-            }
-        });
+        let reveal =
+            reveal
+                .filter(|(msg, _)| *msg < session.messages.len())
+                .map(|(msg, offset)| {
+                    let len = state
+                        .message_plain_text(msg)
+                        .map(|text| text.chars().count())
+                        .or_else(|| session.messages.get(msg).map(|m| m.text.chars().count()))
+                        .unwrap_or(0);
+                    // A message revealed from its start is brought up as a whole.
+                    let line = (offset > 0)
+                        .then(|| line_top(state, session, session_index, chat_w, msg, offset))
+                        .flatten();
+                    let frac = if len == 0 {
+                        0.0
+                    } else {
+                        (offset.min(len) as f32 / len as f32).clamp(0.0, 1.0)
+                    };
+                    Reveal { msg, line, frac }
+                });
         let count = session.messages.len();
         let mut measure = Measure::new(state, session, session_index, chat_w);
         let session_hash = hash_str(0, &session.id);
-        let anchor = ANCHOR.with(std::cell::Cell::get).filter(|anchor| {
-            anchor.session == session_hash
-                && anchor.width_bits == chat_w.to_bits()
-                && anchor.view_bits == view_h.to_bits()
-                && anchor.messages <= count
-        });
-        let estimating = count > ESTIMATE_MIN_MESSAGES;
-        if !estimating {
-            measure.all_exact();
-            let (slots, acc) = measure.slots();
-            let layout = Self::assemble(slots, acc, tail_items(state, session, chat_w), 0);
-            let scroll_up = match source {
-                ScrollSource::Tracked if reveal.is_some() => {
-                    reveal_scroll(&layout.slots, layout.total, view_h, reveal, reveal_frac)
-                }
-                ScrollSource::Tracked => {
-                    state.anchored_chat_scroll(&session.id, layout.total, view_h)
-                }
-                ScrollSource::Fixed(scroll) => scroll.min((layout.total - view_h).max(0.0)),
-            };
-            return Resolved { layout, scroll_up };
-        }
-        measure.memo_or_estimate();
-        // A requested message is measured exactly even when it lies far from the viewport, so
-        // its slot (and the scroll target computed from it) is real, not an estimate.
-        if let Some((msg, _)) = reveal
-            && matches!(measure.heights.get(msg), Some(Heights::Estimate(..)))
-        {
-            measure.heights[msg] = Heights::Exact(measure.exact(msg));
-        }
-        let margin = (view_h * MARGIN_VIEWS).max(MARGIN_MIN);
+        let anchor = ANCHOR
+            .with(std::cell::Cell::get)
+            .filter(|anchor| anchor.session == session_hash && anchor.messages <= count);
         // The user's position as of the last frame (distance from the bottom).
         let peek = match source {
             ScrollSource::Tracked => state.chat_scroll_peek(&session.id),
             ScrollSource::Fixed(scroll) => scroll,
         };
         let anchored = matches!(source, ScrollSource::Tracked) && peek > 0.5;
+        if count <= ESTIMATE_MIN_MESSAGES {
+            measure.all_exact();
+            let (slots, acc) = measure.slots();
+            let layout = Self::assemble(slots, acc, tail_items(state, session, chat_w), 0);
+            let scroll_up = match (source, reveal, anchor) {
+                (ScrollSource::Tracked, Some(reveal), _) => {
+                    reveal_scroll(&layout.slots, layout.total, view_h, reveal)
+                }
+                (ScrollSource::Tracked, None, Some(anchor)) if anchored => {
+                    let scroll = anchored_scroll(
+                        &anchor,
+                        chat_w.to_bits(),
+                        &layout.slots,
+                        layout.total,
+                        view_h,
+                        peek,
+                    );
+                    state.pin_chat_scroll(&session.id, layout.total, view_h, scroll)
+                }
+                (ScrollSource::Tracked, None, _) => {
+                    state.anchored_chat_scroll(&session.id, layout.total, view_h)
+                }
+                (ScrollSource::Fixed(scroll), ..) => scroll.min((layout.total - view_h).max(0.0)),
+            };
+            if matches!(source, ScrollSource::Tracked) {
+                let revealed = reveal.map(|reveal| reveal.msg);
+                record_anchor(
+                    &layout,
+                    session_hash,
+                    chat_w,
+                    view_h,
+                    scroll_up,
+                    count,
+                    revealed,
+                );
+            }
+            return Resolved { layout, scroll_up };
+        }
+        measure.memo_or_estimate();
+        // A requested message is measured exactly even when it lies far from the viewport, so
+        // its slot (and the scroll target computed from it) is real, not an estimate.
+        if let Some(Reveal { msg, .. }) = reveal
+            && matches!(measure.heights.get(msg), Some(Heights::Estimate(..)))
+        {
+            measure.heights[msg] = Heights::Exact(measure.exact(msg));
+        }
+        let margin = (view_h * MARGIN_VIEWS).max(MARGIN_MIN);
         let tail = tail_items(state, session, chat_w);
         let tail_total = tail.iter().map(|(height, _)| *height).sum::<f32>();
         let mut scroll = peek;
@@ -739,10 +920,10 @@ impl TranscriptLayout {
         loop {
             (slots, acc) = measure.slots();
             let total = acc + tail_total;
-            if reveal.is_some() {
-                scroll = reveal_scroll(&slots, total, view_h, reveal, reveal_frac);
+            if let Some(reveal) = reveal {
+                scroll = reveal_scroll(&slots, total, view_h, reveal);
             } else if anchored && let Some(anchor) = anchor {
-                scroll = anchored_scroll(&anchor, &slots, total, view_h, peek);
+                scroll = anchored_scroll(&anchor, chat_w.to_bits(), &slots, total, view_h, peek);
             }
             let top = scroll_top_of(total, view_h, scroll);
             round += 1;
@@ -760,43 +941,29 @@ impl TranscriptLayout {
         let estimated = measure.estimated_count();
         let layout = Self::assemble(slots, acc, tail, estimated);
         let max_scroll = (layout.total - view_h).max(0.0);
-        let scroll_up = if reveal.is_some() && matches!(source, ScrollSource::Tracked) {
-            reveal_scroll(&layout.slots, layout.total, view_h, reveal, reveal_frac)
-        } else {
-            match source {
-                ScrollSource::Tracked if anchored && anchor.is_some() => {
-                    state.pin_chat_scroll(&session.id, layout.total, view_h, scroll)
-                }
-                ScrollSource::Tracked => {
-                    state.anchored_chat_scroll(&session.id, layout.total, view_h)
-                }
-                ScrollSource::Fixed(scroll) => scroll.min(max_scroll),
+        let scroll_up = match (source, reveal) {
+            (ScrollSource::Tracked, Some(reveal)) => {
+                reveal_scroll(&layout.slots, layout.total, view_h, reveal)
             }
+            (ScrollSource::Tracked, None) if anchored && anchor.is_some() => {
+                state.pin_chat_scroll(&session.id, layout.total, view_h, scroll)
+            }
+            (ScrollSource::Tracked, None) => {
+                state.anchored_chat_scroll(&session.id, layout.total, view_h)
+            }
+            (ScrollSource::Fixed(scroll), _) => scroll.min(max_scroll),
         };
         if matches!(source, ScrollSource::Tracked) {
-            // Recorded at the bottom too: the first wheel step up from a pinned transcript must
-            // find its row by message, not by the distance from the bottom, because the window
-            // it opens above can still replace estimates and move the total.
-            let top = scroll_top_of(layout.total, view_h, scroll_up);
-            let slot = match reveal {
-                Some((msg, _)) => msg.min(layout.slots.len().saturating_sub(1)),
-                None => layout
-                    .slots
-                    .partition_point(|slot| slot.end <= top)
-                    .min(layout.slots.len().saturating_sub(1)),
-            };
-            let start = layout.slots.get(slot).map_or(0.0, |slot| slot.start);
-            ANCHOR.with(|cell| {
-                cell.set(Some(ScrollAnchor {
-                    session: session_hash,
-                    width_bits: chat_w.to_bits(),
-                    view_bits: view_h.to_bits(),
-                    messages: count,
-                    scroll: scroll_up,
-                    message: slot,
-                    offset: top - start,
-                }));
-            });
+            let revealed = reveal.map(|reveal| reveal.msg);
+            record_anchor(
+                &layout,
+                session_hash,
+                chat_w,
+                view_h,
+                scroll_up,
+                count,
+                revealed,
+            );
         }
         Resolved { layout, scroll_up }
     }
@@ -876,11 +1043,20 @@ impl TranscriptLayout {
             if slot.start >= visible_end - 0.5 {
                 break;
             }
-            let items = message_items(state, session, session_index, chat_w, slot.index, &ctx);
+            let span = Span::new(scroll_top - slot.start, visible_end - slot.start);
+            let items = message_items(
+                state,
+                session,
+                session_index,
+                chat_w,
+                slot.index,
+                &ctx,
+                span,
+            );
             if let Some(origin) = origin {
                 let mut starts = Vec::with_capacity(items.len());
                 let mut at = slot.start;
-                for (height, _) in &items {
+                for height in items.heights() {
                     starts.push(at);
                     at += *height;
                 }
@@ -893,11 +1069,19 @@ impl TranscriptLayout {
                 ));
             }
             let mut acc = slot.start;
-            for item in items {
+            for (height, element) in items.into_each() {
+                // An item that was not built lies outside the viewport: it only takes room.
+                let Some(element) = element else {
+                    if acc >= visible_end - 0.5 {
+                        break 'messages;
+                    }
+                    acc += height;
+                    continue;
+                };
                 if !push_visible_item(
                     &mut children,
                     &mut acc,
-                    item,
+                    (height, element),
                     chat_w,
                     scroll_top,
                     visible_end,

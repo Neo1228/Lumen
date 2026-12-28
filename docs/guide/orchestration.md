@@ -30,6 +30,49 @@ Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), a
 
 When a run has a repository, each task gets its own worktree and branch `lumen-orchestrate-<run>-<task>` created by the existing worktree service; without a repository the task runs in the workspace directory. The configured agent launches as `program args... <prompt>` with no shell, in the worktree directory, with orchestration environment variables. A worker reports its result by printing a JSON line (`{"status":"ok|failed","summary":"..."}`) or by calling `lumen orchestrate done`.
 
+### Agent kind: command or provider
+
+The worker and the reviewer each have a kind, `command` or `provider`.
+
+- `command` (the default) is the launch above. **It is ungated**: Lumen checks only the
+  administrator's rule for the command line. It sees none of the agent's tool calls, asks no
+  approvals and records no usage, cost or changed files.
+- `provider` runs the agent as a turn of a Lumen provider, with the administrator policy,
+  repository gates, approvals, usage and cost, and the run's evidence ledger. The agent program
+  names the provider: `claude`, `codex`, `acp-<id>` or any provider id such as `opengateway`.
+  Among the agent arguments only `--model <id>` (also `-m <id>` for Codex) is used.
+
+Choose the kinds under **How agents run** at the bottom of the Orchestration page
+(**Command · ungated** or **Provider · gated**), or from the command line:
+
+```sh
+lumen orchestrate config --worker-kind provider --reviewer-kind provider
+```
+
+The choice applies to runs started afterwards.
+
+A provider agent's tool approvals wait in the run's permission queue, on the Orchestration page,
+in the phone's approvals list and in `lumen orchestrate permission`. A request nobody answers
+within five minutes is denied, and the run log records that it timed out (an earlier Lumen reading
+the same log shows such a request as denied by the coordinator). When coordinators may answer the queue, a request that only a
+person may decide (a repository hook asking for one, or a protected file) is denied instead. A
+provider agent can only be answered yes or no: its questions and plan reviews are declined.
+
+**Allow** stays off until the whole request has been on screen: choose **Show all** on a long one
+and read it to the last part. The same holds for long commands, plans and diffs in chat. A diff too
+large for its preview to hold can only be denied.
+
+A request is stored and allowed whole. One longer than 16 KiB is refused rather than cut, and so
+is a new request while 256 others of the run still wait; either refusal appears in the run's
+messages. Answered requests do not count against that limit, and a long run keeps only the newest
+ones once its log is compacted. If the process that asked stops (the app or `lumen orchestrate`
+is closed or killed, or a `permission request --wait` is interrupted), the request leaves the
+list and can no longer be allowed. A `--wait` that runs out of time leaves the request open for
+a later `permission status`.
+
+Restore copies of the files a provider agent changed are kept in `<data dir>/restore/orchestration-<run>/`,
+readable only by your account, and removed after 30 days or, oldest first, past 512 MiB in all.
+
 ## Gates, retries and timeouts
 
 A task may have gates in order: `tests` runs a command argv in the worktree (exit 0 passes) and `review` launches the reviewer agent, which must answer `{"approved":true|false,"summary":"..."}`. A review gate can also be resolved with `lumen orchestrate gate --task ID --approve|--reject`. Failed workers or gates retry up to `max_retries` after the first attempt; a worker exceeding `timeout_secs` is killed and counts as a failed attempt.
@@ -71,7 +114,7 @@ Every run has a mailbox stored in the run log. Agents read `lumen orchestrate in
 
 ## Settings and dashboard
 
-Settings → Agents (Orchestration section) edits `<data>/orchestration/config.json`: maximum parallel tasks, retries, timeout, nesting limit, default coordinator/worker/reviewer agents, default tests/review gates, worktree auto-release and the coordinator prompt. The Orchestration page (`/orchestration` command or Settings → Agents → Open task graph) shows the task graph with states, waiting gates, messages and stored runs. The page steps through stored runs, cancels a running one (press twice) and approves or rejects a task that waits for review. Launch `lumen orchestrate serve` for the bearer-token loopback API (`api.json`) or `lumen orchestrate mcp` for the standalone MCP tools.
+Settings → Orchestration edits `<data>/orchestration/config.json`: maximum parallel tasks, retries, timeout, nesting limit, default coordinator/worker/reviewer agents, default tests/review gates, worktree auto-release and the coordinator prompt. The Orchestration page (`/orchestration` command or Settings → Orchestration → Open task graph) shows the task graph with states, waiting gates, messages and stored runs. What waits for you (permission requests and tasks to review) is listed first, under **Needs you**; an answered request says who answered it, or that it timed out. Requests of workers and of bots also appear above the chat composer, with **Allow** and **Deny**. When one is answered somewhere else (a paired phone, another window) or times out, it stays there briefly as resolved, with no buttons. The page steps through stored runs, cancels a running one (press twice) and approves or rejects a task that waits for review. Launch `lumen orchestrate serve` for the bearer-token loopback API (`api.json`) or `lumen orchestrate mcp` for the standalone MCP tools.
 
 `start` and `run` work on `--repo`, else on the Git checkout around the shell's folder. When the desktop app is running, every `lumen orchestrate` verb goes through its control endpoint (`orchestration.*` methods) so the app owns the engine and its dashboard stays current; the app also exposes the same operations as `lumen_orchestration_*` MCP tools when `lumen mcp serve --caps orchestrate` (plus `lumen ipc issue --caps orchestrate` for a scoped token) grants that capability. Read-only `lumen_orchestration_list|status|config` need only `read`. Without the app, the CLI uses the JSONL store directly as before.
 

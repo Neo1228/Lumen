@@ -1,5 +1,6 @@
 //! Socket-level tests of the companion server. Unit tests live next to the code they cover.
 
+mod answers;
 mod api_live;
 mod cookies_events;
 mod harness;

@@ -120,7 +120,7 @@ fn approval_card_is_an_alert_with_its_decision_buttons() {
     let card = format!("approval.card.{id}");
     assert_eq!(role_of(&runtime, &card), "alert");
     let label = label_of(&runtime, &card);
-    assert!(label.contains("Run command"), "{label}");
+    assert!(label.contains("Run this command?"), "{label}");
     assert_eq!(
         role_of(&runtime, &format!("approval.approve.{id}")),
         "button"
@@ -264,6 +264,27 @@ fn announce_reports_status_and_approvals_once() {
 
     // Same state: no repeated announcement.
     assert!(crate::view::access::announce(&mut state).is_empty());
+}
+
+#[test]
+fn a_huge_approval_is_announced_as_a_short_summary() {
+    let dir = temp_dir("a11y-announce-huge");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.apply_scene("home");
+    let _ = crate::view::access::announce(&mut state);
+    state.apply_scene("approval");
+    let body = format!("cargo test\n{}", "secret-tail ".repeat(20_000));
+    state.set_waiting_command(&body);
+
+    let notes = crate::view::access::announce(&mut state);
+    let note = notes
+        .iter()
+        .find(|note| note.text.starts_with("Approval needed:"))
+        .expect("the request is announced");
+
+    assert!(note.text.contains("cargo test…"), "{}", note.text);
+    assert!(!note.text.contains("secret-tail"), "{}", note.text);
+    assert!(note.text.chars().count() < 260, "{}", note.text);
 }
 
 #[test]

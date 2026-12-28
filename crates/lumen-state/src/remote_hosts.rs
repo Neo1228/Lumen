@@ -14,6 +14,7 @@ mod files;
 mod mention;
 mod panel;
 mod ports;
+mod rejoin;
 mod scenes;
 mod setup;
 mod sidebar;
@@ -806,6 +807,8 @@ pub struct RemoteHostsUi {
     live: Vec<chat::LiveTurn>,
     /// Turns already followed since their host connected.
     followed: BTreeSet<String>,
+    /// Unconfirmed answers and retries of turns whose link dropped.
+    turns: rejoin::TurnMemory,
     /// Host the link being opened came from.
     link_origin: Option<HostKey>,
     /// Hosts whose files the sidebar lists.
@@ -1389,6 +1392,7 @@ impl State {
             self.edit_remote_store(|store| store.reconnect.push(remember));
         }
         self.settings_ui.remote.followed.clear();
+        self.settings_ui.remote.turns.retry.clear();
         if self
             .remote_session(index)
             .is_some_and(|session| session.shell)

@@ -3,6 +3,8 @@
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,14 +19,22 @@ use crate::error::OrchestrationError;
 use crate::graph::{self, Outcome};
 use crate::ledger::{self, Judged};
 use crate::model::{
-    AcceptanceSpec, CriterionJudge, CriterionResult, Decider, DispatchKind, DispatchStatus, Event,
-    GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Run,
-    RunMeta, RunState, SpecVerifier, Task, TaskSpec, TaskState, truncate,
+    AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, DispatchKind,
+    DispatchStatus, Event, GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest,
+    PermissionStatus, Run, RunMeta, RunState, SpecVerifier, Task, TaskSpec, TaskState, truncate,
 };
-use crate::store::{Store, fresh_id, now_secs};
+use crate::provider::{
+    PERMISSION_WAIT, ProviderHost, ProviderTask, installed_host, permission_queue, provider_of,
+    run_provider,
+};
+use crate::store::{PermissionWaiter, Store, fresh_id, now_secs};
 
-/// Most permission requests one run keeps.
-const MAX_PERMISSIONS: usize = 256;
+/// Permission requests of one run that may wait for an answer at the same time. Answered ones
+/// do not count.
+const MAX_PENDING_PERMISSIONS: usize = 256;
+/// The longest action a permission request may carry, in bytes. A request is shown and allowed
+/// whole, so a longer one is refused rather than cut.
+pub(crate) const MAX_ACTION_BYTES: usize = 16 * 1024;
 
 /// Result of one driver tick.
 #[derive(Clone, Debug)]
@@ -51,6 +61,7 @@ struct SpawnRequest {
     timeout_secs: u64,
     role: &'static str,
     depth: u32,
+    kind: AgentKind,
 }
 
 /// A task whose result is recorded and whose next gate still has to run: a tests command, or a
@@ -84,6 +95,9 @@ pub struct Orchestrator {
     live: HashMap<String, String>,
     /// Results and gates not yet applied, oldest first.
     backlog: VecDeque<Owed>,
+    /// Runs `kind: provider` agents and writes their ledger.
+    host: Option<Arc<dyn ProviderHost>>,
+    permission_wait: Duration,
 }
 
 impl std::fmt::Debug for Orchestrator {
@@ -109,7 +123,22 @@ impl Orchestrator {
             rx,
             live: HashMap::new(),
             backlog: VecDeque::new(),
+            host: installed_host(),
+            permission_wait: PERMISSION_WAIT,
         }
+    }
+
+    /// Run `kind: provider` agents on `host`, and deny their tool calls after
+    /// `permission_wait` without an answer.
+    #[must_use]
+    pub fn with_provider_host(
+        mut self,
+        host: Arc<dyn ProviderHost>,
+        permission_wait: Duration,
+    ) -> Self {
+        self.host = Some(host);
+        self.permission_wait = permission_wait;
+        self
     }
 
     pub fn store(&self) -> &Store {
@@ -738,6 +767,7 @@ impl Orchestrator {
             timeout_secs: task.timeout_secs,
             role: "reviewer",
             depth: run.meta.depth.saturating_add(1),
+            kind: self.config.reviewer_kind,
         })
     }
 
@@ -831,6 +861,7 @@ impl Orchestrator {
             dispatch_id,
             task_id: task.id.clone(),
             prompt,
+            kind: self.config.worker_kind,
             config: self.worker_agent(task),
             worktree: self.task_cwd(run, task),
             timeout_secs: task.timeout_secs,
@@ -897,6 +928,18 @@ impl Orchestrator {
             )
             .into());
         }
+        let provider = match request.kind {
+            AgentKind::Command => None,
+            AgentKind::Provider => Some(self.host.clone()),
+        };
+        let permission_wait = self.permission_wait;
+        let mut request = request;
+        if provider.is_some() {
+            // Its shell does not get the run's environment: the engine reads the answer.
+            request.prompt.push_str(
+                "\nDo not run `lumen orchestrate done`: end your answer with a short summary, the engine reads it.\n",
+            );
+        }
         let tx = self.tx.clone();
         let dispatch_id = request.dispatch_id.clone();
         let task_id = request.task_id.clone();
@@ -923,14 +966,43 @@ impl Orchestrator {
             } else {
                 Some(Duration::from_secs(request.timeout_secs))
             };
-            let output = run_agent_until(
-                &request.config,
-                &request.prompt,
-                Some(&request.worktree),
-                &env,
-                timeout,
-                || store.cancel_requested(&run_id, &task_id),
-            )
+            let stop = || store.cancel_requested(&run_id, &task_id);
+            let output = match &provider {
+                None => run_agent_until(
+                    &request.config,
+                    &request.prompt,
+                    Some(&request.worktree),
+                    &env,
+                    timeout,
+                    stop,
+                ),
+                Some(None) => Err(
+                    "this process cannot run provider agents; set the agent kind to command"
+                        .to_owned(),
+                ),
+                Some(Some(host)) => {
+                    let (provider, model) = provider_of(&request.config);
+                    let cancel = Arc::new(AtomicBool::new(false));
+                    let task = ProviderTask {
+                        provider,
+                        model,
+                        prompt: request.prompt.clone(),
+                        cwd: request.worktree.clone(),
+                        data_dir: data_dir.clone(),
+                        run_id: run_id.clone(),
+                        task_id: task_id.clone(),
+                        approve: permission_queue(
+                            data_dir.clone(),
+                            run_id.clone(),
+                            task_id.clone(),
+                            Arc::clone(&cancel),
+                            permission_wait,
+                        ),
+                        cancel,
+                    };
+                    Ok(run_provider(host.as_ref(), &task, timeout, stop))
+                }
+            }
             .unwrap_or_else(|err| AgentOutput {
                 code: None,
                 stdout: String::new(),
@@ -1239,7 +1311,13 @@ impl Orchestrator {
                 })
             })
             .collect();
-        ledger::record(self.store.data_dir(), run_id, task_id, &judged);
+        ledger::record(
+            self.store.data_dir(),
+            run_id,
+            task_id,
+            &judged,
+            self.host.as_deref(),
+        );
     }
 
     /// Run tests and spec checks, launch the next reviewer, or finish. `next` advances as gates
@@ -1380,6 +1458,35 @@ impl Orchestrator {
         action: &str,
         reason: &str,
     ) -> Result<PermissionRequest, OrchestrationError> {
+        self.file_permission(run_id, task_id, action, reason, false)
+            .map(|(request, _)| request)
+    }
+
+    /// [`Self::request_permission`] for an asker that now blocks until it is answered. Keep the
+    /// [`PermissionWaiter`] while waiting: should the process die, the request is no longer
+    /// listed and can no longer be allowed.
+    pub fn request_permission_and_wait(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        action: &str,
+        reason: &str,
+    ) -> Result<(PermissionRequest, PermissionWaiter), OrchestrationError> {
+        let (request, waiter) = self.file_permission(run_id, task_id, action, reason, true)?;
+        let waiter = waiter.ok_or_else(|| {
+            OrchestrationError::Invalid("cannot mark the request as waited for".to_owned())
+        })?;
+        Ok((request, waiter))
+    }
+
+    fn file_permission(
+        &mut self,
+        run_id: &str,
+        task_id: &str,
+        action: &str,
+        reason: &str,
+        waits: bool,
+    ) -> Result<(PermissionRequest, Option<PermissionWaiter>), OrchestrationError> {
         let action = action.trim();
         if action.is_empty() {
             return Err("permission request needs --action".to_owned().into());
@@ -1390,22 +1497,67 @@ impl Orchestrator {
             if run.task(task_id).is_none() {
                 return Err(unknown_task(task_id));
             }
-            if run.permissions.len() >= MAX_PERMISSIONS {
-                return Err(
-                    format!("run already has {MAX_PERMISSIONS} permission requests").into(),
-                );
+            let waiting = run.permissions.iter().filter(|request| {
+                request.status == PermissionStatus::Pending
+                    && !store.is_abandoned(run_id, &request.id)
+            });
+            let refusal = if action.len() > MAX_ACTION_BYTES {
+                Some(format!(
+                    "the request is too long to show in full ({} bytes, at most \
+                     {MAX_ACTION_BYTES}); split it into shorter steps",
+                    action.len()
+                ))
+            } else if waiting.count() >= MAX_PENDING_PERMISSIONS {
+                Some(format!(
+                    "{MAX_PENDING_PERMISSIONS} permission requests of this run are already \
+                     waiting for an answer"
+                ))
+            } else {
+                None
+            };
+            if let Some(why) = refusal {
+                // Otherwise only the worker learns of it, as a plain denial.
+                let message = Message {
+                    id: run.next_message_id(),
+                    run_id: run_id.to_owned(),
+                    from: task_id.to_owned(),
+                    to: "coordinator".to_owned(),
+                    kind: MessageKind::Note,
+                    subject: truncate(&format!("permission refused: {action}"), 200),
+                    body: why.clone(),
+                    task_id: Some(task_id.to_owned()),
+                    created_at: now_secs(),
+                    read: false,
+                    delivered: true,
+                    held: false,
+                };
+                store.append_event(run_id, &Event::MessageAdded { message })?;
+                return Err(why.into());
             }
+            // Numbers are never used twice, also after answered requests were compacted away.
+            let last = run
+                .permissions
+                .iter()
+                .filter_map(|known| known.id.strip_prefix('p')?.parse::<u64>().ok())
+                .max()
+                .unwrap_or(0);
             let request = PermissionRequest {
-                id: format!("p{}", run.permissions.len() + 1),
+                id: format!("p{}", last + 1),
                 run_id: run_id.to_owned(),
                 task_id: task_id.to_owned(),
-                action: truncate(action, 500),
+                action: action.to_owned(),
                 reason: truncate(reason.trim(), 1_000),
                 status: PermissionStatus::Pending,
                 decided_by: None,
                 decision_reason: String::new(),
                 created_at: now_secs(),
                 decided_at: None,
+            };
+            // Marked before the request can be seen, so it never looks abandoned.
+            let waiter = if waits {
+                Some(store.hold_permission_waiter(run_id, &request.id)?)
+            } else {
+                None
             };
             store.append_event(
                 run_id,
@@ -1414,17 +1566,22 @@ impl Orchestrator {
                 },
             )?;
             if coordinator_approvals {
+                let subject = format!("permission {}: {}", request.id, request.action);
+                let mut body = request.reason.clone();
+                if subject.chars().count() > 200 {
+                    body.push_str(
+                        "\n(The action above is cut: read the whole of it with \
+                         orchestrate_permissions before answering.)",
+                    );
+                }
                 let message = Message {
                     id: run.next_message_id(),
                     run_id: run_id.to_owned(),
                     from: task_id.to_owned(),
                     to: "coordinator".to_owned(),
                     kind: MessageKind::Question,
-                    subject: truncate(
-                        &format!("permission {}: {}", request.id, request.action),
-                        200,
-                    ),
-                    body: request.reason.clone(),
+                    subject: truncate(&subject, 200),
+                    body,
                     task_id: Some(task_id.to_owned()),
                     created_at: now_secs(),
                     read: false,
@@ -1433,7 +1590,7 @@ impl Orchestrator {
                 };
                 store.append_event(run_id, &Event::MessageAdded { message })?;
             }
-            Ok(request)
+            Ok((request, waiter))
         })
     }
 
@@ -1468,6 +1625,40 @@ impl Orchestrator {
                     "unknown permission request '{id}'"
                 )));
             };
+            // A yes for work that was stopped would let a call run after the cancel.
+            if allow
+                && (run.cancelled
+                    || run.task(&request.task_id).is_some_and(|task| {
+                        matches!(task.state, TaskState::Cancelled | TaskState::Failed)
+                    }))
+            {
+                return Err(format!(
+                    "permission request '{id}' belongs to a task that was stopped"
+                )
+                .into());
+            }
+            // A yes nobody will receive must not be reported as applied.
+            if allow
+                && request.status == PermissionStatus::Pending
+                && store.is_abandoned(run_id, id)
+            {
+                let why = "denied: the process that asked has stopped";
+                store.append_event(
+                    run_id,
+                    &Event::PermissionDecided {
+                        id: id.to_owned(),
+                        allowed: false,
+                        by: Decider::Timeout,
+                        reason: why.to_owned(),
+                        at: now_secs(),
+                    },
+                )?;
+                return Err(format!(
+                    "permission request '{id}' is no longer waiting: the process that asked has \
+                     stopped"
+                )
+                .into());
+            }
             if request.status != PermissionStatus::Pending {
                 let who = request.decided_by.map_or("someone", Decider::label);
                 return Err(format!(
@@ -1649,7 +1840,23 @@ impl Orchestrator {
                     at: now,
                 },
             )?;
-            Ok(run)
+            // Nothing stays waiting on a stopped task.
+            let waiting = run.permissions.iter().filter(|request| {
+                request.status == PermissionStatus::Pending && changed.contains(&request.task_id)
+            });
+            for request in waiting {
+                store.append_event(
+                    run_id,
+                    &Event::PermissionDecided {
+                        id: request.id.clone(),
+                        allowed: false,
+                        by: Decider::User,
+                        reason: "denied: the task was cancelled".to_owned(),
+                        at: now,
+                    },
+                )?;
+            }
+            store.load_run(run_id)
         })
     }
 

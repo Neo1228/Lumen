@@ -1,9 +1,14 @@
 //! Fenced code blocks of a message: header actions, wrapped or horizontally scrolled body.
+//!
+//! A block's display rows are laid out once per content (and, while it streams, extended by what
+//! it gained); a frame builds only the rows in view.
 
 use crate::icons::{self, AppIcon};
+use crate::state::{Msg, RoleKind};
 use crate::view::chat::blocks::MarkdownCtx;
 use crate::view::chat::code::{
-    code_fence_language_label, code_line_el_sized, code_line_width, stable_key,
+    STABLE_KEY_SEED, code_fence_language_label, code_line_boundaries, code_line_el_sized,
+    code_line_width, stable_key_feed, stable_key_from,
 };
 use crate::view::chat::metrics::{
     BLOCK_BORDER_INSET_PX, CODE_ACTION_BTN_PX, CODE_ACTION_GAP_PX, CODE_ACTION_ICON_PX,
@@ -12,32 +17,276 @@ use crate::view::chat::metrics::{
     CODE_HEADER_PAD_X_PX, CODE_MIN_CHARS, CODE_MIN_W_PX, CODE_OVERFLOW_EPS_PX, CODE_PAD_BOTTOM_PX,
     CODE_PAD_END_PX, CODE_PAD_START_PX, CODE_PAD_TOP_PX, CODE_PAD_X_PX, CODE_ROW_H_PX,
 };
-use crate::view::chat::select::{self, Aligner};
+use crate::view::chat::select::{self, LineMeta};
+use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{mono_width, wrap_code_line};
+use crate::view::text::wrap_code_line;
 use crate::view::theme::{LINE_H_SMALL, RADIUS_LG, code_bg, code_border, dim, edges, muted, over};
 use crate::view::widgets::{blank, fixed_label, is_hovered, spacer};
+use std::cell::RefCell;
+use std::rc::Rc;
 
 /// Horizontal scroll lane: the 12px track reserved while text overflows.
 pub(super) const SCROLLBAR_STRIP: f32 = 12.0;
 
+/// Sources shorter than this are laid out from scratch: extending them would save nothing.
+const EXTEND_BYTES: usize = 4 * 1024;
+/// Streaming blocks followed at once.
+const STREAMS: usize = 4;
+
+/// What a block's source alone decides: the copy text and the hash its element keys end.
+struct Source {
+    text: Rc<str>,
+    hash: u64,
+}
+
+/// One drawn row and where it starts in the block's plain text.
+#[derive(Clone)]
+struct CodeRow {
+    text: Rc<str>,
+    start: usize,
+}
+
+/// Where the complete lines of a source end, so a longer source carries on from there.
+#[derive(Clone, Copy, Default)]
+struct Settled {
+    bytes: usize,
+    rows: usize,
+    chars: usize,
+    widest: f32,
+}
+
+/// The display rows of a source at one wrap width.
+struct Rows {
+    source: Rc<str>,
+    rows: Vec<CodeRow>,
+    /// Widest row (only measured while unwrapped).
+    widest: f32,
+    settled: Settled,
+}
+
+impl Rows {
+    /// Lay `source` out, keeping what `before` (a prefix of it) already did. `wrap` is the row
+    /// length in characters, `None` while the block scrolls sideways.
+    fn build(source: &str, lang: &str, wrap: Option<usize>, before: Option<&Self>) -> Self {
+        let mut settled = before.map_or_else(Settled::default, |before| before.settled);
+        let mut rows: Vec<CodeRow> =
+            before.map_or_else(Vec::new, |before| before.rows[..settled.rows].to_vec());
+        let mut chars = settled.chars;
+        let mut widest = settled.widest;
+        let mut done = settled.bytes;
+        for segment in source[done..].split_inclusive('\n') {
+            let complete = segment.ends_with('\n');
+            let line = segment.strip_suffix('\n').unwrap_or(segment);
+            // As `str::lines`: a carriage return only goes with the line feed after it.
+            let (line, returned) = match line.strip_suffix('\r') {
+                Some(line) if complete => (line, 1),
+                _ => (line, 0),
+            };
+            // Shown before wrapping so the rows are sized for what is drawn; copy keeps the
+            // source.
+            let shown = lumen_core::visible::reveal(line);
+            let mut at = chars;
+            let mut add = |text: &str| {
+                if wrap.is_none() {
+                    widest = widest.max(code_line_width(text, lang, CODE_FONT_PX));
+                }
+                rows.push(CodeRow {
+                    text: text.into(),
+                    start: at,
+                });
+                at += text.chars().count();
+            };
+            match wrap {
+                Some(max) => wrap_code_line(&shown, max).iter().for_each(|row| add(row)),
+                None => add(&shown),
+            }
+            chars = at + returned + usize::from(complete);
+            done += segment.len();
+            if complete {
+                settled = Settled {
+                    bytes: done,
+                    rows: rows.len(),
+                    chars,
+                    widest,
+                };
+            }
+        }
+        if rows.is_empty() {
+            rows.push(CodeRow {
+                text: "".into(),
+                start: 0,
+            });
+        }
+        Self {
+            source: source.into(),
+            rows,
+            widest,
+            settled,
+        }
+    }
+}
+
+thread_local! {
+    /// The newest long sources and their rows, so a streamed block carries on from them.
+    static SOURCES: RefCell<Vec<Rc<Source>>> = const { RefCell::new(Vec::new()) };
+    static ROWS: RefCell<Vec<(u64, Rc<Rows>)>> = const { RefCell::new(Vec::new()) };
+}
+
+fn source_state(source: &str) -> Rc<Source> {
+    let key = MemoKey::new(MemoKind::CodeKeys, [source], &[]);
+    memo(key, source.len() + 64, || {
+        SOURCES.with(|streams| {
+            let mut streams = streams.borrow_mut();
+            let slot = streams
+                .iter()
+                .position(|before| source.starts_with(&*before.text));
+            let before = slot.map(|at| streams.remove(at));
+            let hash = match &before {
+                Some(before) => {
+                    stable_key_feed(before.hash, source.bytes().skip(before.text.len()))
+                }
+                None => stable_key_feed(STABLE_KEY_SEED, source.bytes()),
+            };
+            let state = Source {
+                text: source.into(),
+                hash,
+            };
+            if source.len() >= EXTEND_BYTES {
+                if streams.len() >= STREAMS {
+                    streams.remove(0);
+                }
+                streams.push(Rc::new(Source {
+                    text: Rc::clone(&state.text),
+                    hash,
+                }));
+            }
+            state
+        })
+    })
+}
+
+fn code_rows(source: &str, lang: &str, wrap: Option<usize>) -> Rc<Rows> {
+    let width = wrap.map_or(0, |max| max as u64 + 1);
+    let key = MemoKey::new(MemoKind::Code, [source, lang], &[width]);
+    memo(key, source.len() * 3 + 64, || {
+        let stream = MemoKey::new(MemoKind::Code, [lang], &[width]).params_hash();
+        ROWS.with(|streams| {
+            let mut streams = streams.borrow_mut();
+            let slot = streams.iter().position(|(params, before)| {
+                *params == stream && source.starts_with(&*before.source)
+            });
+            let before = slot.map(|at| streams.remove(at).1);
+            let rows = Rows::build(source, lang, wrap, before.as_deref());
+            if source.len() < EXTEND_BYTES {
+                return rows;
+            }
+            if streams.len() >= STREAMS {
+                streams.remove(0);
+            }
+            streams.push((
+                stream,
+                Rc::new(Rows {
+                    source: Rc::clone(&rows.source),
+                    rows: rows.rows.clone(),
+                    widest: rows.widest,
+                    settled: rows.settled,
+                }),
+            ));
+            rows
+        })
+    })
+}
+
+thread_local! {
+    static QUIET_HEADERS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Build code blocks whose tagged headers keep wrap and copy back until the pointer or the
+/// keyboard is on the block, as untagged blocks do (the notebook page).
+pub(in crate::view) fn quiet_headers<R>(build: impl FnOnce() -> R) -> R {
+    let before = QUIET_HEADERS.replace(true);
+    let out = build();
+    QUIET_HEADERS.set(before);
+    out
+}
+
+/// The chat message a block belongs to. State kept for a block (wrap, copy feedback, focus) is
+/// keyed by it, so it holds while the block grows and when notes are added above it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::view) struct Owner {
+    /// Hash of the session id: what stored state is kept under.
+    session: u64,
+    /// Where the session is in the list: what element keys carry, the same in every run.
+    place: usize,
+    /// How many prompts and replies came before the message. Notes and compaction summaries do
+    /// not count, so adding or dropping one moves nothing.
+    message: usize,
+}
+
+impl Owner {
+    pub(in crate::view) fn new(session: u64, place: usize, message: usize) -> Self {
+        Self {
+            session,
+            place,
+            message,
+        }
+    }
+
+    /// The number [`Owner::new`] takes for the message after `before`.
+    pub(in crate::view) fn ordinal(before: &[Msg]) -> usize {
+        before
+            .iter()
+            .filter(|msg| msg.role != RoleKind::System)
+            .count()
+    }
+}
+
+/// The element key of kind `kind` for the `seq`th fenced block: of its message in the chat, else
+/// of its own text.
+fn element_key(kind: &str, owner: Option<Owner>, hash: u64, lang: &str, seq: usize) -> String {
+    match owner {
+        Some(owner) => format!("{kind}.chat.{}.{}.{seq}", owner.place, owner.message),
+        None => stable_key_from(kind, hash, lang, seq),
+    }
+}
+
+/// The `code.wrap` state key of the `seq`th fenced block of a chat message.
+pub(in crate::view) fn wrap_key(session: u64, message: usize, seq: usize) -> String {
+    format!("code.wrap.{session:x}.{message}.{seq}")
+}
+
+/// The keys of one block.
+struct BlockKeys {
+    copy: String,
+    wrap: String,
+    /// Where the wrap choice is stored.
+    wrap_state: String,
+    block: String,
+}
+
 /// A fenced block: language header (when tagged), wrapped or clipped source rows and the
-/// wrap/copy actions. `seq` numbers the block among its message's code blocks.
+/// wrap/copy actions. `seq` numbers the block among its message's code blocks; only what `span`
+/// (block coordinates) touches is built.
 pub(super) fn code_block_items(
     ctx: &MarkdownCtx<'_>,
     lang: &str,
     source: &str,
     seq: usize,
     prev_margin: f32,
-) -> Vec<(f32, El)> {
+    span: Span,
+) -> Items {
     let state = ctx.state;
     let code_size = CODE_FONT_PX;
     // `NativeChatCodeBlock.tsx:100`: the wrap button flips `whitespace-pre-wrap` against
     // `overflow-x-auto`; blocks start unwrapped (a horizontal scroller) and the state set
     // holds the blocks switched to wrapped (`aria-pressed`).
-    let wrap_key = stable_key("code.wrap", source, lang, seq);
-    let wrapped = state.code_wrap(&wrap_key);
+    let shared = source_state(source);
+    let wrap_state = match ctx.owner {
+        Some(owner) => wrap_key(owner.session, owner.message, seq),
+        None => stable_key_from("code.wrap", shared.hash, lang, seq),
+    };
     // A fenced language gets a 30px header
     // (`h-7.5 px-3`) with a 12px faint sans label and 24px icon actions, then a `<pre>`
     // `px-3.5 pt-0.5 pb-3` with 16px rows (`--text-chat-code--line-height` 1/0.75 of
@@ -70,28 +319,18 @@ pub(super) fn code_block_items(
     };
     let code_chars = (((scroll_w - pad.left - pad.right) / (code_size * CODE_CHAR_WIDTH_RATIO))
         .max(CODE_MIN_CHARS)) as usize;
-    let mut code_lines: Vec<String> = Vec::new();
-    // Shown before wrapping so the rows are sized for what is drawn; copy keeps `source`.
-    let shown = lumen_core::visible::reveal(source);
-    for line in shown.lines() {
-        if wrapped {
-            code_lines.extend(wrap_code_line(line, code_chars));
-        } else {
-            code_lines.push(line.to_owned());
-        }
-    }
-    if code_lines.is_empty() {
-        code_lines.push(String::new());
-    }
-    let line_count = code_lines.len() as f32;
+    // A block holding the active find match is drawn wrapped when the match could otherwise be
+    // off to the side.
+    let wrapped = state.code_wrap(&wrap_state)
+        || ctx.focus.get().is_some()
+            && code_rows(source, lang, None).widest > scroll_w - pad.left - pad.right;
+    let layout = code_rows(source, lang, wrapped.then_some(code_chars));
+    let count = layout.rows.len();
+    let line_count = count as f32;
     let content_w = if wrapped {
         scroll_w - pad.left - pad.right
     } else {
-        code_lines
-            .iter()
-            .map(|line| code_line_width(line, lang, code_size))
-            .fold(0.0_f32, f32::max)
-            .max(scroll_w - pad.left - pad.right)
+        layout.widest.max(scroll_w - pad.left - pad.right)
     };
     // Chromium reserves the 12px sleek track below the padding only while the text overflows.
     let overflows = pad.left + content_w + pad.right > scroll_w + CODE_OVERFLOW_EPS_PX;
@@ -99,43 +338,125 @@ pub(super) fn code_block_items(
     let scroll_h = pad.top + line_count * row_h + pad.bottom + strip;
     let header_h = if has_header { CODE_HEADER_H_PX } else { 0.0 };
     let code_h = 2.0 * CODE_BORDER_PX + header_h + scroll_h;
-    let copy_key = stable_key("code.copy", source, lang, seq);
-    let block_key = stable_key("code.block", source, lang, seq + 1);
-    let scroll_key = stable_key("code.scroll", source, lang, seq + 2);
-    let actions = code_block_actions(
-        state, source, copy_key, wrap_key, wrapped, has_header, &block_key,
-    );
+    let keys = BlockKeys {
+        copy: element_key("code.copy", ctx.owner, shared.hash, lang, seq),
+        wrap: element_key("code.wrap", ctx.owner, shared.hash, lang, seq),
+        wrap_state,
+        block: element_key("code.block", ctx.owner, shared.hash, lang, seq + 1),
+    };
+    let scroll_key = element_key("code.scroll", ctx.owner, shared.hash, lang, seq + 2);
     let margin = ctx.wide_margin();
-    // Selection geometry: a line is addressable only while the block is not scrolled sideways.
-    if select::enabled() && (wrapped || !overflows) {
-        let code_item = usize::from(prev_margin < margin);
-        let mut aligner = Aligner::new(&shown, true);
-        let cell = mono_width("0", code_size);
-        for (n, line) in code_lines.iter().enumerate() {
-            let ascii = line.is_ascii();
-            select::record_text_line(
-                &mut aligner,
-                code_item,
-                1.0 + header_h + pad.top + n as f32 * row_h,
-                row_h,
-                1.0 + pad.left,
-                line,
-                |prefix| {
-                    if ascii {
-                        cell * prefix.len() as f32
-                    } else {
-                        mono_width(prefix, code_size)
-                    }
-                },
-            );
+    let mut items = Column::new(span);
+    if prev_margin < margin {
+        items.push(margin - prev_margin, |_| blank(margin - prev_margin));
+    }
+    let code_item = items.len();
+    items.push(code_h, |seen| {
+        let actions =
+            code_block_actions(state, Rc::clone(&shared.text), &keys, wrapped, has_header);
+        // Where the first row sits inside the block.
+        let first_y = CODE_BORDER_PX + header_h + pad.top;
+        let shown = seen.rows(first_y, row_h, count);
+        // Selection geometry: a line is addressable only while the block is not scrolled
+        // sideways.
+        if select::enabled() && (wrapped || !overflows) {
+            record_rows(&layout.rows, lang, shown.clone(), |n| {
+                (code_item, first_y + n as f32 * row_h, row_h, 1.0 + pad.left)
+            });
         }
+        let mut lines_col = col()
+            .size(Size::Fixed(content_w), Size::Fixed(line_count * row_h))
+            .gap(0.0);
+        if shown.start > 0 {
+            lines_col = lines_col.child(blank(shown.start as f32 * row_h));
+        }
+        for row in &layout.rows[shown.clone()] {
+            lines_col = lines_col.child(code_line_el_sized(&row.text, lang, code_size, row_h));
+        }
+        if shown.end < count {
+            lines_col = lines_col.child(blank((count - shown.end) as f32 * row_h));
+        }
+        let block = code_box(
+            lang,
+            actions,
+            lines_col,
+            CodeFrame {
+                block_key: keys.block,
+                scroll_key,
+                box_w,
+                scroll_w,
+                scroll_h,
+                content_w,
+                code_h,
+                pad,
+            },
+        );
+        // Rows that are not built are not there to read: the block says all of itself.
+        if shown.len() < count {
+            block.label(shared.text.to_string())
+        } else {
+            block
+        }
+    });
+    items.push(margin, |_| blank(margin));
+    items.finish()
+}
+
+/// Report the rows `shown` for selection. A row's chars are its plain text, so its offsets are
+/// known without matching it.
+fn record_rows(
+    rows: &[CodeRow],
+    lang: &str,
+    shown: std::ops::Range<usize>,
+    at: impl Fn(usize) -> (usize, f32, f32, f32),
+) {
+    for n in shown {
+        let Some(row) = rows.get(n) else {
+            break;
+        };
+        if row.text.is_empty() {
+            continue;
+        }
+        let edges = code_line_boundaries(&row.text, lang, CODE_FONT_PX);
+        let (item, dy, h, dx) = at(n);
+        select::record(LineMeta {
+            item,
+            dy,
+            h,
+            dx,
+            msg: 0,
+            start: row.start,
+            len: edges.len() - 1,
+            edges,
+        });
     }
-    let mut lines_col = col()
-        .size(Size::Fixed(content_w), Size::Fixed(line_count * row_h))
-        .gap(0.0);
-    for line in code_lines {
-        lines_col = lines_col.child(code_line_el_sized(&line, lang, code_size, row_h));
-    }
+}
+
+/// The measured boxes of a block.
+struct CodeFrame {
+    block_key: String,
+    scroll_key: String,
+    box_w: f32,
+    scroll_w: f32,
+    scroll_h: f32,
+    content_w: f32,
+    code_h: f32,
+    pad: Edges,
+}
+
+/// The bordered box: header (or floating actions) over the scrolled rows.
+fn code_box(lang: &str, actions: El, lines_col: El, frame: CodeFrame) -> El {
+    let CodeFrame {
+        block_key,
+        scroll_key,
+        box_w,
+        scroll_w,
+        scroll_h,
+        content_w,
+        code_h,
+        pad,
+    } = frame;
+    let has_header = !lang.trim().is_empty();
     let scroller = col()
         .key(scroll_key)
         .scroll_x()
@@ -179,13 +500,7 @@ pub(super) fn code_block_items(
             CODE_ACTION_INSET_PX,
         ));
     }
-    let mut items = Vec::new();
-    if prev_margin < margin {
-        items.push((margin - prev_margin, blank(margin - prev_margin)));
-    }
-    items.push((code_h, code_col));
-    items.push((margin, blank(margin)));
-    items
+    code_col
 }
 
 /// Copy text normalized to the platform's line endings (`platformLineEndings`).
@@ -201,14 +516,13 @@ fn platform_line_endings(text: &str) -> String {
 /// The wrap-toggle and copy buttons of a code block (`flex items-center gap-0.5`: wrap first).
 fn code_block_actions(
     state: &State,
-    source: &str,
-    copy_key: String,
-    wrap_key: String,
+    source: Rc<str>,
+    keys: &BlockKeys,
     wrapped: bool,
     has_header: bool,
-    block_key: &str,
 ) -> El {
-    let copy_source = platform_line_endings(source);
+    let (copy_key, wrap_key, block_key) =
+        (keys.copy.clone(), keys.wrap.clone(), keys.block.as_str());
     let copy_hovered = is_hovered(state, &copy_key);
     let wrap_hovered = is_hovered(state, &wrap_key);
     let copy_copied = state.copy_feedback(&copy_key);
@@ -218,7 +532,7 @@ fn code_block_actions(
     let keyboard_focus = state.keyboard_focused_key();
     let focus_within = keyboard_focus
         .is_some_and(|focused| focused == block_key || focused == copy_key || focused == wrap_key);
-    let actions_visible = has_header
+    let actions_visible = (has_header && !QUIET_HEADERS.get())
         || copy_hovered
         || wrap_hovered
         || copy_copied
@@ -269,9 +583,9 @@ fn code_block_actions(
         copy_copied,
     )
     .on_press(move |s: &mut State| {
-        s.copy_with_feedback(&copy_source, "code", &feedback_key);
+        s.copy_with_feedback(&platform_line_endings(&source), "code", &feedback_key);
     });
-    let toggle_key = wrap_key.clone();
+    let toggle_key = keys.wrap_state.clone();
     let wrap_label = if wrapped {
         tr("chat.code.disable_wrap")
     } else {

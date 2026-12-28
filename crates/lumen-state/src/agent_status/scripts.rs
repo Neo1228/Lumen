@@ -55,6 +55,16 @@ pub fn hook_command(script: &Path) -> String {
     }
 }
 
+/// The command field of `agent`'s hook config on this kind of system. Gemini CLI runs it in
+/// PowerShell on Windows, which prints a quoted path instead of running it without `&`.
+pub(super) fn hook_command_for(agent: &str, script: &Path, windows: bool) -> String {
+    if windows && agent == "gemini" {
+        format!("& '{}'", script.to_string_lossy().replace('\'', "''"))
+    } else {
+        hook_command(script)
+    }
+}
+
 /// `text` as one `sh` word, quoted only when it needs it.
 fn sh_quote(text: &str) -> String {
     if !text.is_empty()
@@ -161,8 +171,94 @@ exit 0
 /// The Windows hook script for `source` (uses curl.exe bundled with Windows 10+).
 pub fn windows_script(source: &str) -> String {
     format!(
-        "@echo off\r\nsetlocal DisableDelayedExpansion\r\necho {{}}\r\nif not \"%LUMEN_AGENT_HOOK_ENDPOINT%\"==\"\" if exist \"%LUMEN_AGENT_HOOK_ENDPOINT%\" (for /f \"usebackq tokens=1,* delims==\" %%A in (\"%LUMEN_AGENT_HOOK_ENDPOINT%\") do set \"%%A=%%B\")\r\nif \"%LUMEN_AGENT_HOOK_PORT%\"==\"\" exit /b 0\r\nif \"%LUMEN_AGENT_HOOK_TOKEN%\"==\"\" exit /b 0\r\ncurl.exe -sS -X POST \"http://127.0.0.1:%LUMEN_AGENT_HOOK_PORT%/hook/{source}\" --connect-timeout 1 --max-time 2 --noproxy \"127.0.0.1\" -H \"Content-Type: application/json\" -H \"X-Lumen-Agent-Hook-Token: %LUMEN_AGENT_HOOK_TOKEN%\" -H \"X-Lumen-Pane-Key: %LUMEN_PANE_KEY%\" --data-binary @- >nul 2>&1\r\nexit /b 0\r\n"
+        "@echo off\r\nsetlocal DisableDelayedExpansion\r\nchcp 65001 >nul\r\necho {{}}\r\nif not \"%LUMEN_AGENT_HOOK_ENDPOINT%\"==\"\" if exist \"%LUMEN_AGENT_HOOK_ENDPOINT%\" (for /f \"usebackq tokens=1,* delims==\" %%A in (\"%LUMEN_AGENT_HOOK_ENDPOINT%\") do set \"%%A=%%B\")\r\nif \"%LUMEN_AGENT_HOOK_PORT%\"==\"\" exit /b 0\r\nif \"%LUMEN_AGENT_HOOK_TOKEN%\"==\"\" exit /b 0\r\ncurl.exe -sS -X POST \"http://127.0.0.1:%LUMEN_AGENT_HOOK_PORT%/hook/{source}\" --connect-timeout 1 --max-time 2 --noproxy \"127.0.0.1\" -H \"Content-Type: application/json\" -H \"X-Lumen-Agent-Hook-Token: %LUMEN_AGENT_HOOK_TOKEN%\" -H \"X-Lumen-Pane-Key: %LUMEN_PANE_KEY%\" --data-binary @- >nul 2>&1\r\nexit /b 0\r\n"
     )
+}
+
+/// The marker file, beside the scripts' folder, that applies the gates outside Lumen's panes too.
+pub const GATE_EVERYWHERE: &str = "gate-everywhere";
+
+pub(crate) fn gate_file_name(source: &str) -> String {
+    if cfg!(windows) {
+        format!("lumen-{source}-gate.cmd")
+    } else {
+        format!("lumen-{source}-gate.sh")
+    }
+}
+
+/// What a hook that has nothing to say prints: Kimi adds any output to the model's context.
+fn silence(source: &str) -> &'static str {
+    if source == "kimi" { "" } else { "{}" }
+}
+
+/// The POSIX gate script for `source`: hands the call to `lumen hook gate` inside a Lumen pane
+/// or after the user's opt-in. A removed Lumen blocks nothing; a gate that fails blocks.
+pub(super) fn posix_gate_script(source: &str, lumen: &Path, data_dir: &Path) -> String {
+    let pass = match silence(source) {
+        "" => "exit 0",
+        _ => "{ printf '{}\\n'; exit 0; }",
+    };
+    let lumen = sh_quote(&lumen.to_string_lossy());
+    let marker = sh_quote(
+        &agent_hooks_dir(data_dir)
+            .join(GATE_EVERYWHERE)
+            .to_string_lossy(),
+    );
+    let data = sh_quote(&data_dir.to_string_lossy());
+    format!(
+        "#!/bin/sh\n\
+         # Lumen gate hook ({source}): the workspace's pre-tool gates.\n\
+         [ -n \"$LUMEN_PANE_KEY\" ] || [ -e {marker} ] || {pass}\n\
+         [ -x {lumen} ] || {pass}\n\
+         {lumen} hook gate --agent {source} --data-dir {data} && exit 0\n\
+         echo 'Lumen could not check this call against the workspace gates' >&2\n\
+         exit 2\n"
+    )
+}
+
+/// The Windows form of [`posix_gate_script`].
+pub(super) fn windows_gate_script(source: &str, lumen: &Path, data_dir: &Path) -> String {
+    // `cmd` expands `%` even inside quotes.
+    let word = |path: &Path| path.to_string_lossy().replace('%', "%%");
+    let pass = match silence(source) {
+        "" => "exit /b 0".to_owned(),
+        text => format!("(echo {text}& exit /b 0)"),
+    };
+    let lumen = word(lumen);
+    let marker = word(&agent_hooks_dir(data_dir).join(GATE_EVERYWHERE));
+    let data = word(data_dir);
+    format!(
+        "@echo off\r\nsetlocal DisableDelayedExpansion\r\n\
+         chcp 65001 >nul\r\n\
+         if \"%LUMEN_PANE_KEY%\"==\"\" if not exist \"{marker}\" {pass}\r\n\
+         if not exist \"{lumen}\" {pass}\r\n\
+         \"{lumen}\" hook gate --agent {source} --data-dir \"{data}\" && exit /b 0\r\n\
+         echo Lumen could not check this call against the workspace gates 1>&2\r\n\
+         exit /b 2\r\n"
+    )
+}
+
+/// Write the gate script for `source`, which runs the Lumen program `lumen`.
+pub(super) fn write_gate_script(
+    data_dir: &Path,
+    source: &str,
+    lumen: &Path,
+) -> Result<PathBuf, String> {
+    let dir = agent_hooks_dir(data_dir).join(SCRIPTS_DIR);
+    let path = dir.join(gate_file_name(source));
+    let content = if cfg!(windows) {
+        windows_gate_script(source, lumen, data_dir)
+    } else {
+        posix_gate_script(source, lumen, data_dir)
+    };
+    write_private(&dir, &path, &content)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700))
+            .map_err(|err| err.to_string())?;
+    }
+    Ok(path)
 }
 
 /// Write the hook script for `source` and return its path.
@@ -197,6 +293,17 @@ pub struct HookIngress {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_windows_gate_script_is_safe_for_a_non_ascii_profile() {
+        let text = windows_gate_script(
+            "claude",
+            Path::new(r"C:\Users\주완\lumen.exe"),
+            Path::new(r"C:\Users\주완\data"),
+        );
+        let utf8 = text.find("chcp 65001").expect("code page");
+        assert!(text[..utf8].is_ascii(), "{text}");
+    }
 
     #[test]
     fn scripts_embed_the_source_and_fail_open() {

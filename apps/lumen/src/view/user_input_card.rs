@@ -102,7 +102,12 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
     let Some(content) = content(state, id, inner) else {
         return card;
     };
-    let title = fit_text(&content.title, FS_BODY, (inner - 56.0).max(40.0), true);
+    let title = fit_text(
+        &content.title,
+        FS_BODY,
+        (inner - 32.0 - crate::view::approval::stop_run_width()).max(40.0),
+        true,
+    );
     let mut body = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .padding(edges(16.0, 12.0, 16.0, 12.0))

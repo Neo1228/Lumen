@@ -509,6 +509,16 @@ fn non_empty(path: &Path) -> bool {
 
 /// Fetch a certificate for `dns_name` into `<data dir>/companion-tailscale/` with `tailscale cert`.
 pub fn fetch_cert(bin: &Path, data_dir: &Path, dns_name: &str) -> Result<(), String> {
+    fetch_cert_valid_for(bin, data_dir, dns_name, None)
+}
+
+/// [`fetch_cert`] asking for a certificate with at least `secs` left (`--min-validity`).
+pub(crate) fn fetch_cert_valid_for(
+    bin: &Path,
+    data_dir: &Path,
+    dns_name: &str,
+    secs: Option<u64>,
+) -> Result<(), String> {
     if !valid_dns_name(dns_name) {
         return Err(format!("invalid MagicDNS name: {dns_name}"));
     }
@@ -517,7 +527,15 @@ pub fn fetch_cert(bin: &Path, data_dir: &Path, dns_name: &str) -> Result<(), Str
         .map_err(|err| format!("could not create {}: {err}", dir.display()))?;
     let (cert, key) = cert_files(data_dir);
     let args = cert_args(dns_name, &cert, &key);
-    run(bin, &args)?;
+    let mut asked = args.clone();
+    if let Some(secs) = secs {
+        asked.insert(1, format!("--min-validity={}h", secs / 3600));
+    }
+    match run(bin, &asked) {
+        // An older CLI has no such flag, and a certificate authority may not reach that far.
+        Err(err) if secs.is_some() && err.contains("validity") => run(bin, &args)?,
+        other => other?,
+    };
     if !has_cert(data_dir) {
         return Err("tailscale cert did not write the certificate files".to_owned());
     }

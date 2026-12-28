@@ -12,8 +12,8 @@ use super::net::{
     ConnectorError, ErrorKind, Http, Reply, redact, validate_endpoint, with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Media, Poster, StatusCell, backoff, set_status,
-    sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
+    hold_position, set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
 
@@ -410,7 +410,7 @@ fn save_offset(env: &ConnectorEnv, offset: i64) {
 
 pub(super) fn spawn(
     env: ConnectorEnv,
-    inbox: Sender<Inbound>,
+    inbox: Sender<Delivery>,
     status: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> (Arc<dyn Poster>, JoinHandle<()>) {
@@ -436,7 +436,7 @@ fn run(
     api: &Api,
     token: &str,
     base: &str,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
 ) {
@@ -485,25 +485,50 @@ fn run(
         }
     };
     set_status(status, ConnectorStatus::Connected(format!("@{username}")));
-    let mut offset = load_offset(env);
+    let saved = offset_path(env);
+    // Waits out a predecessor that is still handing a message over.
+    let Some(mut offset) = hold_position(saved.as_deref(), stop).map(|_hold| load_offset(env))
+    else {
+        return;
+    };
     attempt = 0;
     while !stop.load(Ordering::SeqCst) {
         let body = json!({"offset": offset, "timeout": env.poll_secs.max(1), "allowed_updates": ALLOWED_UPDATES});
-        match api.call("getUpdates", &body) {
+        let reply = api.call("getUpdates", &body);
+        // A poll that answers after stop is dropped unread: the next connector asks again.
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        match reply {
             Ok(Value::Array(updates)) => {
                 attempt = 0;
                 set_status(status, ConnectorStatus::Connected(format!("@{username}")));
+                // Updates below this were handled by another connector since the poll.
+                let mut floor = 0;
                 for update in &updates {
                     let (next, message) = parse_update(update, &username, bot_id);
-                    offset = offset.max(next);
+                    // Held from before the hand-over until the offset is saved.
+                    let Some(_hold) = hold_position(saved.as_deref(), stop) else {
+                        return;
+                    };
+                    let current = load_offset(env);
+                    if current > offset {
+                        offset = current;
+                        floor = current;
+                    }
+                    if next <= floor {
+                        continue;
+                    }
                     if let Some(message) = message
-                        && inbox.send(message).is_err()
+                        && !deliver(inbox, message)
                     {
                         return;
                     }
-                }
-                if !updates.is_empty() {
-                    save_offset(env, offset);
+                    // Only now: a getUpdates call with this offset confirms the update.
+                    if next > offset {
+                        offset = next;
+                        save_offset(env, offset);
+                    }
                 }
             }
             Ok(_) => {}

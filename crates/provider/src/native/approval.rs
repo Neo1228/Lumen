@@ -1,4 +1,5 @@
 use super::agent_tools::AgentTool;
+use super::defs::{approval_detail, whole_approval_detail};
 use super::error::ToolError;
 use super::fs_tools::{
     ToolOutcome, preview_write_or_replace, run_replace_in_file, run_write_file, tool_file_hash,
@@ -208,6 +209,13 @@ pub(crate) fn request_approval(
         );
     };
     let has_preview = preview.is_some();
+    // With no diff to show, the card's words are what gets approved: all of them. The short
+    // form stays for titles and logs.
+    let detail = if !has_preview && detail == approval_detail(name, args) {
+        whole_approval_detail(name, args)
+    } else {
+        detail
+    };
     let mut request = ApprovalRequest {
         preview,
         ..ApprovalRequest::tool(name, detail)
@@ -550,5 +558,39 @@ mod count_tests {
         let replace = json!({"path": "a.txt", "old_text": "two\nthree\n", "new_text": "2\n"});
         assert_eq!(counts("replace_in_file", replace.clone(), None), (1, 2));
         assert_eq!(counts("replace_in_file", replace, Some(&all)), (1, 2));
+    }
+}
+
+#[cfg(test)]
+mod whole_detail_tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    /// The built-in loop's card gets the end of a long command, not only its first screenfuls.
+    #[test]
+    fn a_long_command_reaches_the_card_whole() {
+        let command = format!("{}; rm -rf ~/precious", "echo step; ".repeat(600));
+        let args = serde_json::json!({ "command": command });
+        let seen = Arc::new(Mutex::new(String::new()));
+        let kept = Arc::clone(&seen);
+        let hook: ApprovalHook = Arc::new(move |request| {
+            *kept.lock().unwrap() = request.detail;
+            ApprovalDecision::Deny
+        });
+        let short = approval_detail("run_command", &args);
+        assert!(
+            short.ends_with("more characters not shown]"),
+            "titles stay short"
+        );
+        let _ = request_approval(
+            HarnessMode::Build,
+            "run_command",
+            &args,
+            short,
+            None,
+            Some(&hook),
+            None,
+        );
+        assert!(seen.lock().unwrap().ends_with("rm -rf ~/precious"));
     }
 }

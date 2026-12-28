@@ -1,7 +1,7 @@
 //! Pairing: exchange the one-time code (POST body only) for a device token.
 
 use serde::Serialize;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use super::session_cookie;
 use super::token::{constant_time_eq, issue_device};
@@ -19,6 +19,20 @@ pub(crate) const PAIRING_TTL: Duration = Duration::from_secs(crate::pwa::PAIRING
 /// an attacker try 10 codes a minute for as long as the code lives.
 pub(crate) const MAX_TOTAL_FAILURES: u32 = 30;
 const PAIR_FAILURE_WINDOW: Duration = Duration::from_secs(60);
+/// How far the wall clock may step back under a running code (a time service correcting it).
+pub(crate) const CLOCK_SKEW_SECS: u64 = 30;
+
+/// Whether a code made at `issued` is too old now. The monotonic clock cannot be set, but on
+/// Linux and macOS it stands still while the computer sleeps; the wall clock counts sleep but
+/// can be set. Either one past the lifetime ends the code, and so does a wall clock that now
+/// reads before the code was made.
+pub(crate) fn code_expired(issued: Instant, issued_wall: SystemTime) -> bool {
+    Instant::now().saturating_duration_since(issued) > PAIRING_TTL
+        || match SystemTime::now().duration_since(issued_wall) {
+            Ok(age) => age > PAIRING_TTL,
+            Err(back) => back.duration() > Duration::from_secs(CLOCK_SKEW_SECS),
+        }
+}
 const DEFAULT_DEVICE_NAME: &str = "Mobile device";
 
 /// Failed-attempt counter over a sliding window; stops code brute-forcing.
@@ -64,6 +78,9 @@ impl PairFailures {
 struct PairedBody<'a> {
     device_id: &'a str,
     ok: bool,
+    /// Devices signed out to make room, by name; the field is absent when there are none.
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    removed: &'a [String],
     token: &'a str,
 }
 
@@ -143,7 +160,10 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
         );
     if !invited {
         let expired = pairing.is_some()
-            && Instant::now().saturating_duration_since(*lock(&inner.pairing_issued)) > PAIRING_TTL;
+            && code_expired(
+                *lock(&inner.pairing_issued),
+                *lock(&inner.pairing_issued_wall),
+            );
         if expired {
             *pairing = None;
         }
@@ -174,10 +194,10 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
 
     let (token, device) = issue_device(&name);
     let device_id = device.id.clone();
-    inner.devices.add(device).map_err(|err| match err {
-        AddError::Full => HttpError::new(403, "too many paired devices"),
-        AddError::Persist(message) => HttpError::internal(message),
-    })?;
+    let removed = inner
+        .devices
+        .add(device)
+        .map_err(|AddError::Persist(message)| HttpError::internal(message))?;
     // The code is single-use: only a stored device consumes it.
     if invited {
         invite::consume(&inner.config.data_dir);
@@ -194,6 +214,7 @@ pub(crate) fn handle_pair(inner: &Inner, req: &Request) -> Result<Response, Http
             &PairedBody {
                 device_id: &device_id,
                 ok: true,
+                removed: &removed,
                 token: &token,
             },
         )
@@ -382,6 +403,40 @@ mod tests {
         let again = pair(&inner, "123456").err().map(|e| e.status);
         assert_eq!(again, Some(403));
         assert!(lock(&inner.pairing).is_none());
+    }
+
+    #[test]
+    fn a_code_expires_by_the_wall_clock_too_and_when_it_is_set_back() {
+        // Asleep for two days: the monotonic clock barely moved, the wall clock did.
+        for issued in [
+            SystemTime::now() - PAIRING_TTL - Duration::from_secs(1),
+            // Set back since the code was made: its age cannot be known.
+            SystemTime::now() + Duration::from_secs(3600),
+        ] {
+            let (inner, _dir) = inner("wall-clock");
+            *lock(&inner.pairing_issued_wall) = issued;
+            let err = pair(&inner, "123456").err().map(|e| (e.status, e.message));
+            assert!(
+                matches!(&err, Some((403, message)) if message.contains("expired")),
+                "{err:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn pairing_a_seventeenth_device_says_which_one_was_signed_out() {
+        let (inner, _dir) = inner("evict");
+        for number in 0..crate::pwa::store::MAX_DEVICES {
+            let (_, mut device) = issue_device(&format!("Phone {number}"));
+            device.last_seen_unix += number as u64;
+            assert!(inner.devices.add(device).is_ok());
+        }
+        let body = pair(&inner, "123456").map(|response| response.body);
+        let body: serde_json::Value = body
+            .ok()
+            .and_then(|body| serde_json::from_slice(&body).ok())
+            .unwrap_or_default();
+        assert_eq!(body["removed"], serde_json::json!(["Phone 0"]), "{body}");
     }
 
     #[test]

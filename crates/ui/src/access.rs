@@ -58,9 +58,18 @@ pub struct AccessInfo {
     pub invalid: bool,
     /// The user must provide a value (`aria-required`).
     pub required: bool,
+    /// The app scrolls this element itself, a page at a time (PageUp and PageDown).
+    pub paged_scroll: bool,
 }
 
 impl AccessInfo {
+    /// Offer assistive technology page-up and page-down on an element the app scrolls.
+    #[must_use]
+    pub const fn with_paged_scroll(mut self) -> Self {
+        self.paged_scroll = true;
+        self
+    }
+
     /// A text value.
     #[must_use]
     pub fn with_value(mut self, value: impl Into<String>) -> Self {

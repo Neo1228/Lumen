@@ -89,6 +89,8 @@ pub struct Style {
     pub content_width: Option<f32>,
     pub scrollbar: Option<ScrollbarStyle>,
     pub layer: u8,
+    /// Floats over the page without taking the keyboard from it ([`crate::El::modeless`]).
+    pub modeless: bool,
     /// `[x, y]` inset of the focus ring and hover tint from the element box, for a target
     /// larger than what it draws. The pointer target keeps the whole box.
     pub outline_inset: Option<[f32; 2]>,
@@ -201,6 +203,8 @@ style_setters! {
     scrollbar: Option<ScrollbarStyle> => with_scrollbar,
     /// Paint/input layer.
     layer: u8 => with_layer,
+    /// Keyboard stays with the page under a floating region.
+    modeless: bool => with_modeless,
     /// Minimum width.
     min_width: Option<f32> => with_min_width,
     /// Maximum width.
@@ -223,6 +227,7 @@ impl Default for Style {
             gap: 0.0,
             align: Align::Start,
             justify: Justify::Start,
+            modeless: false,
             position: Position::Flow,
             motion: None,
             fill: None,

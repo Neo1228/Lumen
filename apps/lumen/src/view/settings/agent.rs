@@ -1,5 +1,6 @@
 //! Chat & agent, Editor and Terminal panes.
 
+use crate::icons::{self, AppIcon};
 use crate::view::theme::ALPHA_TINT;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_SM,
@@ -14,7 +15,7 @@ use crate::state::{
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, danger_button, text_field};
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
@@ -684,7 +685,10 @@ pub(super) fn dictation_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec
                         kp,
                         SettingsField::VoiceVocabulary,
                         "settings_a.voice.vocabulary_placeholder",
-                        field_w,
+                        // Wide enough for its placeholder in every language.
+                        field_w
+                            .max(240.0)
+                            .min((cols.content_w - 8.0 - 66.0).max(80.0)),
                     ),
                     action_button(state, kp, "voice.vocabulary.save", "settings.apply", |s| {
                         let value = s
@@ -2201,8 +2205,19 @@ fn value_stepper_controls(
     inc_label: &str,
 ) -> Vec<El> {
     let tone = fg_text();
+    let step = |suffix: &str, name: &str, icon: AppIcon, press: fn(&mut State)| {
+        crate::view::settings::general::zoom_button(
+            state,
+            &format!("{kp}settings.{id}.{suffix}"),
+            tr(name),
+            icons::svg(icon),
+            None,
+            true,
+            press,
+        )
+    };
     vec![
-        named_button(state, kp, &format!("{id}.down"), "−", tr(dec_label), dec),
+        step("down", dec_label, AppIcon::Minus, dec),
         row()
             .size(Size::Fixed(56.0), Size::Fixed(24.0))
             .center()
@@ -2211,7 +2226,7 @@ fn value_stepper_controls(
                     .medium()
                     .size(Size::Fixed(54.0), Size::Fixed(20.0)),
             ),
-        named_button(state, kp, &format!("{id}.up"), "+", tr(inc_label), inc),
+        step("up", inc_label, AppIcon::Plus, inc),
     ]
 }
 

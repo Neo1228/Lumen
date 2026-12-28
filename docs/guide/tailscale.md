@@ -45,6 +45,22 @@ What the check does and does not do:
 - It applies to the HTTPS Serve that Lumen sets up. A TCP forward you configure yourself adds no headers. **Get certificate** serves Tailscale's certificate directly, with no Serve and no account check.
 - A tagged computer has no owner, so the check is off there. Limit access in the tailnet policy.
 
+## Certificate renewal
+
+`tailscale serve` renews its own certificate. Files written by `tailscale cert` (**Get
+certificate**, `--tailscale-cert`) are not renewed by Tailscale
+([Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)), so Lumen does it
+while the companion serves them:
+
+- It looks when the server starts and then every 12 hours of clock time, sleep included.
+- It runs `tailscale cert` again when a third or less of the certificate's lifetime is left (30
+  days of a 90-day certificate; [Let's Encrypt](https://letsencrypt.org/2025/12/02/from-90-to-45)
+  is shortening lifetimes to 45 days), when the computer's tailnet name changed, or when the
+  certificate and key no longer match.
+- The new files are served without a restart. Only certificates for a `ts.net` name are renewed.
+- If renewal fails, Lumen keeps serving the old certificate, tries again 12 hours later and shows
+  the expiry date on the phone page. Check that Tailscale is running and HTTPS is still enabled.
+
 ## Tailnet policy
 
 A new tailnet lets every device reach every device. To limit that, **you** (an admin) replace the allow-all rule in the [policy file](https://login.tailscale.com/admin/acls). [Grants](https://tailscale.com/docs/reference/syntax/grants) only add access, so a narrow grant beside the allow-all rule changes nothing.

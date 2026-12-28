@@ -93,26 +93,37 @@ pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             row
         });
     }
-    rows.push(settings_group_marker_desc(
-        "Add quick command",
-        "Save a label, command and Enter behavior for a new snippet.",
-    ));
+    // The form stays closed until asked for: adding a command is rare, running one is not.
+    let open = state.settings_disclosed("quick-form");
+    let toggle = action_button(state, kp, "quick.new", "settings.add", |s| {
+        s.settings_toggle_disclosure("quick-form");
+    })
+    .access(lumen_framework::AccessInfo::default().with_expanded(open));
     rows.push(anchored(
         state,
         kp,
         "quick-add",
         settings_action_row(
             cols,
-            "Label",
-            "Shown in the list and the menu. Empty uses the command.",
-            vec![text_field(
-                state,
-                kp,
-                SettingsField::QuickLabel,
-                "Run tests",
-                field_w,
-            )],
+            "Add quick command",
+            "Save a label, command and Enter behavior for a new snippet.",
+            vec![toggle],
         ),
+    ));
+    if !open {
+        return rows;
+    }
+    rows.push(settings_action_row(
+        cols,
+        "Label",
+        "Shown in the list and the menu. Empty uses the command.",
+        vec![text_field(
+            state,
+            kp,
+            SettingsField::QuickLabel,
+            "Run tests",
+            field_w,
+        )],
     ));
     rows.push(settings_action_row(
         cols,

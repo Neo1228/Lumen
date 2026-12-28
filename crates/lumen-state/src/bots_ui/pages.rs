@@ -50,7 +50,7 @@ impl State {
             }
         });
         if changed {
-            self.bots.manager.restart(&bot_id);
+            self.bots.restart_host(&bot_id);
         }
     }
 

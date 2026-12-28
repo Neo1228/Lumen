@@ -17,6 +17,7 @@ mod emulator;
 mod file;
 mod git;
 mod groups;
+mod hook;
 mod live;
 pub(crate) mod orchestrate;
 mod plugin;
@@ -204,6 +205,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             Ok(0)
         }
         "ipc" => control::run_ipc(&args[1..], data_dir),
+        "hook" => hook::run_hook(&args[1..], data_dir),
         "workspaces" => control::run_workspaces(&args[1..], data_dir),
         "approvals" => control::run_approvals(&args[1..], data_dir),
         "window" => live::run_window(&args[1..], data_dir),

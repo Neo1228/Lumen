@@ -359,6 +359,28 @@ impl State {
             .unwrap_or_default()
     }
 
+    /// `(message index, char offset)` of the active find match while the bar is open.
+    #[must_use]
+    pub fn chat_find_active(&self) -> Option<(usize, usize)> {
+        let find = &self.chat_extras.find;
+        if !find.open || find.session_id != self.chat_find_session_id() {
+            return None;
+        }
+        find.matches
+            .get(find.current?)
+            .map(|hit| (hit.msg, hit.start))
+    }
+
+    /// Rows from `from` on of the chat on screen are gone (rewind, retry, clear): a selection
+    /// into them and their find hits go with them, and the view returns to the newest.
+    pub(crate) fn transcript_cut(&mut self, from: usize) {
+        if self.selection_reaches(from) {
+            self.clear_chat_selection();
+        }
+        self.refresh_chat_find(false);
+        self.jump_latest();
+    }
+
     /// Recompute the hits for the active session. `jump` selects and reveals the first hit.
     pub(super) fn refresh_chat_find(&mut self, jump: bool) {
         if !self.chat_extras.find.open {
@@ -394,12 +416,12 @@ impl State {
                     .get(index)
                     .filter(|(seen, _)| *seen == hash)
                     .map(|(_, text)| text.clone());
-                let text = cached.unwrap_or_else(|| {
-                    if msg.role == RoleKind::Assistant {
+                let text = cached.unwrap_or_else(|| match msg.role {
+                    RoleKind::Assistant => {
                         lumen_core::markdown::plain_message(&self.markdown_blocks(&msg.text)).0
-                    } else {
-                        msg.text.clone()
                     }
+                    RoleKind::User => lumen_core::session::prompt_plain(&msg.text),
+                    RoleKind::System => msg.text.clone(),
                 });
                 plain.push((hash, text.clone()));
                 for (start, len) in find_in_text(&text, &lowered) {
@@ -709,18 +731,18 @@ impl State {
             return None;
         }
         // A pinned clock reads in UTC so a scene is the same on every machine.
-        let offset = if self.chat_extras.clock_pin.is_some() {
-            0
-        } else {
-            i64::from(crate::notify::local_utc_offset_minutes()) * 60
-        };
-        let then = i64::try_from(stamp)
-            .unwrap_or(i64::MAX)
-            .saturating_add(offset);
-        Some(crate::i18n::message_time(
+        let pinned = self.chat_extras.clock_pin.is_some();
+        Some(local_message_time(
             self.lang(),
-            then,
-            self.chat_now_secs().saturating_add(offset),
+            i64::try_from(stamp).unwrap_or(i64::MAX),
+            self.chat_now_secs(),
+            |unix| {
+                if pinned {
+                    0
+                } else {
+                    crate::notify::local_utc_offset_minutes_at(unix)
+                }
+            },
         ))
     }
 
@@ -786,11 +808,13 @@ impl State {
         // The prompt's own images go again; what is staged in the composer stays there.
         let images = crate::attachments::load_message_images(&self.data_dir, prompt);
         let removed = session.messages.split_off(prompt_at);
+        self.transcript_cut(prompt_at);
         if !self.start_chat_with_images(index, raw, images) {
             if let Some(session) = self.sessions.get_mut(index) {
                 session.messages.truncate(prompt_at);
                 session.messages.extend(removed);
             }
+            self.refresh_chat_find(false);
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.retry_could_not_start_a_turn"));
             return false;
@@ -1053,6 +1077,18 @@ fn percent_decode(path: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// The label of a message stamped `then`, seen at `now` (Unix seconds). Each instant is read
+/// with the offset in force then.
+fn local_message_time(
+    language: crate::i18n::Language,
+    then: i64,
+    now: i64,
+    offset_minutes_at: impl Fn(i64) -> i32,
+) -> String {
+    let local = |unix: i64| unix.saturating_add(i64::from(offset_minutes_at(unix)) * 60);
+    crate::i18n::message_time(language, local(then), local(now))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1080,5 +1116,38 @@ mod tests {
             find_in_text("Straße", &['s', 't', 'r', 'a', 's', 's', 'e']),
             vec![(0, 6)]
         );
+    }
+}
+
+#[cfg(test)]
+mod time_label_tests {
+    use super::local_message_time;
+    use crate::i18n::Language;
+
+    /// New York in 2026: daylight saving from 8 March 07:00 to 1 November 06:00 UTC.
+    fn new_york(unix: i64) -> i32 {
+        if (1_772_953_200..1_793_512_800).contains(&unix) {
+            -240
+        } else {
+            -300
+        }
+    }
+
+    #[test]
+    fn a_past_message_keeps_the_clock_of_its_own_day_across_a_dst_change() {
+        // 7 March 09:00 EST read on 10 March in EDT; 31 October 09:00 EDT read in EST.
+        for (then, then_offset, now, now_offset) in [
+            (1_772_892_000, -300, 1_773_151_200, -240),
+            (1_793_451_600, -240, 1_793_710_800, -300),
+        ] {
+            assert_eq!(
+                local_message_time(Language::default(), then, now, new_york),
+                crate::i18n::message_time(
+                    Language::default(),
+                    then + then_offset * 60,
+                    now + now_offset * 60,
+                ),
+            );
+        }
     }
 }

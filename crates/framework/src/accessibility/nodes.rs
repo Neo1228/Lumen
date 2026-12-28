@@ -175,6 +175,10 @@ pub(super) fn hit_node(
     }
     if let Some(access) = access {
         apply_access(&mut node, role, access, owns_field);
+        if access.paged_scroll {
+            node.add_action(Action::ScrollUp);
+            node.add_action(Action::ScrollDown);
+        }
     }
     match role {
         Role::Status if access.is_none_or(|a| a.live.is_none()) => {

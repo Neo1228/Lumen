@@ -34,7 +34,7 @@ const MAX_CONFIG_BYTES: u64 = 64 * 1024;
 const MAX_HOOKS_PER_EVENT: usize = 8;
 const MAX_EVENTS: usize = 16;
 const MAX_COMMAND_CHARS: usize = 512;
-const MAX_OUTPUT_BYTES: usize = 4 * 1024;
+pub(crate) const MAX_OUTPUT_BYTES: usize = 4 * 1024;
 const HOOK_TIMEOUT: Duration = Duration::from_secs(3);
 /// Default limit for commands of `on_worktree_created` that do not set `timeoutSeconds`.
 const SETUP_HOOK_TIMEOUT: Duration = Duration::from_secs(300);
@@ -513,8 +513,10 @@ fn stream_child(
     }
 }
 
+/// Hand on the lines that are waiting, at most one channel full: a command that never stops
+/// printing must not keep the caller from seeing its deadline.
 fn drain_stream(rx: &mpsc::Receiver<(HookStream, String)>, sink: &mut dyn FnMut(HookStream, &str)) {
-    while let Ok((stream, line)) = rx.try_recv() {
+    for (stream, line) in rx.try_iter().take(STREAM_CHANNEL) {
         sink(stream, &line);
     }
 }
@@ -569,7 +571,8 @@ pub(crate) fn parse_hooks(text: &str) -> Option<Map<String, Value>> {
     if text.len() as u64 > MAX_CONFIG_BYTES {
         return None;
     }
-    let value: Value = serde_json::from_str(text).ok()?;
+    // Editors on Windows like to start the file with a byte order mark.
+    let value: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
     let root = value.as_object()?;
     let hooks = match root.get("hooks") {
         Some(wrapped) => wrapped.as_object()?,
@@ -577,6 +580,31 @@ pub(crate) fn parse_hooks(text: &str) -> Option<Map<String, Value>> {
     };
     validate_hooks(hooks)?;
     Some(hooks.clone())
+}
+
+/// Every event a hook file can name.
+const KNOWN_EVENTS: [&str; 9] = [
+    "on_turn_complete",
+    "on_agent_complete",
+    "on_git_output",
+    "on_worktree_checkpoint",
+    SETUP_EVENT,
+    ARCHIVE_EVENT,
+    crate::hook_gate::PRE_TOOL_EVENT,
+    crate::hook_gate::POST_TOOL_EVENT,
+    crate::hook_gate::STOP_EVENT,
+];
+
+/// The `on_*` keys of hook file `text` that no event answers to, such as a misspelt gate. A trust
+/// review shows them: what they name never runs.
+#[must_use]
+pub fn unknown_events(text: &str) -> Vec<String> {
+    parse_hooks(text)
+        .unwrap_or_default()
+        .keys()
+        .filter(|key| key.starts_with("on_") && !KNOWN_EVENTS.contains(&key.as_str()))
+        .cloned()
+        .collect()
 }
 
 fn validate_hooks(hooks: &Map<String, Value>) -> Option<()> {
@@ -740,8 +768,37 @@ mod tests {
         ))
     }
 
+    #[test]
+    fn a_hook_file_with_a_byte_order_mark_and_a_typo_loads() {
+        let text = "\u{feff}{\"on_pre_tool_use\":[\"true\"],\"on_pre_tooluse\":[\"true\"]}";
+        assert!(parse_hooks(text).is_some());
+        assert_eq!(unknown_events(text), ["on_pre_tooluse"]);
+    }
+
     #[cfg(unix)]
+    #[test]
+    fn a_hook_that_never_stops_printing_still_times_out() {
+        let dir = TestDir::new("hooks-flood");
+        let script = Script {
+            cwd: &dir,
+            command: "yes",
+            env: &[],
+        };
+        let started = Instant::now();
+        let outcome = run_shell_streaming(
+            &script,
+            "on_stop",
+            "{}",
+            Duration::from_secs(1),
+            &AtomicBool::new(false),
+            &mut |_, _| thread::sleep(Duration::from_micros(200)),
+        );
+        assert!(outcome.timed_out);
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
     /// `run_event` with a wide timeout: the production 3 s can be shorter than a slow `sh` start-up.
+    #[cfg(unix)]
     fn run_event(cwd: &Path, event: &str, payload: &str) -> Vec<HookOutcome> {
         run_event_with_timeout(&data_of(cwd), cwd, event, payload, Duration::from_secs(60))
     }

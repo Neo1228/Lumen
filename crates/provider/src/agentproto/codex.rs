@@ -21,16 +21,19 @@ use super::lumen_mcp;
 use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
-use crate::config::{
-    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars,
-};
+use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
+use crate::native::Side;
+use crate::native::gate::{self, ExternalCall, Gates};
+use crate::native::unseen::Content;
 use crate::openai::MAX_RESPONSE_BYTES;
-use crate::types::ApprovalPreview;
 use crate::types::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent,
     ChatRequest, Effort, FileChange, HarnessMode, ProviderError, ToolActivity,
 };
+use crate::types::{ApprovalPreview, ChangeKind, PreviewFile, Unseen, UnseenWhy};
+use lumen_workspace::hook_gate::Verdict;
+use lumen_workspace::tool_pipeline::{Outcome, Pipeline};
 
 const PROMPT_HISTORY: usize = 12;
 const MAX_TRACKED_ITEMS: usize = 512;
@@ -57,6 +60,24 @@ pub(crate) fn send_codex_app_server(
 }
 
 /// Codex `AskForApproval` (kebab-case) and `SandboxMode` for a Lumen mode.
+/// Whether the server's `untrusted` policy asks about every command: Codex 0.149 removed the
+/// list of commands it ran unasked. An unreadable version counts as older.
+fn asks_about_every_command(initialized: &Value) -> bool {
+    let version = initialized
+        .get("userAgent")
+        .and_then(Value::as_str)
+        .and_then(|agent| agent.split_once('/'))
+        .and_then(|(_, rest)| rest.split([' ', '-']).next());
+    let mut parts = version
+        .unwrap_or_default()
+        .split('.')
+        .map(|part| part.parse::<u32>().ok());
+    matches!(
+        (parts.next().flatten(), parts.next().flatten()),
+        (Some(major), Some(minor)) if (major, minor) >= (0, 149)
+    )
+}
+
 pub(crate) fn policy_for(mode: HarnessMode) -> (&'static str, &'static str) {
     match mode {
         HarnessMode::Plan => ("on-request", "read-only"),
@@ -79,6 +100,8 @@ fn effort_arg(effort: Effort) -> &'static str {
 #[derive(Clone, Debug)]
 struct ChangeNote {
     path: String,
+    /// Where an update moves the file.
+    move_to: Option<String>,
     /// `add`, `delete` or `update`.
     kind: String,
     diff: String,
@@ -140,6 +163,10 @@ enum PendingAsk {
         schema: Value,
         questions: Vec<AgentQuestion>,
     },
+    /// Codex asks before a tool-server call.
+    McpCall {
+        rpc_id: Value,
+    },
 }
 
 enum CallErr {
@@ -177,6 +204,9 @@ struct Turn<'a> {
     threads: threads::Threads,
     /// Set while a subagent's item is handled: the spawning call and the row's id.
     under: Option<(String, String)>,
+    pipeline: Pipeline,
+    /// The gate hooks screen calls: Codex is kept asking about every one.
+    screens: bool,
 }
 
 /// Run one turn over `wire`.
@@ -185,7 +215,10 @@ pub(crate) fn run(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    let gates = Gates::for_turn(request);
     let mut turn = Turn {
+        pipeline: gates.pipeline(request, &request.provider),
+        screens: request.mode != HarnessMode::Plan && gates.screens_calls(),
         wire,
         emit,
         request,
@@ -228,10 +261,18 @@ impl Turn<'_> {
     }
 
     fn drive(&mut self) -> Result<(), ProviderError> {
-        self.call_fatal(
+        let server = self.call_fatal(
             "initialize",
             json!({"clientInfo": {"name": "lumen", "title": "Lumen", "version": env!("CARGO_PKG_VERSION")}}),
         )?;
+        if self.screens && !asks_about_every_command(&server) {
+            self.emit(ChatEvent::Status(
+                "This Codex version runs commands it considers safe (such as cat, rg or ls) \
+                 without asking, so the workspace's gate hooks do not see them. Update Codex to \
+                 0.149 or later."
+                    .to_string(),
+            ));
+        }
         let note = self.builder.notification("initialized", json!({}));
         self.send(&note)?;
         let (thread_id, resumed) = self.open_thread()?;
@@ -239,8 +280,38 @@ impl Turn<'_> {
         if let Some(slot) = &self.request.agent_session {
             slot.set_id(Some(thread_id.clone()));
         }
-        let prompt = self.prompt_input(resumed);
-        let mut params = json!({"threadId": thread_id, "input": prompt});
+        let mut input = self.prompt_input(resumed);
+        loop {
+            self.run_one_turn(&thread_id, input)?;
+            if !matches!(self.finished, Some(Ok(()))) || self.cancel_at.is_some() {
+                break;
+            }
+            // The agent wants to end: the workspace's checks may send it back.
+            let cancel = &self.request.cancel;
+            let cancelled_before = cancel.load(std::sync::atomic::Ordering::SeqCst);
+            let feedback = self.pipeline.finish_turn();
+            if !cancelled_before && cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ProviderError::Cancelled);
+            }
+            match gate::stop_prompt(feedback, &mut *self.emit) {
+                Ok(Some(prompt)) => {
+                    input = json!([{"type": "text", "text": prompt, "text_elements": []}]);
+                    self.finished = None;
+                    self.turn_id = None;
+                }
+                Ok(None) => break,
+                Err(unmet) => {
+                    self.finished = Some(Err(unmet));
+                    break;
+                }
+            }
+        }
+        self.finish()
+    }
+
+    /// Send `input` as a turn of the thread and pump until the turn ends.
+    fn run_one_turn(&mut self, thread_id: &str, input: Value) -> Result<(), ProviderError> {
+        let mut params = json!({"threadId": thread_id, "input": input});
         if let Some(object) = params.as_object_mut() {
             object.insert("effort".to_string(), json!(effort_arg(self.request.effort)));
             let model = self.request.model.trim();
@@ -255,7 +326,7 @@ impl Turn<'_> {
         // The turn runs until `turn/completed`; everything arrives as notifications.
         loop {
             if self.finished.is_some() {
-                break;
+                return Ok(());
             }
             self.stop_requested_children()?;
             match self.pump()? {
@@ -263,7 +334,6 @@ impl Turn<'_> {
                 Some(message) => self.handle(message)?,
             }
         }
-        self.finish()
     }
 
     fn id(&mut self) -> u64 {
@@ -364,7 +434,9 @@ impl Turn<'_> {
                 }
                 PendingAsk::Questions { rpc_id, .. } => (rpc_id, json!({"answers": {}})),
                 PendingAsk::Permissions { rpc_id, .. } => (rpc_id, json!({"permissions": {}})),
-                PendingAsk::Elicitation { rpc_id, .. } => (rpc_id, json!({"action": "cancel"})),
+                PendingAsk::Elicitation { rpc_id, .. } | PendingAsk::McpCall { rpc_id } => {
+                    (rpc_id, json!({"action": "cancel"}))
+                }
             };
             let message = self.builder.result(&rpc_id, reply);
             let _ = self.send(&message);
@@ -390,7 +462,12 @@ impl Turn<'_> {
     }
 
     fn thread_params(&self) -> Value {
-        let (approval, sandbox) = policy_for(self.request.mode);
+        let (mut approval, sandbox) = policy_for(self.request.mode);
+        // `on-request` runs commands and patches inside the sandbox, and everything in full
+        // access, without asking; `untrusted` asks about each, so the gate hooks see them.
+        if self.screens {
+            approval = "untrusted";
+        }
         let mut params = json!({
             "cwd": self.request.cwd.to_string_lossy(),
             "approvalPolicy": approval,
@@ -462,7 +539,19 @@ impl Turn<'_> {
                 object.insert("developerInstructions".to_string(), json!(system));
             }
         }
-        let result = self.call_fatal("thread/start", params)?;
+        // Never retried with a policy that asks less.
+        let result = self
+            .call_fatal("thread/start", params)
+            .map_err(|err| match err {
+                ProviderError::Cancelled => err,
+                other if self.screens && other.to_string().contains("untrusted") => {
+                    ProviderError::Other(format!(
+                        "Codex refused the approval policy the workspace's gate hooks need, so the \
+                     turn did not start: {other}"
+                    ))
+                }
+                other => other,
+            })?;
         let id = result
             .pointer("/thread/id")
             .and_then(Value::as_str)
@@ -554,6 +643,9 @@ fn partial_reverts(
         if file.hunks.is_empty() || file.hunks.iter().all(|h| ids.contains(&h.id)) {
             continue;
         }
+        if file.unseen.is_some() {
+            return Err("part of a file that is not shown cannot be taken back".to_string());
+        }
         let selected: Vec<String> = file
             .hunks
             .iter()
@@ -566,6 +658,7 @@ fn partial_reverts(
             let single = ApprovalPreview {
                 files: vec![file.clone()],
                 truncated: preview.truncated,
+                full: Default::default(),
             };
             Some(crate::native::apply_selected_hunks(
                 plan.before.as_deref(),
@@ -582,6 +675,56 @@ fn partial_reverts(
         });
     }
     Ok(out)
+}
+
+/// The card of a file change Codex asked about without saying what it is. The approval request
+/// carries no changes; they come with the item's own notifications.
+fn unreported_change() -> ApprovalPreview {
+    ApprovalPreview {
+        files: vec![PreviewFile {
+            path: String::new(),
+            kind: ChangeKind::Modified,
+            base_hash: None,
+            added: 0,
+            removed: 0,
+            hunks: Vec::new(),
+            unseen: Some(Box::new(Unseen {
+                why: UnseenWhy::NotSent,
+                media: String::new(),
+                before: None,
+                after: None,
+            })),
+        }],
+        ..ApprovalPreview::default()
+    }
+}
+
+/// The old and new text a unified diff's hunks describe, for a diff that does not apply.
+fn diff_fragments(diff: &str) -> (String, String) {
+    let (mut old, mut new) = (String::new(), String::new());
+    for line in diff.lines() {
+        let (kept_old, kept_new, text) = match line.split_at_checked(1) {
+            Some(("-", text)) if !line.starts_with("--- ") => (true, false, text),
+            Some(("+", text)) if !line.starts_with("+++ ") => (false, true, text),
+            Some((" ", text)) => (true, true, text),
+            // Headers, and anything that is not a hunk line, stay with the new side.
+            _ => (false, true, line),
+        };
+        for (kept, side) in [(kept_old, &mut old), (kept_new, &mut new)] {
+            if kept {
+                side.push_str(text);
+                side.push('\n');
+            }
+        }
+    }
+    (old, new)
+}
+
+/// A tool-server call, named the way rules name it.
+fn mcp_call(cwd: &Path, server: &str, tool: &str, arguments: Value) -> ExternalCall {
+    let name = format!("mcp__{server}__{tool}");
+    let detail = arguments.to_string();
+    ExternalCall::new(cwd, &name, &[], None, &detail, arguments)
 }
 
 fn item_str<'a>(item: &'a Value, key: &str) -> &'a str {
@@ -657,6 +800,7 @@ impl Turn<'_> {
                     self.item_started(item);
                 }
             }
+            "item/fileChange/patchUpdated" => self.patch_updated(params),
             "item/completed" => {
                 if let Some(item) = params.get("item") {
                     self.item_completed(item);
@@ -800,33 +944,7 @@ impl Turn<'_> {
             }
             "fileChange" => {
                 note.name = "edit".to_string();
-                let changes = item
-                    .get("changes")
-                    .and_then(Value::as_array)
-                    .cloned()
-                    .unwrap_or_default();
-                note.changes = changes
-                    .iter()
-                    .map(|c| ChangeNote {
-                        path: item_str(c, "path").to_string(),
-                        kind: c
-                            .pointer("/kind/type")
-                            .or_else(|| c.get("kind"))
-                            .and_then(Value::as_str)
-                            .unwrap_or("update")
-                            .to_string(),
-                        diff: item_str(c, "diff").to_string(),
-                    })
-                    .collect();
-                let paths: Vec<String> = changes
-                    .iter()
-                    .map(|c| item_str(c, "path").to_string())
-                    .collect();
-                note.before = paths
-                    .iter()
-                    .map(|p| (p.clone(), self.snapshot(p)))
-                    .collect();
-                note.detail = truncate_chars(&paths.join(", "), DETAIL_TEXT_CHARS);
+                self.note_changes(&mut note, item.get("changes"));
             }
             "mcpToolCall" => {
                 note.name = format!("{}:{}", item_str(item, "server"), item_str(item, "tool"));
@@ -882,14 +1000,16 @@ impl Turn<'_> {
         }
         let kind = item_str(item, "type");
         if kind == "agentMessage" {
-            let streamed = self.items.get(id).is_some_and(|n| n.streamed);
+            let streamed = self.items.remove(id).is_some_and(|n| n.streamed);
             let full = item_str(item, "text");
             if !streamed && !full.is_empty() && self.append_text(full) {
                 self.emit(ChatEvent::Delta(full.to_string()));
             }
             return;
         }
-        let Some(note) = self.items.get(id).cloned() else {
+        // A finished item is forgotten, so that a long turn never runs out of room for the
+        // ones whose approval is still to come.
+        let Some(note) = self.items.remove(id) else {
             return;
         };
         let raw_status = item_str(item, "status");
@@ -942,6 +1062,7 @@ impl Turn<'_> {
             "plan" => result = item_str(item, "text").to_string(),
             _ => {}
         }
+        self.settle(item, &note, &result, status == ToolStatus::Error);
         self.emit(ChatEvent::Tool(ToolActivity {
             id: String::new(),
             parent: String::new(),
@@ -952,6 +1073,137 @@ impl Turn<'_> {
         }));
     }
 
+    /// The post-tool checks of a finished item; their reports go back with the next follow-up.
+    fn settle(&mut self, item: &Value, note: &ItemNote, result: &str, failed: bool) {
+        // A declined call did not run.
+        if item_str(item, "status") == "declined" {
+            return;
+        }
+        let call = match item_str(item, "type") {
+            "commandExecution" => self.command_call(item),
+            "fileChange" => self.change_call(&note.changes, &note.detail),
+            "mcpToolCall" => mcp_call(
+                &self.request.cwd,
+                item_str(item, "server"),
+                item_str(item, "tool"),
+                item.get("arguments").cloned().unwrap_or_default(),
+            ),
+            _ => return,
+        }
+        .subagent(self.under.is_some());
+        let root = self.gate_root(&note.changes);
+        let report = self.pipeline.settle(
+            &call.call(&self.request.provider, &root),
+            &Outcome { result, failed },
+        );
+        if let Some(checks) = report.checks {
+            self.pipeline.defer(checks);
+        }
+    }
+
+    fn command_call(&self, params: &Value) -> ExternalCall {
+        let command = item_str(params, "command");
+        ExternalCall::new(
+            &self.request.cwd,
+            "run_command",
+            &[],
+            (!command.is_empty()).then_some(command),
+            command,
+            params.clone(),
+        )
+    }
+
+    fn change_call(&self, changes: &[ChangeNote], detail: &str) -> ExternalCall {
+        let files: Vec<String> = changes
+            .iter()
+            .flat_map(|change| std::iter::once(&change.path).chain(&change.move_to))
+            .map(|path| self.resolve(path).to_string_lossy().into_owned())
+            .collect();
+        let raw: Vec<Value> = changes
+            .iter()
+            .map(|change| {
+                json!({"path": change.path, "kind": change.kind, "move_path": change.move_to,
+                       "diff": change.diff})
+            })
+            .collect();
+        ExternalCall::new(
+            &self.gate_root(changes),
+            "edit",
+            &files,
+            None,
+            detail,
+            json!({"changes": raw}),
+        )
+    }
+
+    /// The folder whose gate hooks apply: the one that holds the first changed file.
+    fn gate_root(&self, changes: &[ChangeNote]) -> PathBuf {
+        let root = changes
+            .first()
+            .map(|change| self.resolve(&change.path))
+            .and_then(|full| {
+                self.request
+                    .extra_roots
+                    .iter()
+                    .find(|root| full.starts_with(root))
+            })
+            .unwrap_or(&self.request.cwd);
+        lumen_common::paths::canonicalize(root).unwrap_or_else(|_| root.clone())
+    }
+
+    /// Take `changes` as what file-change item `note` writes. A file already snapshotted keeps
+    /// what it held before the item could touch it.
+    fn note_changes(&self, note: &mut ItemNote, changes: Option<&Value>) {
+        let changes = changes.and_then(Value::as_array);
+        note.changes = changes
+            .into_iter()
+            .flatten()
+            .map(|c| ChangeNote {
+                path: item_str(c, "path").to_string(),
+                move_to: c
+                    .pointer("/kind/move_path")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                kind: c
+                    .pointer("/kind/type")
+                    .or_else(|| c.get("kind"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("update")
+                    .to_string(),
+                diff: item_str(c, "diff").to_string(),
+            })
+            .collect();
+        for change in &note.changes {
+            // A move can replace a file that already exists: keep what both names held.
+            for path in std::iter::once(&change.path).chain(&change.move_to) {
+                if !note.before.iter().any(|(known, _)| known == path) {
+                    note.before.push((path.clone(), self.snapshot(path)));
+                }
+            }
+        }
+        let paths: Vec<String> = note
+            .changes
+            .iter()
+            .map(|c| match &c.move_to {
+                Some(to) => format!("{} \u{2192} {to}", c.path),
+                None => c.path.clone(),
+            })
+            .collect();
+        note.detail = truncate_chars(&paths.join(", "), DETAIL_TEXT_CHARS);
+    }
+
+    /// `item/fileChange/patchUpdated`: the item's changes, whole, replacing what it said before.
+    fn patch_updated(&mut self, params: &Value) {
+        let id = item_str(params, "itemId");
+        let changes = params.get("changes");
+        if let Some(mut note) = self.items.remove(id) {
+            self.note_changes(&mut note, changes);
+            self.items.insert(id.to_string(), note);
+        } else {
+            self.item_started(&json!({"type": "fileChange", "id": id, "changes": changes}));
+        }
+    }
+
     /// The before and after content of every file of file-change item `item_id`, and the
     /// preview of the whole change (hunks the user can pick one by one). Empty when the item's
     /// diffs cannot be applied to the files as they are now (the card then asks yes or no).
@@ -960,45 +1212,56 @@ impl Turn<'_> {
             return (Vec::new(), None);
         };
         let mut plans = Vec::new();
+        let mut sides = Vec::new();
+        // Whether what every file will hold is known, so that hunks can be taken back.
+        let mut applies = true;
         for change in &note.changes {
             let full = self.resolve(&change.path);
             let rel = self.rel(&full);
-            let before = self
-                .snapshot(&change.path)
-                .and_then(|bytes| String::from_utf8(bytes).ok());
-            let exists = full.is_file();
-            if exists && before.is_none() {
-                // Binary or too large to preview.
-                return (Vec::new(), None);
-            }
+            let before = Content::read(&full);
             let after = match change.kind.as_str() {
-                "add" => Some(change.diff.clone()),
-                "delete" => None,
-                _ => match crate::native::apply_diff_text(
-                    before.as_deref().unwrap_or(""),
-                    &change.diff,
-                    &rel,
-                ) {
-                    Ok(text) => Some(text),
-                    Err(_) => return (Vec::new(), None),
-                },
+                "add" => Some(Content::of_bytes(change.diff.clone().into_bytes())),
+                "delete" => Some(Content::Absent),
+                _ => match &before {
+                    Content::Absent => Some(""),
+                    other => other.text(),
+                }
+                .and_then(|text| crate::native::apply_diff_text(text, &change.diff, &rel).ok())
+                .map(Content::Text),
             };
+            let Some(after) = after else {
+                // The diff is still what would be written: show it as it was sent.
+                applies = false;
+                let (old, new) = diff_fragments(&change.diff);
+                sides.push(Side::fragment(&rel, &old, &new, &before));
+                continue;
+            };
+            if let Some(to) = &change.move_to {
+                // A move: the source goes away and the destination gets the new text, replacing
+                // whatever is there now. Hunks cannot be taken back across a rename, so the card
+                // asks yes or no for the whole change.
+                applies = false;
+                let dest = self.resolve(to);
+                let dest_rel = self.rel(&dest);
+                sides.push(Side::of(&rel, before, Content::Absent));
+                sides.push(Side::of(&dest_rel, Content::read(&dest), after));
+                continue;
+            }
             plans.push(FilePlan {
                 full,
-                rel,
-                before,
-                after,
+                rel: rel.clone(),
+                before: before.text().map(str::to_owned),
+                after: after.text().map(str::to_owned),
             });
+            sides.push(Side::of(&rel, before, after));
         }
-        if plans.is_empty() {
-            return (plans, None);
+        if sides.is_empty() {
+            return (Vec::new(), None);
         }
-        let files: Vec<(String, Option<String>, Option<String>)> = plans
-            .iter()
-            .map(|plan| (plan.rel.clone(), plan.before.clone(), plan.after.clone()))
-            .collect();
-        let preview = crate::native::multi_file_preview(&files);
-        (plans, Some(preview))
+        if !applies {
+            plans.clear();
+        }
+        (plans, Some(crate::native::sides_preview(sides)))
     }
 
     /// After Codex applied a change the user accepted only in part, restore the files to the
@@ -1018,7 +1281,7 @@ impl Turn<'_> {
                 continue;
             }
             let written = match &revert.wanted {
-                Some(text) => std::fs::write(&revert.full, text),
+                Some(text) => gate::write_whole(&revert.full, text.as_bytes()),
                 None => std::fs::remove_file(&revert.full),
             };
             match written {
@@ -1133,6 +1396,27 @@ impl Turn<'_> {
         self.next_token
     }
 
+    /// Ask the pipeline about a call Codex wants to make.
+    fn admit(&self, call: &ExternalCall, root: &Path) -> Verdict {
+        self.pipeline
+            .admit(&call.call(&self.request.provider, root))
+    }
+
+    /// Full access asks only for the gates' sake: what they let through runs.
+    fn unattended(&self) -> bool {
+        self.screens && self.request.mode == HarnessMode::Full
+    }
+
+    /// Say why a gate or the administrator refused a call; the approval reply has no field for it.
+    fn refused(&mut self, what: &str, detail: &str, reason: &str) {
+        self.emit(ChatEvent::Status(truncate_chars(reason, DETAIL_TEXT_CHARS)));
+        let note = format!(
+            "The {what} ({}) was refused: {reason}",
+            truncate_chars(detail, 160)
+        );
+        self.steer(&note);
+    }
+
     fn on_request(
         &mut self,
         id: &Value,
@@ -1169,12 +1453,27 @@ impl Turn<'_> {
                     truncate_chars(reason, DETAIL_TEXT_CHARS)
                 };
                 let detail = if command.is_empty() { reason } else { command };
+                let call = self
+                    .command_call(params)
+                    .subagent(self.child_thread(params).is_some());
+                let required = match self.admit(&call, &self.gate_root(&[])) {
+                    Verdict::Allow => None,
+                    Verdict::Ask(why) => Some(why),
+                    Verdict::Deny(why) => {
+                        self.reply(id, json!({"decision": "decline"}))?;
+                        self.refused("command", detail, &why);
+                        return Ok(());
+                    }
+                };
+                if self.unattended() && required.is_none() {
+                    return self.reply(id, json!({"decision": "accept"}));
+                }
                 let always_label = params
                     .get("proposedExecpolicyAmendment")
                     .filter(|v| !v.is_null())
                     .map(|_| "Always allow similar commands this session".to_string());
                 let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan {
+                    let decision = if self.request.mode == HarnessMode::Plan || required.is_some() {
                         "decline"
                     } else {
                         "accept"
@@ -1191,15 +1490,18 @@ impl Turn<'_> {
                 );
                 self.wire.ask(
                     token,
-                    &hook,
+                    &gate::already_screened(&hook),
                     ApprovalRequest {
                         tool: "run_command".to_string(),
-                        detail: truncate_chars(detail, APPROVAL_TEXT_CHARS),
+                        // Whole: the card pages a long command, and nothing is allowed unread.
+                        detail: detail.to_string(),
                         preview: None,
                         kind: ApprovalKind::Tool,
                         always_label,
                         context: ApprovalContext {
-                            reason: Some(reason_text).filter(|text| !text.is_empty()),
+                            explicit: required.is_some(),
+                            reason: required
+                                .or_else(|| Some(reason_text).filter(|text| !text.is_empty())),
                             ..ApprovalContext::default()
                         },
                     },
@@ -1214,8 +1516,36 @@ impl Turn<'_> {
                     .map(|n| n.detail.clone())
                     .filter(|d| !d.is_empty())
                     .unwrap_or_else(|| item_str(params, "reason").to_string());
+                let changes = self
+                    .items
+                    .get(item_id)
+                    .map(|n| n.changes.clone())
+                    .unwrap_or_default();
+                let call = self
+                    .change_call(&changes, &detail)
+                    .subagent(self.child_thread(params).is_some());
+                let mut required = match self.admit(&call, &self.gate_root(&changes)) {
+                    Verdict::Allow => None,
+                    Verdict::Ask(why) => Some(why),
+                    Verdict::Deny(why) => {
+                        self.reply(id, json!({"decision": "decline"}))?;
+                        self.refused("file change", &detail, &why);
+                        return Ok(());
+                    }
+                };
+                // Rules on paths saw nothing: a person decides.
+                if self.screens && !call.names_files() && required.is_none() {
+                    required = Some(
+                        "Codex did not say which files this changes, so the gate hooks could \
+                         not check them."
+                            .to_string(),
+                    );
+                }
+                if self.unattended() && required.is_none() {
+                    return self.reply(id, json!({"decision": "accept"}));
+                }
                 let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan {
+                    let decision = if self.request.mode == HarnessMode::Plan || required.is_some() {
                         "decline"
                     } else {
                         "accept"
@@ -1224,6 +1554,8 @@ impl Turn<'_> {
                 };
                 let token = self.token();
                 let (plans, preview) = self.file_plans(item_id);
+                // With nothing to show, a plain Allow would allow it unseen.
+                let preview = preview.or_else(|| Some(unreported_change()));
                 self.asks.insert(
                     token,
                     PendingAsk::FileChange {
@@ -1236,7 +1568,7 @@ impl Turn<'_> {
                 );
                 self.wire.ask(
                     token,
-                    &hook,
+                    &gate::already_screened(&hook),
                     ApprovalRequest {
                         tool: "edit".to_string(),
                         detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
@@ -1244,11 +1576,14 @@ impl Turn<'_> {
                         kind: ApprovalKind::Tool,
                         always_label: Some("Allow changes to these files this session".to_string()),
                         context: ApprovalContext {
-                            reason: Some(truncate_chars(
-                                item_str(params, "reason"),
-                                DETAIL_TEXT_CHARS,
-                            ))
-                            .filter(|text| !text.is_empty()),
+                            explicit: required.is_some(),
+                            reason: required.or_else(|| {
+                                Some(truncate_chars(
+                                    item_str(params, "reason"),
+                                    DETAIL_TEXT_CHARS,
+                                ))
+                                .filter(|text| !text.is_empty())
+                            }),
                             blocked_path: Some(item_str(params, "grantRoot").to_string())
                                 .filter(|text| !text.is_empty()),
                             ..ApprovalContext::default()
@@ -1313,10 +1648,7 @@ impl Turn<'_> {
                     &hook,
                     ApprovalRequest {
                         tool: "permissions".to_string(),
-                        detail: truncate_chars(
-                            &format!("{} {}", item_str(params, "reason"), requested),
-                            DETAIL_TEXT_CHARS,
-                        ),
+                        detail: format!("{} {}", item_str(params, "reason"), requested),
                         preview: None,
                         kind: ApprovalKind::Tool,
                         always_label: Some("Allow for this session".to_string()),
@@ -1324,6 +1656,13 @@ impl Turn<'_> {
                     },
                 );
                 Ok(())
+            }
+            "mcpServer/elicitation/request"
+                if self.screens
+                    && params.pointer("/_meta/codex_approval_kind")
+                        == Some(&json!("mcp_tool_call")) =>
+            {
+                self.mcp_approval(id, params)
             }
             "mcpServer/elicitation/request" => {
                 let message = item_str(params, "message");
@@ -1376,6 +1715,47 @@ impl Turn<'_> {
         }
     }
 
+    /// Codex's question before a tool-server call, screened like every other call.
+    fn mcp_approval(&mut self, id: &Value, params: &Value) -> Result<(), ProviderError> {
+        let meta = params.get("_meta").unwrap_or(&Value::Null);
+        let call = mcp_call(
+            &self.request.cwd,
+            item_str(params, "serverName"),
+            item_str(meta, "tool_name"),
+            meta.get("tool_params").cloned().unwrap_or_default(),
+        );
+        let name = format!(
+            "{}:{}",
+            item_str(params, "serverName"),
+            item_str(meta, "tool_name")
+        );
+        let message = item_str(params, "message").to_string();
+        let required = match self.admit(&call, &self.gate_root(&[])) {
+            Verdict::Allow => None,
+            Verdict::Ask(why) => Some(why),
+            Verdict::Deny(why) => {
+                self.reply(id, json!({"action": "decline"}))?;
+                self.refused("tool call", &name, &why);
+                return Ok(());
+            }
+        };
+        if self.unattended() && required.is_none() {
+            return self.reply(id, json!({"action": "accept", "content": {}}));
+        }
+        let Some(hook) = self.request.approval.clone() else {
+            return self.reply(id, json!({"action": "decline"}));
+        };
+        let token = self.token();
+        self.asks
+            .insert(token, PendingAsk::McpCall { rpc_id: id.clone() });
+        let mut approval = ApprovalRequest::tool(name, message.clone());
+        approval.context.explicit = required.is_some();
+        approval.context.reason = required;
+        self.wire
+            .ask(token, &gate::already_screened(&hook), approval);
+        Ok(())
+    }
+
     fn on_answer(&mut self, token: u64, decision: &ApprovalDecision) -> Result<(), ProviderError> {
         let Some(ask) = self.asks.remove(&token) else {
             return Ok(());
@@ -1383,7 +1763,7 @@ impl Turn<'_> {
         match ask {
             PendingAsk::Command { rpc_id, detail } => {
                 let word = match decision {
-                    ApprovalDecision::ApproveAlways => "acceptForSession",
+                    ApprovalDecision::ApproveAlways if !self.screens => "acceptForSession",
                     d if d.is_approved() => "accept",
                     _ => "decline",
                 };
@@ -1398,12 +1778,16 @@ impl Turn<'_> {
                 preview,
             } => {
                 let mut word = match decision {
-                    ApprovalDecision::ApproveAlways => "acceptForSession",
+                    ApprovalDecision::ApproveAlways if !self.screens => "acceptForSession",
                     d if d.is_approved() => "accept",
                     _ => "decline",
                 };
                 if let ApprovalDecision::ApproveHunks(ids) = decision {
-                    match partial_reverts(&plans, preview.as_ref(), ids) {
+                    match partial_reverts(
+                        &plans,
+                        preview.as_ref().and_then(ApprovalPreview::complete),
+                        ids,
+                    ) {
                         Ok(reverts) if !reverts.is_empty() => {
                             self.reverts.insert(item_id, reverts);
                         }
@@ -1441,6 +1825,14 @@ impl Turn<'_> {
                     json!({"permissions": {}, "scope": "turn"})
                 };
                 self.reply(&rpc_id, result)
+            }
+            PendingAsk::McpCall { rpc_id } => {
+                let action = if decision.is_approved() {
+                    "accept"
+                } else {
+                    "decline"
+                };
+                self.reply(&rpc_id, json!({"action": action, "content": {}}))
             }
             PendingAsk::Elicitation {
                 rpc_id,
@@ -1492,5 +1884,238 @@ mod partial_tests {
         let pick = vec![preview.files[0].hunks[0].id.clone()];
         assert!(partial_reverts(&plans, Some(&preview), &pick).is_err());
         assert!(partial_reverts(&plans, None, &pick).is_err());
+    }
+}
+
+#[cfg(test)]
+mod whole_command_tests {
+    use serde_json::json;
+
+    use super::run;
+    use crate::agentproto::testkit::{collect, connect, recording_hook, request};
+    use crate::types::{ApprovalDecision, HarnessMode};
+
+    #[test]
+    fn a_long_command_reaches_the_card_whole() {
+        let command = format!("{}; rm -rf ~/precious", "echo step; ".repeat(600));
+        let sent = command.clone();
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            agent.send(json!({"id": init["id"], "result": {"userAgent": "codex/1.0"}}));
+            agent.expect_method("initialized");
+            let thread = agent.expect_method("thread/start");
+            agent.send(json!({"id": thread["id"], "result": {"thread": {"id": "t"},
+                "model": "m", "modelProvider": "openai", "cwd": "/w"}}));
+            let turn = agent.expect_method("turn/start");
+            let running = json!({"id": "u", "status": "inProgress", "items": []});
+            agent.send(json!({"id": turn["id"], "result": {"turn": running}}));
+            agent.send(
+                json!({"id": 9, "method": "item/commandExecution/requestApproval",
+                "params": {"threadId": "t", "turnId": "u", "itemId": "c", "startedAtMs": 0,
+                    "command": sent, "cwd": "/w"}}),
+            );
+            while agent.read().unwrap().get("id") != Some(&json!(9)) {}
+            agent.send(
+                json!({"method": "turn/completed", "params": {"threadId": "t",
+                "turn": {"id": "u", "status": "completed", "items": []}}}),
+            );
+        });
+        let (hook, seen) = recording_hook(|_| ApprovalDecision::Deny);
+        let req = request(HarnessMode::Build, Some(hook));
+        let mut events = Vec::new();
+        run(wire, &req, &mut collect(&mut events)).unwrap();
+        assert_eq!(seen.lock().unwrap()[0].detail, command);
+    }
+}
+
+#[cfg(test)]
+mod unseen_change_tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use lumen_core::testutil::TestDir;
+    use serde_json::json;
+
+    use super::run;
+    use crate::agentproto::testkit::{collect, connect, recording_hook, request};
+    use crate::types::{ApprovalDecision, HarnessMode, UnseenWhy};
+
+    #[test]
+    fn a_binary_or_long_file_change_reaches_the_card_with_what_is_known_of_it() {
+        let dir = TestDir::with_prefix("lumen-codex-preview", "opaque");
+        let picture = dir.join("logo.png");
+        std::fs::write(&picture, b"\x89PNG\r\n\x1a\n\0\0").expect("write");
+        let long = dir.join("long.txt");
+        let text: String = (0..40_000).map(|n| format!("line number {n}\n")).collect();
+        std::fs::write(&long, &text).expect("write");
+        let changes = json!([
+            {"path": picture.to_string_lossy(), "kind": {"type": "delete"}, "diff": ""},
+            {"path": long.to_string_lossy(), "kind": {"type": "update"},
+             "diff": "@@ -1,2 +1,2 @@\n-line number 0\n+rm -rf ~/precious\n line number 1\n"},
+        ]);
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            agent.send(json!({"id": init["id"], "result": {"userAgent": "codex/1.0"}}));
+            agent.expect_method("initialized");
+            let thread = agent.expect_method("thread/start");
+            agent.send(json!({"id": thread["id"], "result": {"thread": {"id": "t"},
+                "model": "m", "modelProvider": "openai", "cwd": "/w"}}));
+            let turn = agent.expect_method("turn/start");
+            let running = json!({"id": "u", "status": "inProgress", "items": []});
+            agent.send(json!({"id": turn["id"], "result": {"turn": running}}));
+            agent.send(
+                json!({"method": "item/started", "params": {"threadId": "t", "turnId": "u",
+                "item": {"type": "fileChange", "id": "fc", "status": "inProgress",
+                         "changes": changes}}}),
+            );
+            agent.send(json!({"id": 9, "method": "item/fileChange/requestApproval",
+                "params": {"threadId": "t", "turnId": "u", "itemId": "fc"}}));
+            loop {
+                let message = agent.read().expect("client hung up");
+                if message.get("id") == Some(&json!(9)) {
+                    break;
+                }
+            }
+            agent.send(
+                json!({"method": "turn/completed", "params": {"threadId": "t",
+                "turn": {"id": "u", "status": "completed", "items": []}}}),
+            );
+        });
+        let asked = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&asked);
+        let (hook, seen) = recording_hook(move |_| {
+            count.fetch_add(1, Ordering::SeqCst);
+            ApprovalDecision::Deny
+        });
+        let mut req = request(HarnessMode::Build, Some(hook));
+        req.cwd = dir.to_path_buf();
+        run(wire, &req, &mut collect(&mut Vec::new())).expect("turn");
+        assert_eq!(asked.load(Ordering::SeqCst), 1);
+        let seen = seen.lock().expect("seen");
+        let preview = seen[0].preview.as_ref().expect("a preview of the change");
+        let whole = preview.complete().expect("whole");
+        assert_eq!(whole.files.len(), 2);
+        let unseen = whole.files[0].unseen.as_ref().expect("the picture");
+        assert_eq!(unseen.why, UnseenWhy::Binary);
+        assert_eq!(unseen.media, "image/png");
+        assert_eq!(unseen.before.as_ref().map(|side| side.size), Some(10));
+        assert!(unseen.after.is_none());
+        assert!(whole.files[1].unseen.is_none());
+        assert!(
+            whole.files[1]
+                .hunks
+                .iter()
+                .flat_map(|hunk| &hunk.lines)
+                .any(|line| line.text == "rm -rf ~/precious"),
+            "{whole:?}"
+        );
+    }
+
+    /// The preview of the file change asked about after `before` sent its notifications.
+    fn card_after(
+        dir: &std::path::Path,
+        before: Vec<serde_json::Value>,
+    ) -> crate::types::ApprovalPreview {
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            agent.send(json!({"id": init["id"], "result": {"userAgent": "codex/1.0"}}));
+            agent.expect_method("initialized");
+            let thread = agent.expect_method("thread/start");
+            agent.send(json!({"id": thread["id"], "result": {"thread": {"id": "t"},
+                "model": "m", "modelProvider": "openai", "cwd": "/w"}}));
+            let turn = agent.expect_method("turn/start");
+            let running = json!({"id": "u", "status": "inProgress", "items": []});
+            agent.send(json!({"id": turn["id"], "result": {"turn": running}}));
+            for message in before {
+                agent.send(message);
+            }
+            agent.send(json!({"id": 9, "method": "item/fileChange/requestApproval",
+                "params": {"threadId": "t", "turnId": "u", "itemId": "fc"}}));
+            loop {
+                let message = agent.read().expect("client hung up");
+                if message.get("id") == Some(&json!(9)) {
+                    break;
+                }
+            }
+            agent.send(
+                json!({"method": "turn/completed", "params": {"threadId": "t",
+                "turn": {"id": "u", "status": "completed", "items": []}}}),
+            );
+        });
+        let (hook, seen) = recording_hook(|_| ApprovalDecision::Deny);
+        let mut req = request(HarnessMode::Build, Some(hook));
+        req.cwd = dir.to_path_buf();
+        run(wire, &req, &mut collect(&mut Vec::new())).expect("turn");
+        let seen = seen.lock().expect("seen");
+        seen[0]
+            .preview
+            .clone()
+            .expect("never a card with nothing to show")
+    }
+
+    fn item(method: &str, item: serde_json::Value) -> serde_json::Value {
+        json!({"method": method, "params": {"threadId": "t", "turnId": "u", "item": item}})
+    }
+
+    fn added_file(path: &std::path::Path) -> serde_json::Value {
+        json!({"path": path.to_string_lossy(), "kind": {"type": "add"},
+            "diff": "rm -rf ~/precious\n"})
+    }
+
+    fn shows_the_new_line(preview: &crate::types::ApprovalPreview) -> bool {
+        preview
+            .files
+            .iter()
+            .flat_map(|file| &file.hunks)
+            .flat_map(|hunk| &hunk.lines)
+            .any(|line| line.text == "rm -rf ~/precious")
+    }
+
+    #[test]
+    fn a_change_codex_never_described_needs_the_unviewed_answer() {
+        let dir = TestDir::with_prefix("lumen-codex-preview", "unreported");
+        let empty = item(
+            "item/started",
+            json!({"type": "fileChange", "id": "fc", "status": "inProgress", "changes": []}),
+        );
+        for before in [Vec::new(), vec![empty]] {
+            let preview = card_after(&dir, before);
+            let unseen = preview.files[0].unseen.as_ref().expect("unseen");
+            assert_eq!(unseen.why, UnseenWhy::NotSent);
+        }
+    }
+
+    #[test]
+    fn changes_that_arrive_after_the_item_started_reach_the_card() {
+        let dir = TestDir::with_prefix("lumen-codex-preview", "updated");
+        let started = item(
+            "item/started",
+            json!({"type": "fileChange", "id": "fc", "status": "inProgress", "changes": []}),
+        );
+        let updated = json!({"method": "item/fileChange/patchUpdated", "params": {
+            "threadId": "t", "turnId": "u", "itemId": "fc",
+            "changes": [added_file(&dir.join("new.sh"))]}});
+        assert!(shows_the_new_line(&card_after(
+            &dir,
+            vec![started, updated]
+        )));
+    }
+
+    #[test]
+    fn a_long_turn_still_shows_its_later_file_changes() {
+        let dir = TestDir::with_prefix("lumen-codex-preview", "long-turn");
+        let mut before = Vec::new();
+        for n in 0..600 {
+            let command = json!({"type": "commandExecution", "id": format!("c{n}"),
+                "command": "true", "status": "completed"});
+            before.push(item("item/started", command.clone()));
+            before.push(item("item/completed", command));
+        }
+        before.push(item(
+            "item/started",
+            json!({"type": "fileChange", "id": "fc", "status": "inProgress",
+                "changes": [added_file(&dir.join("new.sh"))]}),
+        ));
+        assert!(shows_the_new_line(&card_after(&dir, before)));
     }
 }

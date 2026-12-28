@@ -10,8 +10,10 @@ use serde_json::Value;
 use super::error::ToolError;
 use super::fs_tools::{ToolOutcome, content_hash, is_executable, write_atomic};
 use super::paths::{protected_write_target, resolve_tool_path};
+use super::unseen::Content;
 use crate::types::{
-    ApprovalPreview, ChangeKind, ChangeKindLine, FileChange, PreviewFile, PreviewHunk, PreviewLine,
+    ApprovalPreview, ChangeKind, ChangeKindLine, FileChange, FullDiff, PreviewFile, PreviewHunk,
+    PreviewLine, Unseen,
 };
 
 /// Largest file a patch may edit.
@@ -79,7 +81,6 @@ struct FileState {
 struct PlannedFile {
     state: FileState,
     after: Option<String>,
-    preview: Option<PreviewFile>,
 }
 
 pub(super) struct PatchPlan {
@@ -704,10 +705,8 @@ fn keeping_eol(
         lines.iter().map(|(text, _)| (*text).to_owned()).collect()
     };
     let mut kept: Vec<Option<&str>> = vec![None; after.len()];
-    if crlf != terminated
-        && let Some(ops) = lcs_ops(&texts(&before), &texts(&after))
-    {
-        for (_, old, new) in ops {
+    if crlf != terminated {
+        for (_, old, new) in lcs_ops(&texts(&before), &texts(&after)) {
             if let (Some(old), Some(new)) = (old, new)
                 && let (Some((_, eol)), Some(slot)) = (before.get(old), kept.get_mut(new))
                 && !eol.is_empty()
@@ -1284,11 +1283,7 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
             _ => ChangeKind::Modified,
         };
         let after_copy = after.clone();
-        let mut entry = PlannedFile {
-            state,
-            after,
-            preview: None,
-        };
+        let entry = PlannedFile { state, after };
         if preview_files.len() < PREVIEW_MAX_FILES {
             let file_index = preview_files.len();
             let mut preview = build_preview_file(
@@ -1329,7 +1324,6 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
                 truncated = true;
             }
             preview_lines += preview.hunks.iter().map(|h| h.lines.len()).sum::<usize>();
-            entry.preview = Some(preview.clone());
             preview_files.push(preview);
         } else {
             truncated = true;
@@ -1339,12 +1333,31 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
     if files.is_empty() {
         return Err("apply_patch: patch makes no changes".into());
     }
+    // Kept only for a cut preview: the whole change is built from these when someone reads it.
+    let full = if truncated {
+        full_diff(
+            files
+                .iter()
+                .map(|file| Side {
+                    unseen: None,
+                    path: file.state.requested.clone(),
+                    kind: file.state.kind,
+                    before: file.state.original.clone(),
+                    after: file.after.clone(),
+                    before_bytes: file.state.before_bytes.clone(),
+                })
+                .collect(),
+        )
+    } else {
+        FullDiff::default()
+    };
     Ok(PatchPlan {
         root: root.to_path_buf(),
         files,
         preview: ApprovalPreview {
             files: preview_files,
             truncated,
+            full,
         },
     })
 }
@@ -1356,12 +1369,15 @@ pub(super) fn apply_preview_selection(
     selected: &[String],
     full_after_hint: &str,
 ) -> Result<String, ToolError> {
-    if preview.truncated {
+    let Some(preview) = preview.complete() else {
         return Err("preview was truncated; approve or deny the whole change".into());
-    }
+    };
     let Some(file) = preview.files.first() else {
         return Err("approval preview has no file".into());
     };
+    if file.unseen.is_some() {
+        return Err("part of the file is not shown; approve or deny the whole change".into());
+    }
     let selected_hunks: Vec<&PreviewHunk> = file
         .hunks
         .iter()
@@ -1435,6 +1451,18 @@ pub(crate) fn apply_diff_text(before: &str, diff: &str, path: &str) -> Result<St
     Ok(content)
 }
 
+/// Every file the patch of `args` writes, moves included, however many there are.
+pub(super) fn planned_paths(root: &Path, args: &Value) -> Vec<String> {
+    plan_patch(root, args, true)
+        .map(|plan| {
+            plan.files
+                .into_iter()
+                .map(|file| file.state.requested)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 pub(super) fn patch_preview(
     root: &Path,
     args: &Value,
@@ -1453,11 +1481,42 @@ fn join_lines(lines: &[String], trailing_newline: bool) -> String {
 
 type LcsOp = (u8, Option<usize>, Option<usize>);
 
-fn lcs_ops(old: &[String], new: &[String]) -> Option<Vec<LcsOp>> {
-    let cells = (old.len() + 1).saturating_mul(new.len() + 1);
-    if cells > LCS_CELL_LIMIT {
-        return None;
+/// The line operations that turn `old` into `new`. Files too long to compare whole are compared
+/// between their first and last differing lines, so a small edit of a long file stays small.
+fn lcs_ops(old: &[String], new: &[String]) -> Vec<LcsOp> {
+    let cells = |a: usize, b: usize| (a + 1).saturating_mul(b + 1);
+    if cells(old.len(), new.len()) <= LCS_CELL_LIMIT {
+        return lcs_table_ops(old, new);
     }
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[head..]
+        .iter()
+        .rev()
+        .zip(new[head..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let (old_mid, new_mid) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
+    let middle = if cells(old_mid.len(), new_mid.len()) <= LCS_CELL_LIMIT {
+        lcs_table_ops(old_mid, new_mid)
+    } else {
+        (0..old_mid.len())
+            .map(|i| (1, Some(i), None))
+            .chain((0..new_mid.len()).map(|j| (2, None, Some(j))))
+            .collect()
+    };
+    let shifted = |index: Option<usize>| index.map(|index| index + head);
+    let mut ops: Vec<LcsOp> = (0..head).map(|i| (0, Some(i), Some(i))).collect();
+    ops.extend(
+        middle
+            .into_iter()
+            .map(|(kind, i, j)| (kind, shifted(i), shifted(j))),
+    );
+    ops.extend((0..tail).map(|k| (0, Some(old.len() - tail + k), Some(new.len() - tail + k))));
+    ops
+}
+
+fn lcs_table_ops(old: &[String], new: &[String]) -> Vec<LcsOp> {
+    let cells = (old.len() + 1) * (new.len() + 1);
     let mut table = vec![0u32; cells];
     let width = new.len() + 1;
     for i in (0..old.len()).rev() {
@@ -1493,7 +1552,7 @@ fn lcs_ops(old: &[String], new: &[String]) -> Option<Vec<LcsOp>> {
         ops.push((2u8, None, Some(j)));
         j += 1;
     }
-    Some(ops)
+    ops
 }
 
 fn build_hunk(
@@ -1588,42 +1647,162 @@ pub(crate) fn single_file_preview(
         }
         truncated = true;
     }
+    let full = if truncated {
+        full_diff(vec![Side {
+            path: path.to_owned(),
+            kind,
+            before: before.map(str::to_owned),
+            after: after.map(str::to_owned),
+            before_bytes,
+            unseen: None,
+        }])
+    } else {
+        FullDiff::default()
+    };
     ApprovalPreview {
         files: vec![file],
         truncated,
+        full,
     }
 }
 
-/// The preview of several files at once, one `(path, before, after)` each (`None` = absent).
-/// Hunk ids are `f<file>.h<n>`, so a decision can pick hunks across files.
-#[must_use]
+/// One file of a change, as [`build_preview_file`] reads it.
+pub(crate) struct Side {
+    path: String,
+    kind: ChangeKind,
+    before: Option<String>,
+    after: Option<String>,
+    before_bytes: Option<Vec<u8>>,
+    unseen: Option<Box<Unseen>>,
+}
+
+impl Side {
+    /// The change of `path` from `before` to `after`. What is text is diffed; what cannot be
+    /// drawn is described instead.
+    pub(crate) fn of(path: &str, before: Content, after: Content) -> Self {
+        let kind = match (&before, &after) {
+            (Content::Absent, Content::Absent) => ChangeKind::Modified,
+            (Content::Absent, _) => ChangeKind::Added,
+            (_, Content::Absent) => ChangeKind::Deleted,
+            _ => ChangeKind::Modified,
+        };
+        // The new content's reason is the one that matters when both sides have one.
+        let opaque = [&after, &before].into_iter().find_map(|side| match side {
+            Content::Opaque { why, media, .. } => Some((*why, *media)),
+            _ => None,
+        });
+        let unseen = opaque.map(|(why, media)| {
+            Box::new(Unseen {
+                why,
+                media: media.to_owned(),
+                before: before.facts(),
+                after: after.facts(),
+            })
+        });
+        let owned = |side: Content| match side {
+            Content::Text(text) => Some(text),
+            _ => None,
+        };
+        let (before, after) = (owned(before), owned(after));
+        Self {
+            path: path.to_owned(),
+            kind,
+            before_bytes: before.as_ref().map(|text| text.as_bytes().to_vec()),
+            before,
+            after,
+            unseen,
+        }
+    }
+
+    /// An edit of which only the replaced fragment is known: the fragment's diff, under the
+    /// description of the file it goes into when that file cannot be drawn.
+    pub(crate) fn fragment(path: &str, old: &str, new: &str, base: &Content) -> Self {
+        let mut side = Self::of(
+            path,
+            Content::Text(old.to_owned()),
+            Content::Text(new.to_owned()),
+        );
+        side.kind = ChangeKind::Modified;
+        if let Content::Opaque { why, media, facts } = base {
+            side.unseen = Some(Box::new(Unseen {
+                why: *why,
+                media: (*media).to_owned(),
+                before: facts.clone(),
+                after: None,
+            }));
+        }
+        side
+    }
+
+    fn file(&self, index: usize) -> PreviewFile {
+        let mut file = build_preview_file(
+            index,
+            &self.path,
+            self.kind,
+            self.before.as_deref(),
+            self.after.as_deref(),
+            &self.before_bytes,
+        );
+        // A side that is not drawn would read as an empty one: no hunk stands for it.
+        if self.unseen.is_some() && self.before.is_none() && self.after.is_none() {
+            file.hunks.clear();
+        }
+        file.unseen.clone_from(&self.unseen);
+        file
+    }
+}
+
+/// Every file and hunk of `sides`, built on first use. A file keeps its place, so hunk ids are
+/// the ones the cut preview used.
+fn full_diff(sides: Vec<Side>) -> FullDiff {
+    FullDiff::new(move || {
+        Some(ApprovalPreview {
+            files: sides
+                .iter()
+                .enumerate()
+                .map(|(index, side)| side.file(index))
+                .collect(),
+            truncated: false,
+            full: FullDiff::default(),
+        })
+    })
+}
+
+/// [`sides_preview`] of text files, one `(path, before, after)` each (`None` = absent).
+#[cfg(test)]
 pub(crate) fn multi_file_preview(
     files: &[(String, Option<String>, Option<String>)],
 ) -> ApprovalPreview {
+    let side = |text: &Option<String>| text.clone().map_or(Content::Absent, Content::Text);
+    sides_preview(
+        files
+            .iter()
+            .map(|(path, before, after)| Side::of(path, side(before), side(after)))
+            .collect(),
+    )
+}
+
+/// The preview of several files at once. Hunk ids are `f<file>.h<n>`, so a decision can pick
+/// hunks across files.
+#[must_use]
+pub(crate) fn sides_preview(sides: Vec<Side>) -> ApprovalPreview {
     let mut out = Vec::new();
-    let mut truncated = files.len() > PREVIEW_MAX_FILES;
-    for (index, (path, before, after)) in files.iter().take(PREVIEW_MAX_FILES).enumerate() {
-        let kind = match (before.is_some(), after.is_some()) {
-            (false, true) => ChangeKind::Added,
-            (true, false) => ChangeKind::Deleted,
-            _ => ChangeKind::Modified,
-        };
-        let before_bytes = before.as_ref().map(|text| text.as_bytes().to_vec());
-        let file = build_preview_file(
-            index,
-            path,
-            kind,
-            before.as_deref(),
-            after.as_deref(),
-            &before_bytes,
-        );
+    let mut truncated = sides.len() > PREVIEW_MAX_FILES;
+    for (index, side) in sides.iter().take(PREVIEW_MAX_FILES).enumerate() {
+        let file = side.file(index);
         let lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
         truncated |= lines > PREVIEW_MAX_LINES;
         out.push(file);
     }
+    let full = if truncated {
+        full_diff(sides)
+    } else {
+        FullDiff::default()
+    };
     ApprovalPreview {
         files: out,
         truncated,
+        full,
     }
 }
 
@@ -1641,68 +1820,35 @@ pub(super) fn build_preview_file(
     let new: Vec<String> = new_text.lines().map(|l| strip_cr(l).to_owned()).collect();
     let mut hunks = Vec::new();
     let ops = lcs_ops(&old, &new);
-    match ops {
-        Some(ops) => {
-            let mut index = 0usize;
-            while index < ops.len() {
-                if ops[index].0 == 0 {
-                    index += 1;
-                    continue;
+    let mut index = 0usize;
+    while index < ops.len() {
+        if ops[index].0 == 0 {
+            index += 1;
+            continue;
+        }
+        let mut start = index.saturating_sub(PREVIEW_CONTEXT);
+        let mut end = index + 1;
+        while end < ops.len() {
+            if ops[end].0 != 0 {
+                end += 1;
+                continue;
+            }
+            let next_change = (end..ops.len()).find(|i| ops[*i].0 != 0);
+            match next_change {
+                Some(next) if next <= end + PREVIEW_CONTEXT * 2 => {
+                    end = next + 1;
                 }
-                let mut start = index.saturating_sub(PREVIEW_CONTEXT);
-                let mut end = index + 1;
-                while end < ops.len() {
-                    if ops[end].0 != 0 {
-                        end += 1;
-                        continue;
-                    }
-                    let next_change = (end..ops.len()).find(|i| ops[*i].0 != 0);
-                    match next_change {
-                        Some(next) if next <= end + PREVIEW_CONTEXT * 2 => {
-                            end = next + 1;
-                        }
-                        _ => break,
-                    }
-                }
-                end = (end + PREVIEW_CONTEXT).min(ops.len());
-                if start > 0 {
-                    start = start.min(index);
-                }
-                let slice = &ops[start..end];
-                let id = format!("f{file_index}.h{}", hunks.len());
-                hunks.push(build_hunk(&id, slice, &old, &new));
-                index = end;
+                _ => break,
             }
         }
-        None => {
-            let mut lines = Vec::new();
-            for (i, line) in old.iter().enumerate() {
-                lines.push(PreviewLine {
-                    kind: ChangeKindLine::Removed,
-                    old: Some(i as u32 + 1),
-                    new: None,
-                    text: line.clone(),
-                });
-            }
-            for (i, line) in new.iter().enumerate() {
-                lines.push(PreviewLine {
-                    kind: ChangeKindLine::Added,
-                    old: None,
-                    new: Some(i as u32 + 1),
-                    text: line.clone(),
-                });
-            }
-            let id = format!("f{file_index}.h0");
-            hunks.push(PreviewHunk {
-                id,
-                header: format!("@@ -1,{} +1,{} @@", old.len(), new.len()),
-                old_start: 1,
-                old_count: old.len() as u32,
-                new_start: 1,
-                new_count: new.len() as u32,
-                lines,
-            });
+        end = (end + PREVIEW_CONTEXT).min(ops.len());
+        if start > 0 {
+            start = start.min(index);
         }
+        let slice = &ops[start..end];
+        let id = format!("f{file_index}.h{}", hunks.len());
+        hunks.push(build_hunk(&id, slice, &old, &new));
+        index = end;
     }
     // A create/delete with no context stays one hunk; a pure add/delete file always has a hunk.
     if hunks.is_empty() && (kind == ChangeKind::Added || kind == ChangeKind::Deleted) {
@@ -1733,14 +1879,16 @@ pub(super) fn build_preview_file(
         added,
         removed,
         hunks,
+        unseen: None,
     }
 }
 
 fn apply_selected_preview(
     planned: &PlannedFile,
+    preview: Option<&PreviewFile>,
     selected: &[String],
 ) -> Result<Option<Option<String>>, ToolError> {
-    let Some(preview) = planned.preview.as_ref() else {
+    let Some(preview) = preview else {
         return Err("apply_patch: this file has no preview hunks to select".into());
     };
     let selected_ids: Vec<&str> = preview
@@ -1847,19 +1995,11 @@ pub(super) fn tally_change(old: &str, new: &str) -> (u32, u32) {
             .map(|s| (*s).to_owned())
             .collect::<Vec<_>>(),
     );
-    match ops {
-        Some(ops) => {
-            for (kind, _, _) in ops {
-                match kind {
-                    1 => removed = removed.saturating_add(1),
-                    2 => added = added.saturating_add(1),
-                    _ => {}
-                }
-            }
-        }
-        None => {
-            removed = old_lines.len() as u32;
-            added = new_lines.len() as u32;
+    for (kind, _, _) in ops {
+        match kind {
+            1 => removed = removed.saturating_add(1),
+            2 => added = added.saturating_add(1),
+            _ => {}
         }
     }
     (added, removed)
@@ -1880,17 +2020,17 @@ pub(super) fn apply_patch(
             };
         }
     };
+    let complete = selection.and_then(|_| plan.preview.complete());
     if let Some(ids) = selection {
-        if plan.preview.truncated {
+        let Some(complete) = complete else {
             return PatchResult {
                 outcome: ToolOutcome::Error(
                     "apply_patch preview was truncated; approve or deny the whole patch".to_owned(),
                 ),
                 changes: Vec::new(),
             };
-        }
-        let known: Vec<&str> = plan
-            .preview
+        };
+        let known: Vec<&str> = complete
             .files
             .iter()
             .flat_map(|file| file.hunks.iter().map(|hunk| hunk.id.as_str()))
@@ -1913,11 +2053,12 @@ pub(super) fn apply_patch(
         &'a PlannedFile,
     );
     let mut targets: Vec<Target<'_>> = Vec::new();
-    for planned in &plan.files {
+    for (index, planned) in plan.files.iter().enumerate() {
         let display = &planned.state.requested;
         if let Some(ids) = selection {
+            let shown = complete.and_then(|complete| complete.files.get(index));
             // The preview was built for the content approved; reject a concurrent edit.
-            if let Some(preview) = planned.preview.as_ref()
+            if let Some(preview) = shown
                 && let Some(base) = preview.base_hash.as_deref()
             {
                 let current_hash = planned
@@ -1935,7 +2076,7 @@ pub(super) fn apply_patch(
                 }
             }
             // Verify selected ids belong to this file or another file in the plan.
-            match apply_selected_preview(planned, ids) {
+            match apply_selected_preview(planned, shown, ids) {
                 Ok(Some(next)) => {
                     if next == planned.state.original {
                         continue;
@@ -2332,5 +2473,38 @@ mod tests {
                 "old\n"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod cut_selection_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A change over the preview's cap can still be approved hunk by hunk: the hunks past the
+    /// cap are applied or skipped by the same ids the whole diff shows.
+    #[test]
+    fn a_cut_preview_keeps_the_whole_change_and_applies_a_hunk_selection() {
+        // Tools resolve against the canonical workspace root (`/tmp` is a link on macOS).
+        let dir =
+            lumen_core::testutil::TestDir::with_prefix("lumen-patch-cut", "select").canonical();
+        let before: String = (0..600).map(|n| format!("line {n}\n")).collect();
+        fs::write(dir.join("big.txt"), &before).expect("write");
+        let added: String = (0..900).map(|n| format!("added {n}\n")).collect();
+        let args = json!({"edits": [
+            {"path": "big.txt", "old_text": "line 5\n", "new_text": "five\n"},
+            {"path": "big.txt", "old_text": "line 500\n", "new_text": added},
+        ]});
+        let preview = patch_preview(&dir, &args, false).expect("preview");
+        assert!(preview.truncated);
+        let whole = preview.complete().expect("the rest");
+        let lines: usize = whole.files[0].hunks.iter().map(|h| h.lines.len()).sum();
+        assert!(lines > PREVIEW_MAX_LINES, "{lines}");
+        let second = whole.files[0].hunks[1].id.clone();
+
+        let done = apply_patch(&dir, &args, false, Some(&[second]));
+        assert!(matches!(done.outcome, ToolOutcome::Done(_)));
+        let after = fs::read_to_string(dir.join("big.txt")).expect("read");
+        assert!(after.contains("line 5\n") && after.contains("added 899\n"));
     }
 }

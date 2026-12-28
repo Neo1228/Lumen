@@ -42,7 +42,7 @@ pub(in crate::view) fn git_color(kind: ScmKind) -> Color {
     };
     match kind {
         ScmKind::Modified | ScmKind::TypeChanged => pick((0xe2, 0xc0, 0x8d), (0x89, 0x55, 0x03)),
-        ScmKind::Added => pick((0x81, 0xb8, 0x8b), (0x58, 0x7c, 0x0c)),
+        ScmKind::Added => pick((0x81, 0xb8, 0x8b), (0x4d, 0x6c, 0x0a)),
         ScmKind::Deleted => pick((0xc7, 0x4e, 0x39), (0xad, 0x07, 0x07)),
         ScmKind::Renamed | ScmKind::Copied => pick((0x73, 0xc9, 0x91), (0x00, 0x7a, 0xcc)),
         ScmKind::Untracked => pick((0x73, 0xc9, 0x91), (0x00, 0x71, 0x00)),
@@ -875,7 +875,15 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
         );
     let primary = state.scm_primary();
     let blocked = primary.disabled;
-    let label_color = if blocked { dim() } else { fg_text() };
+    // Ready to commit (a message and staged files): the panel's one primary action is filled.
+    let strong = !blocked && matches!(primary.kind, PrimaryKind::Commit | PrimaryKind::Amend);
+    let label_color = if blocked {
+        dim()
+    } else if strong {
+        t().primary_foreground
+    } else {
+        fg_text()
+    };
     let hovered = is_hovered(state, "scm.primary");
     let chevron_hovered = is_hovered(state, "scm.chevron");
     let chevron_w = 28.0;
@@ -910,8 +918,14 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
     } else {
         t().border
     };
-    let hover_fill = mix_alpha(t().input, 50.0, t().input.a);
-    let chrome_fill = if t().dark {
+    let hover_fill = if strong {
+        mix_alpha(t().primary_foreground, 10.0, 255)
+    } else {
+        mix_alpha(t().input, 50.0, t().input.a)
+    };
+    let chrome_fill = if strong {
+        t().primary
+    } else if t().dark {
         button_fill
     } else {
         t().background
@@ -955,7 +969,7 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
                         .child(El::icon(
                             icons::svg(AppIcon::ChevronDown),
                             ICON_MD,
-                            if blocked { dim() } else { fg_text() },
+                            label_color,
                         )),
                     |s: &mut State| s.scm_toggle_menu(ScmMenu::Commit),
                 ),

@@ -42,8 +42,14 @@ pub use ops::{OperationKind, OperationStep, PrimaryKind, ScmAction, ScmMenuItem,
 pub(crate) use read::git_text;
 pub use scope::{ChangeScope, ScopeFiles};
 
-/// How often the visible panel re-reads the repository.
+/// How old a read may be and still be shown without reading again.
 pub(crate) const REFRESH_EVERY: Duration = Duration::from_secs(3);
+/// Shortest gap between two reads started by observed changes: a busy agent never makes the
+/// panel read more often than it did on a timer, and the first change after quiet reads at once.
+pub(crate) const EVENT_GAP: Duration = REFRESH_EVERY;
+/// The visible, focused panel reads again this long after its last read even when nothing was
+/// observed: a safety net for what the file watcher cannot see.
+pub(crate) const REFRESH_FALLBACK: Duration = Duration::from_secs(15);
 /// Files listed per area before the panel says there are too many changes to list.
 pub(crate) const LIST_CAP: usize = 5000;
 /// Height of one file row in the panel list.
@@ -337,7 +343,9 @@ impl ScmBusy {
 
 pub(crate) struct RefreshJob {
     pub(crate) cwd: PathBuf,
-    pub(crate) job: Job<Result<read::ScmRead, read::ScmReadError>>,
+    /// The read and how long it ran. Timed on the worker so that a late tick is not taken
+    /// for a slow repository.
+    pub(crate) job: Job<(Result<read::ScmRead, read::ScmReadError>, Duration)>,
 }
 
 pub(crate) struct RefsJob {
@@ -361,6 +369,10 @@ pub struct ScmState {
     /// The workspace the snapshot describes.
     pub(crate) cwd: PathBuf,
     pub(crate) last_read: Option<Instant>,
+    /// How long the last read took; the gaps between automatic reads grow with it.
+    pub(crate) read_took: Duration,
+    /// The repository or the work tree changed since the last read started.
+    pub(crate) stale: bool,
     /// The window was focused on the last poll; a focus regain refreshes the panel.
     pub(crate) window_focused: bool,
     pub(crate) refresh: Option<RefreshJob>,
@@ -497,6 +509,8 @@ impl Default for ScmState {
             viewed: std::collections::HashMap::new(),
             cwd: PathBuf::new(),
             last_read: None,
+            read_took: Duration::ZERO,
+            stale: false,
             window_focused: false,
             refresh: None,
             refresh_wanted: false,

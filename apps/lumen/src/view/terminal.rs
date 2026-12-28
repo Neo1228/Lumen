@@ -1021,18 +1021,14 @@ fn terminal_content(
                                 .key(format!("{key_prefix}terminal.empty.text"))
                                 .size(Size::Fixed(text_w), Size::Fixed(16.0)),
                         )
-                        .child(
-                            small_button(
-                                state,
-                                &tr("shell_ux.terminal.start"),
-                                &format!("{key_prefix}terminal.start"),
-                                84.0,
-                            )
-                            .label(tr("shell_ux.terminal.start"))
-                            .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
-                            .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
-                            .on_press(|s: &mut State| s.terminal_restart()),
-                        ),
+                        .child(crate::view::widgets::controls::footer_button(
+                            state,
+                            &format!("{key_prefix}terminal.start"),
+                            &tr("ui_polish.start_terminal"),
+                            crate::view::widgets::controls::ButtonVariant::Primary,
+                            true,
+                            |s: &mut State| s.terminal_restart(),
+                        )),
                 )
             }
         };

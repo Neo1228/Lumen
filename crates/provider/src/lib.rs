@@ -14,6 +14,10 @@
     clippy::allow_attributes_without_reason
 )]
 
+/// Set on a chat's Claude Code process: its calls are gated by the chat, so `lumen hook gate` does
+/// not ask about them a second time.
+pub const CHAT_GATED_ENV: &str = "LUMEN_CHAT_GATED";
+
 mod admin;
 #[cfg(test)]
 mod admin_tests;
@@ -32,9 +36,11 @@ mod emit;
 mod fake;
 #[cfg(any(test, feature = "test-support"))]
 pub use fake::Responder as FakeResponder;
+pub mod fixed_cost;
 mod gemini;
 mod http;
 mod images;
+pub mod lifecycle;
 mod mcp;
 mod model_table;
 mod native;
@@ -42,7 +48,9 @@ mod ollama;
 mod openai;
 mod openai_compat;
 mod process;
+pub mod record;
 mod registry;
+pub mod spill;
 mod sse;
 pub mod todo;
 mod tokens;
@@ -106,7 +114,8 @@ pub use types::{
     ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
     ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
     QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot, SubagentRef,
-    TokenBudget, ToolActivity, ToolKind, Withdrawal, auto_approve_hook, deny_all_hook,
+    TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
+    auto_approve_hook, deny_all_hook,
 };
 
 #[cfg(test)]

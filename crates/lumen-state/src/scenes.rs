@@ -247,7 +247,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("settings-managed", |state| state.scene_settings_managed()),
     ("settings-orchestration", |state| {
-        state.show_settings_anchor(crate::SettingsPane::Agent, "orchestration-depth");
+        state.show_settings_anchor(crate::SettingsPane::Orchestration, "orchestration-depth");
     }),
     ("dashboard", |state| state.scene_dashboard()),
     ("light-dashboard", |state| {
@@ -272,7 +272,11 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("settings-dictation", |state| {
         state.scene_dictation_fixture();
-        state.show_settings_anchor(crate::SettingsPane::Agent, "dictation-status");
+        state.show_settings_anchor(crate::SettingsPane::Voice, "dictation-status");
+    }),
+    // A fresh scene home never consented, so the switch opens the dialog and writes nothing.
+    ("hook-consent", |state| {
+        state.agent_status_toggle_hooks(true)
     }),
     ("settings-remote", |state| state.scene_settings_remote()),
     ("settings-remote-add", |state| {
@@ -608,6 +612,22 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("approval", |state| state.scene_approval()),
     ("approval-diff", |state| state.scene_approval_diff()),
     ("approval-full", |state| state.scene_approval_full()),
+    ("approval-binary", |state| {
+        state.scene_approval_unseen(false)
+    }),
+    ("approval-oversize", |state| {
+        state.scene_approval_unseen(true)
+    }),
+    ("approval-large", |state| state.scene_approval_large(false)),
+    ("approval-large-read", |state| {
+        state.scene_approval_large(true);
+    }),
+    ("attention-long", |state| state.scene_attention_long()),
+    ("attention", |state| state.scene_attention()),
+    ("light-attention", |state| {
+        state.set_theme(false);
+        state.scene_attention();
+    }),
     ("worker", |state| state.scene_worker_sheet()),
     ("context", |state| state.scene_context_menu()),
     ("context-panel", |state| state.scene_context_panel()),
@@ -1817,6 +1837,7 @@ impl State {
                             },
                         ],
                     }],
+                    unseen: None,
                 },
                 PreviewFile {
                     path: "crates/provider/src/native/line_endings.rs".into(),
@@ -1845,9 +1866,11 @@ impl State {
                         })
                         .collect(),
                     }],
+                    unseen: None,
                 },
             ],
             truncated: false,
+            full: Default::default(),
         };
         if let Ok(mut inner) = self.approval.gate.inner.lock() {
             let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;

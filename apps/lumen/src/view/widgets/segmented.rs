@@ -168,7 +168,7 @@ pub(in crate::view) fn segment_group_locked<T: Copy + 'static>(
 /// Switch (`ui/switch.tsx`): a 36x20 pill track with a 14px thumb, the foreground colour when on
 /// and a faint muted track when off. The 1px transparent border plus 2px padding of the CSS
 /// box are folded into a 3px inset because Lumen does not spend layout space on borders.
-const SWITCH_W: f32 = 36.0;
+pub(in crate::view) const SWITCH_W: f32 = 36.0;
 const SWITCH_H: f32 = 20.0;
 /// The pointer target around the 20px track (WCAG 2.5.8).
 const SWITCH_TARGET_H: f32 = 24.0;
@@ -178,9 +178,10 @@ const SWITCH_THUMB: f32 = 14.0;
 fn switch_track_fill(on: bool, hovered: bool) -> Color {
     if on {
         t().foreground
+    } else if hovered {
+        crate::theme_tokens::mix(t().foreground, t().control_off, 10.0)
     } else {
-        let off = t().muted_foreground;
-        wash(off, if hovered { 90 } else { 77 })
+        t().control_off
     }
 }
 
@@ -204,7 +205,8 @@ pub(in crate::view) fn switch_control_disabled(
     let _ = state;
     let travel = SWITCH_W - 2.0 * SWITCH_INSET - SWITCH_THUMB;
     let foreground = t().foreground;
-    let dim_fg = wash(foreground, 110);
+    // Clearly fainter than an enabled switch that is off.
+    let dim_fg = wash(foreground, 56);
     let background = t().background;
     let thumb = row()
         .key(format!("{key}.thumb"))
@@ -395,7 +397,8 @@ pub(in crate::view) fn checkbox(checked: bool, disabled: bool) -> El {
                 opacity(t().primary_foreground),
             ));
     } else {
-        let border = wash(t().muted_foreground, 153);
+        // An unchecked box is its border alone: 3:1 against the surface (WCAG 1.4.11).
+        let border = wash(t().muted_foreground, 194);
         boxed = boxed
             .fill(opacity(t().background))
             .border(opacity(over(border, t().background)), 1.0);
@@ -429,20 +432,11 @@ mod tests {
         assert_eq!(SWITCH_THUMB, 14.0);
         set_dark(true);
         assert_eq!(switch_track_fill(true, false), tokens().foreground);
-        assert_eq!(
-            switch_track_fill(false, false),
-            Color::rgba(172, 172, 172, 77)
-        );
-        assert_eq!(
-            switch_track_fill(false, true),
-            Color::rgba(172, 172, 172, 90)
-        );
+        assert_eq!(switch_track_fill(false, false), tokens().control_off);
+        assert_ne!(switch_track_fill(false, true), tokens().control_off);
         set_dark(false);
         assert_eq!(switch_track_fill(true, false), tokens().foreground);
-        assert_eq!(
-            switch_track_fill(false, false),
-            Color::rgba(105, 105, 105, 77)
-        );
+        assert_eq!(switch_track_fill(false, false), tokens().control_off);
         assert_eq!(segment_group_fill(), Color::rgba(255, 255, 255, 128));
         set_dark(true);
         assert_eq!(segment_group_fill(), Color::rgba(10, 10, 10, 128));

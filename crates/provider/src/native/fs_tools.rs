@@ -1,4 +1,5 @@
 use super::error::ToolError;
+use super::unseen::Content;
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::native::defs::{LIST_LIMIT, arg_str};
 use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
@@ -115,7 +116,8 @@ fn sync_parent(target: &Path) {
 }
 /// Most lines a ranged `read_file` returns in one call.
 const READ_MAX_LINES: usize = 2_000;
-/// Longest single line a ranged `read_file` keeps before discarding the rest of that line.
+/// Longest single line `read_file` shows as one row. A longer one is cut, and says so; stored
+/// text of an earlier request continues on the next row instead.
 const READ_LINE_BYTES: usize = 8 * 1024;
 /// Default result cap for `glob`; larger values clamp to [`GLOB_MAX_LIMIT`].
 const GLOB_DEFAULT_RESULTS: usize = 200;
@@ -183,9 +185,14 @@ fn optional_line_arg(args: &Value, key: &str) -> Result<Option<usize>, ToolError
     Ok(Some(usize::try_from(number).unwrap_or(usize::MAX)))
 }
 
-/// Read at most one line into `line` without letting an unterminated giant line grow the buffer:
-/// the rest of an over-long line is drained and dropped.
-fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::Result<usize> {
+/// Read at most one row into `line` without letting an unterminated giant line grow the buffer.
+/// With `split` the rest of an over-long line is the next row, cut between characters;
+/// otherwise it is dropped and a note says how much.
+fn read_bounded_line(
+    reader: &mut impl BufRead,
+    line: &mut Vec<u8>,
+    split: bool,
+) -> std::io::Result<usize> {
     line.clear();
     let mut limited = reader.take(READ_LINE_BYTES as u64);
     let read = limited.read_until(b'\n', line)?;
@@ -193,23 +200,37 @@ fn read_bounded_line(reader: &mut impl BufRead, line: &mut Vec<u8>) -> std::io::
         return Ok(0);
     }
     if line.last() != Some(&b'\n') && line.len() >= READ_LINE_BYTES {
-        drain_line_rest(reader)?;
+        if split {
+            while let Some(&byte) = reader.fill_buf()?.first()
+                && byte & 0xC0 == 0x80
+            {
+                line.push(byte);
+                reader.consume(1);
+            }
+        } else {
+            let left = drain_line_rest(reader)?;
+            if left > 0 {
+                line.extend_from_slice(format!(" … [line cut: {left} bytes left]\n").as_bytes());
+            }
+        }
     }
     Ok(read)
 }
 
-fn drain_line_rest(reader: &mut impl BufRead) -> std::io::Result<()> {
+/// Skip to the next line. Returns how many bytes of this one were dropped.
+fn drain_line_rest(reader: &mut impl BufRead) -> std::io::Result<usize> {
+    let mut dropped = 0;
     loop {
         let available = reader.fill_buf()?;
         if available.is_empty() {
-            return Ok(());
+            return Ok(dropped);
         }
         if let Some(position) = available.iter().position(|byte| *byte == b'\n') {
-            let consume = position + 1;
-            reader.consume(consume);
-            return Ok(());
+            reader.consume(position + 1);
+            return Ok(dropped + position);
         }
         let consume = available.len();
+        dropped += consume;
         reader.consume(consume);
     }
 }
@@ -221,6 +242,7 @@ fn tool_read_file_range(
     path: &str,
     offset: Option<usize>,
     limit: Option<usize>,
+    split: bool,
 ) -> ToolOutcome {
     let offset = offset.unwrap_or(1);
     let limit = limit.unwrap_or(READ_MAX_LINES).clamp(1, READ_MAX_LINES);
@@ -235,7 +257,7 @@ fn tool_read_file_range(
     let mut kept = 0usize;
     let mut truncated = false;
     loop {
-        match read_bounded_line(&mut reader, &mut line) {
+        match read_bounded_line(&mut reader, &mut line, split) {
             Ok(0) => break,
             Ok(_) => {}
             Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
@@ -281,19 +303,29 @@ pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> 
         Ok(value) => value,
         Err(err) => return ToolOutcome::Error(err.to_string()),
     };
-    let target = match resolve_tool_path(root, path, allow_outside) {
-        Ok(p) => p,
-        // The full output of a command this process ran may always be read back.
-        Err(err) => match super::shell::saved_output(path) {
-            Some(saved) => saved,
-            None => return ToolOutcome::Error(err.to_string()),
-        },
+    // Text cut from an earlier request: its store sits outside the workspace and may itself be
+    // under a secret-looking folder, and all of it has been in this conversation already.
+    let shaken = path.starts_with(crate::spill::SCHEME);
+    let target = if shaken {
+        match crate::spill::resolve(path) {
+            Some(stored) => stored,
+            None => return ToolOutcome::Error(format!("read_file: nothing is stored at {path}")),
+        }
+    } else {
+        match resolve_tool_path(root, path, allow_outside) {
+            Ok(p) => p,
+            // The full output of a command this process ran may always be read back.
+            Err(err) => match super::shell::saved_output(path) {
+                Some(saved) => saved,
+                None => return ToolOutcome::Error(err.to_string()),
+            },
+        }
     };
-    if !allow_outside && is_secret_path(&target) {
+    if !shaken && !allow_outside && is_secret_path(&target) {
         return ToolOutcome::Denied(secret_refusal("read_file", path));
     }
     if offset.is_some() || limit.is_some() {
-        return tool_read_file_range(&target, path, offset, limit);
+        return tool_read_file_range(&target, path, offset, limit, shaken);
     }
     let file = match fs::File::open(&target) {
         Ok(file) => file,
@@ -309,7 +341,7 @@ pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> 
     if fits {
         return ToolOutcome::Done(String::from_utf8_lossy(&bytes).into_owned());
     }
-    read_first_page(&target, path)
+    read_first_page(&target, path, shaken)
 }
 
 fn page_footer(first: usize, kept: usize, total: usize) -> String {
@@ -322,7 +354,7 @@ fn page_footer(first: usize, kept: usize, total: usize) -> String {
 
 /// The start of a file too long for one reply: whole lines, then the file's length and where
 /// to continue.
-fn read_first_page(target: &Path, path: &str) -> ToolOutcome {
+fn read_first_page(target: &Path, path: &str, split: bool) -> ToolOutcome {
     let file = match fs::File::open(target) {
         Ok(file) => file,
         Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
@@ -332,7 +364,7 @@ fn read_first_page(target: &Path, path: &str) -> ToolOutcome {
     let mut out = String::new();
     let (mut total, mut kept) = (0usize, 0usize);
     loop {
-        match read_bounded_line(&mut reader, &mut line) {
+        match read_bounded_line(&mut reader, &mut line, split) {
             Ok(0) => break,
             Ok(_) => {}
             Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
@@ -685,8 +717,17 @@ pub(super) fn preview_write_or_replace(
             let content = arg_str(args, "content")
                 .ok_or_else(|| "write_file requires string content".to_string())?;
             let target = resolve_tool_path(root, path, allow_outside).map_err(|e| e.to_string())?;
-            let before = bounded_old_bytes(&target).and_then(|bytes| String::from_utf8(bytes).ok());
             let display = relative_for_change(root, &target).unwrap_or_else(|| path.to_owned());
+            // A binary or very large file being replaced is described, not shown as absent.
+            let before = match Content::read(&target) {
+                opaque @ Content::Opaque { .. } => {
+                    let after = Content::of_bytes(content.as_bytes().to_vec());
+                    let side = super::patch::Side::of(&display, opaque, after);
+                    return Ok(Some(super::patch::sides_preview(vec![side])));
+                }
+                Content::Text(text) => Some(text),
+                Content::Absent => None,
+            };
             if before.as_deref() == Some(content) {
                 return Ok(None);
             }

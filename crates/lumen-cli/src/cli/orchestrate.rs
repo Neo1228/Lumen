@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use lumen_orchestration::RunState;
 use lumen_orchestration::mcp;
 use lumen_orchestration::model::{
-    AcceptanceSpec, AgentConfig, Decider, GateSpec, MessageKind, OrchestrationConfig,
+    AcceptanceSpec, AgentConfig, AgentKind, Decider, GateSpec, MessageKind, OrchestrationConfig,
     PermissionRequest, PermissionStatus, TaskSpec,
 };
 use lumen_orchestration::runtime::Orchestrator;
@@ -187,6 +187,8 @@ pub(crate) fn run_orchestrate(raw: &[String], data_dir: Option<&Path>) -> Result
         return Err(invalid(USAGE));
     };
     let rest = &args[1..];
+    // Runs driven from here can use `kind: provider` agents and record their turns.
+    lumen_state::State::install_host_services();
     match verb {
         "start" => cmd_start(rest, &dir, false),
         "run" | "drive" => cmd_start(rest, &dir, true),
@@ -978,19 +980,25 @@ fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliError> {
                 .value("--task")
                 .or(env_task.as_deref())
                 .ok_or_else(|| invalid("permission request needs --task"))?;
-            let request = orchestrator
-                .request_permission(
-                    &run_id,
-                    task,
-                    args.required("--action")?,
-                    args.value("--reason").unwrap_or(""),
-                )
-                .map_err(runtime)?;
-            print(&request)?;
+            let action = args.required("--action")?;
+            let reason = args.value("--reason").unwrap_or("");
             let wait = parse_u64(args.value("--wait"), 0, "--wait")?;
-            if wait == 0 {
+            // While this waits, a kill leaves the request marked as abandoned.
+            let (request, waiter) = if wait == 0 {
+                let request = orchestrator
+                    .request_permission(&run_id, task, action, reason)
+                    .map_err(runtime)?;
+                (request, None)
+            } else {
+                let (request, waiter) = orchestrator
+                    .request_permission_and_wait(&run_id, task, action, reason)
+                    .map_err(runtime)?;
+                (request, Some(waiter))
+            };
+            print(&request)?;
+            let Some(waiter) = waiter else {
                 return Ok(0);
-            }
+            };
             let deadline = Instant::now() + Duration::from_secs(wait);
             loop {
                 let current = orchestrator
@@ -1008,6 +1016,8 @@ fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliError> {
                     PermissionStatus::Pending => {}
                 }
                 if Instant::now() >= deadline {
+                    // The worker may ask for the answer later with `status`.
+                    waiter.give_up();
                     return Ok(2);
                 }
                 std::thread::sleep(Duration::from_millis(250));
@@ -1214,6 +1224,8 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--worker-args",
         "--reviewer-agent",
         "--reviewer-args",
+        "--worker-kind",
+        "--reviewer-kind",
         "--coordinator-prompt",
         "--prompt-file",
         "--tests-gate",
@@ -1283,6 +1295,12 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(program) = args.value("--reviewer-agent") {
         config.reviewer_agent = agent_config(program, args.value("--reviewer-args"));
     }
+    if let Some(raw) = args.value("--worker-kind") {
+        config.worker_kind = parse_kind(raw, "--worker-kind")?;
+    }
+    if let Some(raw) = args.value("--reviewer-kind") {
+        config.reviewer_kind = parse_kind(raw, "--reviewer-kind")?;
+    }
     if let Some(file) = args.value("--prompt-file") {
         config.coordinator_prompt = std::fs::read_to_string(file)
             .map_err(|err| runtime(format!("cannot read {file}: {err}")))?
@@ -1350,8 +1368,16 @@ fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
             "coordinator agent: {}",
             agent_line(&config.coordinator_agent)
         );
-        println!("worker agent: {}", agent_line(&config.worker_agent));
-        println!("reviewer agent: {}", agent_line(&config.reviewer_agent));
+        println!(
+            "worker agent: {} ({})",
+            agent_line(&config.worker_agent),
+            config.worker_kind.label()
+        );
+        println!(
+            "reviewer agent: {} ({})",
+            agent_line(&config.reviewer_agent),
+            config.reviewer_kind.label()
+        );
         println!("coordinator prompt: {}", config.coordinator_prompt);
     }
     Ok(0)
@@ -1362,6 +1388,14 @@ fn parse_on_off(raw: &str, flag: &str) -> Result<bool, CliError> {
         "on" | "true" | "1" | "yes" => Ok(true),
         "off" | "false" | "0" | "no" => Ok(false),
         _ => Err(invalid(format!("{flag} needs on or off"))),
+    }
+}
+
+fn parse_kind(raw: &str, flag: &str) -> Result<AgentKind, CliError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "command" => Ok(AgentKind::Command),
+        "provider" => Ok(AgentKind::Provider),
+        _ => Err(invalid(format!("{flag} needs command or provider"))),
     }
 }
 

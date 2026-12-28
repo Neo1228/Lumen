@@ -2,28 +2,28 @@
 //! the trust state of the servers the workspace brings.
 
 use crate::state::i18n::{Arg, relative_time};
-use crate::state::{Confirm, McpAuth, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
+use crate::state::{McpAuth, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
 use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, action_button_width, column_button, danger_button, locked_button, muted_line,
-    named_button, status_word, status_word_width, text_field,
+    action_button, action_button_width, muted_line, named_button, status_word, status_word_width,
+    text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
     SettingsCols, anchored, list_entry_row, settings_action_row, settings_group_marker,
-    settings_group_marker_desc, settings_info_row,
+    settings_group_marker_desc,
 };
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_XL};
 use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, muted, yellow};
+use crate::view::widgets::controls::row_overflow;
 use lumen_provider::{McpDiffKind, McpToolChange};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
-    let name = entry.name.clone();
-    let (toggle_name, remove_name, edit_name) = (name.clone(), name.clone(), name.clone());
+    let toggle_name = entry.name.clone();
     let mut detail = match entry.transport {
         McpTransport::Http => entry.target.clone(),
         McpTransport::Stdio if entry.arg_count == 0 => entry.target.clone(),
@@ -38,80 +38,52 @@ fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> E
     if entry.blocked {
         detail = [tr("fixup.admin.not_allowed").to_string(), detail].join(" \u{b7} ");
     }
-    let armed = state
-        .settings_ui()
-        .confirm_armed(&Confirm::McpRemove(name.clone()));
     let id = &entry.name;
     let enable = !entry.enabled;
-    let toggle_label = if entry.enabled {
-        "settings.disable"
-    } else {
-        "settings.enable"
-    };
-    let remove_el = danger_button(
-        state,
-        kp,
-        &format!("mcp.remove.{id}"),
-        "settings.remove",
-        armed,
-        move |s| {
-            s.mcp_remove(&remove_name);
-        },
-    )
-    .label(tr_args(
-        "settings.remove_mcp_server_name",
-        &[("name", Arg::Str(&entry.name))],
-    ));
+    let toggle_label = tr_args(
+        "settings.action_mcp_server_name",
+        &[
+            (
+                "action",
+                Arg::Str(&tr(if entry.enabled {
+                    "settings.disable"
+                } else {
+                    "settings.enable"
+                })),
+            ),
+            ("name", Arg::Str(&entry.name)),
+        ],
+    );
     let title = entry.name.clone();
     let mut trailing = sign_in_controls(state, kp, entry);
-    let enabled_w = crate::view::widgets::column_width(
-        &["settings.enabled", "settings.disabled"],
-        status_word_width,
-    );
-    trailing.extend([
-        if entry.blocked {
-            status_word("fixup.admin.locked", yellow(), enabled_w)
-        } else if entry.enabled {
-            status_word("settings.enabled", green(), enabled_w)
-        } else {
-            status_word("settings.disabled", dim(), enabled_w)
-        },
-        named_button(
+    // The switch shows on or off; an administrator's lock draws it disabled and says so.
+    let toggle_key = format!("{kp}settings.mcp.toggle.{id}");
+    if entry.blocked {
+        trailing.push(status_word(
+            "fixup.admin.locked",
+            yellow(),
+            status_word_width("fixup.admin.locked"),
+        ));
+        trailing.push(crate::view::widgets::switch_control_disabled(
             state,
-            kp,
-            &format!("mcp.edit.{id}"),
-            "settings.edit",
-            tr_args(
-                "settings.edit_mcp_server_name",
-                &[("name", Arg::Str(&entry.name))],
-            ),
-            move |s| s.mcp_form_open(Some(&edit_name)),
-        ),
-        if entry.blocked {
-            locked_button(
-                state,
-                &format!("{kp}settings.mcp.toggle.{id}"),
-                toggle_label,
-            )
-        } else {
-            column_button(
-                state,
-                kp,
-                &format!("mcp.toggle.{id}"),
-                toggle_label,
-                &["settings.enable", "settings.disable"],
-                tr_args(
-                    "settings.action_mcp_server_name",
-                    &[
-                        ("action", Arg::Str(&tr(toggle_label))),
-                        ("name", Arg::Str(&entry.name)),
-                    ],
-                ),
-                move |s| s.mcp_set_enabled(&toggle_name, enable),
-            )
-        },
-        remove_el,
-    ]);
+            &toggle_key,
+            &toggle_label,
+            entry.enabled,
+        ));
+    } else {
+        trailing.push(crate::view::widgets::switch_control_with(
+            state,
+            &toggle_key,
+            &toggle_label,
+            entry.enabled,
+            move |s: &mut State, _| s.mcp_set_enabled(&toggle_name, enable),
+        ));
+    }
+    trailing.push(row_overflow(
+        state,
+        &format!("{kp}settings.mcp.more.{id}"),
+        &entry.name,
+    ));
     list_entry_row(
         cols.content_w,
         44.0,
@@ -465,12 +437,16 @@ fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
         },
         &note,
         vec![
-            action_button(state, kp, "mcp.form.save", "settings.save", |s| {
-                s.mcp_form_submit()
-            }),
             action_button(state, kp, "mcp.form.cancel", "settings.cancel", |s| {
                 s.mcp_form_close()
             }),
+            crate::view::settings::fields::primary_action_button(
+                state,
+                kp,
+                "mcp.form.save",
+                "settings.save",
+                |s| s.mcp_form_submit(),
+            ),
         ],
     ));
     rows
@@ -497,15 +473,35 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state,
             kp,
             "mcp-servers",
-            // One empty state: it says there is nothing and how to add something.
-            if ui.entries().is_empty() && ui.file_error().is_none() {
-                settings_info_row(
-                    "settings.no_mcp_servers_on_this_computer",
-                    tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools"),
-                )
-            } else {
-                settings_info_row("overlay.trust.mcp", summary)
-            },
+            // One row says how many there are (or that there are none) and adds one.
+            settings_action_row(
+                cols,
+                if ui.entries().is_empty() && ui.file_error().is_none() {
+                    "settings.no_mcp_servers_on_this_computer"
+                } else {
+                    // The page is already "MCP servers": the card says only what it lists.
+                    "settings.servers"
+                },
+                &if ui.entries().is_empty() && ui.file_error().is_none() {
+                    tr("settings.add_a_local_command_or_a_url_to_give_agents_extra_tools")
+                } else {
+                    summary
+                },
+                vec![anchored(
+                    state,
+                    kp,
+                    "mcp-add",
+                    row()
+                        .size(
+                            Size::Fixed(action_button_width("settings.add")),
+                            Size::Fixed(32.0),
+                        )
+                        .align(Align::Center)
+                        .child(action_button(state, kp, "mcp.add", "settings.add", |s| {
+                            s.mcp_catalog_open()
+                        })),
+                )],
+            ),
         ),
     ]);
     if let Some(error) = ui.file_error() {
@@ -541,19 +537,6 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             state.pane_prefs().mcp_defer_tools,
             &format!("{kp}settings.mcp.defer"),
             State::set_mcp_defer_tools,
-        ),
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "mcp-add",
-        settings_action_row(
-            cols,
-            "settings.add_mcp_server",
-            "settings.run_a_local_command_or_connect_to_a_url",
-            vec![action_button(state, kp, "mcp.add", "settings.add", |s| {
-                s.mcp_catalog_open()
-            })],
         ),
     ));
     rows.extend(form_rows(state, kp, cols));

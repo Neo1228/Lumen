@@ -6,14 +6,17 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::model::{Criterion, CriterionResult, truncate};
+use crate::provider::ProviderHost;
 
 /// Largest one run's ledger grows.
 const MAX_BYTES: u64 = 8 * 1024 * 1024;
 const TEXT_CHARS: usize = 2_000;
+const LOCK_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The ledger name of a run, as the Evidence page opens it.
 #[must_use]
@@ -59,8 +62,15 @@ pub(crate) struct Judged<'a> {
     pub(crate) result: &'a CriterionResult,
 }
 
-/// Append the judgements of `task`. A ledger that cannot be written never changes a gate.
-pub(crate) fn record(data_dir: &Path, run_id: &str, task: &str, judged: &[Judged<'_>]) {
+/// Append the judgements of `task`, through the host's recorder when there is one. A ledger
+/// that cannot be written never changes a gate.
+pub(crate) fn record(
+    data_dir: &Path,
+    run_id: &str,
+    task: &str,
+    judged: &[Judged<'_>],
+    host: Option<&dyn ProviderHost>,
+) {
     if judged.is_empty() || switched_off(data_dir) {
         return;
     }
@@ -89,19 +99,89 @@ pub(crate) fn record(data_dir: &Path, run_id: &str, task: &str, judged: &[Judged
         lines.push_str(&line.to_string());
         lines.push('\n');
     }
-    let _ = append(&path(data_dir, run_id), &lines);
+    let path = path(data_dir, run_id);
+    let _ = match host {
+        Some(host) => host.append_ledger(&path, &lines),
+        None => append(&path, &lines),
+    };
+}
+
+/// The lock every writer of the ledger at `path` holds while it appends or trims, in a folder
+/// of its own so that nothing listing the ledgers sees it. The recorder of provider turns
+/// (`lumen_provider::record`), which trims a full ledger, uses the same file.
+#[must_use]
+pub fn lock_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".lock");
+    path.with_file_name(".locks").join(name)
 }
 
 fn append(path: &Path, lines: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
+    // Held until the end of the write: a trim moves the ledger aside, and an append to the
+    // file it replaced would be lost.
+    let _lock = lumen_common::fslock::lock_file(&lock_path(path), LOCK_TIMEOUT)?;
     match std::fs::metadata(path) {
         Ok(meta) if meta.len() >= MAX_BYTES => Ok(()),
-        Ok(_) => std::fs::OpenOptions::new()
-            .append(true)
-            .open(path)?
-            .write_all(lines.as_bytes()),
+        Ok(_) => {
+            let mut file = std::fs::OpenOptions::new()
+                .read(true)
+                .append(true)
+                .open(path)?;
+            // A crash can leave half a line; the next record must not be glued to it.
+            if crate::store::ends_mid_line(&mut file) {
+                file.write_all(b"\n")?;
+            }
+            file.write_all(lines.as_bytes())
+        }
         Err(_) => lumen_core::fsutil::write_private(path, lines.as_bytes()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_torn_last_line_does_not_swallow_the_next_record() {
+        let dir = lumen_common::testutil::TestDir::new("ledger-torn");
+        let path = dir.join("evidence").join("orchestration-r.jsonl");
+        append(&path, "first\n").unwrap_or_else(|err| panic!("{err}"));
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(b"{\"to"))
+            .unwrap_or_else(|err| panic!("{err}"));
+        append(&path, "second\n").unwrap_or_else(|err| panic!("{err}"));
+        assert_eq!(
+            std::fs::read_to_string(&path).ok().as_deref(),
+            Some("first\n{\"to\nsecond\n")
+        );
+    }
+
+    #[test]
+    fn an_append_waits_for_whoever_holds_the_ledger() {
+        let dir = lumen_common::testutil::TestDir::new("ledger-lock");
+        let path = dir.join("evidence").join("orchestration-r.jsonl");
+        append(&path, "first\n").unwrap_or_else(|err| panic!("{err}"));
+        let held = lumen_common::fslock::lock_file(&lock_path(&path), LOCK_TIMEOUT)
+            .unwrap_or_else(|err| panic!("{err}"));
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || append(&path, "second\n"))
+        };
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            std::fs::read_to_string(&path).ok().as_deref(),
+            Some("first\n")
+        );
+        drop(held);
+        assert!(writer.join().is_ok_and(|written| written.is_ok()));
+        assert_eq!(
+            std::fs::read_to_string(&path).ok().as_deref(),
+            Some("first\nsecond\n")
+        );
     }
 }

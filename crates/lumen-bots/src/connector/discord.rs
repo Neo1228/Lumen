@@ -15,8 +15,8 @@ use super::net::{
     with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Poster, StatusCell, backoff, set_status,
-    sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
+    set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
 
@@ -159,7 +159,7 @@ pub(crate) fn parse_message(d: &Value, bot_id: &str) -> Option<Inbound> {
 
 pub(super) fn spawn(
     env: ConnectorEnv,
-    inbox: Sender<Inbound>,
+    inbox: Sender<Delivery>,
     status: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> (Arc<dyn Poster>, JoinHandle<()>) {
@@ -194,7 +194,7 @@ enum End {
     Fatal(String),
 }
 
-fn run(rest: &Rest, inbox: &Sender<Inbound>, status: &StatusCell, stop: &AtomicBool) {
+fn run(rest: &Rest, inbox: &Sender<Delivery>, status: &StatusCell, stop: &AtomicBool) {
     if rest.token.is_empty() {
         set_status(
             status,
@@ -299,7 +299,7 @@ fn gateway(
     rest: &Rest,
     url: &str,
     state: &mut Resume,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
 ) -> End {
@@ -410,7 +410,7 @@ fn gateway(
                     "RESUMED" => set_status(status, ConnectorStatus::Connected(state.name.clone())),
                     "MESSAGE_CREATE" => {
                         if let Some(message) = parse_message(&d, &state.bot_id)
-                            && inbox.send(message).is_err()
+                            && !deliver(inbox, message)
                         {
                             return End::Stopped;
                         }

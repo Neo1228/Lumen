@@ -3,6 +3,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
+use lumen_provider::record;
 use serde_json::Value;
 
 use crate::home;
@@ -218,6 +219,9 @@ impl BotStore {
             .ok_or(StoreError::Missing)?;
         let bot = bots.remove(at);
         self.save(bots)?;
+        self.purge_restore_points(bots, &bot);
+        // The messages it took and never started hold what people wrote to it.
+        let _ = std::fs::remove_file(crate::backlog::path(&self.root.join("state"), &bot.id));
         if delete_files && bot.folder == model::slugify(&bot.folder) && !bot.folder.is_empty() {
             match std::fs::remove_dir_all(self.root.join(&bot.folder)) {
                 Ok(()) => {}
@@ -226,6 +230,25 @@ impl BotStore {
             }
         }
         Ok(())
+    }
+
+    /// Remove the restore copies of the conversations of `bot`, which is no longer in `bots`:
+    /// they hold the bytes of the files its turns changed.
+    fn purge_restore_points(&self, bots: &[Bot], bot: &Bot) {
+        let Some(data_dir) = self.root.parent() else {
+            return;
+        };
+        let prefix = |folder: &str| record::restore_dir_name(&format!("bot-{folder}-"));
+        let own = prefix(&bot.folder);
+        // Another bot's folder may begin like this one's: its conversations are left alone.
+        let others: Vec<String> = bots
+            .iter()
+            .map(|other| prefix(&other.folder))
+            .filter(|other| other.len() >= own.len())
+            .collect();
+        record::purge_restore_points(data_dir, |name| {
+            name.starts_with(&own) && !others.iter().any(|other| name.starts_with(other.as_str()))
+        });
     }
 }
 
@@ -331,5 +354,23 @@ mod tests {
             store.create(&mut bots, "extra", None, 1),
             Err(StoreError::TooMany)
         ));
+    }
+
+    #[test]
+    fn removing_a_bot_drops_its_restore_copies_and_no_one_elses() {
+        let dir = TestDir::new("bots-restore");
+        let store = BotStore::new(dir.join("bots"));
+        let mut bots = Vec::new();
+        let first = store.create(&mut bots, "Ada", None, 10).expect("create");
+        let second = store.create(&mut bots, "Ada", None, 11).expect("create");
+        let point = |session: String| {
+            let point = dir.join("restore").join(session).join("1-000000");
+            std::fs::create_dir_all(&point).expect("point");
+            point
+        };
+        let own = point(format!("bot-{}-chat", first.folder));
+        let other = point(format!("bot-{}-chat", second.folder));
+        store.remove(&mut bots, &first.id, false).expect("remove");
+        assert!(!own.exists() && other.exists(), "{own:?} {other:?}");
     }
 }

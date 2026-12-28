@@ -13,9 +13,10 @@ use crate::view::settings::fields::{action_button, control_fill, muted_line, tex
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
+    settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash, yellow};
+use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash};
 
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
@@ -48,7 +49,8 @@ fn chip_color(chip: Chip) -> Color {
     match chip {
         Chip::Connected => green(),
         Chip::Rejected | Chip::Unreachable => red(),
-        _ => yellow(),
+        // Not set up is a choice, not a fault: amber and red are kept for things that broke.
+        _ => crate::view::theme::muted(),
     }
 }
 
@@ -393,6 +395,9 @@ fn status_text(state: &State, provider: Provider) -> String {
     parts.join(" · ")
 }
 
+/// Applies the "Show in Tasks" switch of one provider.
+type SetShown = fn(&mut State, bool);
+
 fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) -> Vec<El> {
     let mut out = Vec::new();
     let field_w = 280.0_f32.min((cols.content_w - 24.0).max(120.0));
@@ -461,6 +466,33 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
             "integrations.oauth.linear",
             "Sign in with Linear",
             |s: &mut State| s.integrations_linear_oauth(),
+        ));
+    }
+    let prefs = state.pane_prefs();
+    let shown_in_tasks: Option<(bool, SetShown)> = match provider {
+        Provider::GitHub => Some((prefs.task_show_github, |s, on| {
+            s.set_task_provider_shown("github", on);
+        })),
+        Provider::GitLab => Some((prefs.task_show_gitlab, |s, on| {
+            s.set_task_provider_shown("gitlab", on);
+        })),
+        Provider::Linear => Some((prefs.task_show_linear, |s, on| {
+            s.set_task_provider_shown("linear", on);
+        })),
+        Provider::Jira => Some((prefs.task_show_jira, |s, on| {
+            s.set_task_provider_shown("jira", on);
+        })),
+        Provider::Bitbucket | Provider::AzureDevOps | Provider::Gitea => None,
+    };
+    if let Some((on, set)) = shown_in_tasks {
+        out.push(settings_switch_row(
+            state,
+            cols,
+            "ui_polish.integrations.show_in_tasks",
+            "ui_polish.integrations.show_in_tasks_desc",
+            on,
+            &format!("{kp}settings.integrations.tasks.{id}"),
+            set,
         ));
     }
     out.push(settings_action_row(

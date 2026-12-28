@@ -32,8 +32,7 @@ mod details;
 mod platform;
 pub(in crate::view) use platform::{crash_overlay, update_pill_row};
 
-const PANEL_PAD: f32 = 20.0;
-const DIALOG_GAP: f32 = 12.0;
+use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD as PANEL_PAD};
 const BUTTON_H: f32 = 32.0;
 
 fn snap4(value: f32) -> f32 {
@@ -108,6 +107,29 @@ fn wrap_mono(text: &str, size: f32, width: f32) -> Vec<String> {
     }
     if lines.is_empty() {
         lines.push(String::new());
+    }
+    lines
+}
+
+/// A file path broken after a separator (`/`, `\\`, `-`, `_`), never inside a name that fits on a
+/// row of its own.
+fn wrap_path(path: &str, size: f32, width: f32) -> Vec<String> {
+    let cell = mono_width("0", size).max(1.0);
+    let columns = ((width / cell).floor() as usize).max(8);
+    let mut lines = vec![String::new()];
+    for part in path.split_inclusive(['/', '\\', '-', '_']) {
+        let used = lines.last().map_or(0, |line| line.chars().count());
+        if used > 0 && used + part.chars().count() > columns {
+            lines.push(String::new());
+        }
+        for ch in part.chars() {
+            if lines.last().map_or(0, |line| line.chars().count()) >= columns {
+                lines.push(String::new());
+            }
+            if let Some(line) = lines.last_mut() {
+                line.push(ch);
+            }
+        }
     }
     lines
 }
@@ -341,14 +363,16 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
                 .child(fixed_label(&empty, FS_SMALL, muted(), LINE_H_SMALL)),
         );
     } else {
+        // The scrollbar has its own gutter, so it never touches the key column.
+        let row_w = inner_w - 12.0;
         let mut y = 0.0_f32;
         for (offset, (heading, title, chords)) in
             entries.iter().skip(start).take(visible_rows).enumerate()
         {
             // The chords take what they need at the right edge; the name gets the rest and
             // wraps, so two long names are never cut down to the same text.
-            let chord_w = text_width_px(chords, FS_TINY, false).min(inner_w * 0.38) + 1.0;
-            let title_w = (inner_w - chord_w - 4.0 - 8.0 - 2.0 * 8.0).max(60.0);
+            let chord_w = text_width_px(chords, FS_TINY, false).min(row_w * 0.38) + 1.0;
+            let title_w = (row_w - chord_w - 4.0 - 8.0 - 2.0 * 8.0).max(60.0);
             let names = if *heading {
                 Vec::new()
             } else {
@@ -365,16 +389,16 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
             let idx = start + offset;
             if *heading {
                 let upper = title.to_uppercase();
-                let shown = fit_text(&upper, FS_TINY, inner_w - 8.0, true);
+                let shown = fit_text(&upper, FS_TINY, row_w - 8.0, true);
                 list = list.child(
                     row()
-                        .size(Size::Fixed(inner_w), Size::Fixed(heading_h))
+                        .size(Size::Fixed(row_w), Size::Fixed(heading_h))
                         .padding(edges(4.0, 0.0, 0.0, 0.0))
                         .align(Align::Center)
                         .child(fixed_label_semibold(&shown, FS_TINY, muted(), LINE_H_SMALL)),
                 );
             } else {
-                let shown_chords = fit_text(chords, FS_TINY, inner_w * 0.38, false);
+                let shown_chords = fit_text(chords, FS_TINY, row_w * 0.38, false);
                 let chords_color = if *chords == tr("overlay.sheet.unassigned") {
                     dim()
                 } else {
@@ -386,7 +410,7 @@ fn shortcuts_overlay(state: &State, sheet: &ShortcutsSheet, width: f32, height: 
                         .key(format!("sheet.row.{idx}"))
                         .role("listitem")
                         .label(format!("{title}: {chords}"))
-                        .size(Size::Fixed(inner_w), Size::Fixed(h))
+                        .size(Size::Fixed(row_w), Size::Fixed(h))
                         .gap(8.0)
                         .padding(edges(4.0, 0.0, 8.0, 0.0))
                         .radius(RADIUS_SM)
@@ -791,7 +815,11 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         ),
     };
     let (body_el, body_h) = wrapped_lines(&body, FS_BODY, muted(), inner_w, LINE_H_BODY);
-    let url_h = if url.is_some() { 32.0 + 8.0 } else { 0.0 };
+    let url_h = if url.is_some() {
+        LINE_H_SMALL + 8.0
+    } else {
+        0.0
+    };
     // Platform extras: how the release is vouched for, the download stage and the release notes.
     let stage = state.update_stage().clone();
     let available = matches!(status, UpdateStatus::Available { .. });
@@ -865,18 +893,10 @@ fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .child(title_line(&label, inner_w))
         .child(fixed_label_medium(&heading, FS_BODY, outcome_color, 22.0))
         .child(body_el);
+    // Plain text: a bordered box read as a field to type into.
     if let Some(url) = url.clone() {
-        let shown = fit_text(&url, FS_TINY, inner_w - 24.0, false);
-        content = content.child(
-            row()
-                .size(Size::Fixed(inner_w), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .fill(t().background)
-                .border(over(t().input, t().background), 1.0)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
-                .align(Align::Center)
-                .child(fixed_label(&shown, FS_TINY, muted(), LINE_H_SMALL)),
-        );
+        let shown = crate::view::inspector::fit_path::fit_middle(&url, FS_TINY, inner_w, false);
+        content = content.child(fixed_label(&shown, FS_TINY, muted(), LINE_H_SMALL));
     }
     if let Some((text, color)) = assurance_line {
         content = content.child(fixed_label(
@@ -1441,9 +1461,10 @@ fn confirm_overlay(state: &State, confirm: &ConfirmState, width: f32, height: f3
         used_h += 12.0 + 36.0;
     }
     if let Some(error) = &confirm.error {
-        let shown = fit_text(error, FS_BODY, inner_w, false);
-        content = content.child(fixed_label(&shown, FS_BODY, red(), 18.0));
-        used_h += 12.0 + 18.0;
+        // A path and the system's reason are read whole.
+        let (el, h) = wrapped_lines(error, FS_BODY, red(), inner_w, 18.0);
+        content = content.child(el);
+        used_h += 12.0 + h;
     }
     let cancel_focus = focus == ConfirmFocus::Cancel;
     let confirm_focus = focus == ConfirmFocus::Confirm;
@@ -1533,7 +1554,7 @@ fn export_overlay(state: &State, export: &ExportDialog, width: f32, height: f32)
         "a11y_i18n.plural.overlay.export.characters",
         &[("count", Arg::Usize(export.characters))],
     );
-    let path_lines = wrap_mono(&export.path, FS_TINY, inner_w - 24.0);
+    let path_lines = wrap_path(&export.path, FS_TINY, inner_w - 24.0);
     let path_h = (path_lines.len() as f32 * 16.0 + 16.0).min(80.0);
     let note = tr("overlay.export.note");
     let (note_el, note_h) = wrapped_lines(&note, FS_SMALL, muted(), inner_w, LINE_H_SMALL);
@@ -1678,7 +1699,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else {
         (
             tr("overlay.notify.on"),
-            tr("settings_a.notify.permission_unknown"),
+            tr("ui_polish.notify_send_test_hint"),
             muted(),
         )
     };
@@ -1743,100 +1764,63 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     let row_two_w = snap4((text_width_px(&settings, FS_SMALL, true) + 24.0).max(52.0))
         + snap4((text_width_px(&close, FS_SMALL, true) + 24.0).max(52.0))
         + 8.0;
+    // One primary action, last: turning notifications on while they are off, then proving they
+    // arrive with a test.
+    let tone_of = |primary: bool| {
+        if primary {
+            ButtonTone::Primary
+        } else {
+            ButtonTone::Outline
+        }
+    };
+    let toggle = dialog_button(
+        state,
+        "notify.toggle",
+        &toggle_label,
+        tone_of(!enabled),
+        false,
+        |s: &mut State| s.notification_toggle(),
+    );
+    let test_button = dialog_button(
+        state,
+        "notify.test",
+        &test,
+        tone_of(enabled),
+        false,
+        |s: &mut State| s.notification_send_test(),
+    );
+    let (other, primary) = if enabled {
+        (toggle, test_button)
+    } else {
+        (test_button, toggle)
+    };
+    let open_settings = dialog_button(
+        state,
+        "notify.settings",
+        &settings,
+        ButtonTone::Outline,
+        false,
+        |s: &mut State| s.notification_open_settings(),
+    );
+    let close_button = dialog_button(
+        state,
+        "notify.close",
+        &close,
+        ButtonTone::Outline,
+        false,
+        |s: &mut State| s.close_notification_setup(),
+    );
     let actions = if row_one_w + 8.0 + row_two_w <= inner_w {
         footer_row(
             inner_w,
-            vec![
-                dialog_button(
-                    state,
-                    "notify.toggle",
-                    &toggle_label,
-                    if enabled {
-                        ButtonTone::Outline
-                    } else {
-                        ButtonTone::Primary
-                    },
-                    false,
-                    |s: &mut State| s.notification_toggle(),
-                ),
-                dialog_button(
-                    state,
-                    "notify.test",
-                    &test,
-                    ButtonTone::Outline,
-                    false,
-                    |s: &mut State| s.notification_send_test(),
-                ),
-                dialog_button(
-                    state,
-                    "notify.settings",
-                    &settings,
-                    ButtonTone::Outline,
-                    false,
-                    |s: &mut State| s.notification_open_settings(),
-                ),
-                spacer(),
-                dialog_button(
-                    state,
-                    "notify.close",
-                    &close,
-                    ButtonTone::Outline,
-                    false,
-                    |s: &mut State| s.close_notification_setup(),
-                ),
-            ],
+            vec![other, open_settings, spacer(), close_button, primary],
         )
     } else {
         col()
             .size(Size::Fixed(inner_w), Size::Fixed(2.0 * BUTTON_H + 8.0))
             .gap(8.0)
-            .child(footer_row(
-                inner_w,
-                vec![
-                    dialog_button(
-                        state,
-                        "notify.toggle",
-                        &toggle_label,
-                        if enabled {
-                            ButtonTone::Outline
-                        } else {
-                            ButtonTone::Primary
-                        },
-                        false,
-                        |s: &mut State| s.notification_toggle(),
-                    ),
-                    dialog_button(
-                        state,
-                        "notify.test",
-                        &test,
-                        ButtonTone::Outline,
-                        false,
-                        |s: &mut State| s.notification_send_test(),
-                    ),
-                ],
-            ))
-            .child(footer_row(
-                inner_w,
-                vec![
-                    dialog_button(
-                        state,
-                        "notify.settings",
-                        &settings,
-                        ButtonTone::Outline,
-                        false,
-                        |s: &mut State| s.notification_open_settings(),
-                    ),
-                    spacer(),
-                    dialog_button(
-                        state,
-                        "notify.close",
-                        &close,
-                        ButtonTone::Outline,
-                        false,
-                        |s: &mut State| s.close_notification_setup(),
-                    ),
-                ],
-            ))
+            .child(footer_row(inner_w, vec![other, open_settings]))
+            .child(footer_row(inner_w, vec![spacer(), close_button, primary]))
     };
     let panel = dialog_surface("notify.dialog")
         .padding(Edges::all(PANEL_PAD))
@@ -2114,4 +2098,18 @@ fn agent_command_overlay(
         height,
         |s: &mut State| s.agent_command_cancel(),
     )
+}
+
+#[cfg(test)]
+mod path_wrap_tests {
+    #[test]
+    fn a_path_breaks_after_separators_and_keeps_every_character() {
+        let path = "/Users/dev/project/exports/session-transcript.md";
+        let lines = super::wrap_path(path, 11.0, 150.0);
+        assert!(lines.len() > 1, "{lines:?}");
+        assert_eq!(lines.concat(), path);
+        for line in &lines[..lines.len() - 1] {
+            assert!(line.ends_with(['/', '-', '_']), "{lines:?}");
+        }
+    }
 }

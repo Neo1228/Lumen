@@ -35,7 +35,7 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | `open.link` | open | `url` (a routed `lumen://` link) |
 | `open.session` | open | `id` |
 | `prompt.send` | prompt | `text`, `workspace`, `session` |
-| `approvals.resolve` | approve | `id`, `decision` (`approve` or `deny`) |
+| `approvals.resolve` | approve | `id`, `decision` (`approve` or `deny`), `seen`, `without_viewing` |
 | `workspaces.create` | workspaces | `repo`, `branch` |
 | `notes.add` | notes | `text` |
 | `browser.tabs`, `browser.navigate` | browser | `url` for navigate |
@@ -50,6 +50,14 @@ Error codes: `parse_error`, `unauthorized`, `forbidden`, `unknown_method`, `inva
 | `orchestration.tick`, `orchestration.recover`, `orchestration.cancel` | orchestrate | `run`, `task` for cancel |
 | `orchestration.retry` | orchestrate | `run`, `task` (a failed or cancelled task) |
 | `tokens.issue`, `tokens.list`, `tokens.revoke`, `app.quit` | admin | `label`, `caps`, `ttl_secs` / `id` |
+
+`approvals.list` returns each request with its words, its diff, a `seen` digest, `cut` when it cannot be sent whole, and `unseen`: the files whose content cannot be shown (binary, over 8 MiB, unreadable, or a change the agent did not describe). `approvals.resolve` with `decision: "approve"` follows these rules, and answers `unread` otherwise:
+
+- a long request needs `seen`, the digest from `approvals.list`;
+- a request with `unseen` files needs `seen` and `without_viewing: true`;
+- a `cut` request can only be denied.
+
+Denying needs neither field.
 
 The orchestration methods drive the engine inside the running app (`lumen orchestrate …` calls them when the app is up, and the app's own worker results stay on its engine). `orchestration.start` returns the new run, `status`/`done`/`gate`/`cancel` return the run, `tick` returns `{run, dispatched, finished}`, `recover` returns `{run, requeued}`, `list` returns `{runs}`, and `inbox` returns `{messages}`.
 

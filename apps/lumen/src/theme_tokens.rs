@@ -158,6 +158,7 @@ fn apply_token(tokens: &mut ThemeTokens, key: &str, color: Color) {
         "shell_frame" => tokens.shell_frame = color,
         "split_divider" => tokens.split_divider = color,
         "split_divider_hover" => tokens.split_divider_hover = color,
+        "control_off" => tokens.control_off = color,
         "tab_hover" => tokens.tab_hover = color,
         "tab_inactive_foreground" => tokens.tab_inactive_foreground = color,
         "tab_active_foreground" => tokens.tab_active_foreground = color,
@@ -357,6 +358,9 @@ pub(crate) struct ThemeTokens {
     pub shell_frame: Color,
     pub split_divider: Color,
     pub split_divider_hover: Color,
+    /// Track of a switch that is off: 3:1 against the surfaces it sits on and against its
+    /// thumb (WCAG 2.2 SC 1.4.11).
+    pub control_off: Color,
     // Tabs
     pub tab_hover: Color,
     pub tab_inactive_foreground: Color,
@@ -416,7 +420,7 @@ impl ThemeTokens {
         let chat_faint = mix(muted_fg, chat_canvas, 83.0);
         let chat_composer_surface = mix(foreground, chat_canvas, 4.0); // #1e1e1e
         // --chat-composer-border: color-mix(foreground 9%, transparent).
-        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 23);
+        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 48);
         // The inline-code border (8% foreground) paints over the inline-code fill (6%), so
         // flatten the pair into one opaque stroke.
         let inline_code_surface = mix(foreground, chat_canvas, 6.0);
@@ -477,6 +481,7 @@ impl ThemeTokens {
             shell_frame: worktree,
             split_divider: Color::rgb(0x71, 0x71, 0x7a),
             split_divider_hover: Color::rgb(0xa1, 0xa1, 0xaa),
+            control_off: Color::rgb(0x80, 0x80, 0x80),
             tab_hover: Color::rgba(foreground.r, foreground.g, foreground.b, 15),
             tab_inactive_foreground: muted_fg,
             tab_active_foreground: foreground,
@@ -528,14 +533,15 @@ impl ThemeTokens {
     pub(crate) fn light() -> Self {
         let background = Color::rgb(0xff, 0xff, 0xff);
         let foreground = Color::rgb(0x0a, 0x0a, 0x0a);
-        let muted_fg = Color::rgb(0x69, 0x69, 0x69);
+        // 4.5:1 also on the grey fills muted text sits on (#e5e5e5 fields, selected rows).
+        let muted_fg = Color::rgb(0x63, 0x63, 0x63);
         let card = Color::rgb(0xff, 0xff, 0xff);
         let chat_canvas = background;
         let chat_foreground = mix(foreground, chat_canvas, 88.0);
         let chat_strong = mix(foreground, chat_canvas, 98.0);
         let chat_faint = mix(muted_fg, chat_canvas, 100.0);
         let chat_composer_surface = chat_canvas;
-        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 28);
+        let chat_composer_border = Color::rgba(foreground.r, foreground.g, foreground.b, 48);
         // The inline-code border (9% foreground) paints over the inline-code fill (4%).
         let inline_code_surface = mix(foreground, chat_canvas, 4.0);
         let inline_code_border = over(
@@ -569,7 +575,8 @@ impl ThemeTokens {
             accent_foreground: Color::rgb(0x17, 0x17, 0x17),
             border,
             input: Color::rgb(0xe5, 0xe5, 0xe5),
-            ring: Color::rgb(0xa1, 0xa1, 0xa1),
+            // 3:1 on white and on the #e5e5e5 border of an unfocused field.
+            ring: Color::rgb(0x73, 0x73, 0x73),
             // Darkened from #e40014 so destructive text clears 4.5:1 on the #f5f5f5 sidebar.
             destructive: Color::rgb(0xdc, 0x00, 0x13),
             destructive_foreground: Color::rgb(0xff, 0xff, 0xff),
@@ -579,7 +586,7 @@ impl ThemeTokens {
             sidebar_foreground: foreground,
             sidebar_border: border,
             sidebar_accent: Color::rgb(0xf5, 0xf5, 0xf5),
-            sidebar_ring: Color::rgb(0xa1, 0xa1, 0xa1),
+            sidebar_ring: Color::rgb(0x73, 0x73, 0x73),
             callout_note: note,
             callout_important: Color::rgb(0x82, 0x50, 0xdf),
             editor_surface: Color::rgb(0xff, 0xff, 0xff),
@@ -591,11 +598,12 @@ impl ThemeTokens {
             worktree_sidebar_accent: Color::rgb(0xea, 0xea, 0xea),
             worktree_sidebar_accent_foreground: Color::rgb(0x17, 0x17, 0x17),
             worktree_sidebar_border: border,
-            worktree_sidebar_ring: Color::rgb(0xa1, 0xa1, 0xa1),
+            worktree_sidebar_ring: Color::rgb(0x73, 0x73, 0x73),
             worktree_sidebar_section_divider: Color::rgb(0xd4, 0xd4, 0xd8),
             shell_frame: worktree,
             split_divider: Color::rgb(0x86, 0x86, 0x90),
             split_divider_hover: Color::rgb(0x71, 0x71, 0x7a),
+            control_off: Color::rgb(0x80, 0x80, 0x80),
             tab_hover: Color::rgba(foreground.r, foreground.g, foreground.b, 13),
             tab_inactive_foreground: muted_fg,
             tab_active_foreground: foreground,
@@ -635,9 +643,11 @@ impl ThemeTokens {
             search_match_active: Color::rgb(0xfb, 0x92, 0x3c),
             code_keyword: Color::rgb(0x00, 0x00, 0xff),
             code_string: Color::rgb(0xa3, 0x15, 0x15),
-            code_number: Color::rgb(0x09, 0x86, 0x58),
-            code_comment: Color::rgb(0x00, 0x80, 0x00),
-            code_function: Color::rgb(0x79, 0x5e, 0x26),
+            // Light+ hues, darkened to clear 4.5:1 on code surfaces, diff washes and the
+            // selection.
+            code_number: Color::rgb(0x0a, 0x6b, 0x47),
+            code_comment: Color::rgb(0x00, 0x6d, 0x00),
+            code_function: Color::rgb(0x74, 0x5a, 0x22),
             terminal_background: Color::rgb(0xff, 0xff, 0xff),
             terminal_foreground: Color::rgb(0x2e, 0x34, 0x34),
         }

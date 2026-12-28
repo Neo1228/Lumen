@@ -145,7 +145,8 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     let tone = wash(fg, 153);
     // A narrow sidebar folds the Hide label to its icon and ellipsises the checklist label so no
     // run escapes the column.
-    let available = (width - 2.0 * SIDEBAR_INSET - 4.0).max(0.0);
+    // Hide ends on the row edge, so its 8px padding puts the word on the shared trailing inset.
+    let available = (width - 2.0 * SIDEBAR_INSET).max(0.0);
     let compact_hide = available < 150.0;
     let hide_w = if compact_hide {
         24.0
@@ -214,7 +215,6 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     row()
         .key("sidebar.checklist")
         .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
-        .padding(edges(0.0, 0.0, 4.0, 0.0))
         .align(Align::Center)
         .child(open)
         .child(hide_button)
@@ -247,7 +247,8 @@ pub(in crate::view) fn section_head(
             &[("title", Arg::Str(title))],
         )
     };
-    let tone = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
+    // 12px text: the full muted ink, since a fainter mix fell to 3.4:1 on the light sidebar.
+    let tone = muted();
     let sidebar_w = state.layout_widths().sidebar;
     let inner = (sidebar_w - 2.0 * SIDEBAR_INSET).max(40.0);
     let actions_w = actions.len() as f32 * 28.0;

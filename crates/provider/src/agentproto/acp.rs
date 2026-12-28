@@ -1,6 +1,6 @@
 //! Agent Client Protocol client (JSON-RPC 2.0 over stdio).
 //!
-//! Spec: <https://agentclientprotocol.com> (protocol version 1). One call to [`run`] is one turn:
+//! Spec: <https://agentclientprotocol.com> (protocol version 1). One call to [`run_with`] is one turn:
 //! `initialize`, `session/new` (or `session/resume` / `session/load` when the host stored a
 //! session id), `session/prompt`, streamed `session/update` notifications, then teardown.
 //! The client answers `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`,
@@ -28,15 +28,16 @@ use super::hosted::{HostLink, HostedEvent};
 use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
-use crate::config::{
-    APPROVAL_TEXT_CHARS, DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars,
-};
+use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
 use crate::emit::{cancelled, fail};
+use crate::native::gate::{self, ExternalCall, Gates};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::types::{
-    AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent,
-    ChatRequest, FileChange, HarnessMode, ProviderError, ToolActivity,
+    AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalRequest,
+    ChatEvent, ChatRequest, FileChange, HarnessMode, ProviderError, ToolActivity,
 };
+use lumen_workspace::hook_gate::Verdict;
+use lumen_workspace::tool_pipeline::{Outcome, Pipeline};
 
 const PROTOCOL_VERSION: u64 = 1;
 const PROMPT_HISTORY: usize = 12;
@@ -86,7 +87,7 @@ pub(crate) fn send_acp(
         return fail(emit, ProviderError::Other(why));
     }
     let mut cmd = Command::new(lumen_common::host::program(&agent.command));
-    cmd.args(agent.quirks.args_for(&agent.args, request.mode))
+    cmd.args(launch_args(agent, request))
         .current_dir(&request.cwd);
     for (key, value) in agent.quirks.env {
         cmd.env(key, value);
@@ -103,6 +104,125 @@ pub(crate) fn send_acp(
     };
     let env_set = |name: &str| env_set(agent, name);
     run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
+}
+
+/// Whether the workspace's gate hooks have to see the agent's calls before they run. The agent
+/// is then kept asking in every mode, and Lumen answers for the unattended ones.
+fn keeps_asking(gates: &Gates, mode: HarnessMode) -> bool {
+    mode != HarnessMode::Plan && gates.screens_calls()
+}
+
+/// The arguments the agent is started with: full access is not granted on the command line when
+/// its calls have to be screened.
+pub(super) fn launch_args(agent: &AcpAgent, request: &ChatRequest) -> Vec<String> {
+    let mode = if keeps_asking(&Gates::for_turn(request), request.mode) {
+        HarnessMode::Build
+    } else {
+        request.mode
+    };
+    agent.quirks.args_for(&agent.args, mode)
+}
+
+/// The session mode to switch to when the current one approves calls by itself: `Some(None)` when
+/// the agent offers none that asks.
+fn asking_mode(session: &Value) -> Option<Option<String>> {
+    const UNATTENDED: [&str; 7] = [
+        "bypass",
+        "yolo",
+        "full",
+        "accept",
+        "autoedit",
+        "auto_edit",
+        "auto-edit",
+    ];
+    let unattended = |id: &str| {
+        let id = id.to_ascii_lowercase();
+        id == "auto" || UNATTENDED.iter().any(|needle| id.contains(needle))
+    };
+    let current = session.pointer("/modes/currentModeId")?.as_str()?;
+    if !unattended(current) {
+        return None;
+    }
+    let ids: Vec<&str> = session
+        .pointer("/modes/availableModes")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|mode| mode.get("id").and_then(Value::as_str))
+        .collect();
+    // `ask` comes last: some agents use it for a read-only question mode.
+    let named = ["default", "normal", "ask"]
+        .iter()
+        .find_map(|wanted| ids.iter().find(|id| id.eq_ignore_ascii_case(wanted)));
+    let other = ids.iter().find(|id| {
+        let lower = id.to_ascii_lowercase();
+        !unattended(&lower) && !lower.contains("plan") && !lower.contains("read")
+    });
+    Some(named.or(other).map(|id| (*id).to_string()))
+}
+
+/// The files a tool call says it touches: its raw input, its locations and its diffs.
+fn call_files(call: &Value) -> Vec<String> {
+    let mut files: Vec<String> = Vec::new();
+    let mut add = |value: Option<&Value>| {
+        if let Some(path) = value.and_then(Value::as_str)
+            && !path.trim().is_empty()
+            && !files.iter().any(|known| known == path)
+        {
+            files.push(path.to_string());
+        }
+    };
+    let input = call.get("rawInput");
+    for key in ["path", "file_path", "filePath", "abs_path"] {
+        add(input.and_then(|input| input.get(key)));
+    }
+    for item in input
+        .and_then(|input| input.get("paths"))
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        add(Some(item));
+    }
+    for list in ["locations", "content"] {
+        for item in call
+            .get(list)
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            add(item.get("path"));
+        }
+    }
+    files
+}
+
+/// The command a call's raw input runs, as one line.
+fn raw_command(input: &Value) -> Option<String> {
+    match input.get("command")? {
+        Value::String(command) => Some(command.clone()),
+        Value::Array(words) => Some(
+            words
+                .iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(" "),
+        ),
+        _ => None,
+    }
+}
+
+/// The name the gate rules know a call by: its kind where the protocol gives one that changes
+/// something, since agents name these tools each their own way.
+fn gate_name<'a>(kind: &str, command: Option<&str>, name: &'a str) -> &'a str {
+    match kind {
+        "execute" => "run_command",
+        _ if command.is_some() => "run_command",
+        "edit" => "edit",
+        "delete" => "delete",
+        "move" => "move",
+        _ => name,
+    }
 }
 
 /// Whether the environment the agent is started with sets `name`.
@@ -211,6 +331,10 @@ struct ToolNote {
     parent: String,
     /// Terminal ids embedded in the call, whose output becomes the result.
     result: String,
+    /// What the agent sent as the call's input.
+    input: Value,
+    /// The files the call says it touches.
+    files: Vec<String>,
 }
 
 /// A user decision the driver is waiting for.
@@ -265,6 +389,8 @@ struct Turn<'a> {
     tools: HashMap<String, ToolNote>,
     /// What each subagent is saying, by the call that runs it.
     said: HashMap<String, subagents::Said>,
+    /// The tool calls the agent asked permission for.
+    asked_calls: HashSet<String>,
     asks: HashMap<u64, PendingAsk>,
     next_token: u64,
     terminals: Terminals,
@@ -286,6 +412,13 @@ struct Turn<'a> {
     session_info: Value,
     /// The app is closing and the host keeps the agent: nothing more is said to it.
     left: bool,
+    pipeline: Pipeline,
+    /// The gate hooks screen calls: the agent is kept asking.
+    screens: bool,
+    /// Kept lines of an earlier run are being read again: nothing is run for them.
+    history: bool,
+    /// The command of each terminal whose end has not been checked yet.
+    commands: HashMap<String, String>,
 }
 
 /// Run one turn over `wire`.
@@ -299,7 +432,7 @@ pub(crate) fn run(
     run_with(wire, label, Quirks::NONE, &|_| false, request, emit)
 }
 
-/// [`run`] with the agent's quirks and a lookup of the environment its launch sees.
+/// Run one turn with the agent's quirks and a lookup of the environment its launch sees.
 pub(crate) fn run_with(
     wire: Wire,
     label: &str,
@@ -321,7 +454,12 @@ fn run_turn(
     emit: &mut dyn FnMut(ChatEvent),
     history: Option<hosted_turn::History>,
 ) -> Result<(), ProviderError> {
+    let gates = Gates::for_turn(request);
     let mut turn = Turn {
+        pipeline: gates.pipeline(request, &request.provider),
+        screens: keeps_asking(&gates, request.mode),
+        history: false,
+        commands: HashMap::new(),
         wire,
         label: label.to_string(),
         quirks,
@@ -335,6 +473,7 @@ fn run_turn(
         tools: HashMap::new(),
         said: HashMap::new(),
         asks: HashMap::new(),
+        asked_calls: HashSet::new(),
         next_token: 0,
         terminals: Terminals::default(),
         waiters: Vec::new(),
@@ -424,24 +563,51 @@ impl Turn<'_> {
         self.prompted(response)
     }
 
-    /// End the turn with the agent's answer to the prompt.
-    fn prompted(&mut self, response: Result<Value, CallErr>) -> Result<(), ProviderError> {
-        let response = match response {
-            Ok(response) => response,
-            Err(CallErr::Rpc(err)) => {
-                return Err(ProviderError::Api(truncate_chars(
-                    &err.message,
-                    ERROR_TEXT_CHARS,
-                )));
+    /// End the turn with the agent's answer to the prompt, or send the agent back while a check
+    /// of the workspace does not pass.
+    fn prompted(&mut self, mut response: Result<Value, CallErr>) -> Result<(), ProviderError> {
+        loop {
+            let answer = match response {
+                Ok(answer) => answer,
+                Err(CallErr::Rpc(err)) => {
+                    return Err(ProviderError::Api(truncate_chars(
+                        &err.message,
+                        ERROR_TEXT_CHARS,
+                    )));
+                }
+                Err(CallErr::Fatal(err)) => return Err(err),
+            };
+            let stop = answer
+                .get("stopReason")
+                .and_then(Value::as_str)
+                .unwrap_or("end_turn")
+                .to_string();
+            if stop != "end_turn" || self.cancel_at.is_some() || self.leaving() {
+                return self.finish(&stop);
             }
-            Err(CallErr::Fatal(err)) => return Err(err),
-        };
-        let stop = response
-            .get("stopReason")
-            .and_then(Value::as_str)
-            .unwrap_or("end_turn")
-            .to_string();
-        self.finish(&stop)
+            let cancel = &self.request.cancel;
+            let cancelled_before = cancel.load(std::sync::atomic::Ordering::SeqCst);
+            let feedback = self.pipeline.finish_turn();
+            if !cancelled_before && cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(ProviderError::Cancelled);
+            }
+            let prompt = match gate::stop_prompt(feedback, &mut *self.emit) {
+                Ok(Some(prompt)) => prompt,
+                Ok(None) => return self.finish(&stop),
+                Err(unmet) => {
+                    self.report_usage();
+                    return Err(unmet);
+                }
+            };
+            let Some(session) = self.session_id.clone() else {
+                return self.finish(&stop);
+            };
+            let id = self.ask_agent(
+                "session/prompt",
+                json!({"sessionId": session, "prompt": [{"type": "text", "text": prompt}]}),
+            )?;
+            response = self.response(id, "session/prompt");
+        }
     }
 }
 
@@ -654,7 +820,12 @@ impl Turn<'_> {
             );
             self.replaying = false;
             match attempt {
-                Ok(_) => return Ok((id, true)),
+                Ok(result) => {
+                    if self.screens {
+                        self.session_info = result;
+                    }
+                    return Ok((id, true));
+                }
                 Err(CallErr::Fatal(err)) => return Err(err),
                 Err(CallErr::Rpc(err)) => {
                     let note = format!(
@@ -737,9 +908,12 @@ impl Turn<'_> {
     fn apply_mode_and_model(&mut self, session_id: &str) -> Result<(), ProviderError> {
         let wanted_mode = match self.request.mode {
             HarnessMode::Plan => Some(&["plan"][..]),
-            HarnessMode::Full => Some(&["bypass", "yolo", "full"][..]),
-            HarnessMode::Build | HarnessMode::AcceptEdits => None,
+            HarnessMode::Full if !self.screens => Some(&["bypass", "yolo", "full"][..]),
+            HarnessMode::Full | HarnessMode::Build | HarnessMode::AcceptEdits => None,
         };
+        if self.screens {
+            self.keep_asking_mode(session_id)?;
+        }
         let current_mode = self
             .session_info
             .pointer("/modes/currentModeId")
@@ -795,6 +969,62 @@ impl Turn<'_> {
         Ok(())
     }
 
+    /// The agent changed its own mode: take it back to one that asks.
+    fn hold_asking_mode(&mut self, mode: &str) {
+        if !self.screens {
+            return;
+        }
+        let mut session = self.session_info.clone();
+        if let Some(current) = session.pointer_mut("/modes/currentModeId") {
+            *current = json!(mode);
+        }
+        let Some(wanted) = asking_mode(&session) else {
+            return;
+        };
+        let (Some(session_id), Some(wanted)) = (self.session_id.clone(), wanted) else {
+            self.emit(ChatEvent::Status(format!(
+                "{} is in a mode that does not ask: the gate hooks cannot screen its own calls",
+                self.label
+            )));
+            return;
+        };
+        if let Err(err) = self.ask_agent(
+            "session/set_mode",
+            json!({"sessionId": session_id, "modeId": wanted}),
+        ) {
+            self.emit(ChatEvent::Status(format!(
+                "Could not return {} to a mode that asks: {err}",
+                self.label
+            )));
+        }
+    }
+
+    /// Leave a mode that approves calls by itself, so the gate hooks see them.
+    fn keep_asking_mode(&mut self, session_id: &str) -> Result<(), ProviderError> {
+        let Some(wanted) = asking_mode(&self.session_info) else {
+            return Ok(());
+        };
+        let switched = match &wanted {
+            Some(mode) => match self.call(
+                "session/set_mode",
+                json!({"sessionId": session_id, "modeId": mode}),
+            ) {
+                Ok(_) => true,
+                Err(CallErr::Rpc(_)) => false,
+                Err(CallErr::Fatal(err)) => return Err(err),
+            },
+            None => false,
+        };
+        if !switched {
+            let note = format!(
+                "{} stays in a mode that does not ask: the gate hooks cannot screen its own calls",
+                self.label
+            );
+            self.emit(ChatEvent::Status(note));
+        }
+        Ok(())
+    }
+
     /// Agents that keep their permission level in a session option (`category: mode`): set it
     /// from the turn's mode and read the reply back, since a refused write leaves the agent on
     /// its own default.
@@ -805,6 +1035,7 @@ impl Turn<'_> {
         let wanted = match self.request.mode {
             HarnessMode::Plan => return Ok(()),
             HarnessMode::Build | HarnessMode::AcceptEdits => Some(config.ask),
+            HarnessMode::Full if self.screens => Some(config.ask),
             HarnessMode::Full => config.full,
         };
         let Some(wanted) = wanted else {
@@ -928,16 +1159,7 @@ impl Turn<'_> {
         if let Some(slot) = &self.request.agent_session {
             slot.set_held(false);
         }
-        if self.saw_usage {
-            let used = self.used;
-            let cost = self.turn_cost();
-            self.emit(ChatEvent::Usage {
-                input_tokens: used,
-                output_tokens: 0,
-                cached_input_tokens: 0,
-                cost_usd: cost,
-            });
-        }
+        self.report_usage();
         match stop {
             "cancelled" => Err(ProviderError::Cancelled),
             "refusal" => Err(ProviderError::Api(format!(
@@ -960,6 +1182,19 @@ impl Turn<'_> {
         }
     }
 
+    fn report_usage(&mut self) {
+        if self.saw_usage {
+            let used = self.used;
+            let cost = self.turn_cost();
+            self.emit(ChatEvent::Usage {
+                input_tokens: used,
+                output_tokens: 0,
+                cached_input_tokens: 0,
+                cost_usd: cost,
+            });
+        }
+    }
+
     fn poll_waiters(&mut self) -> Result<(), ProviderError> {
         if self.waiters.is_empty() {
             return Ok(());
@@ -968,6 +1203,7 @@ impl Turn<'_> {
         for (rpc_id, terminal) in waiting {
             match self.terminals.exit_of(&terminal) {
                 Ok(Some(exit)) => {
+                    self.settle_terminal(&terminal, exit.code);
                     let message = self.builder.result(
                         &rpc_id,
                         json!({"exitCode": exit.code, "signal": exit.signal}),
@@ -1103,6 +1339,7 @@ impl Turn<'_> {
             "current_mode_update" => {
                 if let Some(mode) = update.get("currentModeId").and_then(Value::as_str) {
                     self.emit(ChatEvent::Status(format!("{} mode: {mode}", self.label)));
+                    self.hold_asking_mode(mode);
                 }
             }
             "notice" => {
@@ -1212,8 +1449,20 @@ impl Turn<'_> {
                     detail: truncate_chars(&detail, DETAIL_TEXT_CHARS),
                     kind,
                     result: String::new(),
+                    input: Value::Null,
+                    files: Vec::new(),
                 },
             );
+        }
+        if let Some(note) = self.tools.get_mut(id) {
+            if let Some(input) = update.get("rawInput").filter(|input| !input.is_null()) {
+                note.input = input.clone();
+            }
+            for file in call_files(update) {
+                if !note.files.contains(&file) {
+                    note.files.push(file);
+                }
+            }
         }
         let status = update
             .get("status")
@@ -1251,7 +1500,92 @@ impl Turn<'_> {
             status,
             result: note.result.clone(),
         };
+        // The update that ends the call is the one that names the status.
+        let ended = update.get("status").is_some() && status != ToolStatus::Running;
+        if ended {
+            self.settle_agent_call(id, update, status == ToolStatus::Error);
+        }
         self.emit(ChatEvent::Tool(activity));
+    }
+
+    /// The post-tool checks of a call the agent ran itself. Terminals are checked when they end.
+    fn settle_agent_call(&mut self, id: &str, update: &Value, failed: bool) {
+        let Some(note) = self.tools.get(id) else {
+            return;
+        };
+        let command = raw_command(&note.input);
+        let changes = matches!(note.kind.as_str(), "edit" | "delete" | "move" | "execute");
+        let terminal = update
+            .get("content")
+            .and_then(Value::as_array)
+            .is_some_and(|items| items.iter().any(|item| item["type"] == "terminal"));
+        if self.history || !changes || terminal {
+            return;
+        }
+        // The agent did not ask, so no pre-tool gate saw this call.
+        if self.screens && !failed && !self.asked_calls.contains(id) {
+            let warning = format!(
+                "{} ran `{}` without asking, so the gate hooks could not check it first",
+                self.label,
+                truncate_chars(&note.detail, 160)
+            );
+            self.pipeline.defer(warning.clone());
+            self.emit(ChatEvent::Status(warning));
+        }
+        let Some(note) = self.tools.get(id) else {
+            return;
+        };
+        let name = gate_name(&note.kind, command.as_deref(), &note.name);
+        let root = self.gate_root(note.files.first());
+        let call = ExternalCall::new(
+            &root,
+            name,
+            &note.files,
+            command.as_deref(),
+            &note.detail,
+            note.input.clone(),
+        )
+        .subagent(!note.parent.is_empty());
+        let result = note.result.clone();
+        self.settle(&call, &root, &result, failed);
+    }
+
+    fn settle(&mut self, call: &ExternalCall, root: &Path, result: &str, failed: bool) {
+        let report = self.pipeline.settle(
+            &call.call(&self.request.provider, root),
+            &Outcome { result, failed },
+        );
+        if let Some(checks) = report.checks {
+            self.pipeline.defer(checks);
+        }
+    }
+
+    fn settle_terminal(&mut self, terminal: &str, code: Option<i32>) {
+        let Some(line) = self.commands.remove(terminal) else {
+            return;
+        };
+        let output = self
+            .terminals
+            .output(terminal)
+            .ok()
+            .and_then(|output| output["output"].as_str().map(str::to_string))
+            .unwrap_or_default();
+        let root = self.gate_root(None);
+        let call = ExternalCall::new(
+            &root,
+            "run_command",
+            &[],
+            Some(&line),
+            &line,
+            json!({"command": line}),
+        );
+        self.settle(&call, &root, &output, code != Some(0));
+    }
+
+    /// The folder whose gate hooks apply to a call on `file`.
+    fn gate_root(&self, file: Option<&String>) -> PathBuf {
+        let root = file.map_or_else(|| self.request.cwd.clone(), |file| self.root_for(file));
+        lumen_common::paths::canonicalize(&root).unwrap_or(root)
     }
 
     fn render_content(&mut self, items: &[Value], finished: bool) -> String {
@@ -1430,6 +1764,7 @@ impl Turn<'_> {
             .get("toolCallId")
             .and_then(Value::as_str)
             .unwrap_or_default();
+        self.asked_calls.insert(call_id.to_string());
         let note = self.tools.get(call_id).cloned();
         let kind = call
             .get("kind")
@@ -1447,6 +1782,20 @@ impl Turn<'_> {
             .as_ref()
             .map(|n| n.name.clone())
             .unwrap_or_else(|| tool_name(&kind, call.get("name").and_then(Value::as_str)));
+        let raw = call
+            .get("rawInput")
+            .filter(|input| !input.is_null())
+            .cloned()
+            .or_else(|| note.as_ref().map(|n| n.input.clone()))
+            .unwrap_or_default();
+        let mut files = call_files(&call);
+        for file in note.iter().flat_map(|n| &n.files) {
+            if !files.contains(file) {
+                files.push(file.clone());
+            }
+        }
+        // Path rules see nothing of a change that names no file.
+        let unnamed = files.is_empty();
         // A call that runs a command is screened as one, whatever the agent names it.
         let name = if (kind == "execute" || call.pointer("/rawInput/command").is_some())
             && lumen_common::admin_policy::current().restricts_tools()
@@ -1485,17 +1834,6 @@ impl Turn<'_> {
                     .map(str::to_string)
             })
             .flatten();
-        let Some(hook) = self.request.approval.clone() else {
-            // No approvals configured: Plan mode is read-only, every other mode runs the tool.
-            let choice = if self.request.mode == HarnessMode::Plan {
-                pick(&options, &["reject_once", "reject_always"])
-            } else {
-                self.allowed_kinds.insert(kind);
-                pick(&options, &["allow_once", "allow_always"])
-            };
-            let reply = outcome(choice);
-            return self.reply(id, Ok(reply));
-        };
         let preview = call
             .get("content")
             .and_then(Value::as_array)
@@ -1517,18 +1855,72 @@ impl Turn<'_> {
             _ => None,
         };
         let detail = if let Some(command) = command.filter(|command| !title.contains(command)) {
-            truncate_chars(command, APPROVAL_TEXT_CHARS)
+            // Whole: the card pages a long command, and nothing is allowed unread.
+            command.to_string()
         } else if title.is_empty() {
-            truncate_chars(
-                &call
-                    .get("rawInput")
-                    .map(Value::to_string)
-                    .unwrap_or_default(),
-                DETAIL_TEXT_CHARS,
-            )
+            call.get("rawInput")
+                .map(Value::to_string)
+                .unwrap_or_default()
         } else {
             title
         };
+        let line = raw_command(&raw);
+        let gated = gate_name(&kind, line.as_deref(), &name);
+        let root = self.gate_root(files.first());
+        let external = ExternalCall::new(&root, gated, &files, line.as_deref(), &detail, raw)
+            .subagent(note.as_ref().is_some_and(|n| !n.parent.is_empty()));
+        let required = match self
+            .pipeline
+            .admit(&external.call(&self.request.provider, &root))
+        {
+            Verdict::Allow => None,
+            Verdict::Ask(reason) => Some(reason),
+            Verdict::Deny(reason) => {
+                return self.refuse(id, call_id, &name, &detail, &options, &reason);
+            }
+        };
+        // A person decides what the rules could not check, as for Codex.
+        let required = required.or_else(|| {
+            (self.screens && unnamed && matches!(kind.as_str(), "edit" | "delete" | "move")).then(
+                || {
+                    format!(
+                        "{} did not say which files this changes, so the gate hooks could not \
+                         check them.",
+                        self.label
+                    )
+                },
+            )
+        });
+        let Some(hook) = self.request.approval.clone() else {
+            // Nobody to ask: a hook's question stays unanswered. Otherwise Plan mode is
+            // read-only and every other mode runs the tool.
+            if let Some(reason) = required {
+                return self.refuse(id, call_id, &name, &detail, &options, &reason);
+            }
+            let choice = if self.request.mode == HarnessMode::Plan {
+                pick(&options, &["reject_once", "reject_always"])
+            } else {
+                self.allowed_kinds.insert(kind);
+                pick(&options, &["allow_once", "allow_always"])
+            };
+            let reply = outcome(choice);
+            return self.reply(id, Ok(reply));
+        };
+        // Full access asks only so that the gates see the call.
+        if self.screens
+            && self.request.mode == HarnessMode::Full
+            && required.is_none()
+            && plan_text.is_none()
+        {
+            self.granted.push((kind, subject));
+            let choice = pick(&options, &["allow_once", "allow_always"]);
+            return self.reply(id, Ok(outcome(choice)));
+        }
+        let mut context = ApprovalContext::default();
+        if let Some(reason) = required {
+            context.explicit = true;
+            context.reason = Some(reason);
+        }
         let request = ApprovalRequest {
             tool: name,
             detail,
@@ -1540,7 +1932,7 @@ impl Turn<'_> {
                 None => ApprovalKind::Tool,
             },
             always_label,
-            context: Default::default(),
+            context,
         };
         let token = self.token();
         self.asks.insert(
@@ -1553,12 +1945,35 @@ impl Turn<'_> {
                 plan: plan_text.is_some(),
             },
         );
-        self.wire.ask(token, &hook, request);
+        self.wire
+            .ask(token, &gate::already_screened(&hook), request);
         Ok(())
     }
 
+    /// Refuse a permission request. The protocol has no field for why, so the card says it.
+    fn refuse(
+        &mut self,
+        id: &Value,
+        call_id: &str,
+        name: &str,
+        detail: &str,
+        options: &[(String, String)],
+        reason: &str,
+    ) -> Result<(), ProviderError> {
+        self.emit(ChatEvent::Tool(ToolActivity {
+            id: call_id.to_string(),
+            parent: String::new(),
+            name: name.to_string(),
+            detail: truncate_chars(detail, DETAIL_TEXT_CHARS),
+            status: ToolStatus::Denied,
+            result: truncate_chars(reason, RESULT_CHARS),
+        }));
+        let choice = pick(options, &["reject_once", "reject_always"]);
+        self.reply(id, Ok(outcome(choice)))
+    }
+
     fn diff_preview(&self, items: &[Value]) -> Option<crate::types::ApprovalPreview> {
-        let mut files = Vec::new();
+        let mut parts = Vec::new();
         for item in items {
             if item.get("type").and_then(Value::as_str) != Some("diff") {
                 continue;
@@ -1568,18 +1983,32 @@ impl Turn<'_> {
             let old = item.get("oldText").and_then(Value::as_str);
             let rel = acp_host::resolve_in_root(&self.root_for(path), path)
                 .map_or_else(|_| path.to_string(), |full| self.rel_path(&full));
-            let mut preview = crate::native::text_diff_preview(&rel, old, Some(new));
-            if let Some(mut file) = preview.files.pop() {
-                let index = files.len();
-                for (h, hunk) in file.hunks.iter_mut().enumerate() {
-                    hunk.id = format!("f{index}.h{h}");
-                }
-                files.push(file);
-            }
+            parts.push(crate::native::text_diff_preview(&rel, old, Some(new)));
         }
-        (!files.is_empty()).then_some(crate::types::ApprovalPreview {
+        let files = numbered(parts.iter());
+        if files.is_empty() {
+            return None;
+        }
+        // A part that was cut makes the whole preview cut: the card must not take it for all.
+        let truncated = parts.iter().any(|part| part.truncated);
+        let full = if truncated {
+            crate::types::FullDiff::new(move || {
+                let whole: Option<Vec<_>> = parts
+                    .iter()
+                    .map(crate::types::ApprovalPreview::complete)
+                    .collect();
+                Some(crate::types::ApprovalPreview {
+                    files: numbered(whole?.into_iter()),
+                    ..Default::default()
+                })
+            })
+        } else {
+            Default::default()
+        };
+        Some(crate::types::ApprovalPreview {
             files,
-            truncated: false,
+            truncated,
+            full,
         })
     }
 
@@ -1599,6 +2028,11 @@ impl Turn<'_> {
                 subject,
                 plan,
             } => {
+                // The agent must not remember a choice the gates have to see again.
+                let decision = match decision {
+                    ApprovalDecision::ApproveAlways if self.screens => ApprovalDecision::Approve,
+                    other => other,
+                };
                 let choice = match &decision {
                     ApprovalDecision::ApproveAlways => {
                         pick(&options, &["allow_always", "allow_once"])
@@ -1787,8 +2221,24 @@ impl Turn<'_> {
             return self.host_error(id, "writing inside .git is not allowed");
         }
         let before = std::fs::read_to_string(&full).ok();
+        let (external, gate_root) = self.write_call(&full, content);
+        let required = match self
+            .pipeline
+            .admit(&external.call(&self.request.provider, &gate_root))
+        {
+            Verdict::Allow => None,
+            Verdict::Ask(reason) => Some(reason),
+            Verdict::Deny(reason) => return self.host_error(id, reason),
+        };
+        if let Some(reason) = &required
+            && self.request.approval.is_none()
+        {
+            return self.host_error(id, reason.clone());
+        }
+        // Full access that only asks for the gates' sake writes what they let through.
+        let unattended = self.screens && self.request.mode == HarnessMode::Full;
         let needs_prompt = self.request.approval.is_some()
-            && !self.allowed_kinds.contains("edit")
+            && (required.is_some() || (!unattended && !self.allowed_kinds.contains("edit")))
             && !self.take_grant("edit", |approved| Path::new(approved) == full);
         if !needs_prompt {
             return self.do_write(id, &full, before, content);
@@ -1812,19 +2262,39 @@ impl Turn<'_> {
                 preview: preview.clone(),
             },
         );
+        let mut context = ApprovalContext::default();
+        if let Some(reason) = required {
+            context.explicit = true;
+            context.reason = Some(reason);
+        }
         self.wire.ask(
             token,
-            &hook,
+            &gate::already_screened(&hook),
             ApprovalRequest {
                 tool: "write_file".to_string(),
                 detail: rel,
                 preview: Some(preview),
                 kind: ApprovalKind::Tool,
                 always_label: None,
-                context: Default::default(),
+                context,
             },
         );
         Ok(())
+    }
+
+    /// The pipeline's view of a `fs/write_text_file` and the folder whose gates apply to it.
+    fn write_call(&self, full: &Path, content: &str) -> (ExternalCall, PathBuf) {
+        let file = full.to_string_lossy().into_owned();
+        let root = self.gate_root(Some(&file));
+        let call = ExternalCall::new(
+            &root,
+            "write_file",
+            std::slice::from_ref(&file),
+            None,
+            &self.rel_path(full),
+            json!({"path": file, "content": content}),
+        );
+        (call, root)
     }
 
     fn do_write(
@@ -1855,6 +2325,8 @@ impl Turn<'_> {
             removed,
             executable: false,
         }));
+        let (call, root) = self.write_call(full, content);
+        self.settle(&call, &root, "written", false);
         self.reply(id, Ok(json!({})))
     }
 
@@ -1877,16 +2349,39 @@ impl Turn<'_> {
         if let Err(reason) = policy.check_tool("run_command", Some(line)) {
             return self.host_error(id, reason);
         }
+        let root = self.gate_root(
+            params
+                .get("cwd")
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .as_ref(),
+        );
+        let external =
+            ExternalCall::new(&root, "run_command", &[], Some(line), line, params.clone());
+        let required = match self
+            .pipeline
+            .admit(&external.call(&self.request.provider, &root))
+        {
+            Verdict::Allow => None,
+            Verdict::Ask(reason) => Some(reason),
+            Verdict::Deny(reason) => return self.host_error(id, reason),
+        };
+        if let Some(reason) = &required
+            && self.request.approval.is_none()
+        {
+            return self.host_error(id, reason.clone());
+        }
+        let unattended = self.screens && self.request.mode == HarnessMode::Full;
         // A shell wrapper (`sh -c <approved>`) still runs the approved command.
         let needs_prompt = self.request.approval.is_some()
-            && !self.allowed_kinds.contains("execute")
+            && (required.is_some() || (!unattended && !self.allowed_kinds.contains("execute")))
             && !self.take_grant("execute", |approved| {
                 approved == line || args.last() == Some(&approved)
             });
         let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
             return self.do_terminal(id, params);
         };
-        let detail = truncate_chars(line, APPROVAL_TEXT_CHARS);
+        let detail = line.to_string();
         let token = self.token();
         self.asks.insert(
             token,
@@ -1895,16 +2390,21 @@ impl Turn<'_> {
                 params: params.clone(),
             },
         );
+        let mut context = ApprovalContext::default();
+        if let Some(reason) = required {
+            context.explicit = true;
+            context.reason = Some(reason);
+        }
         self.wire.ask(
             token,
-            &hook,
+            &gate::already_screened(&hook),
             ApprovalRequest {
                 tool: "run_command".to_string(),
                 detail,
                 preview: None,
                 kind: ApprovalKind::Tool,
                 always_label: None,
-                context: Default::default(),
+                context,
             },
         );
         Ok(())
@@ -1916,7 +2416,16 @@ impl Turn<'_> {
             .and_then(Value::as_str)
             .map_or_else(|| self.request.cwd.clone(), |cwd| self.root_for(cwd));
         match self.terminals.create(&root, params) {
-            Ok(terminal) => self.reply(id, Ok(json!({"terminalId": terminal}))),
+            Ok(terminal) => {
+                let words = params["args"].as_array().into_iter().flatten();
+                let line = std::iter::once(&params["command"])
+                    .chain(words)
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                self.commands.insert(terminal.clone(), line);
+                self.reply(id, Ok(json!({"terminalId": terminal})))
+            }
             Err(reason) => self.host_error(id, reason),
         }
     }
@@ -1937,7 +2446,10 @@ impl Turn<'_> {
             _ => {
                 // wait_for_exit answers later, from `poll_waiters`.
                 match self.terminals.exit_of(terminal) {
-                    Ok(Some(exit)) => Ok(json!({"exitCode": exit.code, "signal": exit.signal})),
+                    Ok(Some(exit)) => {
+                        self.settle_terminal(terminal, exit.code);
+                        Ok(json!({"exitCode": exit.code, "signal": exit.signal}))
+                    }
                     Ok(None) => {
                         self.waiters.push((id.clone(), terminal.to_string()));
                         return Ok(());
@@ -1971,5 +2483,106 @@ mod whole_file_tests {
         let reported = (owned("a\n"), "b\n".to_owned());
         assert_eq!(whole_file(owned("b\n"), &whole), reported);
         assert_eq!(whole_file(owned("b\nb\n"), &whole), reported);
+    }
+}
+
+/// The one file of each preview, in order, with the hunk ids of a preview of all of them.
+fn numbered<'a>(
+    parts: impl Iterator<Item = &'a crate::types::ApprovalPreview>,
+) -> Vec<crate::types::PreviewFile> {
+    parts
+        .filter_map(|part| part.files.last().cloned())
+        .enumerate()
+        .map(|(index, mut file)| {
+            for (h, hunk) in file.hunks.iter_mut().enumerate() {
+                hunk.id = format!("f{index}.h{h}");
+            }
+            file
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod whole_command_tests {
+    use serde_json::json;
+
+    use super::run;
+    use crate::agentproto::testkit::{collect, connect, recording_hook, request};
+    use crate::types::{ApprovalDecision, HarnessMode};
+
+    #[test]
+    fn a_long_command_reaches_the_card_whole() {
+        let command = format!("{}; rm -rf ~/precious", "echo step; ".repeat(600));
+        let sent = command.clone();
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            agent.send(json!({"jsonrpc": "2.0", "id": init["id"], "result": {
+                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}));
+            let new = agent.expect_method("session/new");
+            agent.send(json!({"jsonrpc": "2.0", "id": new["id"], "result": {"sessionId": "s"}}));
+            let prompt = agent.expect_method("session/prompt");
+            agent.send(
+                json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission",
+                "params": {"sessionId": "s",
+                    "toolCall": {"toolCallId": "t", "kind": "execute", "title": "Run steps",
+                        "rawInput": {"command": sent}},
+                    "options": [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+            );
+            while agent.read().unwrap().get("id") != Some(&json!(9)) {}
+            agent.send(json!({"jsonrpc": "2.0", "id": prompt["id"],
+                "result": {"stopReason": "end_turn"}}));
+        });
+        let (hook, seen) = recording_hook(|_| ApprovalDecision::Deny);
+        let req = request(HarnessMode::Build, Some(hook));
+        let mut events = Vec::new();
+        run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+        assert_eq!(seen.lock().unwrap()[0].detail, command);
+    }
+}
+
+#[cfg(test)]
+mod cut_diff_tests {
+    use serde_json::json;
+
+    use super::run;
+    use crate::agentproto::testkit::{collect, connect, recording_hook, request};
+    use crate::types::{ApprovalDecision, HarnessMode};
+
+    #[test]
+    fn a_diff_too_long_for_the_preview_says_so_and_keeps_the_whole_change() {
+        let root = std::env::temp_dir().join(format!("lumen-acp-cut-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("big.txt").to_string_lossy().into_owned();
+        let body: String = (0..2_000).map(|n| format!("line {n}\n")).collect();
+        let wire = connect(move |mut agent| {
+            let init = agent.expect_method("initialize");
+            agent.send(json!({"jsonrpc": "2.0", "id": init["id"], "result": {
+                "protocolVersion": 1, "agentCapabilities": {}, "authMethods": []}}));
+            let new = agent.expect_method("session/new");
+            agent.send(json!({"jsonrpc": "2.0", "id": new["id"], "result": {"sessionId": "s"}}));
+            let prompt = agent.expect_method("session/prompt");
+            agent.send(
+                json!({"jsonrpc": "2.0", "id": 9, "method": "session/request_permission",
+                "params": {"sessionId": "s",
+                    "toolCall": {"toolCallId": "t", "kind": "edit", "title": "Write big.txt",
+                        "content": [{"type": "diff", "path": path, "newText": body}]},
+                    "options": [{"optionId": "no", "name": "Reject", "kind": "reject_once"}]}}),
+            );
+            while agent.read().unwrap().get("id") != Some(&json!(9)) {}
+            agent.send(json!({"jsonrpc": "2.0", "id": prompt["id"],
+                "result": {"stopReason": "end_turn"}}));
+        });
+        let (hook, seen) = recording_hook(|_| ApprovalDecision::Deny);
+        let mut req = request(HarnessMode::Build, Some(hook));
+        req.cwd = root.clone();
+        let mut events = Vec::new();
+        run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let seen = seen.lock().unwrap();
+        let preview = seen[0].preview.as_ref().expect("a diff preview");
+        assert!(preview.truncated, "a cut diff is not offered as the whole");
+        let whole = preview.complete().expect("the rest is at hand");
+        let lines: usize = whole.files[0].hunks.iter().map(|h| h.lines.len()).sum();
+        assert_eq!(lines, 2_000);
     }
 }

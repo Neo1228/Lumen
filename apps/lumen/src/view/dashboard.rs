@@ -16,6 +16,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
     yellow,
 };
+use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
@@ -421,6 +422,10 @@ fn command_height(card: &DashboardCard, width: f32) -> f32 {
     }
 }
 
+/// The Approve / Review line.
+const FOOTER_H: f32 = 28.0;
+
+/// Cards of one board share a height whether or not one waits, so the columns line up.
 fn card_height(card: &DashboardCard, width: f32) -> f32 {
     CARD_H + command_height(card, width) + agent_rows::height(card)
 }
@@ -442,7 +447,8 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     let carried = state
         .kanban_drag()
         .is_some_and(|drag| drag.board == Board::Dashboard && drag.card == card.path);
-    let name = fit_text(&card.name, FS_BODY, width - 12.0, true);
+    // The ⋯ button holds the top right corner.
+    let name = fit_text(&card.name, FS_BODY, width - 16.0 - OVERFLOW_W - 12.0, true);
     let detail = fit_text(&card.detail, FS_TINY, width - 12.0, false);
     let status_color = lane_color(card.lane);
     let status = match card.lane {
@@ -470,7 +476,12 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                 "sidebar_home.dashboard.waiting",
                 &[(
                     "duration",
-                    Arg::Str(&crate::view::text::format_duration(secs.max(1))),
+                    // The largest unit alone: a wait is read at a glance ("12m", not "12m 0s").
+                    Arg::Str(&if secs < 60 {
+                        crate::view::text::format_duration(secs.max(1))
+                    } else {
+                        crate::view::text::short_time_ago(0, secs)
+                    }),
                 )],
             )
         },
@@ -638,7 +649,15 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         Some(rows) => card_col.child(rows),
         None => card_col,
     };
-    card_col.child(card_footer(state, index, card, width - 16.0))
+    let card_col = match card_footer(state, index, card, width - 16.0) {
+        Some(footer) => card_col.child(footer),
+        None => card_col,
+    };
+    // Painted last, so it wins the corner it shares with the card's own press target.
+    card_col.child(
+        row_overflow(state, &format!("dashboard.more.{index}"), &card.name)
+            .absolute(width - 16.0 - OVERFLOW_W + 4.0, -4.0),
+    )
 }
 
 /// A bordered 24px action at the foot of a card.
@@ -668,83 +687,42 @@ fn footer_button(
         )
 }
 
-/// The line under a card: "Move to…", the single-press alternative to dragging it.
-fn card_footer(state: &State, index: usize, card: &DashboardCard, width: f32) -> El {
-    let mut footer = row()
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .align(Align::Center);
-    if let Some(call) = &card.approval {
-        footer = footer.child(if can_approve_here(card, width) {
-            let id = call.id;
-            footer_button(
-                state,
-                format!("dashboard.approve.{index}"),
-                &tr("sidebar_home.dashboard.approve"),
-                tr_args(
-                    "sidebar_home.dashboard.approve_aria",
-                    &[("name", Arg::Str(&card.name))],
-                ),
-                move |s: &mut State| {
-                    s.dashboard_approve(id);
-                },
-            )
-        } else {
-            let path = card.path.clone();
-            footer_button(
-                state,
-                format!("dashboard.review.{index}"),
-                &tr("sidebar_home.dashboard.review"),
-                tr_args(
-                    "sidebar_home.dashboard.review_aria",
-                    &[("name", Arg::Str(&card.name))],
-                ),
-                move |s: &mut State| {
-                    s.dashboard_open(&path);
-                },
-            )
-        });
-    }
-    let footer = footer.child(spacer());
-    // An archived card stays where it is.
-    if card.archived {
-        return footer;
-    }
-    let key = format!("dashboard.move.{index}");
-    let label = fit_text(
-        &tr("sidebar_home.dashboard.move_to"),
-        FS_TINY,
-        (width - 16.0).max(16.0),
-        true,
-    );
-    let button_w = (text_width_px(&label, FS_TINY, true) + 16.0)
-        .ceil()
-        .min(width);
-    let path = card.path.clone();
-    let hovered = is_hovered(state, &key);
-    footer.child(
-        crate::view::widgets::press::Pressable::new(
-            key,
+/// The line under a card that waits: Approve, or Review when the request needs a look.
+fn card_footer(state: &State, index: usize, card: &DashboardCard, width: f32) -> Option<El> {
+    let call = card.approval.as_ref()?;
+    let button = if can_approve_here(card, width) {
+        let id = call.id;
+        footer_button(
+            state,
+            format!("dashboard.approve.{index}"),
+            &tr("sidebar_home.dashboard.approve"),
             tr_args(
-                "sidebar_home.dashboard.move_to_aria",
+                "sidebar_home.dashboard.approve_aria",
                 &[("name", Arg::Str(&card.name))],
             ),
-        )
-        .access(lumen_framework::AccessInfo::default().with_menu_popup())
-        .rest(if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_SOFT)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(button_w), Size::Fixed(24.0))
-                .radius(RADIUS_MD)
-                .center()
-                .child(fixed_label_medium(&label, FS_TINY, muted(), 16.0)),
             move |s: &mut State| {
-                let (x, y) = s.input().pointer;
-                s.dashboard_open_lane_menu(&path, x, y);
+                s.dashboard_approve(id);
             },
-        ),
+        )
+    } else {
+        let path = card.path.clone();
+        footer_button(
+            state,
+            format!("dashboard.review.{index}"),
+            &tr("sidebar_home.dashboard.review"),
+            tr_args(
+                "sidebar_home.dashboard.review_aria",
+                &[("name", Arg::Str(&card.name))],
+            ),
+            move |s: &mut State| {
+                s.dashboard_open(&path);
+            },
+        )
+    };
+    Some(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(FOOTER_H))
+            .align(Align::Center)
+            .child(button),
     )
 }

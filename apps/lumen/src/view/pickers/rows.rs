@@ -814,11 +814,8 @@ pub(in crate::view) fn model_row(
     // (the variable name stays in the accessible name).
     let name_w = text_width_px(&label_raw, FS_BODY, true) + 1.0;
     // A model that cannot answer names the step that makes it usable; its row runs it.
-    let fix = if model.available {
-        None
-    } else {
-        state.provider_fix(&model.provider)
-    };
+    let fix = (!model.available)
+        .then(|| super::composer_popover::connect_action(state.provider_fix(&model.provider)).1);
     let note = if model.available {
         let budget = row_w - 63.0 - name_w;
         if budget < 24.0 {
@@ -827,7 +824,7 @@ pub(in crate::view) fn model_row(
             fit_text(&model.provider_label, FS_CAPTION, budget, false)
         }
     } else {
-        tr(fix.map_or("visual_fix.picker.no_key", |fix| fix.label_id()))
+        super::composer_popover::connect_action(state.provider_fix(&model.provider)).0
     };
     let label_budget = (row_w - 63.0 - text_width_px(&note, FS_CAPTION, false)).max(32.0);
     let label_text = fit_text(&label_raw, FS_BODY, label_budget, false);
@@ -838,8 +835,13 @@ pub(in crate::view) fn model_row(
             "{} ({} · {})",
             label_raw,
             model.provider_label,
-            fix.map_or_else(
-                || crate::state::localized_error(&model.note),
+            state.provider_fix(&model.provider).map_or_else(
+                // No step of its own: the reason, then the way in.
+                || format!(
+                    "{} · {}",
+                    crate::state::localized_error(&model.note),
+                    tr("surfaces.picker.connect")
+                ),
                 |fix| tr(fix.label_id())
             )
         )
@@ -849,14 +851,20 @@ pub(in crate::view) fn model_row(
         .role("option")
         .label(accessible)
         .selected(selected)
-        .focusable(model.available && hovered)
+        .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
         .padding(Edges::xy(10.0, 4.0))
         .gap(8.0)
         .align(Align::Center)
         .child(if selected {
-            El::icon(icons::svg(AppIcon::Check), ICON_MD, t().accent_foreground)
+            // Dimmed for a model that cannot answer: chosen, not usable.
+            let ink = if model.available {
+                t().accent_foreground
+            } else {
+                dim()
+            };
+            El::icon(icons::svg(AppIcon::Check), ICON_MD, ink)
         } else {
             row().size(Size::Fixed(13.0), Size::Fixed(13.0))
         })
@@ -884,16 +892,11 @@ pub(in crate::view) fn model_row(
     } else if hovered {
         item = item.fill(fg_u8(ALPHA_TINT));
     }
-    let available = model.available;
-    item = crate::view::widgets::press::gate(
-        item,
-        available || fix.is_some(),
-        move |s: &mut State| {
-            s.select_model(&provider, &id);
-            if !available {
-                s.run_provider_fix(&provider);
-            }
-        },
-    );
+    item = crate::view::widgets::press::gate(item, true, move |s: &mut State| {
+        s.select_model(&provider, &id);
+        if let Some(fix) = fix {
+            s.apply_provider_fix(&provider, fix);
+        }
+    });
     item
 }

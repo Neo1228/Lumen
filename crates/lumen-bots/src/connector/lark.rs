@@ -18,8 +18,8 @@ use super::net::{
     with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Poster, StatusCell, backoff, set_status,
-    sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
+    set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
 
@@ -441,7 +441,7 @@ pub(crate) fn parse_message(
 
 pub(super) fn spawn(
     env: ConnectorEnv,
-    inbox: Sender<Inbound>,
+    inbox: Sender<Delivery>,
     status: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> (Arc<dyn Poster>, JoinHandle<()>) {
@@ -470,7 +470,7 @@ fn fail(status: &StatusCell, text: &str) {
 fn run(
     kind: ConnectorKind,
     api: &Api,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
 ) {
@@ -552,7 +552,7 @@ struct Session<'a> {
     api: &'a Api,
     bot_open_id: &'a str,
     name: &'a str,
-    inbox: &'a Sender<Inbound>,
+    inbox: &'a Sender<Delivery>,
     status: &'a StatusCell,
     stop: &'a AtomicBool,
 }
@@ -651,8 +651,21 @@ impl Session<'_> {
                 METHOD_DATA if frame.header("type") == Some("event") => {
                     let started = Instant::now();
                     let event = self.collect(&frame, &mut fragments);
-                    // Acknowledge first: the service redelivers anything left unanswered.
-                    let code = if event.is_some() { 200 } else { 500 };
+                    // The service resends whatever is left unanswered, so the answer waits
+                    // until the bot has the message. Like the official SDKs, the pieces of a
+                    // split event are answered once, when it is whole.
+                    let code = match &event {
+                        Some(None) => continue,
+                        Some(Some(event)) => {
+                            if !self.deliver(event, seen) {
+                                // The bot is going away: end without answering.
+                                self.stop.store(true, Ordering::SeqCst);
+                                return true;
+                            }
+                            200
+                        }
+                        None => 500,
+                    };
                     let mut answer = frame.clone();
                     answer.headers.push((
                         "biz_rt".to_owned(),
@@ -661,9 +674,6 @@ impl Session<'_> {
                     answer.payload = Some(json!({"code": code}).to_string().into_bytes());
                     if ws.send_binary(&lark_pb::encode(&answer)).is_err() {
                         return true;
-                    }
-                    if let Some(Some(event)) = event {
-                        self.deliver(&event, seen);
                     }
                 }
                 _ => {}
@@ -692,13 +702,14 @@ impl Session<'_> {
         serde_json::from_slice::<Value>(&whole).ok().map(Some)
     }
 
-    fn deliver(&self, envelope: &Value, seen: &mut VecDeque<String>) {
+    /// Hand the message of `envelope` to the bot; `false` when the bot did not take it.
+    fn deliver(&self, envelope: &Value, seen: &mut VecDeque<String>) -> bool {
         let event_type = string(envelope, "/header/event_type");
         if event_type != MESSAGE_EVENT {
-            return;
+            return true;
         }
         let Some(event) = envelope.get("event") else {
-            return;
+            return true;
         };
         let id = string(envelope, "/header/event_id");
         let key = if id.is_empty() {
@@ -706,18 +717,21 @@ impl Session<'_> {
         } else {
             id
         };
+        if !key.is_empty() && seen.iter().any(|known| known == key) {
+            return true;
+        }
+        if let Some(message) = parse_message(self.kind, event, self.bot_open_id)
+            && !deliver(self.inbox, message)
+        {
+            return false;
+        }
         if !key.is_empty() {
-            if seen.iter().any(|known| known == key) {
-                return;
-            }
             seen.push_back(key.to_owned());
             if seen.len() > SEEN_CAP {
                 seen.pop_front();
             }
         }
-        if let Some(message) = parse_message(self.kind, event, self.bot_open_id) {
-            let _ = self.inbox.send(message);
-        }
+        true
     }
 }
 

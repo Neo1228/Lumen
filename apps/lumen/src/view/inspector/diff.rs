@@ -836,7 +836,14 @@ impl Ctx<'_> {
             .padding(edges(0.0, pad, 8.0, foot))
             .justify(Justify::End)
             .align(Align::Start)
-            .child(El::mono(shown, 11.0, dim()).size(Size::Auto, Size::Fixed(16.0)))
+            .child(
+                El::mono(
+                    shown,
+                    11.0,
+                    crate::view::inspector::diff_preview::number_ink(bg),
+                )
+                .size(Size::Auto, Size::Fixed(16.0)),
+            )
     }
 
     fn selected(&self, line: usize) -> bool {

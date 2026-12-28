@@ -392,3 +392,89 @@ fn a_run_that_panics_does_not_leave_its_conversation_busy() {
         .iter()
         .any(|sent| sent.text == "Echo: after")));
 }
+
+/// Runs `slow` until it is cancelled and echoes everything else.
+fn slow_or_echo() -> Arc<Scripted> {
+    scripted(|request, _| {
+        if request.prompt == "slow" {
+            while !request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            return Err("stopped".to_owned());
+        }
+        Ok(format!("Echo: {}", request.prompt))
+    })
+}
+
+fn said(fake: &FakeTelegram, text: &str) -> usize {
+    fake.sent()
+        .iter()
+        .filter(|sent| sent.text.contains(text))
+        .count()
+}
+
+#[test]
+fn a_queued_message_survives_a_restart_of_its_bot() {
+    let fake = FakeTelegram::start("123:ABC");
+    let runner = slow_or_echo();
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "123:ABC")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_message(42, 42, "private", "slow");
+    assert!(eventually(WAIT, || runner
+        .seen
+        .lock()
+        .is_ok_and(|seen| seen.len() == 1)));
+    fake.push_message(42, 42, "private", "next");
+    assert!(eventually(WAIT, || said(&fake, "Queued") == 1));
+    world.manager.restart(&bot.id);
+    world.manager.sync(&world.bots, true);
+    assert!(
+        eventually(WAIT, || said(&fake, "Echo: next") == 1),
+        "{:?}",
+        fake.sent()
+    );
+    // It ran, so another restart does not run it again.
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 0));
+    world.manager.restart(&bot.id);
+    world.manager.sync(&world.bots, true);
+    assert!(world.connected(&bot));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(said(&fake, "Echo: next"), 1);
+}
+
+#[test]
+fn stop_also_discards_the_stored_queue() {
+    let fake = FakeTelegram::start("123:ABC");
+    let runner = slow_or_echo();
+    let mut world = World::new(runner.clone());
+    let bot = world.bot(
+        ConnectorKind::Telegram,
+        &fake.url(),
+        &[("bot_token", "123:ABC")],
+        &["42"],
+        &[],
+    );
+    assert!(world.connected(&bot));
+    fake.push_message(42, 42, "private", "slow");
+    assert!(eventually(WAIT, || runner
+        .seen
+        .lock()
+        .is_ok_and(|seen| seen.len() == 1)));
+    fake.push_message(42, 42, "private", "next");
+    assert!(eventually(WAIT, || said(&fake, "Queued") == 1));
+    fake.push_message(42, 42, "private", "/stop");
+    assert!(eventually(WAIT, || said(&fake, "Stopped.") == 1));
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 0));
+    world.manager.restart(&bot.id);
+    world.manager.sync(&world.bots, true);
+    assert!(world.connected(&bot));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(said(&fake, "Echo: next"), 0);
+}

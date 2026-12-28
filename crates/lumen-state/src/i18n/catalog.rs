@@ -772,7 +772,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "automations.editor.save",
-        source: "Save Changes",
+        source: "Save changes",
     },
     Message {
         id: "automations.editor.schedule",
@@ -872,7 +872,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "automations.new",
-        source: "New Automation",
+        source: "New automation",
     },
     Message {
         id: "automations.preset.custom",
@@ -1060,7 +1060,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "board.no_pr",
-        source: "no PR",
+        source: "No PR",
     },
     Message {
         id: "board.no_workspaces",
@@ -3116,7 +3116,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "cleanup.discarding",
-        source: "{n, plural, one {# has uncommitted changes that will be lost} other {# have uncommitted changes that will be lost}}",
+        source: "{n, plural, one {# workspace has uncommitted changes that will be lost} other {# workspaces have uncommitted changes that will be lost}}",
     },
     Message {
         id: "cleanup.done_desc",
@@ -6476,7 +6476,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "newws.agent_blank",
-        source: "Blank Terminal",
+        source: "Blank terminal",
     },
     Message {
         id: "newws.agent_settings",
@@ -6520,7 +6520,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "newws.create_from",
-        source: "Create From",
+        source: "Create from",
     },
     Message {
         id: "newws.create_more",
@@ -6996,7 +6996,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.agent_hooks.body",
-        source: "Lumen writes a hook into each agent CLI's own config (Claude settings.json hooks, Codex config.toml notify, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. The hook lives in Lumen's data directory, re-reads the endpoint file on every call, prints an empty JSON object so it never blocks the agent, and can be removed from {settings_agent} at any time. Original files are restored byte-for-byte on uninstall.",
+        source: "Lumen adds hooks to each agent CLI's own config (Claude settings.json, Codex config.toml, Gemini and other managed configs) and runs a loopback server on 127.0.0.1 with a per-launch token. Status hooks only report and never block. For Claude Code, Gemini CLI, Droid, Qwen Code, Kimi and Copilot CLI, Lumen also installs a gate hook that runs before every tool call in Lumen's terminals: it blocks calls your workspace gates refuse, and blocks a call it cannot check. Remove the hooks from {settings_agent} at any time; your original files are restored byte for byte.",
     },
     Message {
         id: "overlay.agent_hooks.cancel",
@@ -7088,7 +7088,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.details.display_name",
-        source: "Display Name",
+        source: "Display name",
     },
     Message {
         id: "overlay.details.emoji",
@@ -7300,7 +7300,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.notify.on",
-        source: "Notifications are enabled",
+        source: "Turned on in Lumen",
     },
     Message {
         id: "overlay.notify.open_settings",
@@ -7428,11 +7428,11 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.update.available_heading",
-        source: "Update Available",
+        source: "Update available",
     },
     Message {
         id: "overlay.update.body",
-        source: "You are on {current}. Release {latest} is available from the configured feed.",
+        source: "You are on {current}. Release {latest} is available from the release server.",
     },
     Message {
         id: "overlay.update.check_again",
@@ -7444,7 +7444,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "overlay.update.checking_body",
-        source: "The configured feed is being read in the background.",
+        source: "The release server is being checked in the background.",
     },
     Message {
         id: "overlay.update.could_not_open",
@@ -8420,7 +8420,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "platform.update.retry",
-        source: "Try Again",
+        source: "Try again",
     },
     Message {
         id: "platform.update.rollback",
@@ -9660,7 +9660,7 @@ pub(super) static BASE: &[Message] = &[
     },
     Message {
         id: "settings.account_profile_form",
-        source: "Account profile form",
+        source: "Add or edit a profile",
     },
     Message {
         id: "settings.accounts",

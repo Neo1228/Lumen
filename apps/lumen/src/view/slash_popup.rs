@@ -92,12 +92,13 @@ fn kind_label(kind: SlashSuggestionKind) -> String {
     })
 }
 
-/// Built-in rows carry only a usage string (an argument hint); every other kind carries a
-/// description, which sits on its own line under the token.
-fn split_detail(kind: SlashSuggestionKind, detail: &str) -> (String, String) {
+/// Built-in rows carry a usage string (an argument hint) and, for the common commands, the
+/// description `about`; every other kind carries a description. A description sits on its own
+/// line under the token.
+fn split_detail(kind: SlashSuggestionKind, detail: &str, about: Option<&str>) -> (String, String) {
     let detail = detail.trim();
     match kind {
-        SlashSuggestionKind::Builtin => (detail.to_owned(), String::new()),
+        SlashSuggestionKind::Builtin => (detail.to_owned(), about.map(tr).unwrap_or_default()),
         _ => (String::new(), detail.to_owned()),
     }
 }
@@ -109,11 +110,12 @@ fn row_height(description: bool) -> f32 {
 /// The row's content: optional glyph, then the token line and the description line.
 fn row_content(
     suggestion: &crate::state::SlashSuggestion,
+    about: Option<&str>,
     text_w: f32,
     selected: bool,
     hovered: bool,
 ) -> (El, bool) {
-    let (hint, description) = split_detail(suggestion.kind, &suggestion.detail);
+    let (hint, description) = split_detail(suggestion.kind, &suggestion.detail, about);
     let emphasized = selected || hovered;
     let token_color = if emphasized {
         t().accent_foreground
@@ -249,11 +251,16 @@ pub(in crate::view) fn slash_popup(
     let selected = state.slash_popup_selected();
     let width = chat_w.max(220.0).min(pane_w.max(120.0));
     let inner_w = (width - (PAD + BORDER) * 2.0).max(80.0);
+    let about = |suggestion: &crate::state::SlashSuggestion| {
+        (suggestion.kind == SlashSuggestionKind::Builtin)
+            .then(|| state.slash_description_id(&suggestion.command))
+            .flatten()
+    };
     let heights: Vec<f32> = rows
         .iter()
         .map(|suggestion| {
             row_height(
-                !split_detail(suggestion.kind, &suggestion.detail)
+                !split_detail(suggestion.kind, &suggestion.detail, about(suggestion))
                     .1
                     .is_empty(),
             )
@@ -381,8 +388,17 @@ pub(in crate::view) fn slash_popup(
                     - if scope_w > 0.0 { 4.0 } else { 0.0 })
                 .max(40.0);
                 let (content, has_description) =
-                    row_content(suggestion, text_w, is_selected, hovered);
-                let detail = suggestion.detail.trim();
+                    row_content(suggestion, about(suggestion), text_w, is_selected, hovered);
+                let spoken = [
+                    suggestion.detail.trim().to_owned(),
+                    about(suggestion).map(tr).unwrap_or_default(),
+                ];
+                let detail = spoken
+                    .iter()
+                    .filter(|part| !part.is_empty())
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ");
                 let row_label = if detail.is_empty() {
                     format!("{} ({kind})", suggestion.command)
                 } else {

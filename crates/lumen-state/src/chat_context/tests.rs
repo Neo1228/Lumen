@@ -35,6 +35,9 @@ fn compose(dir: &Path) -> String {
 #[test]
 fn a_changed_instructions_file_sends_the_approved_text_until_approved() {
     let dir = fresh_dir("ctx-pinned-file");
+    // Its own repository root: instruction paths are shown relative to the root, and the
+    // temporary folder may itself sit inside one.
+    fs::create_dir(dir.join(".git")).unwrap();
     let data = fresh_dir("ctx-pinned-file-data");
     let pins = ContentPins::new(data.to_path_buf());
     let file = dir.join("AGENTS.md");

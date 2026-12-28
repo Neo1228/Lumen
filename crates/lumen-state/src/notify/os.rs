@@ -5,9 +5,10 @@
 //! helper can never block the worker or leak output to the terminal.
 
 use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
-#[cfg(unix)]
-use lumen_core::timeutil::now_secs;
+use lumen_workspace::automations::LocalZone;
 
 /// Human name of the host platform for the status card.
 pub(super) const fn platform() -> &'static str {
@@ -307,29 +308,96 @@ fn apple_script_string(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Minutes east of UTC used for the quiet-hours schedule. Tests override the clock minutes
-/// directly; the production path reads the system zone once (`/etc/localtime`, a TZif file).
-pub(super) fn local_offset_minutes() -> i32 {
-    static OFFSET: std::sync::LazyLock<i32> =
-        std::sync::LazyLock::new(compute_local_offset_minutes);
-    *OFFSET
+/// How often the system zone is read again: a change of zone shows within this.
+const ZONE_REREAD: Duration = Duration::from_secs(30);
+/// How long the first question waits for the answer (`tzutil` on Windows). The caller can be the
+/// UI thread, so the wait stays short; a late answer is taken on the next call.
+const FIRST_READ: Duration = Duration::from_millis(200);
+
+/// Minutes east of UTC at `unix`, for quiet hours and clock labels. DST follows from the
+/// zone's own rules; the zone itself is read again now and then.
+pub(super) fn local_offset_minutes_at(unix: i64) -> i32 {
+    static CLOCK: std::sync::Mutex<Clock> = std::sync::Mutex::new(Clock::new());
+    CLOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .offset_minutes(unix, Instant::now(), system_zone)
 }
 
-fn compute_local_offset_minutes() -> i32 {
-    #[cfg(unix)]
-    {
-        if let Ok(bytes) = std::fs::read("/etc/localtime")
-            && let Some(minutes) = tzif_offset_minutes(&bytes, now_secs() as i64)
-        {
-            return minutes;
+fn system_zone() -> Option<LocalZone> {
+    // On Windows `LocalZone::system` also falls back to the registry's current offset.
+    LocalZone::system()
+        // A plain `TZ=+09:00`, which names no zone.
+        .or_else(|| fixed_zone(parse_fixed_offset(&std::env::var("TZ").ok()?)?))
+}
+
+/// A zone that is always `minutes` east of UTC.
+fn fixed_zone(minutes: i32) -> Option<LocalZone> {
+    let hours = minutes.unsigned_abs() / 60;
+    // POSIX counts west of UTC, so the sign turns around.
+    let sign = if minutes < 0 { '+' } else { '-' };
+    LocalZone::from_tz(&format!(
+        "UTC{sign}{hours}:{:02}",
+        minutes.unsigned_abs() % 60
+    ))
+}
+
+/// The system zone as last read, and the read in flight.
+struct Clock {
+    zone: Option<LocalZone>,
+    asked: Option<Instant>,
+    answer: Option<Receiver<Option<LocalZone>>>,
+}
+
+impl Clock {
+    const fn new() -> Self {
+        Self {
+            zone: None,
+            asked: None,
+            answer: None,
         }
     }
-    if let Ok(raw) = std::env::var("TZ")
-        && let Some(minutes) = parse_fixed_offset(&raw)
-    {
-        return minutes;
+
+    /// The offset at `unix`, asking `read` on a thread of its own when the zone is old at
+    /// `now`. A read that fails keeps the last zone; UTC until one succeeds.
+    fn offset_minutes(
+        &mut self,
+        unix: i64,
+        now: Instant,
+        read: impl FnOnce() -> Option<LocalZone> + Send + 'static,
+    ) -> i32 {
+        let old = self
+            .asked
+            .is_none_or(|at| now.saturating_duration_since(at) >= ZONE_REREAD);
+        if old && self.answer.is_none() {
+            let (sender, answer) = std::sync::mpsc::channel();
+            std::thread::spawn(move || {
+                let _ = sender.send(read());
+            });
+            self.answer = Some(answer);
+            if self.asked.is_none()
+                && let Some(answer) = &self.answer
+                && let Ok(zone) = answer.recv_timeout(FIRST_READ)
+            {
+                self.zone = zone;
+                self.answer = None;
+            }
+            self.asked = Some(now);
+        }
+        if let Some(answer) = &self.answer {
+            match answer.try_recv() {
+                Ok(zone) => {
+                    self.zone = zone.or_else(|| self.zone.take());
+                    self.answer = None;
+                }
+                Err(TryRecvError::Disconnected) => self.answer = None,
+                Err(TryRecvError::Empty) => {}
+            }
+        }
+        self.zone
+            .as_ref()
+            .map_or(0, |zone| zone.offset_seconds_at(unix) / 60)
     }
-    0
 }
 
 fn parse_fixed_offset(raw: &str) -> Option<i32> {
@@ -348,85 +416,14 @@ fn parse_fixed_offset(raw: &str) -> Option<i32> {
     Some(sign * (hours * 60 + minutes))
 }
 
+#[cfg(test)]
 #[cfg(unix)]
 fn tzif_offset_minutes(data: &[u8], now: i64) -> Option<i32> {
-    fn u32_at(data: &[u8], at: usize) -> Option<u32> {
-        let bytes = data.get(at..at + 4)?;
-        Some(u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-    }
-    fn i32_at(data: &[u8], at: usize) -> Option<i32> {
-        u32_at(data, at).map(|value| value as i32)
-    }
-    fn i64_at(data: &[u8], at: usize) -> Option<i64> {
-        let bytes = data.get(at..at + 8)?;
-        Some(i64::from_be_bytes([
-            bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
-        ]))
-    }
-    #[derive(Clone, Copy)]
-    struct Counts {
-        gmt: usize,
-        std: usize,
-        leap: usize,
-        time: usize,
-        kind: usize,
-        chars: usize,
-    }
-    fn counts(data: &[u8], at: usize) -> Option<Counts> {
-        Some(Counts {
-            gmt: u32_at(data, at)? as usize,
-            std: u32_at(data, at + 4)? as usize,
-            leap: u32_at(data, at + 8)? as usize,
-            time: u32_at(data, at + 12)? as usize,
-            kind: u32_at(data, at + 16)? as usize,
-            chars: u32_at(data, at + 20)? as usize,
-        })
-    }
-    if data.len() < 44 || data.get(0..4)? != b"TZif" || !matches!(data[4], b'2' | b'3' | b'4') {
-        return None;
-    }
-    let first = counts(data, 20)?;
-    let first_body =
-        44 + first.time * 5 + first.kind * 6 + first.chars + first.leap * 8 + first.std + first.gmt;
-    let second_header = first_body;
-    if data.get(second_header..second_header + 4)? != b"TZif" {
-        return None;
-    }
-    let second = counts(data, second_header + 20)?;
-    let times_at = second_header + 44;
-    let indices_at = times_at + second.time.checked_mul(8)?;
-    let types_at = indices_at + second.time;
-    if second.kind == 0 {
-        return None;
-    }
-    let offset_of = |type_index: usize| -> Option<i32> {
-        if type_index >= second.kind {
-            return None;
-        }
-        let minutes = i32_at(data, types_at + type_index * 6)? / 60;
-        Some(minutes)
-    };
-    if second.time == 0 {
-        return offset_of(0);
-    }
-    let mut transition = 0usize;
-    for index in 0..second.time {
-        let at = i64_at(data, times_at + index * 8)?;
-        if at <= now {
-            transition = index;
-        } else {
-            break;
-        }
-    }
-    let first_time = i64_at(data, times_at)?;
-    if now < first_time {
-        return offset_of(0);
-    }
-    let type_index = usize::from(*data.get(indices_at + transition)?);
-    offset_of(type_index)
+    LocalZone::from_tzif(data).map(|zone| zone.offset_seconds_at(now) / 60)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
+#[cfg(unix)]
 mod tests {
     use super::*;
 
@@ -482,5 +479,46 @@ mod tests {
         assert_eq!(parse_fixed_offset("+09:00"), Some(540));
         assert_eq!(parse_fixed_offset("-0530"), Some(-330));
         assert_eq!(parse_fixed_offset("UTC"), None);
+    }
+
+    /// Wait for the read in flight, as a later tick would find it done.
+    fn settle(clock: &mut Clock, unix: i64, now: Instant) -> i32 {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            let minutes = clock.offset_minutes(unix, now, || None);
+            if clock.answer.is_none() || Instant::now() > deadline {
+                return minutes;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    #[test]
+    fn notify_builds_a_fixed_zone_from_minutes() {
+        // The registry parsing moved to lumen-workspace (zone::reads_the_windows_active_bias).
+        assert_eq!(
+            fixed_zone(-210).map(|zone| zone.offset_seconds_at(0)),
+            Some(-12_600)
+        );
+    }
+
+    #[test]
+    fn the_clock_follows_dst_and_a_changed_zone() {
+        // 2026-01-15 and 2026-07-15, 12:00 UTC.
+        let (january, july) = (1_768_478_400, 1_784_116_800);
+        let berlin = || LocalZone::from_tz("CET-1CEST,M3.5.0,M10.5.0/3");
+        let start = Instant::now();
+        let mut clock = Clock::new();
+        assert_eq!(clock.offset_minutes(january, start, berlin), 60);
+        // The season comes from the zone's rule, with no new read.
+        assert_eq!(clock.offset_minutes(july, start, || None), 120);
+        // The person moves to Seoul: seen at the next read, not before.
+        let seoul = || LocalZone::from_tz("KST-9");
+        assert_eq!(clock.offset_minutes(july, start, seoul), 120);
+        let later = start + ZONE_REREAD;
+        clock.offset_minutes(july, later, seoul);
+        assert_eq!(settle(&mut clock, july, later), 540);
+        // A read that fails keeps what was known.
+        assert_eq!(settle(&mut clock, july, later + ZONE_REREAD), 540);
     }
 }

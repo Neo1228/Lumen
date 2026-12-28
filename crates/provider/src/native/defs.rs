@@ -312,10 +312,21 @@ pub(crate) fn escape_controls(text: &str) -> String {
 /// would be written, and the full MCP arguments, with control characters shown escaped. The one-line
 /// `tool_summary` is for the activity row and truncates; an approval must not.
 pub(crate) fn approval_detail(name: &str, args: &Value) -> String {
+    detail_within(name, args, None)
+}
+
+/// [`approval_detail`] with nothing left out, for the card, which is read part by part.
+pub(crate) fn whole_approval_detail(name: &str, args: &Value) -> String {
+    detail_within(name, args, Some(usize::MAX))
+}
+
+/// The words of a call, each part cut to its own length, or to `over` when given.
+fn detail_within(name: &str, args: &Value, over: Option<usize>) -> String {
     const COMMAND_CHARS: usize = 4_000;
     const BODY_CHARS: usize = 600;
     const MCP_ARGS_CHARS: usize = 2_000;
     let shown = |text: &str, limit: usize| {
+        let limit = over.unwrap_or(limit);
         let total = text.chars().count();
         let head: String = text.chars().take(limit).collect();
         if total > limit {

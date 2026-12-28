@@ -31,7 +31,16 @@ Without the desktop app, run `lumen serve --tailscale` in the project folder. It
 
 To undo: press **Stop serving** in Settings, or end `lumen serve`. By hand the commands are `tailscale serve --bg 7341` and `tailscale serve --https=443 off`. To cut off a lost phone, remove it under paired devices in Settings.
 
-The computer must be awake and Lumen running. A sign-in lasts up to 30 days, after which you pair again.
+The computer must be awake and Lumen running.
+
+A sign-in lasts 30 days from pairing; then the computer refuses it and the phone asks you to pair
+again. The computer counts with its own clock and remembers the latest time it saw the phone, so
+setting the clock back does not extend a sign-in, while setting it far ahead ends one early. A
+computer holds 16 signed-in devices. Pairing one more first drops the expired ones, then signs
+out the device used longest ago, and the pairing page names it.
+
+The pairing code's ten minutes include the time the computer sleeps. A code is also refused when
+the clock now reads earlier than when the code was made.
 
 ## Who can see what
 
@@ -39,7 +48,22 @@ Tailscale Serve makes the address reachable only from devices in your tailnet (a
 
 Every paired phone can answer approvals and type into the terminal. Pair only devices you control.
 
-Notifications travel through Apple's push service, encrypted to your phone.
+The approvals list also holds what [bots](bots.md) and [orchestration](orchestration.md) workers
+wait for, headed by who asks. **Approve** and **Deny** go back to whoever is waiting. Each keeps
+its own time limit, and an unanswered request is denied.
+
+A request is answered once. The first answer counts, whether it comes from the computer or a
+phone; every phone then shows how it was answered and from where. A tap that arrives late, is
+sent again after a reconnect or loses against another phone is refused and shows that outcome
+instead. A tap on a card the computer no longer waits on (it restarted, or the asker stopped)
+says so and approves nothing. A request nobody answers in time is denied and recorded as timed
+out.
+
+Notifications travel through Apple's push service, encrypted to your phone. A waiting bot or
+orchestration worker sends one too, under the same switches as a chat's approval; it says that
+something waits, never the command, a path or the conversation. If the computer's push key is
+damaged, Lumen makes a new one and the app subscribes again the next time you open it; an iPhone
+may ask you to turn notifications on again.
 
 ## Other ways to reach the computer
 

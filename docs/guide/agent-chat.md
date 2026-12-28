@@ -47,9 +47,12 @@ Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pendin
 - `openai` is any OpenAI-compatible endpoint (OpenAI, OpenRouter, vLLM, LM Studio): base URL and key from **Settings → AI Accounts**, or `LUMEN_OPENAI_BASE_URL` / `OPENAI_BASE_URL` and `OPENAI_API_KEY`. Its models come from `GET /models`, and turns run through Lumen's own agent loop.
 - Ollama is at `OLLAMA_HOST`, the address saved in AI Accounts, or this computer.
 - Providers: `opengateway`, `openai`, `lumen-native`, `anthropic`, `gemini`, `codex-cli`, `claude-cli`, `ollama`, and one `acp-<agent>` provider per installed ACP agent (see [External agents](#external-agents)).
-- Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider maps medium and above to extended thinking budgets.
+- Effort levels: `minimal`, `low`, `medium`, `high`, `xhigh`, `ultra`, `persistent`, `max`. Each provider exposes a subset. The direct Anthropic provider sends each model family only what it accepts (see below); the direct Gemini provider maps the level to the thinking budget (2.5 names) or thinking level (Gemini 3 and later) of the model.
 - OpenGateway retries transient failures with bounded exponential backoff, rotates API keys and base URLs, and falls back to the next model when a request fails before producing output.
-- Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures. Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
+- Direct Anthropic Messages requests stream SSE with tool use, inline images, prompt caching breakpoints (`cache_control`) on the system prompt, tools and last user turn, and extended thinking blocks replayed with their signatures.
+- Direct Anthropic thinking follows the model id. Claude 4.6 and later get adaptive thinking (from `medium`; some think at every level) with the level sent as `output_config.effort`; 4.6 has no `xhigh`, so it is sent `high`. Opus 4.5 gets a thinking budget and effort up to `high`; other 4.5 models get the budget alone. An id Lumen does not know gets neither field. A model Anthropic has retired is refused before sending, with its replacement; this applies to Anthropic's own API, not to a custom base URL.
+- Without configured `models`, the direct Anthropic provider offers Claude Sonnet 5.6 (first), Opus 5.6 and Haiku 5.5, and the direct Gemini provider Gemini 3.8 Flash (first) and 3.5 Flash-Lite. A "not found" answer names the model and what to choose instead.
+- Gemini `generateContent` requests stream SSE with function declarations, inline image data and function-call loops.
 - Lumen Native and direct providers share the built-in tools: `list_dir`, `read_file`, `write_file`, `file_hash`, `replace_in_file`, `apply_patch`, `edit`, `search_files`, `glob`, `run_command`, `web_fetch`, `todo`, [`request_secret` and `wait_for_user`](#secrets-and-steps-by-hand), and `task` (native only). Write tools accept `expected_hash` for optimistic concurrency. `search_files` reads its query as a [regular expression](search.md#regular-expressions); `literal: true` searches the text as written.
 - `apply_patch` and `edit` apply diff-based changes atomically across one or more workspace files: unified diffs (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`, with `/dev/null` to create or delete) or search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / `=======` / `>>>>>>> REPLACE`, `*** Add File:`, `*** Delete File:`), plus an `edits` array. Context matching tolerates indentation and trailing whitespace drift, keeps the file's own context lines, rejects path escapes and symlink targets, and makes no writes when any file fails. Failure text names the hunk or block, shows nearby file lines, and tells the model what to fix.
 
@@ -183,9 +186,27 @@ While a turn runs, `Enter` queues the draft instead of sending it. Queued prompt
 
 Pasting more than 8,000 characters into the composer opens a review card instead of flooding the draft: it shows the character and line counts and the first 420 characters in a monospaced preview. **Insert** (`Enter`) puts the whole text into the composer, **Save as file** writes it under `<data dir>/pastes/paste-<timestamp>.txt` and inserts that path, and **Cancel** (`Esc`) discards it.
 
+## Trimming older context
+
+A long chat sends old tool logs, screenshots and pasted files again with every prompt. A **shake** leaves them out of later requests. The chat itself keeps them.
+
+```text
+/shake                    tool logs, images and blocks
+/shake tools|images|blocks   one kind only
+/shake preview            say what would be left out, change nothing
+/shake undo               send everything in full again
+```
+
+- A tool log becomes a list of its calls. A long fenced or XML block keeps its first lines. Both name `shake:<id>`, and the model reads the whole text back with `read_file`. The texts are kept in `<data dir>/shake/` (private files, removed after 7 days without use and written again when a turn names them).
+- An image is not sent again and cannot be read back by the model. `/shake undo` or attaching it again brings it back.
+- `/shake` keeps the last exchange whole. The built-in agent and the direct Anthropic and Gemini providers also shake on their own before a turn, keeping the last four turns whole, when the history is close to the budget, when the provider's prompt cache has expired or the model changed, or when the saving repays re-reading the rest. Set `LUMEN_SHAKE` to `manual` to keep only the command, or `off` to turn shaking off.
+- Claude Code, Codex and ACP agents manage their own context: `/shake` and `/compact` go to the agent when it has such a command. Ollama and chat-only models are not shaken.
+- During a long tool loop, old results and long tool arguments are cleared the same way, with the same `shake:` references.
+- The Context panel shows how much is left out.
+
 ## File mentions
 
-Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention.
+Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention. The attached text is kept with the message, so later turns see the file as it was when you sent it.
 
 ## Image previews
 
@@ -315,7 +336,7 @@ Each request is built from the active model's context window in the in-tree mode
 Token counting uses the best source available and reports which one produced the number:
 
 - **Exact (OpenAI family)** — `gpt-4o`, `gpt-4.1`, `gpt-4.5`, `gpt-5`, `gpt-6`, `o1`/`o3`/`o4` and gateway OpenAI-family ids count with a byte-level BPE tokenizer using `o200k_base`; `gpt-4`, `gpt-3.5` and embedding ids use `cl100k_base`. Vocabulary files are never embedded in the binary: they live under `<data dir>/tokenizers/<encoding>.tiktoken`, load lazily, and download on demand from OpenAI's published encoding URLs with a pinned SHA-256. When the file is missing and cannot be fetched, the count is `estimated`.
-- **Exact (provider endpoints)** — when an Anthropic or Gemini API key is configured, Lumen asks `POST /v1/messages/count_tokens` or `POST /v1beta/models/{model}:countTokens` for the structured prompt in the background (connect and total timeouts, 512 KiB input cap, one in-flight request, 32-entry result cache). While the request is pending or after a failure the indicator shows `estimated`.
+- **Exact (provider endpoints)** — when an Anthropic or Gemini API key is configured, Lumen asks `POST /v1/messages/count_tokens` or `POST /v1beta/models/{model}:countTokens` for the structured prompt in the background once the prompt has been unchanged for 0.8 s, and at once when it is sent (connect and total timeouts, 512 KiB input cap, one in-flight request, 32-entry result cache). While the request is pending or after a failure the indicator shows `estimated`.
 - **Calibrated heuristic** — DeepSeek, Llama, Gemini without a key and unknown families keep the per-family character-class estimator (DeepSeek, Claude, OpenAI, Llama, generic; CJK and code weighted higher). Measured provider input tokens from completed turns refine a per-family multiplier stored in `token_calibration.json`; calibrated counts are still labelled `estimated`.
 
 The context indicator, Context panel and `/usage` all read the same summary.

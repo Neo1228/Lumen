@@ -211,6 +211,8 @@ impl State {
         if let Some(keep) = keep {
             source.messages.truncate(keep);
         }
+        // A compaction still running fills its placeholder in this chat only.
+        crate::chat_compact::retire_pending(&mut source.messages);
         self.counter = self.counter.saturating_add(1);
         let new_title = title
             .map(|t| shorten(t, 64))
@@ -226,6 +228,9 @@ impl State {
             updated: now_secs(),
             unread: false,
         };
+        if self.shake_held().contains(&source.id) {
+            self.set_shake_held(&fork_id, true);
+        }
         let from = self.place();
         self.drop_page();
         let left = self.draft_key();
@@ -264,6 +269,8 @@ impl State {
         let summary = crate::chat_compact::local_summary(&session.messages[start..cut], focus);
         session.messages.insert(cut, Msg::system(summary));
         session.updated = now_secs();
+        let id = session.id.clone();
+        self.checkpoints.move_rows(&id, cut, true);
         self.scroll_up = 0.0;
         self.chat_scroll_extra.set(0.0);
         self.status = StatusMessage::success("Compacted context");
@@ -461,7 +468,7 @@ impl State {
         if let Some(session) = self.active_session_mut() {
             session.messages.clear();
         }
-        self.selection.current = None;
+        self.transcript_cut(0);
         self.status = StatusMessage::success("Cleared");
         self.picker = PickerKind::None;
         self.save();
@@ -624,6 +631,7 @@ impl State {
         let session_id = session.id.clone();
         let active_id = session_id.clone();
         self.keep_rewound(session_id, removed, false);
+        self.transcript_cut(index);
         self.draft = text;
         self.cursor = self.draft.len();
         self.picker = PickerKind::None;
@@ -714,6 +722,8 @@ impl State {
             self.draft.clear();
             self.cursor = 0;
         }
+        // Rows moved (a cleared chat comes back above) or came back.
+        self.transcript_cut(0);
         self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true

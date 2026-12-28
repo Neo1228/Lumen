@@ -54,6 +54,16 @@ impl State {
             },
         );
         self.evidence_approval(session, "run_command", "cargo test -p upload", true);
+        self.evidence_approval_by(session, "run_command", "git push", false, Some("phone"));
+        self.append_evidence(
+            session,
+            super::EvidenceItem::File {
+                path: "notes/todo.md".to_owned(),
+                added: 3,
+                removed: 0,
+                during_turn: true,
+            },
+        );
         self.evidence_tool(session, &test);
         self.evidence_usage(session, "gpt-large", "turn", 42_300, 1_800, 30_000, 0.0712);
         self.evidence_reply(session, REPLY, true);

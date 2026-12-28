@@ -20,8 +20,8 @@ use rusqlite::{Connection, OpenFlags, params};
 
 use super::net::{ConnectorError, ErrorKind};
 use super::{
-    ConnectorEnv, ConnectorStatus, Inbound, Poster, StatusCell, backoff, set_status,
-    sleep_unless_stopped,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
+    hold_position, set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
 
@@ -283,6 +283,13 @@ fn save_cursor(env: &ConnectorEnv, cursor: i64) {
     }
 }
 
+/// Save `cursor` unless another connector is already further on. Call while holding it.
+fn advance_cursor(env: &ConnectorEnv, cursor: i64) {
+    if load_cursor(env).is_none_or(|current| current < cursor) {
+        save_cursor(env, cursor);
+    }
+}
+
 fn open(path: &Path) -> Result<Connection, String> {
     let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
     let conn = Connection::open_with_flags(path, flags).map_err(|err| {
@@ -371,7 +378,7 @@ fn sole_participant(conn: &Connection, chat_id: i64) -> Option<String> {
 
 pub(super) fn spawn(
     env: ConnectorEnv,
-    inbox: Sender<Inbound>,
+    inbox: Sender<Delivery>,
     status: StatusCell,
     stop: Arc<AtomicBool>,
 ) -> (Arc<dyn Poster>, JoinHandle<()>) {
@@ -395,7 +402,7 @@ fn fail(status: &StatusCell, text: &str) {
 fn run(
     env: &ConnectorEnv,
     echoes: &Echoes,
-    inbox: &Sender<Inbound>,
+    inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
 ) {
@@ -455,10 +462,17 @@ fn run(
     // Start after what is already there, so history is never answered; a saved cursor resumes
     // after a restart and still skips anything older than an hour.
     let started = now_ms();
-    let mut cursor = load_cursor(env)
-        .unwrap_or_else(|| max_rowid(&conn))
-        .min(max_rowid(&conn));
-    save_cursor(env, cursor);
+    let saved = cursor_path(env);
+    // Waits out a predecessor that is still handing a message over.
+    let Some(mut cursor) = hold_position(saved.as_deref(), stop).map(|_hold| {
+        let cursor = load_cursor(env)
+            .unwrap_or_else(|| max_rowid(&conn))
+            .min(max_rowid(&conn));
+        save_cursor(env, cursor);
+        cursor
+    }) else {
+        return;
+    };
     let mut seen: VecDeque<String> = VecDeque::new();
     let mut recent: VecDeque<(String, i64)> = VecDeque::new();
     let kind = ConnectorKind::IMessage;
@@ -473,8 +487,13 @@ fn run(
                 continue;
             }
         };
+        // Rows read after stop are left for the next connector.
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
         let full = rows.len() as i64 >= PAGE;
         for row in rows {
+            let handled = cursor;
             cursor = cursor.max(row.id);
             let Some(owner) = sole_participant(&conn, row.chat_id) else {
                 continue;
@@ -517,7 +536,7 @@ fn run(
                 .iter()
                 .find(|(canonical, _)| *canonical == owner)
                 .map_or_else(|| owner.clone(), |(_, raw)| raw.clone());
-            let _ = inbox.send(Inbound {
+            let message = Inbound {
                 kind,
                 chat: row.chat.clone(),
                 user: typed,
@@ -528,9 +547,26 @@ fn run(
                 direct: true,
                 mentioned: true,
                 media: Vec::new(),
-            });
+            };
+            // Held from before the hand-over until the cursor is saved.
+            let Some(_hold) = hold_position(saved.as_deref(), stop) else {
+                return;
+            };
+            // Another connector may have handled this row since it was read.
+            if load_cursor(env).is_some_and(|current| current >= row.id) {
+                continue;
+            }
+            if !deliver(inbox, message) {
+                advance_cursor(env, handled);
+                return;
+            }
+            advance_cursor(env, cursor);
         }
-        save_cursor(env, cursor);
+        if let Some(_hold) = hold_position(saved.as_deref(), stop) {
+            advance_cursor(env, cursor);
+        } else {
+            return;
+        }
         if !full && !sleep_unless_stopped(POLL, stop) {
             return;
         }

@@ -1,5 +1,5 @@
 use crate::TreeId;
-use crate::geometry::Color;
+use crate::geometry::{Color, Rect};
 use crate::runtime::Runtime;
 use crate::runtime::pointer::topmost_hit;
 use crate::theme::Theme;
@@ -28,7 +28,7 @@ impl<S: 'static> Runtime<S> {
                 .position(|key| key == current)
                 .map(|index| (index + 1) % keys.len())
                 .unwrap_or(0),
-            None => 0,
+            None => self.resume_index(&keys).unwrap_or(0),
         };
         let changed = self.focus_key.as_deref() != Some(keys[next].as_str()) || !self.focus_visible;
         self.focus_key = Some(keys[next].clone());
@@ -58,7 +58,9 @@ impl<S: 'static> Runtime<S> {
                 .position(|key| key == current)
                 .map(|index| (index + keys.len() - 1) % keys.len())
                 .unwrap_or(keys.len() - 1),
-            None => keys.len() - 1,
+            None => self.resume_index(&keys).map_or(keys.len() - 1, |index| {
+                (index + keys.len() - 1) % keys.len()
+            }),
         };
         let changed =
             self.focus_key.as_deref() != Some(keys[previous].as_str()) || !self.focus_visible;
@@ -70,8 +72,25 @@ impl<S: 'static> Runtime<S> {
         true
     }
 
+    /// The first of `keys` at or below the place a vanished focus target had on this layer
+    /// (the last one when all are above), so Tab goes on from there instead of from the start.
+    fn resume_index(&self, keys: &[String]) -> Option<usize> {
+        let (layer, y) = self.focus_at?;
+        if layer != self.active_layer {
+            return None;
+        }
+        let below = keys.iter().position(|key| {
+            self.scene
+                .hits
+                .iter()
+                .any(|hit| hit.key.as_deref() == Some(key.as_str()) && hit.rect.y >= y)
+        });
+        Some(below.unwrap_or(keys.len().saturating_sub(1)))
+    }
+
     /// Clear keyboard focus and hide the focus ring.
     pub fn clear_focus(&mut self) {
+        self.focus_at = None;
         let changed = self.focus_key.take().is_some() || self.focus_visible;
         self.focus_visible = false;
         if changed {
@@ -99,14 +118,14 @@ impl<S: 'static> Runtime<S> {
     pub fn has_focusable(&self) -> bool {
         self.scene.hits.iter().any(|hit| {
             hit.focusable
-                && hit.layer == self.active_layer
+                && hit.takes_input(self.active_layer)
                 && hit.key.as_deref().is_some_and(|key| !key.is_empty())
         })
     }
 
     fn hit_in_active_layer(&self, key: &str, press: bool) -> bool {
         self.scene.hits.iter().any(|hit| {
-            hit.layer == self.active_layer
+            hit.takes_input(self.active_layer)
                 && hit.key.as_deref() == Some(key)
                 && if press { hit.press } else { hit.focusable }
         })
@@ -116,9 +135,27 @@ impl<S: 'static> Runtime<S> {
     pub fn focused_center(&self) -> Option<(f32, f32)> {
         let key = self.focus_key.as_deref()?;
         let hit = self.scene.hits.iter().rev().find(|hit| {
-            hit.layer == self.active_layer && hit.press && hit.key.as_deref() == Some(key)
+            hit.takes_input(self.active_layer) && hit.press && hit.key.as_deref() == Some(key)
         })?;
         Some((hit.rect.x + hit.rect.w / 2.0, hit.rect.y + hit.rect.h / 2.0))
+    }
+
+    /// Box of the focused target on the active layer: where a keyboard-opened
+    /// context menu belongs. Unlike [`Runtime::focused_center`] it also covers a
+    /// target that is focusable but has no press handler.
+    pub fn focused_rect(&self) -> Option<Rect> {
+        let key = self.focus_key.as_deref()?;
+        let hit = self.scene.hits.iter().rev().find(|hit| {
+            hit.takes_input(self.active_layer)
+                && (hit.press || hit.focusable)
+                && hit.key.as_deref() == Some(key)
+        })?;
+        Some(hit.rect)
+    }
+
+    /// The layer that takes input now: it rises when a menu or dialog opens.
+    pub const fn input_layer(&self) -> u8 {
+        self.active_layer
     }
 
     /// Activate the focused hit's press handler, if any.
@@ -247,7 +284,7 @@ impl<S: 'static> Runtime<S> {
         });
         let top_interactive_layer = self.interactive_hit_at(x, y).map(|hit| hit.layer);
         let next = focusable.and_then(|hit| {
-            if hit.layer != self.active_layer {
+            if !hit.takes_input(self.active_layer) {
                 return None;
             }
             if top_interactive_layer.is_some_and(|layer| layer > hit.layer) {
@@ -303,7 +340,7 @@ impl<S: 'static> Runtime<S> {
         let mut roving: Vec<(usize, Option<String>, Option<String>)> = Vec::new();
         // (container hit index, first member key, focused member key)
         for (index, hit) in hits.iter().enumerate() {
-            if !hit.focusable || hit.layer != self.active_layer {
+            if !hit.focusable || !hit.takes_input(self.active_layer) {
                 continue;
             }
             let Some(key) = hit.key.as_deref() else {

@@ -102,6 +102,8 @@ impl<S: 'static> WindowState<S> {
             on_pointer_up: spec.on_pointer_up,
             on_pinch: spec.on_pinch,
             on_context: spec.on_context,
+            on_keyboard_context: spec.on_keyboard_context,
+            queued_key: spec.queued_key,
             on_file_drop: spec.on_file_drop,
             on_file_drop_at: spec.on_file_drop_at,
             on_file_hover: spec.on_file_hover,
@@ -437,6 +439,17 @@ impl<S: 'static> WindowState<S> {
         if let Some(read) = self.focus_read {
             let focused = self.runtime.focused_key().map(str::to_owned);
             read(self.runtime.state_mut_clean(), focused.as_deref());
+        }
+        // After the frame: a closed menu has given focus back to the field.
+        if let Some(key) = self
+            .queued_key
+            .and_then(|queued| queued(self.runtime.state_mut_clean()))
+        {
+            if key == lumen_input::KeyInput::Paste {
+                self.paste_clipboard();
+            } else {
+                self.deliver_key(key);
+            }
         }
         if self.runtime.is_dirty() {
             self.window.request_redraw();

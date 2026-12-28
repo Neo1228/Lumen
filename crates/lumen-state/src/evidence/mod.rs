@@ -7,12 +7,14 @@
 
 mod claims;
 mod scene;
+mod services;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::Write as _;
+use std::io::{Read as _, Seek as _, SeekFrom, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use lumen_common::ToolStatus;
 use lumen_core::session::ToolNote;
@@ -40,6 +42,14 @@ const PROMPT_CHARS: usize = 8_000;
 const DETAIL_CHARS: usize = 2_000;
 const OUTPUT_CHARS: usize = 2_000;
 pub(crate) const TRASH: &str = "deleted";
+/// Lies beside a trashed ledger while its delete can be undone: its age says since when.
+const UNDOABLE: &str = "undoable";
+/// How long another process leaves a trashed ledger alone: the undo window and some slack.
+const TRASH_KEPT: std::time::Duration =
+    crate::session_undo::UNDO_WINDOW.saturating_add(std::time::Duration::from_secs(5));
+/// Most spend and file records waiting for a host that forwards them.
+const FEED_MAX: usize = 512;
+const LOCK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// One line of a ledger.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -84,12 +94,19 @@ pub enum EvidenceItem {
         path: String,
         added: u32,
         removed: u32,
+        /// The file changed while the turn ran but no tool reported writing it, so another
+        /// program may have (see [`lumen_provider::record::TurnFile::during_turn`]).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        during_turn: bool,
     },
     /// The user's answer to an approval request.
     Approval {
         tool: String,
         detail: String,
         allowed: bool,
+        /// Where the answer came from (`local`, `phone`, `timeout` …); empty when unknown.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        by: String,
     },
     /// Tokens and cost of one model; `purpose` is `turn`, `explore`, `compaction` …
     Usage {
@@ -153,12 +170,17 @@ impl EvidenceItem {
     }
 }
 
+/// Numbers [`SessionCache::revision`]; never handed out twice, so a reloaded cache differs.
+static CLAIMS_REVISION: AtomicU64 = AtomicU64::new(1);
+
 /// What is kept in memory of one chat's ledger, enough to judge and mark replies.
 #[derive(Debug, Default)]
 struct SessionCache {
     acts: Vec<Act>,
     /// The claims of each reply the record does not fully back up, by the digest of its text.
     claims: HashMap<u64, Vec<Claim>>,
+    /// Renewed whenever `claims` changes.
+    revision: u64,
     bytes: u64,
     records: usize,
 }
@@ -171,8 +193,9 @@ impl SessionCache {
         if let EvidenceItem::Reply { digest, claims, .. } = &record.item {
             if claims.iter().any(|claim| claim.verdict != Verdict::Proven) {
                 self.claims.insert(*digest, claims.clone());
-            } else {
-                self.claims.remove(digest);
+                self.revision = CLAIMS_REVISION.fetch_add(1, Ordering::Relaxed);
+            } else if self.claims.remove(digest).is_some() {
+                self.revision = CLAIMS_REVISION.fetch_add(1, Ordering::Relaxed);
             }
         }
         self.bytes += line_bytes;
@@ -191,12 +214,16 @@ pub(crate) struct EvidenceState {
     /// The model each `/spawn` agent was started with.
     agent_models: HashMap<u32, String>,
     write_failed: bool,
+    /// Spend and file records not yet taken by [`State::take_turn_records`].
+    feed: std::collections::VecDeque<serde_json::Value>,
 }
 
 impl EvidenceState {
     /// Deletes of an earlier run can no longer be undone: their ledgers go now.
     pub(crate) fn new(data_dir: &Path) -> Self {
         purge_deleted(data_dir);
+        lumen_provider::record::prune_restore_points(data_dir);
+        services::install();
         Self::default()
     }
 }
@@ -220,12 +247,34 @@ pub(crate) fn ledger_path(data_dir: &Path, session: &str) -> PathBuf {
     data_dir.join(DIR).join(file_name(session))
 }
 
+/// A ledger's bytes, not its text: a line torn inside a character must cost only itself. Of a
+/// file past twice the cap only the newest part is read.
+fn read_ledger(path: &Path) -> std::io::Result<Vec<u8>> {
+    let cap = SESSION_MAX_BYTES * 2;
+    let mut file = fs::File::open(path)?;
+    let skipped = file.metadata()?.len().saturating_sub(cap);
+    file.seek(SeekFrom::Start(skipped))?;
+    let mut bytes = Vec::new();
+    file.take(cap).read_to_end(&mut bytes)?;
+    if skipped > 0 {
+        let first_break = bytes.iter().position(|byte| *byte == b'\n');
+        bytes.drain(..first_break.map_or(bytes.len(), |at| at + 1));
+    }
+    Ok(bytes)
+}
+
+fn ledger_lines(bytes: &[u8]) -> impl Iterator<Item = &[u8]> {
+    bytes
+        .split(|byte| *byte == b'\n')
+        .filter(|line| !line.is_empty())
+}
+
 /// The newest records of a ledger file; lines that do not parse are skipped.
 pub(crate) fn read_records(path: &Path) -> Vec<(EvidenceRecord, u64)> {
-    let text = crate::persist::read_capped_at(path, SESSION_MAX_BYTES * 2).unwrap_or_default();
-    text.lines()
+    let bytes = read_ledger(path).unwrap_or_default();
+    ledger_lines(&bytes)
         .filter_map(|line| {
-            let record = serde_json::from_str(line).ok()?;
+            let record = serde_json::from_slice(line).ok()?;
             Some((record, line.len() as u64 + 1))
         })
         .collect()
@@ -241,8 +290,9 @@ fn load_cache(path: &Path) -> SessionCache {
 
 /// Keep the newest three quarters of a full ledger.
 fn compact(path: &Path) -> std::io::Result<SessionCache> {
-    let text = crate::persist::read_capped_at(path, SESSION_MAX_BYTES * 2).unwrap_or_default();
-    let lines: Vec<&str> = text.lines().collect();
+    // A ledger that cannot be read is left as it is, never written over.
+    let text = read_ledger(path)?;
+    let lines: Vec<&[u8]> = ledger_lines(&text).collect();
     let (byte_room, mut record_room) = (SESSION_MAX_BYTES / 4 * 3, SESSION_MAX_RECORDS / 4 * 3);
     let mut bytes = 0;
     let mut from = lines.len();
@@ -254,9 +304,9 @@ fn compact(path: &Path) -> std::io::Result<SessionCache> {
         record_room -= 1;
         from -= 1;
     }
-    let mut kept = lines[from..].join("\n");
+    let mut kept = lines[from..].join(&b'\n');
     if !kept.is_empty() {
-        kept.push('\n');
+        kept.push(b'\n');
     }
     lumen_core::fsutil::write_private(path, kept)?;
     Ok(load_cache(path))
@@ -289,16 +339,49 @@ fn prune(dir: &Path, keep: &Path) {
     }
 }
 
-/// Remove the ledgers of deleted chats that can no longer be restored.
+/// Remove the ledgers of deleted chats that can no longer be restored, and the restore copies
+/// of their files.
 pub(crate) fn purge_deleted(data_dir: &Path) {
+    purge_trash(data_dir, &HashSet::new());
+}
+
+/// Whether the process that left `marker` may still undo its delete.
+fn undo_open(marker: &Path) -> bool {
+    fs::metadata(marker)
+        .and_then(|meta| meta.modified())
+        .is_ok_and(|at| !at.elapsed().is_ok_and(|age| age >= TRASH_KEPT))
+}
+
+/// [`purge_deleted`], where `given_up` names the chats whose delete this process can no longer
+/// undo. Any other delete keeps its files while another process may still take it back.
+fn purge_trash(data_dir: &Path, given_up: &HashSet<String>) {
     let Ok(entries) = fs::read_dir(data_dir.join(DIR)) else {
         return;
     };
     for path in entries.flatten().map(|entry| entry.path()) {
         if path.extension().is_some_and(|ext| ext == TRASH) {
+            let marker = path.with_extension(UNDOABLE);
+            if let Some(session) = path.file_stem().and_then(|stem| stem.to_str()) {
+                if !given_up.contains(session) && undo_open(&marker) {
+                    continue;
+                }
+                lumen_provider::record::purge_restore_points(data_dir, |name| name == session);
+            }
             let _ = fs::remove_file(path);
+            let _ = fs::remove_file(marker);
         }
     }
+}
+
+/// Whether the file's last line was cut off.
+fn ends_mid_line(file: &mut fs::File) -> std::io::Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0_u8];
+    file.read_exact(&mut last)?;
+    Ok(last != *b"\n")
 }
 
 /// A stable digest of a reply's text (FNV-1a), to find its claims again.
@@ -365,6 +448,13 @@ impl State {
     ) -> std::io::Result<()> {
         let mut line = serde_json::to_string(record).map_err(std::io::Error::other)?;
         line.push('\n');
+        fs::create_dir_all(self.data_dir.join(DIR))?;
+        // Other writers of a ledger (bots, orchestration, another window) take the same lock,
+        // so trimming it cannot lose their append.
+        let _lock = lumen_common::fslock::lock_file(
+            &lumen_orchestration::ledger::lock_path(path),
+            LOCK_TIMEOUT,
+        )?;
         let cache = self
             .evidence
             .cache
@@ -377,15 +467,15 @@ impl State {
             *cache = compact(path)?;
         }
         if path.exists() {
-            fs::OpenOptions::new()
-                .append(true)
-                .open(path)?
-                .write_all(line.as_bytes())?;
+            let mut file = fs::OpenOptions::new().read(true).append(true).open(path)?;
+            // A crash or a full disk can leave half a line: this record gets a line of its own.
+            if ends_mid_line(&mut file)? {
+                line.insert(0, '\n');
+            }
+            file.write_all(line.as_bytes())?;
         } else {
-            let dir = self.data_dir.join(DIR);
-            fs::create_dir_all(&dir)?;
             lumen_core::fsutil::write_private(path, line.as_bytes())?;
-            prune(&dir, path);
+            prune(&self.data_dir.join(DIR), path);
         }
         cache.add(record, line.len() as u64);
         Ok(())
@@ -447,11 +537,33 @@ impl State {
         self.append_evidence(session, item);
     }
 
+    /// The spend and file changes since the last call, as the events a remote host sends the
+    /// computer that shows the chat (paths and counts, never file contents). Kept whether or
+    /// not the evidence ledger is on.
+    pub fn take_turn_records(&mut self) -> Vec<serde_json::Value> {
+        self.evidence.feed.drain(..).collect()
+    }
+
+    fn feed(&mut self, record: serde_json::Value) {
+        if self.evidence.feed.len() == FEED_MAX {
+            self.evidence.feed.pop_front();
+        }
+        self.evidence.feed.push_back(record);
+    }
+
     pub(crate) fn evidence_file(&mut self, session: &str, change: &FileChange) {
+        self.feed(serde_json::json!({
+            "event": "file_change",
+            "path": change.path,
+            "added": change.added,
+            "removed": change.removed,
+        }));
         let item = EvidenceItem::File {
             path: change.path.clone(),
             added: change.added,
             removed: change.removed,
+            // A file a tool reported writing is the agent's own.
+            during_turn: false,
         };
         self.append_evidence(session, item);
     }
@@ -463,11 +575,24 @@ impl State {
         detail: &str,
         allowed: bool,
     ) {
+        self.evidence_approval_by(session, tool, detail, allowed, None);
+    }
+
+    /// [`Self::evidence_approval`], keeping where the answer came from as the row's `by`.
+    pub(crate) fn evidence_approval_by(
+        &mut self,
+        session: &str,
+        tool: &str,
+        detail: &str,
+        allowed: bool,
+        by: Option<&str>,
+    ) {
         if self.evidence_on() {
             let item = EvidenceItem::Approval {
                 tool: tool.to_owned(),
                 detail: clean(detail, DETAIL_CHARS),
                 allowed,
+                by: by.unwrap_or_default().to_owned(),
             };
             self.append_evidence(session, item);
         }
@@ -484,6 +609,15 @@ impl State {
         cached_tokens: u64,
         cost_usd: f64,
     ) {
+        self.feed(serde_json::json!({
+            "event": "usage",
+            "model": model,
+            "purpose": purpose,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "cached_input_tokens": cached_tokens,
+            "cost_usd": cost_usd,
+        }));
         let item = EvidenceItem::Usage {
             model: model.to_owned(),
             purpose: purpose.to_owned(),
@@ -614,6 +748,25 @@ impl State {
             claims,
         };
         self.append_evidence(session, item);
+    }
+
+    /// Changes whenever [`Self::evidence_claims`] may answer differently for `session`; `0`
+    /// while no reply of it has anything to mark. Costs no hashing, so a layout cache can
+    /// compare it on every frame.
+    #[must_use]
+    pub fn evidence_claims_revision(&self, session: &str) -> u64 {
+        if !self.evidence_on() {
+            return 0;
+        }
+        let mut caches = self.evidence.cache.borrow_mut();
+        if !caches.contains_key(session) {
+            let cache = load_cache(&ledger_path(&self.data_dir, session));
+            caches.insert(session.to_owned(), cache);
+        }
+        caches
+            .get(session)
+            .filter(|cache| !cache.claims.is_empty())
+            .map_or(0, |cache| cache.revision)
     }
 
     /// The claims of a reply of `session` that the record did not fully back up when it
@@ -756,6 +909,8 @@ impl State {
         }
         let path = ledger_path(&self.data_dir, session);
         if path.exists() {
+            // Written first: the trashed ledger must never look abandoned to another process.
+            let _ = fs::write(path.with_extension(UNDOABLE), b"");
             let _ = fs::rename(&path, path.with_extension(TRASH));
         }
     }
@@ -765,13 +920,18 @@ impl State {
         let trashed = path.with_extension(TRASH);
         if trashed.exists() {
             self.evidence.cache.get_mut().remove(session);
+            let _ = fs::remove_file(path.with_extension(UNDOABLE));
             let _ = fs::rename(trashed, path);
         }
     }
 
     /// Earlier deletes can no longer be undone.
     pub(crate) fn evidence_purge_deleted(&mut self) {
-        purge_deleted(&self.data_dir);
+        let given_up = self
+            .deleted_transcripts()
+            .map(|session| file_name(&session.id).replace(".jsonl", ""))
+            .collect();
+        purge_trash(&self.data_dir, &given_up);
     }
 }
 
@@ -814,14 +974,30 @@ fn markdown(records: &[EvidenceRecord]) -> String {
                 path,
                 added,
                 removed,
-            } => out.push_str(&format!("- changed `{path}` (+{added} -{removed})\n")),
+                during_turn,
+            } => {
+                let whose = if *during_turn {
+                    ", changed during the turn, not by the agent"
+                } else {
+                    ""
+                };
+                out.push_str(&format!(
+                    "- changed `{path}` (+{added} -{removed}){whose}\n"
+                ));
+            }
             EvidenceItem::Approval {
                 tool,
                 detail,
                 allowed,
+                by,
             } => {
                 let answer = if *allowed { "allowed" } else { "denied" };
-                out.push_str(&format!("- {answer} {tool}: `{}`\n", one_line(detail)));
+                let by = if by.is_empty() {
+                    String::new()
+                } else {
+                    format!(" (by {})", one_line(by))
+                };
+                out.push_str(&format!("- {answer} {tool}: `{}`{by}\n", one_line(detail)));
             }
             EvidenceItem::Usage {
                 model,
@@ -883,4 +1059,120 @@ fn utc(ts: u64) -> String {
         ts / 3_600 % 24,
         ts / 60 % 60
     )
+}
+
+#[cfg(test)]
+mod torn_tests;
+
+#[cfg(test)]
+mod tests {
+    use lumen_core::testutil::TestDir;
+
+    use super::*;
+
+    #[test]
+    fn a_ledger_with_newer_words_and_fields_keeps_every_record_it_knows() {
+        let dir = TestDir::new("evidence-newer");
+        let path = dir.join("chat.jsonl");
+        fs::write(
+            &path,
+            concat!(
+                r#"{"ts":1,"kind":"approval","tool":"a","detail":"b","allowed":false,"by":"timeout"}"#,
+                "\n",
+                r#"{"ts":2,"kind":"approval","tool":"a","detail":"b","allowed":true,"by":"watch","device":"x"}"#,
+                "\n",
+                r#"{"ts":3,"kind":"a_newer_kind","x":1}"#,
+                "\n",
+                r#"{"ts":4,"kind":"file","path":"a.rs","added":1,"removed":0,"during_turn":true}"#,
+                "\n",
+            ),
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        let seen: Vec<u64> = read_records(&path)
+            .iter()
+            .map(|(record, _)| record.ts)
+            .collect();
+        assert_eq!(seen, [1, 2, 4]);
+    }
+
+    #[test]
+    fn the_recorder_and_the_engine_take_the_same_ledger_lock() {
+        let dir = TestDir::new("evidence-lock");
+        let path = dir.join("evidence").join("orchestration-r.jsonl");
+        let held = lumen_common::fslock::lock_file(
+            &lumen_orchestration::ledger::lock_path(&path),
+            LOCK_TIMEOUT,
+        )
+        .unwrap_or_else(|err| panic!("{err}"));
+        let writer = {
+            let path = path.clone();
+            std::thread::spawn(move || lumen_provider::record::append_ledger(&path, "{}\n"))
+        };
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!path.exists(), "it did not wait");
+        drop(held);
+        assert!(writer.join().is_ok_and(|written| written.is_ok()));
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn a_deleted_chats_restore_copies_go_with_its_ledger() {
+        let dir = TestDir::new("evidence-purge");
+        let folder = dir.join(DIR);
+        fs::create_dir_all(&folder).unwrap_or_else(|err| panic!("{err}"));
+        fs::write(folder.join("gone.deleted"), "").unwrap_or_else(|err| panic!("{err}"));
+        let point = |session: &str| {
+            let point = dir.join("restore").join(session).join("1-000000");
+            fs::create_dir_all(&point).unwrap_or_else(|err| panic!("{err}"));
+            point
+        };
+        let (gone, kept) = (point("gone"), point("kept"));
+        purge_deleted(&dir);
+        assert!(!gone.exists() && kept.exists());
+    }
+}
+
+#[cfg(test)]
+mod surface_tests {
+    use super::*;
+    use lumen_core::testutil::TestDir;
+
+    #[test]
+    fn rows_say_who_answered_and_which_files_no_tool_reported() {
+        let dir = TestDir::new("evidence-surfaces");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.evidence_approval_by("chat", "run_command", "ls", false, Some("phone"));
+        lumen_provider::record::append_ledger(
+            &ledger_path(&dir, "chat"),
+            "{\"ts\":1,\"kind\":\"file\",\"path\":\"a\",\"added\":1,\"removed\":0,\"during_turn\":true}\n",
+        )
+        .expect("row");
+        let records = read_records(&ledger_path(&dir, "chat"));
+        assert!(records.iter().any(|(record, _)| matches!(
+            &record.item,
+            EvidenceItem::Approval { by, allowed: false, .. } if by == "phone"
+        )));
+        assert!(records.iter().any(|(record, _)| matches!(
+            record.item,
+            EvidenceItem::File {
+                during_turn: true,
+                ..
+            }
+        )));
+    }
+
+    #[test]
+    fn the_claims_revision_changes_only_with_the_claims() {
+        let dir = TestDir::new("evidence-revision");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.evidence_prompt("chat", "go", "p", "m");
+        assert_eq!(state.evidence_claims_revision("chat"), 0);
+        state.evidence_reply("chat", "All tests pass.", true);
+        let first = state.evidence_claims_revision("chat");
+        assert_ne!(first, 0);
+        state.evidence_prompt("chat", "again", "p", "m");
+        assert_eq!(state.evidence_claims_revision("chat"), first);
+        state.evidence_reply("chat", "The build succeeds.", true);
+        assert_ne!(state.evidence_claims_revision("chat"), first);
+    }
 }

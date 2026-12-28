@@ -17,7 +17,9 @@ use crate::view::menu_icons;
 use crate::view::prelude::*;
 use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
-use crate::view::widgets::{drop_shadow, overlay_root, popover_surface, scrim};
+use crate::view::widgets::{
+    ScrollThumb, drop_shadow, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
+};
 
 /// `menuSeparatorVariants`: `h-px` with `my-[6px]` (`my-[5px]` compact).
 fn group_gap() -> f32 {
@@ -68,9 +70,22 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         menu.x
     };
     let x = left.clamp(6.0, (width - root_w - 6.0).max(6.0));
-    let y = menu
-        .y
-        .clamp(6.0, (height - panel_height(&rows) - 6.0).max(6.0));
+    // A menu taller than the window keeps a 6px margin and scrolls.
+    let root_h = panel_height(&rows).min((height - 12.0).max(row_h() + 2.0 * panel_pad()));
+    let y = menu.y.clamp(6.0, (height - root_h - 6.0).max(6.0));
+    let scrolled = if root_h < panel_height(&rows) {
+        let active = cursor.active(0).map(|index| {
+            let top = row_top(&rows, index) - panel_pad();
+            (top, top + row_h())
+        });
+        state.report_menu_extent(
+            panel_height(&rows) - 2.0 * panel_pad(),
+            root_h - 2.0 * panel_pad(),
+            active,
+        )
+    } else {
+        0.0
+    };
     let mut wrapper = overlay_root(width, height).child(scrim(
         "context.scrim",
         &tr("context_menu.dismiss"),
@@ -79,30 +94,29 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         MENU_SCRIM_ALPHA,
         |s: &mut State| s.close_context_menu(),
     ));
-    let shadowed = |wrapper: El, left: f32, top: f32, w: f32, rows: &[MenuEntry]| {
+    let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
         // `shadow-[0_12px_32px_rgba(0,0,0,0.45)]` behind the 12px-radius surface.
-        drop_shadow(
-            left,
-            top,
-            w,
-            panel_height(rows),
-            12.0,
-            12.0,
-            32.0,
-            (0.45, 0.10),
-        )
-        .into_iter()
-        .fold(wrapper, El::child)
+        drop_shadow(left, top, w, panel_h, 12.0, 12.0, 32.0, (0.45, 0.10))
+            .into_iter()
+            .fold(wrapper, El::child)
     };
     // One panel per open level: the menu, then each submenu to the right of its trigger row.
     let mut menu_label = tr("context_menu.menu");
     let (mut level_rows, mut level_w, mut left, mut top) = (rows.as_slice(), root_w, x, y);
     let mut level = 0;
     loop {
-        wrapper = shadowed(wrapper, left, top, level_w, level_rows);
-        wrapper = wrapper.child(
-            panel(state, level_rows, level, cursor, &menu_label, level_w).absolute(left, top),
-        );
+        let full_h = panel_height(level_rows);
+        let (panel_h, offset) = if level == 0 {
+            (root_h, scrolled)
+        } else {
+            (full_h, 0.0)
+        };
+        wrapper = shadowed(wrapper, left, top, level_w, panel_h);
+        let mut shown = panel(state, level_rows, level, cursor, &menu_label, level_w);
+        if panel_h < full_h {
+            shown = scrolling(shown, level_w, panel_h, full_h, offset);
+        }
+        wrapper = wrapper.child(shown.absolute(left, top));
         menu_label = tr_args(
             "context_menu.submenu",
             &[(
@@ -119,7 +133,8 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
         if level + 1 >= cursor.depth() {
             break;
         }
-        top += row_top(level_rows, active) + SUB_ALIGN;
+        top += row_top(level_rows, active) - offset + SUB_ALIGN;
+        top = top.clamp(6.0, (height - panel_height(&parent.submenu) - 6.0).max(6.0));
         let next_w = menu_width(state, &parent.submenu, SUB_MIN_W, max_w);
         left = (left + level_w - 7.0).min((width - next_w - 6.0).max(6.0));
         level_w = next_w;
@@ -152,6 +167,32 @@ fn panel_height(rows: &[MenuEntry]) -> f32 {
     2.0 * panel_pad() + rows.len() as f32 * row_h() + separators * group_gap()
 }
 
+/// The panel `list` of `full_h` cut to `view_h`: its rows move by `offset` under the border.
+fn scrolling(mut list: El, width: f32, view_h: f32, full_h: f32, offset: f32) -> El {
+    let rows_h = full_h - 2.0 * panel_pad();
+    let rows_view = view_h - 2.0 * panel_pad();
+    let inner = width - 2.0;
+    let rows = col()
+        .size(Size::Fixed(inner), Size::Fixed(rows_h))
+        .children(std::mem::take(&mut list.children));
+    let thumb_h = thumb_len(rows_view, rows_view, rows_h);
+    let thumb_y = (rows_view - thumb_h) * (offset / (rows_h - rows_view));
+    list.size(Size::Fixed(width), Size::Fixed(view_h)).child(
+        col()
+            .size(Size::Fixed(inner), Size::Fixed(rows_view))
+            .clip()
+            .child(rows.absolute(0.0, -offset))
+            .child(scroll_thumb(
+                ScrollThumb::Sleek,
+                inner - 6.0,
+                0.0,
+                rows_view,
+                thumb_h,
+                thumb_y,
+            )),
+    )
+}
+
 /// Distance from the panel top to the top of row `index`.
 fn row_top(rows: &[MenuEntry], index: usize) -> f32 {
     rows.iter().take(index + 1).fold(panel_pad(), |top, row| {
@@ -177,7 +218,7 @@ fn menu_width(state: &State, rows: &[MenuEntry], min_w: f32, max_w: f32) -> f32 
                 text_width_px(&shortcut, FS_SMALL, false) + SHORTCUT_GAP
             }
         };
-        let chevron_w = if row.submenu.is_empty() {
+        let chevron_w = if row.submenu.is_empty() && !row.checked {
             0.0
         } else {
             CHEVRON_PX + ROW_GAP
@@ -310,7 +351,8 @@ fn entry_row(
     .icon(menu_icons::action_icon(state, &entry.action), ICON_PX)
     .shortcut(&shortcut)
     .destructive(entry.destructive)
-    .enabled(entry.enabled);
+    .enabled(entry.enabled)
+    .checked(entry.checked);
     // The pointer moves the active row (state), so one fill serves hover and keyboard. Before
     // the first key all rows are focusable.
     if let Some(current) = active {

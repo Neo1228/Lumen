@@ -15,6 +15,45 @@ use crate::plugins::plugin_mcp_servers;
 use crate::skills::SkillScope;
 use crate::slash::SLASH_COMMANDS;
 
+/// The built-in commands people reach for, most used first: they lead the list and say what
+/// they do.
+const COMMON_COMMANDS: &[(&str, &str)] = &[
+    ("/model", "ui_polish.slash.model"),
+    ("/mode", "ui_polish.slash.mode"),
+    ("/models", "ui_polish.slash.models"),
+    ("/mcp", "ui_polish.slash.mcp"),
+    ("/new", "ui_polish.slash.new"),
+    ("/compact", "ui_polish.slash.compact"),
+    ("/clear", "ui_polish.slash.clear"),
+    ("/stop", "ui_polish.slash.stop"),
+    ("/retry", "ui_polish.slash.retry"),
+    ("/undo", "ui_polish.slash.undo"),
+    ("/rewind", "ui_polish.slash.rewind"),
+    ("/plan", "ui_polish.slash.plan"),
+    ("/goal", "ui_polish.slash.goal"),
+    ("/fork", "ui_polish.slash.fork"),
+    ("/diff", "ui_polish.slash.diff"),
+    ("/status", "ui_polish.slash.status"),
+    ("/usage", "ui_polish.slash.usage"),
+    ("/context", "ui_polish.slash.context"),
+    ("/skills", "ui_polish.slash.skills"),
+    ("/effort", "ui_polish.slash.effort"),
+    ("/settings", "ui_polish.slash.settings"),
+    ("/sessions", "ui_polish.slash.sessions"),
+    ("/search", "ui_polish.slash.search"),
+    ("/rename", "ui_polish.slash.rename"),
+    ("/export", "ui_polish.slash.export"),
+    ("/help", "ui_polish.slash.help"),
+];
+
+/// Position in [`COMMON_COMMANDS`]; every other command sorts after them in table order.
+fn common_rank(command: &str) -> usize {
+    COMMON_COMMANDS
+        .iter()
+        .position(|(name, _)| *name == command)
+        .unwrap_or(COMMON_COMMANDS.len())
+}
+
 /// Dynamic suggestion caches refresh at most this often while the popup is open.
 const DYNAMIC_TTL: Duration = Duration::from_secs(2);
 /// Most suggestions kept after filtering.
@@ -215,13 +254,25 @@ impl State {
                 continue;
             }
             rows.push(row);
-            if rows.len() >= MAX_SUGGESTIONS {
-                break;
-            }
         }
         // The menu groups commands before skills; keep the selection index in that display order.
-        rows.sort_by_key(|row| row.kind == SlashSuggestionKind::Skill);
+        // Within the commands: what was typed in full, then the common ones, then the rest.
+        rows.sort_by_key(|row| {
+            (
+                row.kind == SlashSuggestionKind::Skill,
+                row.command != prefix,
+                common_rank(&row.command),
+            )
+        });
+        rows.truncate(MAX_SUGGESTIONS);
         rows
+    }
+
+    /// The catalog id of a built-in command's one-line description; only the common ones have
+    /// one.
+    #[must_use]
+    pub fn slash_description_id(&self, command: &str) -> Option<&'static str> {
+        COMMON_COMMANDS.get(common_rank(command)).map(|(_, id)| *id)
     }
 
     /// Whether the slash token is active and the popup was not dismissed.

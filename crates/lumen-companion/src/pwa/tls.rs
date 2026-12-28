@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::store::fsio::{read_capped, write_private_atomic};
+use super::tailscale_cert::CertFiles;
 use super::types::CompanionConfig;
 
 /// Directory under the data dir holding the CA, leaf and metadata.
@@ -75,6 +76,8 @@ pub(crate) struct TlsContext {
     pub ca_fingerprint: Option<String>,
     pub ca_pem: Option<String>,
     pub not_after_unix: Option<u64>,
+    /// Set while the files of `tailscale cert` are served; they change under the server.
+    pub files: Option<Arc<CertFiles>>,
 }
 
 impl TlsContext {
@@ -86,7 +89,24 @@ impl TlsContext {
             ca_fingerprint: None,
             ca_pem: None,
             not_after_unix: None,
+            files: None,
         }
+    }
+
+    /// Lowercase SHA-256 hex of the leaf certificate being served.
+    pub(crate) fn fingerprint(&self) -> Option<&str> {
+        self.files
+            .as_ref()
+            .map_or(self.fingerprint.as_deref(), |files| {
+                Some(files.fingerprint())
+            })
+    }
+
+    /// When the certificate being served expires.
+    pub(crate) fn not_after(&self) -> Option<u64> {
+        self.files
+            .as_ref()
+            .map_or(self.not_after_unix, |files| Some(files.not_after()))
     }
 
     /// Resolve the mode from the bind and flags, then load or create the local certificates.
@@ -113,27 +133,25 @@ impl TlsContext {
         if !crate::tailscale::has_cert(data_dir) {
             return Ok(None);
         }
-        let (cert_path, key_path) = crate::tailscale::cert_files(data_dir);
-        let cert_pem = read_text(&cert_path)
-            .ok_or_else(|| format!("could not read {}", cert_path.display()))?;
-        let key_pem =
-            read_text(&key_path).ok_or_else(|| format!("could not read {}", key_path.display()))?;
-        let cert_der = pem_to_der(&cert_pem, "CERTIFICATE")?;
-        let key = private_key_der(&key_pem)?;
+        let files = Arc::new(CertFiles::load_or_repair(
+            data_dir,
+            crate::tailscale::find_bin,
+        )?);
         let provider = Arc::new(ring_provider());
+        let resolver: Arc<CertFiles> = Arc::clone(&files);
         let server_config = ServerConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
             .map_err(|err| format!("tls protocol versions: {err}"))?
             .with_no_client_auth()
-            .with_single_cert(vec![CertificateDer::from(cert_der.clone())], key)
-            .map_err(|err| format!("tls certificate: {err}"))?;
+            .with_cert_resolver(resolver);
         Ok(Some(Self {
             mode: TlsMode::Https,
             acceptor: Some(Arc::new(server_config)),
-            fingerprint: Some(sha256_hex(&cert_der)),
+            fingerprint: None,
             ca_fingerprint: None,
             ca_pem: None,
             not_after_unix: None,
+            files: Some(files),
         }))
     }
 
@@ -258,6 +276,7 @@ impl TlsContext {
             ca_fingerprint: Some(ca_fingerprint),
             ca_pem: Some(ca_pem.to_owned()),
             not_after_unix: Some(not_after_unix),
+            files: None,
         })
     }
 }
@@ -468,7 +487,7 @@ pub(crate) fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
-fn sha256_hex(bytes: &[u8]) -> String {
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut out = String::with_capacity(64);
     for byte in digest {
@@ -544,7 +563,7 @@ fn base64_decode(input: &str) -> Option<Vec<u8>> {
 }
 
 /// A PEM private key in PKCS #8, SEC1 (`EC PRIVATE KEY`) or PKCS #1 (`RSA PRIVATE KEY`) form.
-fn private_key_der(pem: &str) -> Result<PrivateKeyDer<'static>, String> {
+pub(crate) fn private_key_der(pem: &str) -> Result<PrivateKeyDer<'static>, String> {
     if let Ok(der) = pem_to_der(pem, "PRIVATE KEY") {
         return Ok(PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(der)));
     }

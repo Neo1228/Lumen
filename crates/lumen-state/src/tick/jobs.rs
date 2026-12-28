@@ -183,6 +183,7 @@ const BASE_JOBS: &[JobSlot] = &[
             "poll_cli_queue",
             "poll_companion_approvals",
             "poll_secret_cards",
+            "poll_answer_guard",
         ],
         Some(external_pending),
         poll_external,
@@ -543,6 +544,9 @@ const BASE_JOBS: &[JobSlot] = &[
             "VocabState.inflight",
             "RemoteLink.lines",
             "AskpassServer.questions",
+            "Joining.link",
+            // Read when the time is asked for, not by the tick.
+            "Clock.answer",
         ],
         &[
             "poll_background",

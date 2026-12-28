@@ -13,6 +13,7 @@ use crate::view::settings::rows::{
     settings_info_row,
 };
 use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL};
+use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
 /// Most remote folders listed for one host; the rest are counted.
@@ -529,7 +530,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
 /// Add remote host modal opened by the Add host actions, or the question `ssh` is asking.
 pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     use crate::view::theme::fg_text;
-    use crate::view::widgets::{TextButtonTone, dialog_surface, modal_overlay, scrim, text_button};
+    use crate::view::widgets::{dialog_surface, modal_overlay, scrim};
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
     }
@@ -545,7 +546,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let panel_h = 532.0_f32.min(height - 32.0).max(220.0);
     let x = ((width - panel_w) / 2.0).max(0.0);
     let y = ((height - panel_h) / 2.0).max(0.0);
-    let inner_w = panel_w - 40.0;
+    let inner_w = panel_w - 2.0 * DIALOG_PAD;
     let editing = state.remote_hosts_ui().editing().is_some();
     let title = tr(if editing {
         "terminal_browser.ssh.edit_title"
@@ -556,7 +557,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
-        .padding(Edges::xy(20.0, 0.0))
+        .padding(Edges::xy(DIALOG_PAD, 0.0))
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -595,7 +596,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     };
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
-        .padding(Edges::xy(20.0, 0.0))
+        .padding(Edges::xy(DIALOG_PAD, 0.0))
         .gap(7.0)
         .child(field_col(
             &tr("Label"),
@@ -637,26 +638,22 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .size(Size::Fixed(panel_w), Size::Fixed(64.0))
         .align(Align::Center)
         .justify(Justify::End)
-        .padding(Edges::xy(20.0, 0.0))
+        .padding(Edges::xy(DIALOG_PAD, 0.0))
         .gap(8.0)
-        .child(text_button(
+        .child(footer_button(
             state,
             "settings.remote.dialog.cancel",
             &tr("Cancel"),
-            TextButtonTone::Outline,
-            13.0,
-            32.0,
-            64.0,
+            ButtonVariant::Outline,
+            true,
             |s| s.settings_remote_dialog_close(),
         ))
-        .child(text_button(
+        .child(footer_button(
             state,
             "settings.remote.dialog.add",
             &submit,
-            TextButtonTone::Primary,
-            13.0,
-            32.0,
-            64.0,
+            ButtonVariant::Primary,
+            true,
             |s| s.settings_remote_add(),
         ));
     let panel = dialog_surface("remote.dialog")

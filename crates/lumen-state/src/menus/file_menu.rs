@@ -21,6 +21,7 @@ fn open_in_submenu(state: &State, path: &str) -> Vec<MenuEntry> {
             separator_before: false,
             destructive: false,
             enabled: true,
+            checked: false,
             submenu: Vec::new(),
         })
         .collect()
@@ -81,6 +82,7 @@ pub(super) fn path_menu_entries(state: &State, path: &str, is_dir: bool) -> Vec<
         }
     }
     rows.push(MenuEntry {
+        checked: false,
         submenu: open_in_submenu(state, &path),
         ..entry("Open in", MenuAction::OpenSubmenu)
     });
@@ -135,6 +137,7 @@ pub(super) fn toolbar_menu_entries(state: &State) -> Vec<MenuEntry> {
             state.can_redo_file_op(),
         ),
         after_separator(MenuEntry {
+            checked: false,
             submenu: open_in_submenu(state, ""),
             ..entry("Open in", MenuAction::OpenSubmenu)
         }),

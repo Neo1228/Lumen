@@ -216,6 +216,16 @@ impl State {
             }
             NavOverlay::Board => {
                 self.nav.board.rows_focus = !key.ends_with("board.prompt");
+                // Tab onto a row (or its ⋯) moves the board cursor there, so the prompt
+                // label and the single-key actions name the row the ring is on.
+                if let Some(index) = key
+                    .strip_prefix("board.row.")
+                    .or_else(|| key.strip_prefix("board.more."))
+                    .and_then(|index| index.parse().ok())
+                {
+                    self.nav.board.cursor = index;
+                    self.nav.board.error = None;
+                }
             }
             NavOverlay::AddRepo => {
                 let field = if key.ends_with("addrepo.path") {

@@ -7,6 +7,7 @@ use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
+use lumen_core::shake::{self, ShakeMark};
 use lumen_provider::{ChatMessage, HarnessMode, ImageAttachment, Role};
 #[cfg(test)]
 use lumen_provider::{ModelFamily, estimate_for_family};
@@ -69,47 +70,67 @@ fn truncate_with_note(text: &str, max_chars: usize) -> String {
     format!("{head} … [{} characters truncated]", total - max_chars)
 }
 
+/// Characters of the tool names listed for the calls a replayed block leaves out.
+const TOOL_REPLAY_OMITTED_CHARS: usize = 200;
+
+/// One replayed line of a tool call.
+fn tool_activity_line(tool: &ToolNote) -> String {
+    let result = if tool.result.trim().is_empty() {
+        "(no result recorded)".to_string()
+    } else {
+        lumen_provider::head_tail(tool.result.trim(), TOOL_REPLAY_RESULT_CHARS)
+    };
+    let detail = if tool.detail.trim().is_empty() {
+        String::new()
+    } else {
+        format!(" {}", truncate_with_note(tool.detail.trim(), 160))
+    };
+    format!(
+        "- {}{} [{}]: {}\n",
+        tool.name,
+        detail,
+        tool.status,
+        result.replace('\n', " "),
+    )
+}
+
 /// Bounded transcript of the tool calls and results of one assistant message, replayed in later
-/// turns so the model can see what it already ran.
+/// turns so the model can see what it already ran. The newest calls are kept, printed in call
+/// order; older ones that do not fit are named in one leading line.
 pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
-    let mut out = String::new();
-    let mut shown = 0usize;
     // A subagent's own steps are not the model's: its report is the call's result.
-    for tool in tools.iter().filter(|tool| tool.parent.is_empty()) {
-        if shown >= TOOL_REPLAY_MAX_TOOLS || out.len() >= TOOL_REPLAY_BLOCK_CHARS {
-            break;
-        }
-        let result = if tool.result.trim().is_empty() {
-            "(no result recorded)".to_string()
-        } else {
-            lumen_provider::head_tail(tool.result.trim(), TOOL_REPLAY_RESULT_CHARS)
-        };
-        let detail = if tool.detail.trim().is_empty() {
-            String::new()
-        } else {
-            format!(" {}", truncate_with_note(tool.detail.trim(), 160))
-        };
-        let line = format!(
-            "- {}{} [{}]: {}\n",
-            tool.name,
-            detail,
-            tool.status,
-            result.replace('\n', " "),
-        );
-        if out.len() + line.len() > TOOL_REPLAY_BLOCK_CHARS {
-            let remaining = TOOL_REPLAY_BLOCK_CHARS.saturating_sub(out.len());
-            if remaining > 0 {
-                out.push_str(&truncate_with_note(&line, remaining.min(200)));
+    let calls: Vec<&ToolNote> = tools.iter().filter(|tool| tool.parent.is_empty()).collect();
+    let mut lines: Vec<String> = Vec::new();
+    let mut used = 0usize;
+    for tool in calls.iter().rev().take(TOOL_REPLAY_MAX_TOOLS) {
+        let mut line = tool_activity_line(tool);
+        if used + line.len() > TOOL_REPLAY_BLOCK_CHARS {
+            if !lines.is_empty() {
+                break;
             }
-            out.push_str("- … more tool activity truncated\n");
-            break;
+            // The newest call is always shown, cut to the block's size.
+            line = truncate_with_note(&line, TOOL_REPLAY_BLOCK_CHARS / 4);
+            line.push('\n');
         }
-        out.push_str(&line);
-        shown += 1;
+        used += line.len();
+        lines.push(line);
     }
-    if shown == 0 {
+    if lines.is_empty() {
         return String::new();
     }
+    let omitted = calls.len() - lines.len();
+    let mut out = String::new();
+    if omitted > 0 {
+        let names: Vec<&str> = calls[..omitted]
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect();
+        out.push_str(&format!(
+            "- {omitted} earlier calls omitted: {}\n",
+            truncate_with_note(&names.join(", "), TOOL_REPLAY_OMITTED_CHARS)
+        ));
+    }
+    out.extend(lines.into_iter().rev());
     format!("\n\n[Tool activity from this turn (results may be truncated)]\n{out}[/Tool activity]")
 }
 
@@ -133,7 +154,9 @@ pub(crate) fn is_context_marker(msg: &Msg) -> bool {
 /// fit `budget_tokens`. The newest message is always kept, however long.
 #[cfg(test)]
 pub(crate) fn build_context(messages: &[Msg], budget_tokens: usize) -> Context {
-    build_context_with(messages, budget_tokens, &estimate_tokens, &|_| Vec::new())
+    build_context_with(messages, budget_tokens, true, &estimate_tokens, &|_| {
+        Vec::new()
+    })
 }
 
 /// [`build_context`] using the selected model family's token estimator.
@@ -158,35 +181,130 @@ pub(crate) fn build_context_for_model_with_images(
     build_context_with(
         messages,
         budget_tokens,
+        applies_shake(provider),
         &|text| estimate_tokens_for_model(provider, model, text),
         images_of,
     )
 }
 
-/// Where the part of a transcript that is still sent begins: the newest compaction summary (or
-/// its placeholder). Earlier rows stay in the chat for reading only.
+/// Where the part of a transcript that is still sent begins: the newest compaction summary.
+/// Earlier rows stay in the chat for reading only.
 pub(crate) fn live_start(messages: &[Msg]) -> usize {
-    messages
-        .iter()
-        .rposition(|msg| {
-            msg.role == RoleKind::System
-                && (is_compact_summary(&msg.text) || crate::chat_compact::is_pending_summary(msg))
-        })
-        .unwrap_or(0)
+    messages.iter().rposition(is_live_summary).unwrap_or(0)
 }
 
-/// The text a non-error transcript message contributes when replayed to the model (tool activity
-/// included). `None` for rows the model never sees.
-pub(crate) fn replay_content(msg: &Msg) -> String {
-    if msg.tools.is_empty() {
-        msg.text.clone()
+/// A compaction summary that stands for the rows before it. The placeholder of one still running
+/// does not: until it is filled, everything before it is still sent. So a compaction that is
+/// stopped, killed or copied by a fork never hides history.
+pub(crate) fn is_live_summary(msg: &Msg) -> bool {
+    msg.role == RoleKind::System
+        && is_compact_summary(&msg.text)
+        && !crate::chat_compact::is_pending_summary(msg)
+}
+
+/// Providers whose requests leave out what a message's [`ShakeMark`] names: the ones Lumen
+/// builds every request of, with a `read_file` to get it back. Elsewhere marks are ignored.
+pub(crate) fn applies_shake(provider: &str) -> bool {
+    matches!(provider, "lumen-native" | "openai" | "anthropic" | "gemini")
+}
+
+/// The text a non-error transcript message contributes when replayed to the model (attachments
+/// and tool activity included), cut as its mark says when `shake` is set.
+pub(crate) fn replay_content(msg: &Msg, shake: bool) -> String {
+    let mark = if shake {
+        msg.shake
     } else {
-        format!("{}{}", msg.text, tool_activity_block(&msg.tools))
+        ShakeMark::default()
+    };
+    let text = msg.attached.as_deref().unwrap_or(&msg.text);
+    let mut content = if mark.blocks_over > 0 {
+        shake::shake_blocks(
+            text,
+            mark.blocks_over as usize,
+            &lumen_provider::spill::id_of,
+        )
+        .0
+    } else {
+        text.to_owned()
+    };
+    if !msg.tools.is_empty() {
+        let full = tool_activity_block(&msg.tools);
+        let short = mark.tools.then(|| {
+            let id = lumen_provider::spill::id_of(&shake::tool_spill_text(&msg.tools));
+            shake::tool_placeholder(&msg.tools, &id)
+        });
+        match short {
+            // A block of one short call is smaller than its stand-in.
+            Some(short) if short.len() < full.len() => content.push_str(&short),
+            _ => content.push_str(&full),
+        }
     }
+    if mark.images {
+        for image in &msg.images {
+            if !content.is_empty() {
+                content.push('\n');
+            }
+            content.push_str(&shake::image_note(image));
+        }
+    }
+    content
+}
+
+/// Images of `msg` a request still carries.
+pub(crate) fn replayed_images(msg: &Msg, shake: bool) -> usize {
+    if shake && msg.shake.images {
+        0
+    } else {
+        msg.images.len()
+    }
+}
+
+/// One message a request sends shaken: the texts it names by `shake:` id, what it sends, and
+/// what it sends instead when one of those texts cannot be stored.
+pub(crate) struct ShakenRow {
+    pub(crate) texts: Vec<String>,
+    pub(crate) sent: String,
+    pub(crate) whole: String,
+}
+
+/// The texts a request built from `messages` names by `shake:` id, so they can be stored before
+/// it is sent. Stored texts are collected after a while: each turn writes the ones it names.
+pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
+    let mut rows = Vec::new();
+    for msg in messages.iter().skip(live_start(messages)) {
+        if msg.error || msg.shake.is_none() {
+            continue;
+        }
+        let mut texts = Vec::new();
+        if msg.shake.blocks_over > 0 {
+            let text = msg.attached.as_deref().unwrap_or(&msg.text);
+            let min = msg.shake.blocks_over as usize;
+            texts.extend(shake::shake_blocks(text, min, &lumen_provider::spill::id_of).1);
+        }
+        if msg.shake.tools && !msg.tools.is_empty() {
+            texts.push(shake::tool_spill_text(&msg.tools));
+        }
+        if texts.is_empty() {
+            continue;
+        }
+        // Images stay left out either way: their note names no stored text.
+        let mut unshaken = msg.clone();
+        unshaken.shake = ShakeMark {
+            images: msg.shake.images,
+            ..ShakeMark::default()
+        };
+        rows.push(ShakenRow {
+            texts,
+            sent: replay_content(msg, true),
+            whole: replay_content(&unshaken, true),
+        });
+    }
+    rows
 }
 
 /// Estimated tokens of all replayable history for `(provider, model)`.
 pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, model: &str) -> usize {
+    let shake = applies_shake(provider);
     messages
         .iter()
         .skip(live_start(messages))
@@ -194,11 +312,11 @@ pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, mode
         .filter(|msg| match msg.role {
             RoleKind::User => true,
             RoleKind::Assistant => !msg.text.trim().is_empty() || !msg.tools.is_empty(),
-            RoleKind::System => !msg.text.trim().is_empty() && is_compact_summary(&msg.text),
+            RoleKind::System => is_live_summary(msg),
         })
         .map(|msg| {
-            estimate_tokens_for_model(provider, model, &replay_content(msg))
-                .saturating_add(msg.images.len().saturating_mul(1_024))
+            estimate_tokens_for_model(provider, model, &replay_content(msg, shake))
+                .saturating_add(replayed_images(msg, shake).saturating_mul(1_024))
         })
         .sum()
 }
@@ -206,6 +324,7 @@ pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, mode
 fn build_context_with(
     messages: &[Msg],
     budget_tokens: usize,
+    shake: bool,
     estimate: &dyn Fn(&str) -> usize,
     images_of: &dyn Fn(&Msg) -> Vec<ImageAttachment>,
 ) -> Context {
@@ -221,14 +340,13 @@ fn build_context_with(
             RoleKind::Assistant if !msg.text.trim().is_empty() || !msg.tools.is_empty() => {
                 Role::Assistant
             }
-            RoleKind::System if !msg.text.trim().is_empty() && is_compact_summary(&msg.text) => {
-                Role::System
-            }
+            RoleKind::System if is_live_summary(msg) => Role::System,
             _ => continue,
         };
         eligible.push((index, msg, role));
     }
-    let content_of = replay_content;
+    let content_of = |msg: &Msg| replay_content(msg, shake);
+    let images_cost = |msg: &Msg| replayed_images(msg, shake).saturating_mul(1_024);
     let pinned_cost: usize = eligible
         .iter()
         .filter(|(_, _, role)| *role == Role::System)
@@ -241,16 +359,25 @@ fn build_context_with(
         .map(|(_, _, role)| *role == Role::System)
         .collect();
     let mut kept_any = false;
-    for (slot, (_, msg, role)) in eligible.iter().enumerate().rev() {
+    // A newest message that is too long for the window and already failed, cut to fit.
+    let mut cut: Option<(usize, String, bool)> = None;
+    for (slot, (index, msg, role)) in eligible.iter().enumerate().rev() {
         if *role == Role::System {
             continue;
         }
-        let cost =
-            estimate(&content_of(msg)).saturating_add(msg.images.len().saturating_mul(1_024));
+        let mut cost = estimate(&content_of(msg)).saturating_add(images_cost(msg));
         // The newest message always goes, however long; older ones only while they fit.
         if cost > remaining && kept_any {
             // The window is contiguous: nothing older leapfrogs a dropped message.
             break;
+        }
+        if cost > remaining && turn_failed(messages, *index) {
+            // Sending it whole would fail this turn the same way.
+            let images = images_cost(msg) <= remaining / 2;
+            let room = remaining.saturating_sub(if images { images_cost(msg) } else { 0 });
+            let short = cut_to(&content_of(msg), room, estimate);
+            cost = estimate(&short).saturating_add(if images { images_cost(msg) } else { 0 });
+            cut = Some((slot, short, images));
         }
         remaining = remaining.saturating_sub(cost);
         keep[slot] = true;
@@ -268,14 +395,22 @@ fn build_context_with(
         if *role != Role::System {
             context.first_kept = context.first_kept.min(*index);
         }
-        let content = content_of(msg);
-        context.used_tokens = context.used_tokens.saturating_add(
-            estimate(&content).saturating_add(msg.images.len().saturating_mul(1_024)),
-        );
+        let (content, images) = match &cut {
+            Some((at, short, images)) if *at == slot => (short.clone(), *images),
+            _ => (content_of(msg), true),
+        };
+        context.used_tokens =
+            context
+                .used_tokens
+                .saturating_add(estimate(&content).saturating_add(if images {
+                    images_cost(msg)
+                } else {
+                    0
+                }));
         context.history.push(ChatMessage {
             role: *role,
             content,
-            images: if *role == Role::User {
+            images: if images && *role == Role::User && replayed_images(msg, shake) > 0 {
                 images_of(msg)
             } else {
                 Vec::new()
@@ -284,6 +419,39 @@ fn build_context_with(
     }
     context
 }
+
+/// Whether the prompt at `index` got an error instead of a reply.
+fn turn_failed(messages: &[Msg], index: usize) -> bool {
+    messages
+        .get(index)
+        .is_some_and(|msg| msg.role == RoleKind::User)
+        && messages[index + 1..]
+            .iter()
+            .find(|msg| msg.role != RoleKind::System)
+            .is_some_and(|reply| reply.error)
+}
+
+/// `content` with its middle left out until it is estimated at three quarters of `budget`, which
+/// leaves room for the estimate being low.
+fn cut_to(content: &str, budget: usize, estimate: &dyn Fn(&str) -> usize) -> String {
+    let target = budget / 4 * 3;
+    let mut limit = content.chars().count();
+    let mut short = content.to_owned();
+    loop {
+        let tokens = estimate(&short);
+        if tokens <= target || limit <= CUT_FLOOR_CHARS {
+            return short;
+        }
+        // Scaled by what is over, and always smaller so the loop ends.
+        limit = (limit / tokens.max(1) * target)
+            .min(limit / 4 * 3)
+            .max(CUT_FLOOR_CHARS);
+        short = lumen_provider::head_tail(content, limit);
+    }
+}
+
+/// Characters a cut message keeps however small the budget.
+const CUT_FLOOR_CHARS: usize = 400;
 
 /// Base system prompt sent with every chat turn (memory and skills are appended separately).
 pub(crate) fn base_system_prompt(cwd: &Path, mode: HarnessMode, goal: Option<&str>) -> String {
@@ -1046,6 +1214,27 @@ fn index_candidates(cwd: &Path, mut budget: u64) -> (Vec<AgentSkill>, Vec<PinIte
         });
     }
     (skills, items)
+}
+
+/// About what the skills index of a turn in `cwd` will hold, without checking any pin.
+pub(crate) fn skills_index_estimate(cwd: &Path) -> String {
+    let mut out = String::new();
+    let (skills, plugins) = (load_skills(cwd), plugin_skills());
+    let listed = skills
+        .iter()
+        .map(|skill| skill_index_line(&skill.name, &skill.description, &skill.path))
+        .chain(plugins.iter().map(|skill| {
+            let path = skill.path.to_string_lossy();
+            skill_index_line(&skill.name, &skill.description, &path)
+        }));
+    for line in listed.take(MAX_SKILLS) {
+        if out.len() >= SKILLS_INDEX_CHAR_CAP {
+            break;
+        }
+        out.push_str(&line);
+        out.push('\n');
+    }
+    out
 }
 
 fn skills_index(cwd: &Path, pins: &ContentPins) -> Option<String> {

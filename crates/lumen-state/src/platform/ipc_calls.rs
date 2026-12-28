@@ -147,14 +147,27 @@ impl State {
                     "deny" => lumen_provider::ApprovalDecision::Deny,
                     _ => return Err(RpcError::invalid("decision must be approve or deny")),
                 };
-                if !self
+                let Some(asked) = self
                     .pending_approvals()
-                    .iter()
-                    .any(|approval| approval.id == id)
-                {
+                    .into_iter()
+                    .find(|approval| approval.id == id)
+                else {
                     return Err(RpcError::new("not_found", "no such pending approval"));
+                };
+                // No card stands behind a script: a yes to anything long has to name what
+                // was printed.
+                let seen = params.get("seen").and_then(Value::as_str);
+                let without_viewing =
+                    params.get("without_viewing").and_then(Value::as_bool) == Some(true);
+                if decision.is_approved() {
+                    if let Some(why) = self.script_unread(&asked, seen) {
+                        return Err(RpcError::new("unread", why));
+                    }
+                    if let Some(why) = self.script_unviewed(&asked, seen, without_viewing) {
+                        return Err(RpcError::new("unread", why));
+                    }
                 }
-                self.decide_approval(id, decision);
+                self.decide_approval_from(id, decision, "local");
                 Ok(json!({ "resolved": true }))
             }
             "notes.add" => {
@@ -636,12 +649,7 @@ impl State {
                 "queued_prompts": self.turn.queue.len(),
                 "active_session": self.active_session().map(|session| session.id.clone()),
             })),
-            "approvals.list" => Ok(
-                json!({ "approvals": self.pending_approvals().iter().map(|approval| json!({
-                "id": approval.id, "tool": approval.tool, "detail": approval.detail,
-                "subagent": self.approval_subagent(approval.id).map(|who| who.label),
-            })).collect::<Vec<_>>() }),
-            ),
+            "approvals.list" => Ok(json!({ "approvals": self.approvals_for_scripts() })),
             "notes.list" => {
                 self.refresh_notes();
                 Ok(json!({ "notes": self.notes().iter().map(|note| json!({

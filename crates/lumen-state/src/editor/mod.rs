@@ -40,6 +40,8 @@ mod multi;
 mod outline;
 mod pointer;
 mod problems;
+#[cfg(test)]
+mod reopen_tests;
 mod save;
 mod save_queue;
 mod split_edit;
@@ -232,24 +234,19 @@ impl State {
         };
         let tab_width = self.tools.indent.width(4).max(1);
         let line_count = viewer.lines.len();
-        if let Some((path, rev, lines, width, ranges)) = self.tools.fold_cache.borrow().as_ref()
+        let mut cache = self.tools.fold_cache.borrow_mut();
+        if let Some((path, rev, lines, width)) = cache.key.as_ref()
             && *path == viewer.path
             && *rev == viewer.rev
             && *lines == line_count
             && *width == tab_width
         {
-            return ranges.clone();
+            return cache.ranges.clone();
         }
         let language = language_id_for_path(Path::new(&viewer.path));
-        let ranges = lumen_editor::fold::fold_ranges(language, &viewer.lines, tab_width);
-        *self.tools.fold_cache.borrow_mut() = Some((
-            viewer.path.clone(),
-            viewer.rev,
-            line_count,
-            tab_width,
-            ranges.clone(),
-        ));
-        ranges
+        cache.ranges = cache.scanner.ranges(language, &viewer.lines, tab_width);
+        cache.key = Some((viewer.path.clone(), viewer.rev, line_count, tab_width));
+        cache.ranges.clone()
     }
 
     /// Fold or unfold the indentation block starting on `line` (0-based).
@@ -532,8 +529,21 @@ pub enum PromptChoice {
 /// Cached bracket pair: ((caret, text revision), pair).
 type BracketCache = ((usize, u64), Option<((usize, usize), (usize, usize))>);
 
-/// Cached open fold ranges: (path, viewer revision, line count, tab width, ranges).
-type FoldCacheEntry = (String, u64, usize, usize, Vec<(usize, usize)>);
+/// Fold ranges of the open buffer and the per-line scan they are rebuilt from after an edit.
+#[derive(Default)]
+pub(crate) struct FoldCache {
+    scanner: lumen_editor::fold::FoldScanner,
+    /// What `ranges` was built for: (path, viewer revision, line count, tab width).
+    key: Option<(String, u64, usize, usize)>,
+    ranges: Vec<(usize, usize)>,
+}
+
+impl FoldCache {
+    /// Rebuild at the next look; lines the scan already knows are still reused.
+    pub(super) fn forget(&mut self) {
+        self.key = None;
+    }
+}
 
 /// A caret position the editor can return to: a workspace-relative path and a byte offset.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -598,7 +608,7 @@ pub(crate) struct EditorToolsState {
     pub(crate) lsp_x: lsp_menu::LspExtras,
     pub(crate) problems_open: bool,
     /// Cached open fold ranges.
-    pub(crate) fold_cache: std::cell::RefCell<Option<FoldCacheEntry>>,
+    pub(crate) fold_cache: std::cell::RefCell<FoldCache>,
     /// Closed indentation folds (0-based line starts) for `fold_path`.
     pub(crate) folded_lines: Vec<usize>,
     /// File the closed folds belong to.
@@ -683,7 +693,7 @@ impl EditorToolsState {
             lsp_format_wait: None,
             lsp_x: lsp_menu::LspExtras::default(),
             problems_open: false,
-            fold_cache: std::cell::RefCell::new(None),
+            fold_cache: std::cell::RefCell::default(),
             folded_lines: Vec::new(),
             fold_path: String::new(),
             reenter_edit: false,
