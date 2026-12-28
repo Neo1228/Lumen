@@ -102,7 +102,7 @@ impl State {
                 .any(|pane| pane.holds(key))
     }
 
-    fn daemon_allowed(&self) -> bool {
+    pub(crate) fn daemon_allowed(&self) -> bool {
         cfg!(any(unix, windows))
             && !self.headless
             && !crate::platform::launched_headless()

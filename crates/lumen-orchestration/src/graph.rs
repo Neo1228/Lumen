@@ -6,7 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::model::{
-    Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskSpec, TaskState,
+    Criterion, Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskSpec,
+    TaskState,
 };
 
 /// Why an attempt ended and what should happen next.
@@ -71,7 +72,39 @@ pub fn validate_specs(specs: &[TaskSpec]) -> Result<(), String> {
             }
         }
     }
+    for spec in specs {
+        for gate in &spec.gates {
+            if let GateSpec::Spec(acceptance) = gate {
+                validate_criteria(spec.id.trim(), &acceptance.criteria)?;
+            }
+        }
+    }
     detect_cycle(specs)
+}
+
+fn validate_criteria(task: &str, criteria: &[Criterion]) -> Result<(), String> {
+    if criteria.is_empty() || criteria.len() > crate::model::MAX_CRITERIA {
+        return Err(format!(
+            "task '{task}': a spec gate needs 1 to {} acceptance criteria",
+            crate::model::MAX_CRITERIA
+        ));
+    }
+    for (number, criterion) in (1..).zip(criteria) {
+        let number: u32 = number;
+        if criterion.text.trim().is_empty() {
+            return Err(format!("task '{task}': criterion {number} has no text"));
+        }
+        if criterion
+            .check
+            .first()
+            .is_some_and(|program| program.trim().is_empty())
+        {
+            return Err(format!(
+                "task '{task}': criterion {number} has an empty check command"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Kahn's algorithm over the specs; also used to prove the graph is acyclic.
@@ -147,6 +180,7 @@ pub fn task_from_spec(
         summary: None,
         error: None,
         gate_output: None,
+        criteria: Vec::new(),
         dispatches: Vec::new(),
         order,
         retried: false,
@@ -212,7 +246,7 @@ pub fn free_slots(run: &Run, max_concurrent: u32) -> usize {
     let active = run
         .tasks
         .iter()
-        .filter(|task| task.state.is_active())
+        .filter(|task| task.state.is_active() && !task.waits_for_person())
         .count();
     usize::try_from(max_concurrent)
         .unwrap_or(usize::MAX)
@@ -399,6 +433,11 @@ fn advance_gates(task: &mut Task) -> Outcome {
         task.state = match gate {
             GateSpec::Tests { .. } => TaskState::Verifying,
             GateSpec::Review { .. } => TaskState::Review,
+            // Its checks run first; approvals wait until they all passed.
+            GateSpec::Spec(_) => {
+                task.criteria.clear();
+                TaskState::Verifying
+            }
         };
         Outcome::Gate {
             index: usize::try_from(task.gate_index).unwrap_or(0),
@@ -524,6 +563,7 @@ fn reopen(task: &mut Task) {
     task.error = None;
     task.summary = None;
     task.gate_output = None;
+    task.criteria.clear();
 }
 
 /// Active tasks whose dispatch exceeded the task timeout.
@@ -548,7 +588,7 @@ pub fn expired(run: &Run, now: u64) -> Vec<String> {
 pub fn recover(run: &mut Run, now: u64) -> Vec<String> {
     let mut requeued = Vec::new();
     for task in &mut run.tasks {
-        if !task.state.is_active() {
+        if !task.state.is_active() || task.waits_for_person() {
             continue;
         }
         if let Some(dispatch) = task.active_dispatch_mut() {

@@ -853,6 +853,25 @@ fn folders_to_bundle_files(folders: &[SkillFolder]) -> Vec<BundleFile> {
     files
 }
 
+/// Rename a folder, waiting out Windows: it refuses while anything has a file inside open, such
+/// as a virus scanner or our own skill listing. Those handles are short-lived.
+fn rename_settled(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut wait = Duration::from_millis(10);
+    loop {
+        match fs::rename(from, to) {
+            Err(err)
+                if cfg!(windows)
+                    && err.kind() == std::io::ErrorKind::PermissionDenied
+                    && wait <= Duration::from_millis(640) =>
+            {
+                std::thread::sleep(wait);
+                wait *= 2;
+            }
+            other => return other,
+        }
+    }
+}
+
 fn set_executable(path: &Path) {
     #[cfg(unix)]
     {
@@ -1021,15 +1040,15 @@ pub fn install_preview(
                 let kept = backup_root(dest_root);
                 lumen_core::fsutil::ensure_private_dir(&kept)?;
                 let backup = kept.join(format!("{}-{}", segment, crate::util::random_hex(4)));
-                fs::rename(&dest, &backup)?;
-                if fs::rename(&staged, &dest).is_err() {
-                    let _ = fs::rename(&backup, &dest);
+                rename_settled(&dest, &backup)?;
+                if rename_settled(&staged, &dest).is_err() {
+                    let _ = rename_settled(&backup, &dest);
                     return Err(ShareError::Io(
                         "could not move the staged skill into place".to_owned(),
                     ));
                 }
             } else {
-                fs::rename(&staged, &dest)?;
+                rename_settled(&staged, &dest)?;
             }
             let record = SkillProvenance {
                 name: skill.name.clone(),
@@ -1061,6 +1080,23 @@ mod tests {
 
     fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
         lumen_core::testutil::TestDir::with_prefix("lumen-share", label)
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_rename_waits_for_an_open_file_inside() {
+        let dir = temp_dir("rename");
+        let from = dir.join("from");
+        fs::create_dir_all(&from).expect("dir");
+        fs::write(from.join("held"), "x").expect("file");
+        let held = fs::File::open(from.join("held")).expect("open");
+        let release = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            drop(held);
+        });
+        rename_settled(&from, &dir.join("to")).expect("rename after release");
+        release.join().expect("release");
+        assert!(dir.join("to/held").is_file());
     }
 
     fn write_skill(root: &Path, name: &str, description: &str, extra: &[(&str, &str)]) -> PathBuf {

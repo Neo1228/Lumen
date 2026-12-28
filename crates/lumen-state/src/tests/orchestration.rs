@@ -49,6 +49,90 @@ fn settings_edit_and_persist_orchestration_config() {
 }
 
 #[test]
+fn approving_on_the_page_passes_the_task_and_the_run_ledger_opens() {
+    use lumen_orchestration::model::{AcceptanceSpec, Criterion, GateSpec, TaskSpec, TaskState};
+
+    let (mut state, _dir) = fresh_state("orch-spec");
+    let data = state.data_dir().to_path_buf();
+    let work = data.join("work");
+    std::fs::create_dir_all(&work).expect("workspace");
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/C")
+    } else {
+        ("sh", "-c")
+    };
+    let spec = TaskSpec {
+        id: "a".to_owned(),
+        title: "Task A".to_owned(),
+        prompt: "do a".to_owned(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: vec![GateSpec::Spec(AcceptanceSpec {
+            criteria: vec![
+                Criterion {
+                    text: "the command ends well".to_owned(),
+                    check: vec![shell.to_owned(), flag.to_owned(), "exit 0".to_owned()],
+                },
+                Criterion {
+                    text: "it reads well".to_owned(),
+                    check: Vec::new(),
+                },
+            ],
+            ..AcceptanceSpec::default()
+        })],
+        max_retries: None,
+        timeout_secs: None,
+    };
+    let mut orchestrator = lumen_orchestration::Orchestrator::open(&data);
+    let run_id = orchestrator
+        .start_with_specs("goal", None, None, vec![spec], work)
+        .expect("run")
+        .meta
+        .id;
+    orchestrator
+        .mark_done(&run_id, "a", true, None)
+        .expect("checks");
+    state.open_orchestration_page();
+    assert!(
+        state
+            .orchestration_view_run()
+            .and_then(|run| run.task("a"))
+            .is_some_and(|task| task.waits_for_person())
+    );
+    state.orchestration_decide_gate("a", true);
+    assert_eq!(
+        state
+            .orchestration_view_run()
+            .and_then(|run| run.task("a"))
+            .map(|task| task.state),
+        Some(TaskState::Passed)
+    );
+
+    // The engine wrote the run's ledger in the form the Evidence page reads.
+    state.orchestration_open_ledger();
+    let judged: Vec<(u32, bool, String)> = state
+        .evidence_records()
+        .iter()
+        .filter_map(|record| match &record.item {
+            EvidenceItem::Criterion {
+                number, passed, by, ..
+            } => Some((*number, *passed, by.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        judged,
+        [
+            (1, true, "check".to_owned()),
+            (2, true, "person".to_owned())
+        ]
+    );
+    // A run has no transcript to draft a skill from.
+    let session = state.evidence_session().map(str::to_owned);
+    assert!(session.is_some_and(|session| !state.can_save_as_skill(&session)));
+}
+
+#[test]
 fn coordinator_approvals_setting_gates_coordinator_answers_and_user_answers_first() {
     let (mut state, _dir) = fresh_state("orch-approvals");
     let data = state.data_dir().to_path_buf();

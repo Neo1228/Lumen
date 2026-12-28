@@ -402,6 +402,10 @@ pub(crate) struct SkillsState {
     pub(crate) review: Option<crate::skill_review::SkillReview>,
     /// Held items the chat was already told about.
     pub(crate) announced_held: Option<Vec<String>>,
+    /// A skill is being drafted from a chat.
+    pub(crate) drafting: bool,
+    /// Where the unsaved draft will be saved; that save approves its contents.
+    pub(crate) draft_target: Option<PathBuf>,
     /// Import preview awaiting the trust decision, with its verified archive.
     pub(crate) import_preview: Option<lumen_share::ImportPreview>,
     pub(crate) import_error: Option<String>,
@@ -427,6 +431,8 @@ impl Default for SkillsState {
             remove_armed: None,
             review: None,
             announced_held: None,
+            drafting: false,
+            draft_target: None,
             import_preview: None,
             import_error: None,
         }

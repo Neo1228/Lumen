@@ -193,6 +193,11 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     }),
     slash(&["/skills"], "/skills [new|command]", State::slash_skills),
     slash(
+        &["/save-skill"],
+        "/save-skill [name]",
+        State::slash_save_skill,
+    ),
+    slash(
         &["/account", "/accounts", "/profile"],
         "/account [name]",
         State::slash_account,

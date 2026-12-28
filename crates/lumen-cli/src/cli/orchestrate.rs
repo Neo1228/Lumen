@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use lumen_orchestration::RunState;
 use lumen_orchestration::mcp;
 use lumen_orchestration::model::{
-    AgentConfig, Decider, GateSpec, MessageKind, OrchestrationConfig, PermissionRequest,
-    PermissionStatus, TaskSpec,
+    AcceptanceSpec, AgentConfig, Decider, GateSpec, MessageKind, OrchestrationConfig,
+    PermissionRequest, PermissionStatus, TaskSpec,
 };
 use lumen_orchestration::runtime::Orchestrator;
 use lumen_orchestration::server;
@@ -287,6 +287,13 @@ fn task_spec_from_args(args: &Args) -> Result<TaskSpec, CliError> {
             )));
         }
     }
+    if let Some(file) = args.value("--acceptance") {
+        let text = std::fs::read_to_string(file)
+            .map_err(|err| runtime(format!("cannot read acceptance file {file}: {err}")))?;
+        let spec: AcceptanceSpec = serde_json::from_str(&text)
+            .map_err(|err| invalid(format!("acceptance file {file}: {err}")))?;
+        gates.push(GateSpec::Spec(spec));
+    }
     let max_retries = match args.value("--retries") {
         Some(raw) => Some(
             raw.parse::<u32>()
@@ -468,6 +475,7 @@ fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         "--gate",
         "--test-cmd",
         "--review-prompt",
+        "--acceptance",
         "--retries",
         "--timeout",
     ];
@@ -568,6 +576,30 @@ fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<()
         }
         if let Some(summary) = &task.summary {
             println!("      summary: {}", one_line(summary, 120));
+        }
+        for gate in &task.gates {
+            let GateSpec::Spec(spec) = gate else {
+                continue;
+            };
+            for (number, criterion) in spec.numbered() {
+                let verdict = task.judgement(number).map_or_else(
+                    || "not judged".to_owned(),
+                    |result| {
+                        let word = if result.passed { "passed" } else { "failed" };
+                        format!("{word} ({})", result.by.label())
+                    },
+                );
+                println!(
+                    "      {number}. {verdict}: {}",
+                    one_line(&criterion.text, 120)
+                );
+            }
+        }
+        if task.waits_for_person() {
+            println!(
+                "      waiting for approval: lumen orchestrate gate --run {} --task {} --approve",
+                run.meta.id, task.id
+            );
         }
     }
     let unread = run.messages.iter().filter(|message| !message.read).count();
@@ -851,6 +883,13 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     } else {
         return Err(invalid("pass --approve or --reject"));
     };
+    // An agent of the run never approves its own work.
+    let role = std::env::var("LUMEN_ORCHESTRATION_ROLE").unwrap_or_default();
+    if approved && matches!(role.as_str(), "worker" | "reviewer") {
+        return Err(invalid(format!(
+            "a {role} cannot approve a gate; a person or the coordinator answers it"
+        )));
+    }
     let mut live_params = json!({ "task": task, "approved": approved });
     if let Some(run) = args.value("--run") {
         live_params["run"] = json!(run);

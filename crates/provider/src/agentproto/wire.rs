@@ -2,7 +2,8 @@
 //!
 //! One reader thread turns the agent's stdout into [`Inbox::Line`] items; approval helper
 //! threads post [`Inbox::Answer`] into the same queue, so a protocol driver waits on one channel
-//! and still notices cancellation, a crash or a user decision.
+//! and still notices cancellation, a crash or a user decision. The agent is a child of the app or
+//! is held by a host ([`super::hosted`]) that outlives it.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::process::{Child, Command, Stdio};
@@ -12,6 +13,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
+use super::hosted::{HostedAgent, HostedControl, HostedEvent};
 use crate::types::{ApprovalDecision, ApprovalHook, ApprovalRequest, ProviderError, Withdrawal};
 
 /// Longest accepted protocol line; longer lines are dropped so a peer cannot grow memory.
@@ -66,6 +68,10 @@ pub(crate) struct Wire {
     inbox: Receiver<Inbox>,
     tx: Sender<Inbox>,
     proc: Option<ProcGuard>,
+    /// The writing side of a hosted agent, which takes the place of `out`.
+    hosted: Option<Box<dyn HostedControl>>,
+    /// How a hosted agent ended.
+    hosted_exit: Arc<Mutex<Option<Option<i32>>>>,
     stderr: Arc<Mutex<String>>,
     stderr_thread: Option<std::thread::JoinHandle<()>>,
     /// Set once the reader reported end of input.
@@ -74,11 +80,15 @@ pub(crate) struct Wire {
     asked: Vec<(u64, Withdrawal)>,
 }
 
-/// Takes back every open approval request: the turn that asked is over.
+/// Takes back every open approval request: the turn that asked is over. A hosted agent that was
+/// not ended goes on.
 impl Drop for Wire {
     fn drop(&mut self) {
         for (_, withdrawal) in &self.asked {
             withdrawal.withdraw();
+        }
+        if let Some(hosted) = self.hosted.as_mut() {
+            hosted.close();
         }
     }
 }
@@ -102,6 +112,7 @@ impl std::fmt::Debug for Wire {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Wire")
             .field("process", &self.proc.is_some())
+            .field("hosted", &self.hosted.is_some())
             .field("eof", &self.eof)
             .finish_non_exhaustive()
     }
@@ -234,11 +245,67 @@ impl Wire {
     ) -> Self {
         let (tx, inbox) = mpsc::channel();
         spawn_reader(reader, tx.clone());
+        Self::from_parts(Box::new(writer), inbox, tx)
+    }
+
+    /// Wire over a joined hosted agent, and what both sides had said to it before.
+    pub(crate) fn hosted(agent: HostedAgent) -> Result<(Self, Vec<HostedEvent>), ProviderError> {
+        let HostedAgent {
+            mut events,
+            mut control,
+            ..
+        } = agent;
+        let mut history = Vec::new();
+        loop {
+            match events() {
+                Some(HostedEvent::Live) => break,
+                Some(event) => history.push(event),
+                None => {
+                    control.close();
+                    return Err(ProviderError::Other(
+                        "the agent's host closed the connection".to_owned(),
+                    ));
+                }
+            }
+        }
+        let (tx, inbox) = mpsc::channel();
+        let mut wire = Self::from_parts(Box::new(std::io::sink()), inbox, tx.clone());
+        wire.hosted = Some(control);
+        let exit = Arc::clone(&wire.hosted_exit);
+        let stderr = Arc::clone(&wire.stderr);
+        std::thread::spawn(move || {
+            while let Some(event) = events() {
+                let item = match event {
+                    HostedEvent::Agent(line) => Inbox::Line(line),
+                    HostedEvent::Oversized { bytes } => Inbox::Oversized { bytes },
+                    HostedEvent::Exit { code, stderr: tail } => {
+                        if let Ok(mut text) = stderr.lock() {
+                            *text = tail;
+                        }
+                        if let Ok(mut status) = exit.lock() {
+                            *status = Some(code);
+                        }
+                        break;
+                    }
+                    HostedEvent::Client(_) | HostedEvent::Live => continue,
+                };
+                if tx.send(item).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Inbox::Eof);
+        });
+        Ok((wire, history))
+    }
+
+    fn from_parts(out: Box<dyn Write + Send>, inbox: Receiver<Inbox>, tx: Sender<Inbox>) -> Self {
         Self {
-            out: Box::new(writer),
+            out,
             inbox,
             tx,
             proc: None,
+            hosted: None,
+            hosted_exit: Arc::default(),
             stderr: Arc::new(Mutex::new(String::new())),
             stderr_thread: None,
             eof: false,
@@ -246,13 +313,35 @@ impl Wire {
         }
     }
 
+    /// Whether a host holds the agent.
+    pub(crate) fn is_hosted(&self) -> bool {
+        self.hosted.is_some()
+    }
+
+    /// Ask the host to keep everything said so far.
+    pub(crate) fn pin(&mut self) {
+        if let Some(hosted) = self.hosted.as_mut() {
+            hosted.pin();
+        }
+    }
+
+    /// Leave a hosted agent running and stop listening to it.
+    pub(crate) fn leave(&mut self) {
+        if let Some(mut hosted) = self.hosted.take() {
+            hosted.close();
+        }
+    }
+
     /// Write one JSON value as a line.
     pub(crate) fn send(&mut self, value: &Value) -> Result<(), ProviderError> {
         let mut line = value.to_string();
         line.push('\n');
-        self.out
-            .write_all(line.as_bytes())
-            .and_then(|()| self.out.flush())
+        let out: &mut dyn Write = match self.hosted.as_mut() {
+            Some(hosted) => hosted,
+            None => &mut self.out,
+        };
+        out.write_all(line.as_bytes())
+            .and_then(|()| out.flush())
             .map_err(|source| ProviderError::Io {
                 context: "failed to write to agent",
                 source,
@@ -310,6 +399,9 @@ impl Wire {
 
     /// Kill the process tree now (idempotent).
     pub(crate) fn kill(&mut self) {
+        if let Some(hosted) = self.hosted.as_mut() {
+            hosted.stop();
+        }
         if let Some(proc) = self.proc.as_mut() {
             proc.reap();
         }
@@ -317,7 +409,11 @@ impl Wire {
 
     /// Human-readable cause once the agent stopped: exit status and the stderr tail.
     pub(crate) fn exit_summary(&mut self, who: &str) -> String {
-        let mut status_text = String::new();
+        let mut status_text = match self.hosted_exit.lock().ok().and_then(|status| *status) {
+            Some(Some(code)) => format!(" (exit status {code})"),
+            Some(None) => " (terminated by signal)".to_string(),
+            None => String::new(),
+        };
         if let Some(child) = self.proc.as_mut().and_then(|proc| proc.child.as_mut()) {
             // Give the OS a moment to publish the status after stdout closed.
             for _ in 0..10 {

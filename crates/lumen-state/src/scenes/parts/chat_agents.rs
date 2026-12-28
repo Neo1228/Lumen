@@ -36,6 +36,18 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_evidence_page();
     }),
+    ("evidence-run", |state| state.scene_evidence_run()),
+    ("ko-evidence-run", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_evidence_run();
+    }),
+    ("orchestration-spec", |state| {
+        state.scene_orchestration_spec()
+    }),
+    ("ko-orchestration-spec", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_orchestration_spec();
+    }),
     ("settings-routing", |state| state.scene_settings_routing()),
     ("ko-settings-routing", |state| {
         state.set_language(crate::Lang::Ko);

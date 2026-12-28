@@ -125,6 +125,46 @@ impl State {
         }
     }
 
+    /// Open `text` in edit mode as the unsaved contents of the new workspace file `relative`,
+    /// whose folder exists. Nothing is written until the user saves.
+    pub(crate) fn open_unsaved_file(&mut self, relative: &str, text: String) {
+        self.close_page();
+        self.begin_opened_tab();
+        self.drop_clean_editor();
+        self.viewer = Some(crate::types::ViewerState {
+            rev: 0,
+            path: relative.to_owned(),
+            is_binary: false,
+            size: text.len() as u64,
+            lines: std::sync::Arc::new(editor_plain_lines(&text)),
+            image_png: None,
+            encoding: None,
+            eol: None,
+            truncated: false,
+            search: String::new(),
+            search_matches: Vec::new(),
+            search_index: 0,
+            selected_line: None,
+        });
+        self.editor = Some(lumen_editor::editor::EditorState::unsaved_file(
+            relative.to_owned(),
+            text,
+        ));
+        self.clear_editor_history();
+        self.configure_editor_style();
+        self.edit_mode = true;
+        self.viewer_preview = false;
+        self.viewer_split_preview = false;
+        self.viewer_scroll = 0.0;
+        if !self.editor_in_centre() {
+            self.reveal_inspector();
+        }
+        self.picker = crate::types::PickerKind::None;
+        self.finish_opened_tab();
+        self.set_focus(FocusArea::Viewer);
+        self.show_editor_centre(relative);
+    }
+
     /// A different file takes the viewer: a clean buffer (kept after a save) goes away with it.
     pub(crate) fn drop_clean_editor(&mut self) {
         if self.editor.as_ref().is_some_and(|editor| !editor.dirty) {

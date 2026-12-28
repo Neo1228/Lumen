@@ -235,6 +235,44 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
             );
             out.push(Line::new(text, muted()));
         }
+        EvidenceItem::Criterion {
+            task,
+            number,
+            text,
+            command,
+            passed,
+            by,
+            ..
+        } => {
+            let line = tr_args(
+                "chat_agents.evidence.criterion",
+                &[
+                    ("task", Arg::Str(task)),
+                    ("number", Arg::Usize(*number as usize)),
+                    ("text", Arg::Str(&reveal(text))),
+                ],
+            );
+            let verdict = if *passed {
+                (tr("chat_agents.evidence.passed"), green())
+            } else {
+                (tr("chat_agents.evidence.failed"), red())
+            };
+            out.push(Line {
+                text: line,
+                color: fg_text(),
+                state: Some(verdict),
+            });
+            let how = if command.is_empty() {
+                tr(if by == "person" {
+                    "chat_agents.evidence.by_person"
+                } else {
+                    "chat_agents.evidence.by_session"
+                })
+            } else {
+                reveal(command).into_owned()
+            };
+            out.push(Line::new(how, muted()));
+        }
         EvidenceItem::Reply { ok, claims, .. } => {
             let (id, color) = if *ok {
                 ("chat_agents.evidence.reply_ok", muted())
@@ -310,7 +348,11 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
     let (mut commands, mut files, mut spent) = (0_usize, 0_usize, 0.0_f64);
     for record in records {
         match &record.item {
-            EvidenceItem::Tool { command, .. } if !command.is_empty() => commands += 1,
+            EvidenceItem::Tool { command, .. } | EvidenceItem::Criterion { command, .. }
+                if !command.is_empty() =>
+            {
+                commands += 1;
+            }
             EvidenceItem::File { .. } => files += 1,
             EvidenceItem::Usage { cost_usd, .. } => spent += cost_usd,
             _ => {}
@@ -326,7 +368,7 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
     );
     let export = tr("chat_agents.evidence.export");
     let export_w = text_width_px(&export, FS_SMALL, false).ceil() + 28.0;
-    let pills = vec![ToolPill::new(
+    let mut pills = vec![ToolPill::new(
         export,
         "evidence.export",
         export_w.max(80.0),
@@ -335,6 +377,24 @@ pub(super) fn evidence_body(state: &State, width: f32) -> (El, f32) {
             s.export_evidence();
         },
     )];
+    // Offered for a finished chat; a run's ledger has no transcript to draft from.
+    if state
+        .evidence_session()
+        .is_some_and(|session| state.can_save_as_skill(session))
+    {
+        let save = tr("sidebar_home.save_skill.button");
+        let save_w = text_width_px(&save, FS_SMALL, false).ceil() + 28.0;
+        pills.insert(
+            0,
+            ToolPill::new(
+                save,
+                "evidence.save_skill",
+                save_w.max(80.0),
+                false,
+                State::save_shown_chat_as_skill,
+            ),
+        );
+    }
     let mut blocks = vec![pill_toolbar(
         state,
         "evidence.toolbar",

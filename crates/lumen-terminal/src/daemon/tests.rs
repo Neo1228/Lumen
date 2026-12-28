@@ -1,11 +1,12 @@
 //! Real daemon over a real socket: attach, detach, reattach, close, shutdown, idle exit, auth
-//! and protocol mismatch.
+//! and protocol mismatch, and the agent sessions over pipes.
 
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
 use std::time::Duration;
 
+use super::agent::{self, AgentEvent, AgentProgram, AgentSession};
 use super::proto::{self, Request, Response};
 use super::server::{ServerConfig, run_with};
 use super::{PersistTarget, Program, kill_session, shutdown, socket_path, status};
@@ -18,6 +19,9 @@ fn fast() -> ServerConfig {
         detached_ttl: Duration::from_secs(120),
         exited_keep: Duration::from_secs(120),
         tick: Duration::from_millis(40),
+        pipe_idle: Duration::from_secs(120),
+        pipe_log_bytes: 1 << 20,
+        protocol: proto::PROTO_VERSION,
     }
 }
 
@@ -131,6 +135,9 @@ fn a_detached_session_is_ended_after_its_ttl_and_the_daemon_idles_out() {
         detached_ttl: Duration::from_millis(300),
         exited_keep: Duration::from_millis(300),
         tick: Duration::from_millis(30),
+        pipe_idle: Duration::from_secs(120),
+        pipe_log_bytes: 1 << 20,
+        protocol: proto::PROTO_VERSION,
     };
     let server = {
         let data = dir.to_path_buf();
@@ -260,4 +267,275 @@ fn a_daemon_of_another_protocol_is_refused_with_a_clear_reason() {
     let err = status(&dir).expect_err("mismatch");
     assert!(err.contains("protocol 999"), "got {err}");
     assert!(fake.join().expect("fake daemon"), "retire was requested");
+}
+
+#[test]
+fn a_daemon_from_before_an_update_keeps_its_shells_and_holds_no_agent() {
+    let dir = short_temp_dir();
+    let old = ServerConfig {
+        protocol: 1,
+        ..fast()
+    };
+    let server = daemon(&dir, old);
+    // The name a protocol 1 daemon listens under.
+    assert!(socket_path(&dir).ends_with("ptyd/v1.sock"));
+    let mut first = spawn_cat(&dir, "pane-1");
+    wait_text(&mut first, "before-quit");
+    let pid = first.process_id().expect("shell pid");
+    drop(first);
+
+    let report = status(&dir).expect("status");
+    assert_eq!(report.protocol, 1);
+    assert_eq!(report.sessions.len(), 1);
+    assert_eq!(report.sessions[0].key, "pane-1");
+    let mut again = TerminalSession::attach_persistent(
+        &target(&dir, "pane-1"),
+        (12, 60),
+        TerminalConfig::default(),
+    )
+    .expect("rejoin");
+    wait_text(&mut again, "before-quit");
+    assert_eq!(again.process_id(), Some(pid));
+
+    let args = ["-c".to_owned(), "exec cat".to_owned()];
+    let program = AgentProgram {
+        cwd: &dir,
+        program: "/bin/sh",
+        args: &args,
+        env: &[],
+    };
+    let refused = agent::start(&target(&dir, "acp-1"), &program).expect_err("no agents");
+    assert!(refused.contains("protocol 1"), "got {refused}");
+    assert!(agent::attach(&dir, "acp-1").is_err());
+    assert_eq!(agent::list(&dir), Ok(Vec::new()));
+    // Refusing agents did not retire it: it still takes a new shell.
+    let second = spawn_cat(&dir, "pane-2");
+    drop(second);
+    drop(again);
+    stop_daemon(&dir, server);
+}
+
+#[test]
+fn a_client_from_before_an_update_is_answered_in_its_own_protocol() {
+    let dir = short_temp_dir();
+    let server = daemon(&dir, fast());
+    let token = std::fs::read_to_string(dir.join("ptyd").join("token")).expect("token");
+    let mut stream = UnixStream::connect(socket_path(&dir)).expect("connect");
+    proto::write_json(
+        &mut stream,
+        &Request::Hello {
+            proto: 1,
+            build: "old".to_owned(),
+            token: token.trim().to_owned(),
+        },
+    )
+    .expect("hello");
+    let answer = proto::read_json::<Response>(&mut stream).expect("answer");
+    assert!(
+        matches!(answer, Response::Hello { proto: 1, .. }),
+        "got {answer:?}"
+    );
+    drop(stream);
+    stop_daemon(&dir, server);
+}
+
+/// A daemon over `dir` with `config`.
+fn daemon(dir: &Path, config: ServerConfig) -> std::thread::JoinHandle<Result<(), String>> {
+    let data = dir.to_path_buf();
+    let server = std::thread::spawn(move || run_with(&data, config));
+    wait_socket(dir);
+    server
+}
+
+fn stop_daemon(dir: &Path, server: std::thread::JoinHandle<Result<(), String>>) {
+    shutdown(dir).expect("shutdown");
+    assert!(server.join().expect("daemon thread").is_ok());
+}
+
+/// Start the shell script `script` as the agent session `key`.
+fn start_agent(dir: &Path, key: &str, script: &str, env: &[(String, String)]) -> AgentSession {
+    let cwd = dir.to_path_buf();
+    let args = ["-c".to_owned(), script.to_owned()];
+    let mut vars = vec![("PATH".to_owned(), "/usr/bin:/bin".to_owned())];
+    vars.extend_from_slice(env);
+    let program = AgentProgram {
+        cwd: &cwd,
+        program: "/bin/sh",
+        args: &args,
+        env: &vars,
+    };
+    agent::start(&target(dir, key), &program).expect("start the agent")
+}
+
+fn next(session: &mut AgentSession) -> AgentEvent {
+    session.events.next_event().expect("an event")
+}
+
+fn said(text: &str) -> AgentEvent {
+    AgentEvent::Line {
+        client: false,
+        text: text.to_owned(),
+    }
+}
+
+fn say(session: &mut AgentSession, line: &str) {
+    use std::io::Write as _;
+    writeln!(session.control, "{line}").expect("write to the agent");
+}
+
+fn wait_detached(dir: &Path, key: &str) {
+    wait_for("detached", || {
+        agent::list(dir).is_ok_and(|all| all.iter().any(|one| one.key == key && !one.attached))
+    });
+}
+
+#[test]
+fn an_agent_session_replays_to_one_holder_at_a_time() {
+    let dir = short_temp_dir();
+    let server = daemon(&dir, fast());
+    let env = [("AGENT_SECRET".to_owned(), "s3cr3t-value".to_owned())];
+    let script = "echo \"$AGENT_SECRET\"; read a; echo \"got $a\"; read b; echo bye >&2; exit 3";
+    let mut first = start_agent(&dir, "acp-1", script, &env);
+    assert_eq!(next(&mut first), AgentEvent::Live);
+    assert_eq!(next(&mut first), said("s3cr3t-value"));
+    say(&mut first, "one");
+    assert_eq!(next(&mut first), said("got one"));
+    let refused = agent::attach(&dir, "acp-1").expect_err("a second client");
+    assert!(refused.contains("in use"), "{refused}");
+    first.control.keep_note("kept for the next client");
+    first.control.close();
+    wait_detached(&dir, "acp-1");
+    // The environment went over the socket only.
+    let ptyd = std::fs::read_dir(dir.join("ptyd")).expect("ptyd");
+    for entry in ptyd.flatten() {
+        let bytes = std::fs::read(entry.path()).unwrap_or_default();
+        assert!(!bytes.windows(12).any(|window| window == b"s3cr3t-value"));
+    }
+
+    let mut second = agent::attach(&dir, "acp-1").expect("reattach");
+    assert_eq!(second.pid, first.pid);
+    assert_eq!(second.note.as_deref(), Some("kept for the next client"));
+    assert!(!second.truncated);
+    assert_eq!(next(&mut second), said("s3cr3t-value"));
+    assert_eq!(
+        next(&mut second),
+        AgentEvent::Line {
+            client: true,
+            text: "one".to_owned()
+        }
+    );
+    assert_eq!(next(&mut second), said("got one"));
+    assert_eq!(next(&mut second), AgentEvent::Live);
+    say(&mut second, "two");
+    assert_eq!(
+        next(&mut second),
+        AgentEvent::Exit {
+            code: Some(3),
+            stderr: "bye\n".to_owned()
+        }
+    );
+    second.control.stop();
+    wait_for("forgotten", || {
+        agent::list(&dir).is_ok_and(|all| all.is_empty())
+    });
+    stop_daemon(&dir, server);
+}
+
+#[test]
+fn a_quiet_detached_agent_is_ended_and_its_log_is_kept_until_the_detached_limit() {
+    let dir = short_temp_dir();
+    let config = ServerConfig {
+        pipe_idle: Duration::from_millis(200),
+        ..fast()
+    };
+    let server = daemon(&dir, config);
+    let mut held = start_agent(&dir, "acp-idle", "echo $$; exec cat", &[]);
+    assert_eq!(next(&mut held), AgentEvent::Live);
+    let AgentEvent::Line { text, .. } = next(&mut held) else {
+        panic!("the pid line");
+    };
+    let pid: u32 = text.parse().expect("pid");
+    // A held session is never idle.
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(is_pid_alive(pid));
+    held.control.close();
+    wait_for("idle agent ended", || !is_pid_alive(pid));
+    wait_for("kept", || {
+        agent::list(&dir).is_ok_and(|all| all.len() == 1 && all[0].exited)
+    });
+    let mut again = agent::attach(&dir, "acp-idle").expect("reattach");
+    assert_eq!(next(&mut again), said(&text));
+    assert_eq!(next(&mut again), AgentEvent::Live);
+    assert!(matches!(next(&mut again), AgentEvent::Exit { .. }));
+    again.control.stop();
+    stop_daemon(&dir, server);
+}
+
+#[test]
+fn a_detached_agent_past_the_limit_is_dropped_and_the_daemon_idles_out() {
+    let dir = short_temp_dir();
+    let config = ServerConfig {
+        idle_exit: Duration::from_millis(400),
+        detached_ttl: Duration::from_millis(300),
+        ..fast()
+    };
+    let server = daemon(&dir, config);
+    let mut held = start_agent(&dir, "acp-ttl", "echo $$; exec cat", &[]);
+    assert_eq!(next(&mut held), AgentEvent::Live);
+    let AgentEvent::Line { text, .. } = next(&mut held) else {
+        panic!("the pid line");
+    };
+    let pid: u32 = text.parse().expect("pid");
+    held.control.close();
+    wait_for("agent ended", || !is_pid_alive(pid));
+    assert!(server.join().expect("daemon thread").is_ok());
+    assert!(!socket_path(&dir).exists());
+}
+
+#[test]
+fn a_full_log_holds_the_agent_back_and_keeps_the_pinned_start() {
+    let dir = short_temp_dir();
+    let config = ServerConfig {
+        pipe_log_bytes: 16 << 10,
+        ..fast()
+    };
+    let server = daemon(&dir, config);
+    let script = "read go; i=0; while [ $i -lt 2000 ]; do echo \"line $i\"; i=$((i+1)); done; \
+                  echo end; read stay";
+    let mut first = start_agent(&dir, "acp-full", script, &[]);
+    assert_eq!(next(&mut first), AgentEvent::Live);
+    say(&mut first, "go");
+    first.control.pin();
+    first.control.close();
+    wait_detached(&dir, "acp-full");
+
+    let mut second = agent::attach(&dir, "acp-full").expect("reattach");
+    assert_eq!(
+        next(&mut second),
+        AgentEvent::Line {
+            client: true,
+            text: "go".to_owned()
+        },
+        "the pinned start survives"
+    );
+    let mut expected = None;
+    loop {
+        match next(&mut second) {
+            AgentEvent::Live => {}
+            AgentEvent::Line { text, .. } if text == "end" => break,
+            AgentEvent::Line { text, .. } => {
+                let number: u32 = text["line ".len()..].parse().expect("a numbered line");
+                // What nobody received is never dropped: no gap once the lines flow.
+                assert!(
+                    expected.is_none_or(|next| next == number),
+                    "gap at {number}"
+                );
+                expected = Some(number + 1);
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    assert_eq!(expected, Some(2000));
+    second.control.stop();
+    stop_daemon(&dir, server);
 }

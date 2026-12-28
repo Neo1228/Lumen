@@ -5,7 +5,12 @@
 //! session id), `session/prompt`, streamed `session/update` notifications, then teardown.
 //! The client answers `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`,
 //! `terminal/*` and `elicitation/create`.
+//!
+//! An agent may be held by a host that outlives the app ([`super::hosted`]): closing the app then
+//! leaves the turn running, and [`send_acp`] with a reattaching [`HostLink`] rebuilds it from
+//! the kept lines and answers what the agent still waits for.
 
+mod hosted_turn;
 mod subagents;
 
 use std::collections::{HashMap, HashSet};
@@ -19,6 +24,7 @@ use serde_json::{Value, json};
 use super::acp_host::{self, Terminals};
 use super::acp_quirks::{self, Quirks};
 use super::ask;
+use super::hosted::{HostLink, HostedEvent};
 use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
@@ -28,8 +34,8 @@ use crate::config::{
 use crate::emit::{cancelled, fail};
 use crate::openai::MAX_RESPONSE_BYTES;
 use crate::types::{
-    AgentQuestion, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent, ChatRequest,
-    FileChange, HarnessMode, ProviderError, ToolActivity,
+    AgentQuestion, AgentSession, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent,
+    ChatRequest, FileChange, HarnessMode, ProviderError, ToolActivity,
 };
 
 const PROTOCOL_VERSION: u64 = 1;
@@ -68,6 +74,14 @@ pub(crate) fn send_acp(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    let slot = request.agent_session.as_deref();
+    let link = slot.and_then(AgentSession::host);
+    // The agent already runs the turn: it was checked when it was started.
+    if let Some((slot, link)) = slot.zip(link.as_ref())
+        && link.reattach
+    {
+        return hosted_turn::rejoin(agent, slot, link, request, emit);
+    }
     if let Err(why) = super::pinned::verify(&agent.label, &agent.command, request) {
         return fail(emit, ProviderError::Other(why));
     }
@@ -80,18 +94,24 @@ pub(crate) fn send_acp(
     for (key, value) in &agent.env {
         cmd.env(key, value);
     }
-    let wire = match Wire::spawn(cmd) {
+    let hosted = slot
+        .zip(link)
+        .and_then(|(slot, link)| hosted_turn::start(slot, &link, &mut cmd, &request.cwd));
+    let wire = match hosted.map_or_else(|| Wire::spawn(cmd), Ok) {
         Ok(wire) => wire,
         Err(err) => return fail(emit, err),
     };
-    let env_set = |name: &str| {
-        agent
-            .env
-            .iter()
-            .any(|(key, value)| key == name && !value.trim().is_empty())
-            || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
-    };
+    let env_set = |name: &str| env_set(agent, name);
     run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
+}
+
+/// Whether the environment the agent is started with sets `name`.
+fn env_set(agent: &AcpAgent, name: &str) -> bool {
+    agent
+        .env
+        .iter()
+        .any(|(key, value)| key == name && !value.trim().is_empty())
+        || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
 }
 
 /// What the agent said it supports in `initialize`.
@@ -264,6 +284,8 @@ struct Turn<'a> {
     resumed: bool,
     saw_usage: bool,
     session_info: Value,
+    /// The app is closing and the host keeps the agent: nothing more is said to it.
+    left: bool,
 }
 
 /// Run one turn over `wire`.
@@ -285,6 +307,19 @@ pub(crate) fn run_with(
     env_set: &dyn Fn(&str) -> bool,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    run_turn(wire, label, quirks, env_set, request, emit, None)
+}
+
+/// [`run_with`], or with `history` the rest of a turn an earlier run of the app started.
+fn run_turn(
+    wire: Wire,
+    label: &str,
+    quirks: Quirks,
+    env_set: &dyn Fn(&str) -> bool,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+    history: Option<hosted_turn::History>,
 ) -> Result<(), ProviderError> {
     let mut turn = Turn {
         wire,
@@ -313,9 +348,21 @@ pub(crate) fn run_with(
         resumed: false,
         saw_usage: false,
         session_info: Value::Null,
+        left: false,
     };
-    let outcome = turn.drive();
+    let outcome = match history {
+        Some(history) => turn.resume_history(history),
+        None => turn.drive(),
+    };
     turn.terminals.kill_all();
+    // A connection that broke while the app was closing is not the agent's failure.
+    if turn.left || (outcome.is_err() && turn.leaving()) {
+        turn.wire.leave();
+        return Ok(());
+    }
+    if let Some(slot) = &request.agent_session {
+        slot.set_held(false);
+    }
     turn.wire.kill();
     match outcome {
         Ok(()) => Ok(()),
@@ -362,10 +409,24 @@ impl Turn<'_> {
         }
         self.apply_mode_and_model(&session_id)?;
         let prompt = self.build_prompt_blocks(&caps, resumed);
-        let response = match self.call(
+        let id = self.ask_agent(
             "session/prompt",
             json!({"sessionId": session_id, "prompt": prompt}),
-        ) {
+        )?;
+        // From here the agent works on its own: the host keeps it if the app closes.
+        if self.wire.is_hosted()
+            && let Some(slot) = &self.request.agent_session
+        {
+            self.wire.pin();
+            slot.set_held(true);
+        }
+        let response = self.response(id, "session/prompt");
+        self.prompted(response)
+    }
+
+    /// End the turn with the agent's answer to the prompt.
+    fn prompted(&mut self, response: Result<Value, CallErr>) -> Result<(), ProviderError> {
+        let response = match response {
             Ok(response) => response,
             Err(CallErr::Rpc(err)) => {
                 return Err(ProviderError::Api(truncate_chars(
@@ -409,11 +470,32 @@ impl Turn<'_> {
         ProviderError::Other(self.wire.exit_summary(&label))
     }
 
+    /// Whether the app is closing on a turn the host keeps.
+    fn leaving(&self) -> bool {
+        self.wire.is_hosted()
+            && self
+                .request
+                .agent_session
+                .as_ref()
+                .is_some_and(|slot| slot.held() && slot.leaving())
+    }
+
     /// Send a request and pump until its response arrives.
     fn call(&mut self, method: &str, params: Value) -> Result<Value, CallErr> {
+        let id = self.ask_agent(method, params)?;
+        self.response(id, method)
+    }
+
+    /// Send a request, returning its id.
+    fn ask_agent(&mut self, method: &str, params: Value) -> Result<u64, ProviderError> {
         let id = self.id();
         let message = self.builder.request(id, method, params);
         self.send(&message)?;
+        Ok(id)
+    }
+
+    /// Pump until request `id` is answered.
+    fn response(&mut self, id: u64, method: &str) -> Result<Value, CallErr> {
         let started = Instant::now();
         let handshake = self.session_id.is_none();
         loop {
@@ -449,11 +531,16 @@ impl Turn<'_> {
 
     /// Wait one tick for traffic. Handles cancellation, terminal waiters and user answers.
     fn pump(&mut self) -> Result<Option<Rpc>, ProviderError> {
-        if self
+        // Read before `leaving`: the app marks that it leaves before it cancels.
+        let cancel = self
             .request
             .cancel
-            .load(std::sync::atomic::Ordering::Relaxed)
-        {
+            .load(std::sync::atomic::Ordering::SeqCst);
+        if self.leaving() {
+            self.left = true;
+            return Err(ProviderError::Cancelled);
+        }
+        if cancel {
             self.begin_cancel()?;
         }
         if let Some(at) = self.cancel_at
@@ -833,6 +920,14 @@ impl Turn<'_> {
     }
 
     fn finish(&mut self, stop: &str) -> Result<(), ProviderError> {
+        // Closing right now: the next run reads the answer from the host.
+        if self.leaving() {
+            self.left = true;
+            return Err(ProviderError::Cancelled);
+        }
+        if let Some(slot) = &self.request.agent_session {
+            slot.set_held(false);
+        }
         if self.saw_usage {
             let used = self.used;
             let cost = self.turn_cost();
@@ -1489,6 +1584,10 @@ impl Turn<'_> {
     }
 
     fn on_answer(&mut self, token: u64, decision: ApprovalDecision) -> Result<(), ProviderError> {
+        // A card dismissed because the app closes answers nothing: the agent keeps waiting.
+        if self.leaving() {
+            return Ok(());
+        }
         let Some(ask) = self.asks.remove(&token) else {
             return Ok(());
         };
