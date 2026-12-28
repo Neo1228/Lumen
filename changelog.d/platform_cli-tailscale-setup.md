@@ -1,0 +1,3 @@
+section: Security
+- Behind `tailscale serve`, the phone app now answers only the Tailscale account the computer is signed in with (turn it off under Settings → Mobile, or with `--any-tailnet-user`), refuses pages and pairing that arrive through Tailscale Funnel, and no longer replaces a Serve configuration on port 443 that Lumen did not make.
+- Settings → Mobile names the missing Tailscale step (not installed, signed out, awaiting approval, HTTPS certificates off, port in use and others) and what to do. Settings → Remote hosts lists the computers of your tailnet, and a Tailscale SSH sign-in or policy refusal is explained instead of timing out.

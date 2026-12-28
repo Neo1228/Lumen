@@ -2884,19 +2884,23 @@ impl State {
             }
             changed = true;
         }
-        if self
-            .settings_ui
-            .highlight
-            .is_some_and(|(_, since)| now.saturating_duration_since(since) >= HIGHLIGHT)
+        // A scene shows one instant: however long a loaded machine takes to render it, the
+        // highlight and the armed confirmation it was set up with stay.
+        if !self.scene_fixed
+            && self
+                .settings_ui
+                .highlight
+                .is_some_and(|(_, since)| now.saturating_duration_since(since) >= HIGHLIGHT)
         {
             self.settings_ui.highlight = None;
             changed = true;
         }
-        if self
-            .settings_ui
-            .confirm
-            .as_ref()
-            .is_some_and(|(_, since)| now.saturating_duration_since(*since) >= CONFIRM_WINDOW)
+        if !self.scene_fixed
+            && self
+                .settings_ui
+                .confirm
+                .as_ref()
+                .is_some_and(|(_, since)| now.saturating_duration_since(*since) >= CONFIRM_WINDOW)
         {
             self.settings_ui.confirm = None;
             changed = true;
