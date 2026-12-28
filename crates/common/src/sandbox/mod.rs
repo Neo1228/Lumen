@@ -125,6 +125,13 @@ pub fn confine(program: &OsStr, args: &[OsString], policy: &Policy) -> Result<Co
     })
 }
 
+/// Where this process keeps secret files while their command runs. A confined command reads at
+/// most its own.
+#[must_use]
+pub fn secret_root() -> PathBuf {
+    std::env::temp_dir().join(format!("lumen-secret-{}", std::process::id()))
+}
+
 /// The message for a command that is refused because the sandbox cannot be enforced.
 #[must_use]
 pub fn refusal(reason: &str) -> String {

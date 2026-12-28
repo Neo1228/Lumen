@@ -39,8 +39,8 @@ pub use mcp::{
 };
 pub use mcp_auth::McpAuth;
 pub(crate) use mcp_auth::install_token_source;
-pub use mobile::MobileUi;
 pub(crate) use mobile::is_loopback_url;
+pub use mobile::{MobileUi, tailnet_diagnosis_text};
 pub use nav::{
     Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
     SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,

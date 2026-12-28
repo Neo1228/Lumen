@@ -283,7 +283,7 @@ fn a_confined_command_reads_its_own_secret_file_and_no_other() {
         return;
     }
     // A file another command of this process holds at the same time.
-    let other = secret_root().join("other-command");
+    let other = lumen_common::sandbox::secret_root().join("other-command");
     std::fs::create_dir_all(&other).expect("folder");
     std::fs::write(other.join("key"), "OTHERSECRET").expect("write");
     let _level = scoped_level(Level::Workspace);

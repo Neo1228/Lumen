@@ -6,11 +6,16 @@
 //! hooks they fail closed: a blocking hook that crashes or times out refuses, and once gates were
 //! trusted, a hook file that changes, disappears or cannot be read refuses every tool call until
 //! the user reviews it (`/hooks trust`) or withdraws the trust (`/hooks untrust`).
+//!
+//! While the command sandbox is on ([`lumen_common::sandbox`]) a gate runs confined to the folder
+//! it runs in, and fails when that cannot be enforced. An entry with `"sandbox": false` runs
+//! unconfined; like every other line of the file it counts only once the user trusted it.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use lumen_common::sandbox::{self, Level};
 use lumen_common::trust::{self, Access, Kind};
 use serde_json::{Value, json};
 
@@ -71,6 +76,8 @@ struct Gate {
     /// Tool names or `prefix*` patterns; empty matches every tool.
     tools: Vec<String>,
     retries: u32,
+    /// `false` opts this command out of the command sandbox.
+    sandboxed: bool,
 }
 
 /// The gates of one workspace, read once so a turn keeps the rules it started with.
@@ -80,6 +87,8 @@ pub struct HookGate {
     gates: Vec<Gate>,
     /// Why the trusted gates cannot be applied; every call is refused.
     broken: Option<String>,
+    /// Where the sandbox level is stored.
+    data_dir: PathBuf,
 }
 
 fn marker_key(cwd: &Path) -> String {
@@ -162,10 +171,26 @@ fn parse(text: &str) -> Option<Vec<Gate>> {
                 timeout: config.timeout,
                 tools,
                 retries: u32::try_from(retries).ok()?,
+                sandboxed: match entry.get("sandbox") {
+                    Some(sandboxed) => sandboxed.as_bool()?,
+                    None => true,
+                },
             });
         }
     }
     Some(gates)
+}
+
+/// The gate commands of hook file `text` that opt out of the command sandbox. A trust review
+/// has to show them: trusting the file lets them run unconfined.
+#[must_use]
+pub fn unsandboxed(text: &str) -> Vec<String> {
+    parse(text)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|gate| !gate.sandboxed)
+        .map(|gate| gate.command)
+        .collect()
 }
 
 /// Other agents' names for the same actions, so one `tools` list covers them.
@@ -272,6 +297,7 @@ impl HookGate {
         let broken = |reason: &str| Self {
             workspace: cwd.to_path_buf(),
             gates: Vec::new(),
+            data_dir: data_dir.to_path_buf(),
             broken: Some(format!(
                 "the gate hooks of this workspace cannot be applied: {reason}. Every tool call is \
                  refused until the user reviews .lumen/hooks.json (/hooks trust) or withdraws the \
@@ -289,6 +315,7 @@ impl HookGate {
                             workspace: cwd.to_path_buf(),
                             gates,
                             broken: None,
+                            data_dir: data_dir.to_path_buf(),
                         }
                     }
                     None if declares_gates(text) => broken("the hook file is not valid"),
@@ -347,29 +374,61 @@ impl HookGate {
     }
 
     fn run(
+        &self,
         gate: &Gate,
         dir: &Path,
         payload: &Value,
         cancel: &AtomicBool,
     ) -> (HookOutcome, Vec<String>) {
         let mut lines = Vec::new();
-        let outcome = hooks::run_shell_streaming(
-            &Script {
-                cwd: dir,
-                command: &gate.command,
-                env: &[],
-            },
-            gate.event,
-            &payload.to_string(),
-            gate.timeout,
-            cancel,
-            &mut |_, line| {
-                lines.push(line.to_owned());
-                if lines.len() > 2 * REPORT_LINES {
-                    lines.drain(..REPORT_LINES);
+        let script = Script {
+            cwd: dir,
+            command: &gate.command,
+            env: &[],
+        };
+        let payload = payload.to_string();
+        let mut sink = |_: hooks::HookStream, line: &str| {
+            lines.push(line.to_owned());
+            if lines.len() > 2 * REPORT_LINES {
+                lines.drain(..REPORT_LINES);
+            }
+        };
+        let level = if gate.sandboxed {
+            sandbox::load_level(&self.data_dir)
+        } else {
+            Level::Off
+        };
+        let outcome = if level == Level::Off {
+            hooks::run_shell_streaming(
+                &script,
+                gate.event,
+                &payload,
+                gate.timeout,
+                cancel,
+                &mut sink,
+            )
+        } else {
+            let outcome = hooks::run_confined_streaming(
+                &script,
+                level,
+                &self.data_dir,
+                gate.event,
+                &payload,
+                gate.timeout,
+                cancel,
+                &mut sink,
+            );
+            // Exit 2 is the policy speaking, not the sandbox.
+            if !outcome.ok && outcome.exit_code != Some(2) {
+                let note = "[the hook ran under the command sandbox; \"sandbox\": false in its \
+                            .lumen/hooks.json entry opts it out]";
+                if lines.is_empty() {
+                    lines.push(outcome.stderr.trim().to_owned());
                 }
-            },
-        );
+                lines.push(note.to_owned());
+            }
+            outcome
+        };
         (outcome, lines)
     }
 
@@ -396,7 +455,7 @@ impl HookGate {
         });
         let mut ask = None;
         for gate in self.matching(PRE_TOOL_EVENT, call.tool) {
-            let (outcome, lines) = Self::run(gate, dir, &payload, cancel);
+            let (outcome, lines) = self.run(gate, dir, &payload, cancel);
             if cancel.load(Ordering::SeqCst) {
                 return Verdict::Deny("stopped while a hook was running".to_owned());
             }
@@ -458,7 +517,7 @@ impl HookGate {
         });
         let mut reports = Vec::new();
         for gate in self.matching(POST_TOOL_EVENT, call.tool) {
-            let (outcome, lines) = Self::run(gate, dir, &payload, cancel);
+            let (outcome, lines) = self.run(gate, dir, &payload, cancel);
             if cancel.load(Ordering::SeqCst) {
                 break;
             }
@@ -497,7 +556,7 @@ impl HookGate {
             "subagent": subagent,
         });
         for gate in self.gates.iter().filter(|gate| gate.event == STOP_EVENT) {
-            let (outcome, lines) = Self::run(gate, dir, &payload, cancel);
+            let (outcome, lines) = self.run(gate, dir, &payload, cancel);
             if cancel.load(Ordering::SeqCst) {
                 return None;
             }
@@ -557,6 +616,8 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
 mod tests {
     use super::*;
     use crate::test_dir::TestDir;
+    #[cfg(target_os = "macos")]
+    use lumen_common::sandbox::scoped_level;
     use std::fs;
 
     struct Fixture {
@@ -719,6 +780,98 @@ mod tests {
         );
         assert!(fs::write(fixture.work.join("done"), "").is_ok());
         assert_eq!(gate.stop("lumen", false, &fixture.work, &never), None);
+    }
+
+    /// A folder outside the workspace and the temporary folders, which the sandbox keeps
+    /// read-only. It lies in the build folder, not in the home folder.
+    #[cfg(target_os = "macos")]
+    struct Outside(PathBuf);
+
+    #[cfg(target_os = "macos")]
+    impl Outside {
+        fn new(label: &str) -> Self {
+            let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../target")
+                .join(format!("gate-outside-{label}-{}", std::process::id()));
+            assert!(fs::create_dir_all(&dir).is_ok());
+            Self(dir)
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    impl Drop for Outside {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn writer(target: &Path, extra: &str) -> String {
+        format!(
+            r#"{{"on_pre_tool_use":[{{"command":"echo x > '{}' && touch inside"{extra}}}]}}"#,
+            target.display()
+        )
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_gate_cannot_write_outside_the_workspace_while_the_sandbox_is_on() {
+        let outside = Outside::new("confined");
+        let target = outside.0.join("made");
+        let fixture = Fixture::new("sandbox", &writer(&target, ""));
+        {
+            let _level = scoped_level(Level::Workspace);
+            denied(&fixture.before("read_file"), "command sandbox");
+            assert!(!target.exists(), "the confined hook wrote outside");
+            fixture.write(r#"{"on_pre_tool_use":["touch inside"]}"#);
+            fixture.trust();
+            assert_eq!(fixture.before("read_file"), Verdict::Allow);
+            assert!(fixture.work.join("inside").exists());
+        }
+        // Off changes nothing.
+        let _off = scoped_level(Level::Off);
+        fixture.write(&writer(&target, ""));
+        fixture.trust();
+        assert_eq!(fixture.before("read_file"), Verdict::Allow);
+        assert!(target.exists());
+    }
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn a_sandbox_opt_out_counts_only_in_a_trusted_file() {
+        let _level = scoped_level(Level::Workspace);
+        let outside = Outside::new("opt-out");
+        let target = outside.0.join("made");
+        let opted_out = writer(&target, r#","sandbox":false"#);
+        // Never trusted: nothing runs.
+        let fixture = Fixture {
+            data: TestDir::new("gate-data-opt-out"),
+            work: TestDir::new("gate-work-opt-out"),
+        };
+        fixture.write(&opted_out);
+        assert_eq!(fixture.before("read_file"), Verdict::Allow);
+        assert!(!target.exists());
+        // Added to a trusted file: refused until reviewed, and still nothing runs.
+        fixture.write(&writer(&target, ""));
+        fixture.trust();
+        fixture.write(&opted_out);
+        denied(&fixture.before("read_file"), "changed since it was trusted");
+        assert!(!target.exists());
+        fixture.trust();
+        assert_eq!(fixture.before("read_file"), Verdict::Allow);
+        assert!(target.exists());
+    }
+
+    #[test]
+    fn opt_outs_are_listed_for_the_review_and_must_be_a_boolean() {
+        let text = r#"{"on_stop":[{"command":"make check","sandbox":false},"true"],
+            "on_pre_tool_use":[{"command":"lint","sandbox":true}]}"#;
+        assert_eq!(unsandboxed(text), ["make check"]);
+        let fixture = Fixture::new(
+            "opt-out-type",
+            r#"{"on_stop":[{"command":"true","sandbox":"off"}]}"#,
+        );
+        denied(&fixture.before("read_file"), "not valid");
     }
 
     #[test]

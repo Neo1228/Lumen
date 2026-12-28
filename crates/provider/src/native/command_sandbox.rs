@@ -82,7 +82,7 @@ pub(crate) fn confined(
         shared,
         network,
     )?;
-    policy.seal(&super::user_input::secret_root(), secrets);
+    policy.seal(&sandbox::secret_root(), secrets);
     let confined = sandbox::confine(program, args, &policy)?;
     let mut command = Command::new(confined.program);
     command.args(confined.args);

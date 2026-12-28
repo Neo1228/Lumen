@@ -29,7 +29,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use lumen_companion::companion::{TailnetServe, is_loopback};
+use lumen_companion::companion::{Tailnet, TailnetServe, is_loopback};
 use lumen_companion::pwa::{self, CompanionConfig, DEFAULT_BIND};
 use lumen_state::{ApprovalMode, State};
 
@@ -48,6 +48,8 @@ pub(super) struct ServeOptions {
     pub(super) json_out: bool,
     pub(super) no_pairing: bool,
     pub(super) tailscale: bool,
+    /// Answer every tailnet account through Serve, not only this computer's owner.
+    pub(super) any_tailnet_user: bool,
 }
 
 /// Parse the arguments after `serve` (usage errors have the `invalid_argument` code, exit 2).
@@ -74,6 +76,12 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
     }
     let insecure_http = parsed.has("--insecure-http");
     let tailscale = parsed.has("--tailscale");
+    let any_tailnet_user = parsed.has("--any-tailnet-user");
+    if any_tailnet_user && !tailscale {
+        return Err(invalid_argument(
+            "--any-tailnet-user only applies to --tailscale",
+        ));
+    }
     if tailscale && (!is_loopback(&bind) || insecure_http) {
         return Err(invalid_argument(
             "--tailscale publishes the loopback listener; drop --insecure-http and keep a 127.0.0.1 --bind",
@@ -114,6 +122,7 @@ pub(super) fn parse(args: &[String]) -> Result<ServeOptions, CliError> {
         json_out: parsed.has("--json"),
         no_pairing: parsed.has("--no-pairing"),
         tailscale,
+        any_tailnet_user,
     })
 }
 
@@ -213,23 +222,32 @@ pub(super) fn serve(
     state.set_external_polling(true);
     state.set_approval_mode(options.approvals);
     state.serve_workspace(options.workspace.clone());
-    let server = pwa::start(CompanionConfig {
-        bind: options.bind.clone(),
-        data_dir: data_dir.to_path_buf(),
-        workspace: options.workspace.clone(),
-        insecure_http: options.insecure_http,
-        tls_proxy: options.tls_proxy,
-    })?;
-    let tailnet = if options.tailscale {
-        match TailnetServe::start(server.addr().port()) {
+    // Asked first: the server starts with the account check, and nothing starts when a step
+    // of the tailnet setup is missing.
+    let checked = options.tailscale.then(Tailnet::check).transpose()?;
+    let logins = checked
+        .as_ref()
+        .map(|checked| checked.logins(options.any_tailnet_user))
+        .unwrap_or_default();
+    let server = pwa::start_for_tailnet(
+        CompanionConfig {
+            bind: options.bind.clone(),
+            data_dir: data_dir.to_path_buf(),
+            workspace: options.workspace.clone(),
+            insecure_http: options.insecure_http,
+            tls_proxy: options.tls_proxy,
+        },
+        logins,
+    )?;
+    let tailnet = match &checked {
+        Some(checked) => match checked.serve(server.addr().port()) {
             Ok(tailnet) => Some(tailnet),
             Err(err) => {
                 server.stop();
                 return Err(err.into());
             }
-        }
-    } else {
-        None
+        },
+        None => None,
     };
     let tailnet_url = tailnet.as_ref().and_then(TailnetServe::pair_url);
     let pair_url = tailnet_url.clone().unwrap_or_else(|| server.pair_url());
@@ -253,6 +271,9 @@ pub(super) fn serve(
         writeln!(out, "Lumen serving {}", options.workspace.display())?;
         writeln!(out, "Companion listening on {}", server.addr())?;
         writeln!(out, "Pair URL: {pair_url}")?;
+        if let Some(checked) = &checked {
+            writeln!(out, "{}", checked.access_note(options.any_tailnet_user))?;
+        }
         if let Some(fingerprint) = server.tls_fingerprint() {
             writeln!(out, "TLS: local CA, SHA-256 {fingerprint}")?;
             if let Some(ca_url) = server.ca_url() {

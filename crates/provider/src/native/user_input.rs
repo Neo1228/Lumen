@@ -408,7 +408,8 @@ impl Exposed {
         let mut exposed = Self::default();
         // One folder per command, so a confined command reads its own files and no others.
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let folder = secret_root().join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
+        let folder = lumen_common::sandbox::secret_root()
+            .join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
         for grant in grants {
             let value = if grant.as_file {
                 let path = write_private_file(&folder, grant.value.expose().as_bytes())
@@ -442,11 +443,6 @@ impl Drop for Exposed {
             let _ = std::fs::remove_dir(folder);
         }
     }
-}
-
-/// Where this process keeps secret files while their command runs.
-pub(crate) fn secret_root() -> PathBuf {
-    std::env::temp_dir().join(format!("lumen-secret-{}", std::process::id()))
 }
 
 /// A new file only this user can read, in a directory only this user can enter.

@@ -200,3 +200,85 @@ fn a_sign_in_failure_names_its_kind_and_offers_the_sign_in_command() {
     assert!(runtime.state().agent_failure().is_none());
     assert!(runtime.state().terminal_screen().is_some());
 }
+
+/// The `agents-registry` picture lists only the installed agent, so the fit of the registry rows
+/// and of the install cards with long commands is audited here, over the whole scrolled list.
+#[test]
+fn long_registry_entries_and_install_cards_fit() {
+    use super::fit_audit::audit_runtime;
+
+    let package =
+        "@a-rather-long-organisation-name/an-agent-with-a-very-long-package-name@12.34.567";
+    let argument = format!(
+        "--config=/opt/shared/agents/{}settings.json",
+        "nested-".repeat(8)
+    );
+    let link = format!("https://agents.invalid/{}", "download-".repeat(10));
+    let long = "An agent whose description runs far past the width of one catalog row ".repeat(3);
+    let document = format!(
+        r#"{{"version":"1.0.0","agents":[
+        {{"id":"long-npx","name":"A registry agent with a name that does not fit in one row",
+         "version":"12.34.567","license":"Apache-2.0 WITH LLVM-exception","description":"{long}",
+         "distribution":{{"npx":{{"package":"{package}","args":["--acp","{argument}"]}}}}}},
+        {{"id":"long-uvx","name":"Python agent","version":"0.3.1","license":"MIT",
+         "description":"{long}","distribution":{{"uvx":{{"package":"python-agent==0.3.1"}}}}}},
+        {{"id":"long-native","name":"Native agent","version":"2.0.0","license":"MIT",
+         "description":"{long}","website":"{link}",
+         "distribution":{{"binary":{{
+             "darwin-aarch64":{{"cmd":"./native-agent"}},
+             "linux-x86_64":{{"cmd":"./native-agent"}},
+             "windows-x86_64":{{"cmd":"native-agent.exe"}}}}}}}}
+    ]}}"#
+    );
+    let (_dir, mut state) = fresh("agent-registry-fit");
+    missing_all(&mut state);
+    state.open_agent_registry_for_test(&document);
+    let command = state.agent_registry_rows()[0].command.clone();
+    let installs = state.agent_clis().len();
+    assert!(command.len() > 150, "{command}");
+
+    let squeeze = |text: &str| text.split_whitespace().collect::<String>();
+    let mut findings = Vec::new();
+    let mut runtime = Runtime::new(state, view, (700.0, 948.0), Env::default());
+    for language in [crate::state::Lang::En, crate::state::Lang::Ko] {
+        for width in [700.0, 1512.0] {
+            runtime.state_mut().set_language(language);
+            runtime.state_mut().handle_resize(width, 948.0);
+            runtime.resize(width, 948.0);
+            let (mut shown, mut cards) = (String::new(), HashSet::new());
+            let mut offset = 0.0;
+            while offset < 9000.0 {
+                runtime
+                    .state_mut()
+                    .set_agent_catalog_scroll_for_test(offset);
+                runtime.mark_dirty();
+                runtime.frame(0.0);
+                let context = format!("{language:?} {width} @{offset}");
+                audit_runtime(&runtime, "agents-registry-long", &context, &mut findings);
+                for text in &runtime.scene().texts {
+                    shown.push_str(&squeeze(&text.content));
+                }
+                for hit in &runtime.scene().hits {
+                    if let Some(key) = hit.key.as_deref()
+                        && key.starts_with("agents.install.copy.")
+                    {
+                        cards.insert(key.to_owned());
+                    }
+                }
+                offset += 300.0;
+            }
+            assert!(shown.contains(&squeeze(&command)), "{width}: command cut");
+            assert_eq!(
+                cards.len(),
+                installs,
+                "{width}: install cards not all drawn"
+            );
+        }
+    }
+    let text: Vec<String> = findings
+        .iter()
+        .filter(|finding| finding.key.contains("agents.") && finding.category.starts_with("text"))
+        .map(|finding| format!("{} {}", finding.identity(), finding.detail))
+        .collect();
+    assert!(text.is_empty(), "{}", text.join("\n"));
+}

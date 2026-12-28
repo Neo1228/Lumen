@@ -681,6 +681,8 @@ PlatformCli	crates/lumen-state/src/platform_cli_parts/*
 PlatformCli	crates/lumen-state/src/tests/platform_cli_parts.rs
 PlatformCli	crates/lumen-state/src/tests/platform_cli_parts/*
 PlatformCli	crates/lumen-state/src/i18n/parts/platform_cli.rs
+PlatformCli	apps/lumen/src/view/tests/tailscale.rs
+PlatformCli	docs/guide/tailscale.md
 PlatformCli	crates/lumen-state/src/scenes/parts/platform_cli.rs
 PlatformCli	crates/lumen-state/src/keymap/parts/platform_cli.rs
 PlatformCli	crates/lumen-state/src/settings/search_parts/platform_cli.rs

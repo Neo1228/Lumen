@@ -533,6 +533,12 @@ impl State {
         self.agent_launch.catalog_scroll
     }
 
+    /// Put the catalog list at `offset` pixels.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn set_agent_catalog_scroll_for_test(&mut self, offset: f32) {
+        self.agent_launch.catalog_scroll = offset;
+    }
+
     /// Wheel over the catalog overlay: scroll the list and keep the event from the page behind it.
     pub(crate) fn agent_catalog_wheel(&mut self, delta: f32) -> bool {
         if !self.agent_launch.catalog_open {

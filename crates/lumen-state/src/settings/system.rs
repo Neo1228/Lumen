@@ -448,6 +448,15 @@ impl State {
             None => self.settings_note(crate::i18n::tr(
                 "state.msg.there_are_no_workspace_hooks_to_trust",
             )),
+            // This button shows no file text, so a sandbox opt-out goes to the review screen.
+            Some(pending)
+                if pending
+                    .files
+                    .iter()
+                    .any(|(_, text)| !lumen_workspace::hook_gate::unsandboxed(text).is_empty()) =>
+            {
+                self.open_trust_workspace_dialog();
+            }
             Some(pending) => match lumen_workspace::hooks::trust(&self.data_dir, &pending) {
                 Ok(()) => {
                     self.hooks_announced = None;

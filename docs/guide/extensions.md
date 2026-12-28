@@ -117,6 +117,14 @@ A turn that still fails its `on_stop` check after `retries` attempts ends with a
 
 Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with.
 
+While the [command sandbox](agent-chat.md#command-sandbox) is on, gate hooks run confined like agent commands: they write only to the workspace and temporary folders, cannot read credential folders, and at **No network** have no network. A hook that cannot be confined does not run and counts as failed, so on a system without a sandbox the gates refuse. A check that needs more, such as one that writes to a build cache in your home folder, opts out on its own entry:
+
+```json
+{ "on_stop": [{ "command": "cargo test", "timeoutSeconds": 900, "sandbox": false }] }
+```
+
+The opt-out is part of the file you trust, and the trust review lists every command that has one. With the sandbox off, gate hooks run with your full access. The notification and worktree hooks above are not gates and are not confined.
+
 A linked worktree without trust of its own takes over the main checkout's `on_pre_tool_use` gates, run in the main checkout; trust the worktree to run its `on_post_tool_use` and `on_stop` checks there.
 
 ### Protected files

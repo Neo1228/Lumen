@@ -87,6 +87,19 @@ fn run(
     let status = match lumen_core::proc::wait_bounded(&mut child, wait) {
         WaitOutcome::Exited(status) => status,
         WaitOutcome::TimedOut => {
+            // A Tailscale SSH sign-in holds the connection open and prints its link.
+            let mut said = String::new();
+            if let Some(pipe) = child.stderr.take()
+                && let Ok(lines) = super::line_reader(pipe)
+            {
+                while let Ok(line) = lines.recv_timeout(Duration::from_millis(200)) {
+                    said.push_str(&line);
+                    said.push('\n');
+                }
+            }
+            if super::tailscale_check_url(&said).is_some() {
+                return Err(classify_ssh_error(&said, &connect.host));
+            }
             return Err(crate::i18n::tr_with(
                 "korean.msg.ssh_connection_to_timed_out_check_the_ne",
                 &[("host", &connect.host)],

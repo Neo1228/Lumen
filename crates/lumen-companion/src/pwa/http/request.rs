@@ -88,9 +88,17 @@ pub(crate) enum Header {
     XLinearSignature,
     /// Linear webhook delivery id.
     XLinearDelivery,
+    /// Who `tailscale serve` says is calling. Serve removes a caller's own copy.
+    TailscaleUserLogin,
+    /// Set by `tailscaled` on a request that arrived from the internet through Funnel.
+    TailscaleFunnelRequest,
+    /// The address a reverse proxy saw.
+    ForwardedFor,
+    /// The host name a reverse proxy saw.
+    ForwardedHost,
 }
 
-const KNOWN_HEADERS: [(&str, Header); 18] = [
+const KNOWN_HEADERS: [(&str, Header); 22] = [
     ("host", Header::Host),
     ("origin", Header::Origin),
     ("authorization", Header::Authorization),
@@ -109,6 +117,10 @@ const KNOWN_HEADERS: [(&str, Header); 18] = [
     ("linear-signature", Header::LinearSignature),
     ("x-linear-signature", Header::XLinearSignature),
     ("linear-delivery", Header::XLinearDelivery),
+    ("tailscale-user-login", Header::TailscaleUserLogin),
+    ("tailscale-funnel-request", Header::TailscaleFunnelRequest),
+    ("x-forwarded-for", Header::ForwardedFor),
+    ("x-forwarded-host", Header::ForwardedHost),
 ];
 
 fn classify(name: &str) -> Option<Header> {

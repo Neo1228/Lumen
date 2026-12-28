@@ -429,7 +429,7 @@ pub use self::settings::{
     TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme, TerminalSchemeColors,
     ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml,
     parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme,
-    quote_word, search_settings, settings_row_shown, split_words,
+    quote_word, search_settings, settings_row_shown, split_words, tailnet_diagnosis_text,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -490,6 +490,7 @@ pub use lumen_agents::failure::{
 };
 pub use lumen_companion::mdns::MdnsTool;
 pub use lumen_companion::pwa::TlsMode;
+pub use lumen_companion::tailnet::{Diagnosis as TailnetDiagnosis, TailnetPeer};
 pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;

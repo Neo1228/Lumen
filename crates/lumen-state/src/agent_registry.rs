@@ -180,6 +180,13 @@ impl State {
     /// Scene seed: the catalog with the registry list in `document`, without reading the network.
     /// Only the installed agent keeps a row, so the picture is about the registry section.
     pub(crate) fn scene_agent_registry(&mut self, document: &str) {
+        self.seed_agent_cli("claude", "2.1.0");
+        self.keep_installed_agent_clis();
+        self.seed_agent_registry(document);
+    }
+
+    /// Open the catalog with the registry list in `document` and the launcher rows as they are.
+    fn seed_agent_registry(&mut self, document: &str) {
         let find = |name: &str| (name == "npx").then(|| PathBuf::from("npx"));
         let found = registry::parse(document).map(|entries| {
             entries
@@ -190,11 +197,15 @@ impl State {
                 })
                 .collect()
         });
-        self.seed_agent_cli("claude", "2.1.0");
-        self.keep_installed_agent_clis();
         self.agent_launch.catalog_open = true;
         self.agent_launch.registry.found = Some(found);
         self.rebuild_registry_rows();
+    }
+
+    /// The whole catalog, install cards included, with the registry list in `document`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn open_agent_registry_for_test(&mut self, document: &str) {
+        self.seed_agent_registry(document);
     }
 
     /// Save the agent `id` of the registry, or move it to the registry's version.

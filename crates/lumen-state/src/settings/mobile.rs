@@ -11,8 +11,9 @@ use std::time::Instant;
 use lumen_companion::mdns::{self, Advertiser, MdnsTool, ServiceRecord};
 use lumen_companion::pwa::{
     CompanionConfig, CompanionServer, DEFAULT_PORT, PAIRING_TTL_MINUTES, PairedDevice, TlsMode,
-    list_paired_devices, revoke_paired_device, start,
+    list_paired_devices, revoke_paired_device, start_for_tailnet,
 };
+use lumen_companion::tailnet::{Diagnosis, diagnose};
 use lumen_companion::tailscale::{self, TailscaleStatus};
 
 use crate::State;
@@ -29,6 +30,9 @@ struct ServerChoice {
     running: bool,
     network: bool,
     tailscale_serve: bool,
+    /// The account answered through `tailscale serve`, kept for the next start.
+    tailnet_login: Option<String>,
+    tailnet_any_user: bool,
 }
 
 /// What a Tailscale button asks for after the status probe.
@@ -58,6 +62,33 @@ pub(crate) fn is_loopback_url(url: &str) -> bool {
             .is_ok_and(|ip| ip.is_loopback() || ip.is_unspecified())
 }
 
+/// The missing step and what to do about it, in the user's language; `None` when nothing is wrong.
+#[must_use]
+pub fn tailnet_diagnosis_text(found: &Diagnosis) -> Option<String> {
+    let id = match found {
+        Diagnosis::NotInstalled => "not_installed",
+        Diagnosis::Unreachable => "unreachable",
+        Diagnosis::SignedOut => "signed_out",
+        Diagnosis::NeedsApproval => "needs_approval",
+        Diagnosis::Stopped => "stopped",
+        Diagnosis::Starting => "starting",
+        Diagnosis::KeyExpired => "key_expired",
+        Diagnosis::NoMagicDns => "no_magic_dns",
+        Diagnosis::HttpsDisabled => "https_off",
+        Diagnosis::Funneled => "public",
+        Diagnosis::PortTaken { target } => {
+            return Some(crate::i18n::tr_with(
+                "platform_cli.tailscale.diag.port_taken",
+                &[("target", target)],
+            ));
+        }
+        Diagnosis::Ready | Diagnosis::Serving => return None,
+    };
+    Some(crate::i18n::tr(&format!(
+        "platform_cli.tailscale.diag.{id}"
+    )))
+}
+
 #[derive(Debug)]
 pub struct MobileUi {
     server: Option<CompanionServer>,
@@ -75,6 +106,10 @@ pub struct MobileUi {
     tailscale: Option<TailscaleStatus>,
     /// Override for the tailscale executable (tests and custom installs).
     tailscale_bin: Option<PathBuf>,
+    /// The account this computer is signed in to Tailscale with, once known.
+    tailnet_login: Option<String>,
+    /// The user let the whole tailnet through `tailscale serve`.
+    tailnet_any_user: bool,
     /// `tailscale serve --bg <port>` is active for this companion.
     tailscale_serving: bool,
     /// A certificate fetched with `tailscale cert` is served by the listener.
@@ -111,6 +146,8 @@ impl Default for MobileUi {
             shown: (false, 0),
             tailscale: None,
             tailscale_bin: None,
+            tailnet_login: None,
+            tailnet_any_user: false,
             tailscale_serving: false,
             tailscale_cert: false,
             mdns: None,
@@ -219,6 +256,39 @@ impl MobileUi {
         self.port
     }
 
+    /// What the last probe says about serving this companion; `None` before the first one.
+    #[must_use]
+    pub fn tailnet_diagnosis(&self) -> Option<Diagnosis> {
+        self.tailscale
+            .as_ref()
+            .map(|status| diagnose(status, self.port))
+    }
+
+    /// The account Serve answers, when the account check is on and it is known.
+    #[must_use]
+    pub fn tailnet_login(&self) -> Option<&str> {
+        self.tailnet_login.as_deref()
+    }
+
+    /// True when every tailnet account may open the served pages.
+    #[must_use]
+    pub const fn tailnet_any_user(&self) -> bool {
+        self.tailnet_any_user
+    }
+
+    /// The page that fixes what the last probe found, if there is one.
+    #[must_use]
+    pub fn tailnet_help_url(&self) -> Option<String> {
+        const ADMIN: &str = "https://login.tailscale.com/admin/";
+        match self.tailnet_diagnosis()? {
+            Diagnosis::NotInstalled => Some("https://tailscale.com/download".to_owned()),
+            Diagnosis::SignedOut => self.tailscale.as_ref()?.auth_url.clone(),
+            Diagnosis::NeedsApproval => Some(format!("{ADMIN}machines")),
+            Diagnosis::NoMagicDns | Diagnosis::HttpsDisabled => Some(format!("{ADMIN}dns")),
+            _ => None,
+        }
+    }
+
     /// True while `tailscale serve` fronts the companion.
     pub const fn tailscale_serving(&self) -> bool {
         self.tailscale_serving
@@ -276,7 +346,26 @@ impl State {
         self.settings_ui.mobile.mdns_tool = tool;
     }
 
-    fn tailscale_bin(&self) -> Option<PathBuf> {
+    /// Open the page that fixes what the last probe found.
+    pub fn mobile_tailscale_open_help(&mut self) {
+        if let Some(url) = self.settings_ui.mobile.tailnet_help_url() {
+            self.open_local_url(&url);
+        }
+    }
+
+    /// Let every tailnet account through `tailscale serve`, or only this computer's.
+    pub fn mobile_set_tailnet_any_user(&mut self, any_user: bool) {
+        if self.settings_ui.mobile.tailnet_any_user == any_user {
+            return;
+        }
+        self.settings_ui.mobile.tailnet_any_user = any_user;
+        if self.settings_ui.mobile.server.is_some() {
+            let network = self.settings_ui.mobile.network;
+            self.mobile_start(network);
+        }
+    }
+
+    pub(crate) fn tailscale_bin(&self) -> Option<PathBuf> {
         self.settings_ui
             .mobile
             .tailscale_bin
@@ -376,6 +465,8 @@ impl State {
         }
         // `tailscale serve --bg` outlives the app, so the listener goes back behind it.
         self.settings_ui.mobile.tailscale_serving = choice.tailscale_serve;
+        self.settings_ui.mobile.tailnet_login = choice.tailnet_login;
+        self.settings_ui.mobile.tailnet_any_user = choice.tailnet_any_user;
         self.settings_ui.mobile.tailscale_cert =
             !choice.tailscale_serve && tailscale::has_cert(&self.data_dir);
         let status = self.status.clone();
@@ -389,6 +480,8 @@ impl State {
             running,
             network: self.settings_ui.mobile.network,
             tailscale_serve: self.settings_ui.mobile.tailscale_serving,
+            tailnet_login: self.settings_ui.mobile.tailnet_login.clone(),
+            tailnet_any_user: self.settings_ui.mobile.tailnet_any_user,
         };
         let written = serde_json::to_vec(&choice)
             .map_err(|err| err.to_string())
@@ -413,6 +506,15 @@ impl State {
         } else {
             "0.0.0.0"
         };
+        // Behind Serve, only this computer's Tailscale account is answered unless the user
+        // opened it to the tailnet.
+        let mobile = &self.settings_ui.mobile;
+        let logins: Vec<String> = mobile
+            .tailnet_login
+            .iter()
+            .filter(|_| serving && !mobile.tailnet_any_user)
+            .cloned()
+            .collect();
         let config = CompanionConfig {
             bind: format!("{host}:{}", self.settings_ui.mobile.port),
             data_dir: self.data_dir.clone(),
@@ -420,7 +522,7 @@ impl State {
             insecure_http: false,
             tls_proxy: serving,
         };
-        match start(config) {
+        match start_for_tailnet(config, logins) {
             Ok(server) => {
                 let mobile = &mut self.settings_ui.mobile;
                 mobile.server = Some(server);
@@ -495,13 +597,12 @@ impl State {
             let status = bin
                 .as_deref()
                 .map_or_else(TailscaleStatus::missing, tailscale::probe_with);
+            // Nothing is run while a step is missing: the CLI would sit waiting for it.
             let name = status
                 .magic_dns_name()
-                .filter(|_| status.installed && status.running);
+                .filter(|_| !diagnose(&status, port).blocks_tailnet());
             let outcome = match (bin.as_deref(), name, task) {
-                (Some(bin), Some(_), TailscaleTask::Serve) => {
-                    tailscale::run(bin, &tailscale::serve_args(port)).map(drop)
-                }
+                (Some(bin), Some(_), TailscaleTask::Serve) => tailscale::start_serve(bin, port),
                 (Some(bin), Some(name), TailscaleTask::FetchCert) => {
                     tailscale::fetch_cert(bin, &data_dir, name)
                 }
@@ -519,12 +620,17 @@ impl State {
         self.settings_ui.mobile.tailscale_job = Some(rx);
     }
 
-    fn mobile_tailscale_finish(&mut self, (task, status, outcome): TailscaleDone) {
+    fn mobile_tailscale_finish(&mut self, (task, mut status, outcome): TailscaleDone) {
+        if matches!(task, TailscaleTask::Serve) && outcome.is_ok() {
+            // What the probe saw on port 443 is out of date now.
+            status.serve_config = None;
+        }
         self.settings_ui.mobile.tailscale = Some(status);
         if matches!(task, TailscaleTask::Probe) {
+            self.mobile_adopt_owner();
             return;
         }
-        if let Some(reason) = self.tailscale_blocker() {
+        if let Some(reason) = self.tailscale_blocker(task) {
             self.status = StatusMessage::error(reason);
             return;
         }
@@ -541,8 +647,13 @@ impl State {
             return;
         }
         let serving = matches!(task, TailscaleTask::Serve);
-        self.settings_ui.mobile.tailscale_serving = serving;
-        self.settings_ui.mobile.tailscale_cert = !serving;
+        let mobile = &mut self.settings_ui.mobile;
+        mobile.tailscale_serving = serving;
+        mobile.tailscale_cert = !serving;
+        mobile.tailnet_login = mobile
+            .tailscale
+            .as_ref()
+            .and_then(|status| status.self_login.clone());
         self.mobile_start(!serving);
         self.settings_note(crate::i18n::tr(if serving {
             "korean.msg.serving_the_companion_on_the_tailnet"
@@ -551,36 +662,34 @@ impl State {
         }));
     }
 
-    /// Why the tailnet flows cannot run right now, if they cannot.
-    fn tailscale_blocker(&self) -> Option<String> {
-        let status = self.settings_ui.mobile.tailscale.as_ref()?;
-        if !status.installed {
-            return Some(
-                status
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "tailscale CLI not found".to_owned()),
-            );
+    /// Why `task` cannot run right now, if it cannot.
+    fn tailscale_blocker(&self, task: TailscaleTask) -> Option<String> {
+        let found = self.settings_ui.mobile.tailnet_diagnosis()?;
+        let taken =
+            matches!(task, TailscaleTask::Serve) && matches!(found, Diagnosis::PortTaken { .. });
+        (found.blocks_tailnet() || taken)
+            .then(|| tailnet_diagnosis_text(&found))
+            .flatten()
+    }
+
+    /// Follow the account of this computer: a companion restored behind Serve learns it here,
+    /// and a sign-in with another account moves the check to that one.
+    fn mobile_adopt_owner(&mut self) {
+        let mobile = &mut self.settings_ui.mobile;
+        let Some(status) = mobile.tailscale.as_ref().filter(|status| status.running) else {
+            return;
+        };
+        let owner = status.self_login.clone();
+        if !mobile.tailscale_serving
+            || owner == mobile.tailnet_login
+            || (owner.is_none() && !status.self_tagged)
+        {
+            return;
         }
-        if !status.running {
-            return Some(crate::i18n::tr_with(
-                "korean.msg.tailscale_is_not_running",
-                &[(
-                    "a1",
-                    &(if status.backend_state.is_empty() {
-                        "unknown"
-                    } else {
-                        status.backend_state.as_str()
-                    }),
-                )],
-            ));
+        mobile.tailnet_login = owner;
+        if !mobile.tailnet_any_user && mobile.server.is_some() {
+            self.mobile_start(false);
         }
-        if status.magic_dns_name().is_none() {
-            return Some(
-                crate::i18n::tr("korean.msg.tailscale_has_no_magicdns_name_for_this").to_owned(),
-            );
-        }
-        None
     }
 
     /// Front the companion with `tailscale serve --bg <port>`: the MagicDNS name gets a
@@ -725,6 +834,7 @@ impl State {
                 Ok(status) => {
                     self.settings_ui.mobile.tailscale = Some(status);
                     self.settings_ui.mobile.tailscale_rx = None;
+                    self.mobile_adopt_owner();
                     return true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
@@ -968,5 +1078,92 @@ esac"#,
         let calls = std::fs::read_to_string(dir.join("tailscale.calls")).unwrap_or_default();
         assert!(calls.contains(&format!("serve --bg {port}")), "{calls}");
         assert!(calls.contains("serve --https=443 off"), "{calls}");
+    }
+
+    /// The fake CLI of [`fake_tailscale`] with a signed-in owner and port 443 doing `serve`.
+    #[cfg(unix)]
+    fn owned_tailscale(dir: &std::path::Path, serve: &str) -> PathBuf {
+        let path = dir.join("tailscale");
+        let body = format!(
+            r#"echo "$*" >> "{dir}/tailscale.calls"
+case "$1 $2" in
+"status --json") printf '%s' '{{"BackendState":"Running","CertDomains":["box.tailnet.test"],"Self":{{"DNSName":"box.tailnet.test.","UserID":7}},"User":{{"7":{{"LoginName":"owner@mail.test"}}}},"CurrentTailnet":{{"MagicDNSSuffix":"tailnet.test","MagicDNSEnabled":true}}}}' ;;
+"serve status") printf '%s' '{serve}' ;;
+*) exit 0 ;;
+esac"#,
+            dir = dir.display()
+        );
+        script(&path, &body);
+        path
+    }
+
+    /// The status line answering a `/pair` request that came through the Serve proxy.
+    #[cfg(unix)]
+    fn pair_as(port: u16, login: &str) -> String {
+        use std::io::{Read as _, Write as _};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).expect("connects");
+        write!(
+            stream,
+            "GET /pair HTTP/1.1\r\nHost: box.tailnet.test\r\nX-Forwarded-For: 100.64.0.9\r\n\
+             Tailscale-User-Login: {login}\r\nConnection: close\r\n\r\n"
+        )
+        .expect("sends");
+        let mut answer = String::new();
+        let _ = stream.read_to_string(&mut answer);
+        answer.lines().next().unwrap_or_default().to_owned()
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn serve_answers_only_the_owner_until_the_tailnet_is_let_in() {
+        let dir = TestDir::with_prefix("lumen-mobile-ts", "owner");
+        let mut state = hermetic(&dir);
+        state.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
+        state.settings_ui.mobile.port = free_port();
+        let port = state.settings_ui.mobile.port;
+        state.mobile_tailscale_serve();
+        settle(&mut state);
+        let mobile = state.settings_ui().mobile();
+        assert!(mobile.tailscale_serving(), "{:?}", mobile.error());
+        assert_eq!(mobile.tailnet_login(), Some("owner@mail.test"));
+        assert!(pair_as(port, "owner@mail.test").contains("200"));
+        assert!(pair_as(port, "guest@mail.test").contains("403"));
+
+        // The check comes back with the companion after a restart.
+        drop(state);
+        let mut state = hermetic(&dir);
+        state.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
+        state.settings_ui.mobile.port = port;
+        state.mobile_restore();
+        settle(&mut state);
+        assert!(pair_as(port, "guest@mail.test").contains("403"));
+
+        state.mobile_set_tailnet_any_user(true);
+        assert!(pair_as(port, "guest@mail.test").contains("200"));
+
+        // A companion remembered without an owner (or with another one) catches up.
+        state.mobile_set_tailnet_any_user(false);
+        state.settings_ui.mobile.tailnet_login = Some("former@mail.test".to_owned());
+        state.mobile_tailscale_probe();
+        settle(&mut state);
+        assert!(pair_as(port, "owner@mail.test").contains("200"));
+        assert!(pair_as(port, "guest@mail.test").contains("403"));
+        state.mobile_stop();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_serve_that_is_not_lumens_is_never_replaced() {
+        let dir = TestDir::with_prefix("lumen-mobile-ts", "taken");
+        let mut state = hermetic(&dir);
+        let taken = r#"{"Web":{"box.tailnet.test:443":{"Handlers":{"/":{"Proxy":"http://127.0.0.1:3000"}}}}}"#;
+        state.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, taken)));
+        state.mobile_tailscale_serve();
+        settle(&mut state);
+        assert!(!state.settings_ui().mobile().tailscale_serving());
+        assert!(!state.settings_ui().mobile().running());
+        assert!(state.status().to_string().contains("127.0.0.1:3000"));
+        let calls = std::fs::read_to_string(dir.join("tailscale.calls")).unwrap_or_default();
+        assert!(!calls.contains("serve --bg"), "{calls}");
     }
 }

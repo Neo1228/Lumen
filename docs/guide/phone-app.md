@@ -35,7 +35,7 @@ The computer must be awake and Lumen running. A sign-in lasts up to 30 days, aft
 
 ## Who can see what
 
-Tailscale Serve makes the address reachable only from devices in your tailnet (and anyone you share the computer with). Traffic is encrypted to your computer, and the certificate's private key stays there. Enabling HTTPS records the computer name and tailnet name in the public Certificate Transparency log ([Tailscale: Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)), so rename a computer whose name is sensitive first.
+Tailscale Serve makes the address reachable only from devices in your tailnet (and anyone you share the computer with). Of those, Lumen answers only the Tailscale account the computer is signed in with, unless you choose **Whole tailnet** under **Who may connect through Tailscale** ([details](tailscale.md#who-can-open-the-phone-app)). Traffic is encrypted to your computer, and the certificate's private key stays there. Enabling HTTPS records the computer name and tailnet name in the public Certificate Transparency log ([Tailscale: Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)), so rename a computer whose name is sensitive first.
 
 Every paired phone can answer approvals and type into the terminal. Pair only devices you control.
 
@@ -48,7 +48,7 @@ Checked on 24 December 2026. Terms change; confirm them before you rely on one.
 | Path | Public on the internet | Who can read the traffic | Cost and limits | Needs |
 | --- | --- | --- | --- | --- |
 | **Tailscale Serve** (supported) | No | Only your devices and computer | Personal plan free, up to 6 users ([pricing](https://tailscale.com/pricing), [Serve](https://tailscale.com/docs/features/tailscale-serve)) | Account, app on both devices |
-| Tailscale Funnel | Yes | TLS ends on your computer; anyone can reach the login page | Free; ports 443, 8443 and 10000 only ([Funnel](https://tailscale.com/docs/features/tailscale-funnel)) | Account |
+| Tailscale Funnel (refused) | Yes | TLS ends on your computer; anyone can reach it | Free; ports 443, 8443 and 10000 only ([Funnel](https://tailscale.com/docs/features/tailscale-funnel)) | Account |
 | Cloudflare quick tunnel | Yes, random address | Cloudflare ends TLS and can read it | Free; no uptime guarantee, no server-sent events ([limits](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels)) | `cloudflared` |
 | Cloudflare named tunnel | Yes, unless you add access rules | Cloudflare ends TLS and can read it | Free plan; address changes are avoided ([routing](https://developers.cloudflare.com/tunnel/concepts/routing)) | Account and a domain on Cloudflare |
 | Hosting on student credits | Yes | The host | Credits run out ([GitHub Student Developer Pack](https://education.github.com/pack)) | Student verification, often a card |
@@ -56,7 +56,7 @@ Checked on 24 December 2026. Terms change; confirm them before you rely on one.
 
 A static host such as GitHub Pages cannot run the companion, so it is not a way to reach your computer.
 
-Lumen only drives Tailscale. The other paths are not set up or tested by Lumen.
+Lumen only drives Tailscale Serve. The other paths are not set up or tested by Lumen, and Lumen refuses its pages and pairing over Funnel. For a missing or failing step, see [Tailscale](tailscale.md#when-something-is-missing).
 
 ## Limits on iPhone
 

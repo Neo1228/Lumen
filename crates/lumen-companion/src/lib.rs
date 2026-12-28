@@ -17,6 +17,7 @@ pub mod companion;
 pub mod deep_link;
 pub mod mdns;
 pub mod pwa;
+pub mod tailnet;
 pub mod tailscale;
 
 #[cfg(test)]
