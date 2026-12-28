@@ -76,6 +76,59 @@ fn handshake_negotiates_the_version_and_lists_only_allowed_and_held_tools() {
 }
 
 #[test]
+fn a_client_without_a_handshake_gets_the_same_gated_tools() {
+    let backend = Fake {
+        caps: vec![Cap::Read, Cap::Prompt],
+        calls: vec![],
+    };
+    let mut server = Server::new(backend, vec![Cap::Read], "1.2.3");
+    let meta = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let old = json!({
+        "io.modelcontextprotocol/protocolVersion": "2099-01-01",
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let request = |id: u64, method: &str, mut params: Value, meta: &Value| {
+        params["_meta"] = meta.clone();
+        json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params})
+    };
+    let out = run(
+        &mut server,
+        &[
+            request(1, "server/discover", json!({}), &meta),
+            request(2, "tools/list", json!({}), &meta),
+            request(
+                3,
+                "tools/call",
+                json!({"name": "lumen_workspaces_list"}),
+                &meta,
+            ),
+            request(
+                4,
+                "tools/call",
+                json!({"name": "lumen_agent_prompt"}),
+                &meta,
+            ),
+            request(5, "tools/list", json!({}), &old),
+        ],
+    );
+    assert_eq!(out[0]["result"]["supportedVersions"][0], "2026-07-28");
+    assert_eq!(out[1]["result"]["cacheScope"], "private");
+    assert!(
+        !out[1]["result"]["tools"]
+            .as_array()
+            .expect("tools")
+            .iter()
+            .any(|tool| tool["name"] == "lumen_agent_prompt")
+    );
+    assert_eq!(out[2]["result"]["resultType"], "complete");
+    assert_eq!(out[3]["error"]["code"], -32602, "not allowed stays refused");
+    assert_eq!(out[4]["error"]["code"], -32022);
+}
+
+#[test]
 fn tools_are_refused_before_initialize() {
     let mut server = Server::new(
         Fake {

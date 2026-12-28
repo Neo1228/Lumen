@@ -20,6 +20,7 @@ mod admin_tests;
 mod agentproto;
 mod anthropic;
 mod audio;
+pub mod bench;
 mod chunk;
 mod claude;
 mod codex;
@@ -82,6 +83,7 @@ pub use model_table::{
     ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
     output_reserve,
 };
+pub use native::routing::{self, Purpose, Routing};
 pub use native::{
     head_tail, line_counts, run_posix_bounded, run_shell_bounded, run_user_shell_bounded,
     serve_agent_tools, text_diff_preview,

@@ -2,9 +2,6 @@
 //! a session, and the small management calls behind `lumen terminal-daemon`.
 
 use std::fs;
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -12,10 +9,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::proto::{self, AttachInfo, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec};
+use super::transport::{self, Stream};
 use super::{DaemonStatus, Launch, PersistTarget, Program, socket_path};
 use crate::terminal::remote::{RemoteLink, remote_parts};
 use crate::terminal::{Parts, TerminalConfig, TerminalSession};
-use crate::terminal_store::socket_is_trusted;
 
 /// How long the handshake and one-shot calls may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -38,22 +35,17 @@ impl Failure {
 
 /// An authenticated connection and what the daemon said about itself.
 struct Connected {
-    stream: UnixStream,
+    stream: Stream,
     pid: u32,
     build: String,
     protocol: u32,
 }
 
 fn connect(data_dir: &Path) -> Result<Connected, Failure> {
-    let socket = socket_path(data_dir);
-    // Only a socket the data directory's owner made, closed to everyone else, may get the token.
-    if !socket_is_trusted(data_dir, &socket) {
-        return Err(Failure::Absent("no trusted daemon socket".to_owned()));
-    }
+    // The endpoint is checked before the token is read, let alone sent.
+    let mut stream = transport::connect(data_dir).map_err(Failure::Absent)?;
     let token = fs::read_to_string(data_dir.join("ptyd").join("token"))
         .map_err(|err| Failure::Absent(format!("no daemon token: {err}")))?;
-    let mut stream = UnixStream::connect(&socket)
-        .map_err(|err| Failure::Absent(format!("cannot reach the daemon: {err}")))?;
     let refused = |err: std::io::Error| Failure::Refused(format!("daemon handshake failed: {err}"));
     stream
         .set_read_timeout(Some(CALL_TIMEOUT))
@@ -112,14 +104,22 @@ fn launch_command(target: &PersistTarget) -> Option<Launch> {
 
 /// Start the daemon detached from this process (own process group, no terminal).
 fn start_daemon(data_dir: &Path, launch: &Launch) -> Result<(), String> {
-    let mut child = Command::new(&launch.program)
+    let program = launch.program.clone();
+    #[cfg(windows)]
+    let program = if std::env::current_exe().is_ok_and(|exe| exe == program) {
+        transport::private_copy(&program, data_dir)
+            .map_err(|err| format!("cannot start the terminal daemon: {err}"))?
+    } else {
+        program
+    };
+    let mut command = Command::new(program);
+    command
         .args(&launch.args)
         .env("LUMEN_HOME", data_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .process_group(0)
-        .spawn()
+        .stderr(Stdio::null());
+    let mut child = transport::start_detached(&mut command)
         .map_err(|err| format!("cannot start the terminal daemon: {err}"))?;
     // Reap it when it exits so it never lingers as a zombie of the app.
     let _ = thread::Builder::new()
@@ -155,7 +155,7 @@ fn ensure(target: &PersistTarget) -> Result<Connected, String> {
 }
 
 /// Turn a connection that was told `Attached` into the pieces of a session.
-fn into_parts(stream: UnixStream, key: &str, info: &AttachInfo) -> Result<Parts, String> {
+fn into_parts(stream: Stream, key: &str, info: &AttachInfo) -> Result<Parts, String> {
     let io = |err: std::io::Error| format!("daemon connection failed: {err}");
     stream.set_read_timeout(None).map_err(io)?;
     let writer = stream.try_clone().map_err(io)?;
@@ -164,15 +164,13 @@ fn into_parts(stream: UnixStream, key: &str, info: &AttachInfo) -> Result<Parts,
         key.to_owned(),
         info.pid,
         Box::new(writer),
-        Box::new(move || {
-            let _ = closer.shutdown(Shutdown::Both);
-        }),
+        Box::new(move || transport::close(&closer)),
     ));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
     Ok(remote_parts(link, Box::new(stream), info))
 }
 
-fn expect_attached(stream: &mut UnixStream) -> Result<AttachInfo, String> {
+fn expect_attached(stream: &mut Stream) -> Result<AttachInfo, String> {
     match proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))? {
         Response::Attached(info) => Ok(info),
         Response::Err { message } => Err(message),
@@ -201,6 +199,8 @@ pub(crate) fn spawn_parts(
     // launch had), plus what the caller adds.
     let mut vars: Vec<(String, String)> = std::env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
+        // Windows keeps per-drive folders in variables that start with `=`.
+        .filter(|(key, _)| !key.starts_with('='))
         .collect();
     vars.extend(
         run.env
@@ -252,14 +252,23 @@ pub(crate) fn attach_parts(target: &PersistTarget, rows: u16, cols: u16) -> Resu
     into_parts(connected.stream, &target.key, &info)
 }
 
-fn call(stream: &mut UnixStream, request: &Request) -> Result<Response, String> {
+fn call(stream: &mut Stream, request: &Request) -> Result<Response, String> {
     proto::write_json(stream, request).map_err(|err| format!("daemon: {err}"))?;
     proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))
 }
 
+/// Set to `1` on Windows to keep shells in the daemon.
+const WINDOWS_OPT_IN: &str = "LUMEN_WINDOWS_TERMINAL_DAEMON";
+
 /// Whether a session could live in a daemon at all: one is there, or this binary can start it.
 /// Cheap enough for the window thread.
+///
+/// On Windows it is opt-in until CI has proven the named-pipe daemon: a fault there would
+/// leave every terminal without output, which the local fallback cannot notice.
 pub fn available(data_dir: &Path) -> bool {
+    if cfg!(windows) && std::env::var_os(WINDOWS_OPT_IN).is_none_or(|value| value != "1") {
+        return false;
+    }
     socket_path(data_dir).exists()
         || launch_command(&PersistTarget {
             data_dir: data_dir.to_path_buf(),

@@ -22,6 +22,26 @@ Open it with `Cmd/Ctrl+Shift+F` or the command palette. The panel runs in the ri
 - Replacements run as one job with an in-memory undo checkpoint. Undo restores the original text.
 - Limits: query 240 characters, glob list 400 characters, replacement 500 characters.
 
+## Structural search
+
+The `{}` toggle searches code by its structure. The query is a piece of code, with `$A` for one
+part and `$$$ARGS` for any number of parts. `$A.unwrap()` finds every `unwrap` call, however the
+line is broken, and nothing inside a string or a comment.
+
+- Languages: Rust, TypeScript, JavaScript (with JSX), Python and Go, chosen by file extension.
+  Other files are skipped.
+- Open Replace to write a rewrite that uses the same names, such as `$A.is_some_and($F)`. Each
+  result shows the rewritten line before you apply it.
+- A rewrite that would add a syntax error to a file is refused, and so is a name the pattern does
+  not capture.
+- One result is applied only if the code still reads as listed. File and All run the pattern
+  again on the current files. Undo works as for text replace.
+- The pattern must be one complete piece of code. The arguments of a Rust macro are not parsed as
+  code, so `assert!($A == $B)` finds little.
+
+The agent's `symbol_map` tool uses the same parsers. It lists the declarations of the files under
+a folder with their line numbers, leaving out ignored files, secrets and build folders.
+
 ## Regular expressions
 
 The Search panel, the find and replace bar, and the agent's `search_files` tool use the same

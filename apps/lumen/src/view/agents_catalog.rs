@@ -11,7 +11,9 @@ use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, fit_text_owned, format_tokens, short_time_ago, text_width_px};
+use crate::view::text::{
+    fit_mono_text, fit_text, fit_text_owned, format_tokens, short_time_ago, text_width_px,
+};
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_HOVER_STRONG, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, RADIUS_SM,
     SCRIM_ALPHA, control_border, dim, divider, edges, fg_body, fg_text, green, muted, over, red,
@@ -43,7 +45,9 @@ pub(in crate::view) fn agents_catalog_overlay(
     width: f32,
     height: f32,
 ) -> Option<El> {
-    if state.agent_catalog_open() {
+    if let Some(held) = crate::view::agents_registry::agent_change_overlay(state, width, height) {
+        Some(held)
+    } else if state.agent_catalog_open() {
         Some(catalog_dialog(state, width, height))
     } else {
         failure_overlay(state, width, height)
@@ -204,6 +208,9 @@ fn catalog_column(
             let card = settings_card(state, cli, content_w, card_y, field_ys);
             column = add(column, card);
         }
+    }
+    for block in crate::view::agents_registry::registry_blocks(state, content_w) {
+        column = add(column, block);
     }
     column = add(
         column,
@@ -406,7 +413,7 @@ fn dot(color: Color) -> El {
         .radius(RADIUS_XS)
 }
 
-fn primary_button(
+pub(in crate::view) fn primary_button(
     state: &State,
     label: &str,
     key: &str,
@@ -471,7 +478,7 @@ fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {
                         .clip()
                         .child(
                             El::mono(
-                                fit_text(cli.install_hint, FS_SMALL, command_w - 16.0, false),
+                                fit_mono_text(cli.install_hint, FS_SMALL, command_w - 16.0),
                                 FS_SMALL,
                                 fg_body(),
                             )

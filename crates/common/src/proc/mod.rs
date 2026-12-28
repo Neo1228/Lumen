@@ -1,9 +1,13 @@
 //! Bounded child-process helpers: capped pipe reads, process-group spawn,
 //! deadline waits and tree kill.
 
+#[cfg(windows)]
+mod job;
 mod shell_env;
 mod tree;
 
+#[cfg(windows)]
+pub use job::{Containment, contain};
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,

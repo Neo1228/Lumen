@@ -158,6 +158,7 @@ impl State {
         let cwd = self.cwd.clone();
         let providers = std::sync::Arc::clone(&self.providers);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let side = self.routed_on(crate::RoutedWork::Side, &provider);
         let old_worker = old.clone();
         let focus_worker = focus.clone();
         self.context.compacting = true;
@@ -174,7 +175,7 @@ impl State {
                     &focus_worker,
                     std::sync::Arc::clone(&cancel),
                 );
-                crate::chat_compact::summarize(&providers, &request, None)
+                crate::chat_compact::summarize_routed(&providers, &request, side.as_deref(), None)
             },
             move |state, result| {
                 apply_compaction_result(state, &session_id, &old, &focus, before, result);
@@ -371,6 +372,7 @@ fn apply_compaction_result(
     let tokens = outcome.input_tokens.saturating_add(outcome.output_tokens);
     state.total_tokens = state.total_tokens.saturating_add(tokens);
     state.total_cost += cost;
+    state.record_side_spend(session_id, "compaction", &outcome);
     let session = &mut state.sessions[index];
     let mut pinned = crate::model::Msg::system(text);
     pinned.tokens = tokens;

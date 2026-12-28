@@ -174,6 +174,12 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             output_tokens,
             cost_usd,
             ..
+        }
+        | ChatEvent::RoutedUsage {
+            input_tokens,
+            output_tokens,
+            cost_usd,
+            ..
         } => {
             run.tokens = run
                 .tokens
@@ -320,6 +326,10 @@ impl State {
         );
         // Instructions, skills and `@file` attachments are read and hashed on the run's thread.
         let prep = TurnPrep {
+            models: crate::model_routing::TurnModels {
+                routing: self.turn_routing(&provider),
+                side: None,
+            },
             base_system,
             prompt: prompt.to_owned(),
             cwd: cwd.clone(),
@@ -349,6 +359,7 @@ impl State {
             agent_session: None,
             side: false,
         };
+        self.evidence_agent_started(id, &request.model);
         let rx = spawn_chat_turn(providers, request, prep);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);
         let session_id = self
@@ -539,6 +550,7 @@ impl State {
             loop {
                 match rx.try_recv() {
                     Ok(event) => {
+                        self.evidence_agent_event(self.agents[index].id, &event);
                         if let ChatEvent::FileChange(change) = &event {
                             let change = change.clone();
                             self.record_agent_change(self.agents[index].id, change);

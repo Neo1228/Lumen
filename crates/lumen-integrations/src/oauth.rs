@@ -387,6 +387,24 @@ pub struct Loopback {
     listener: TcpListener,
 }
 
+/// The authorization server a redirect must come from (RFC 9207).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpectedIssuer {
+    /// `issuer` from the validated authorization server metadata, recorded before the redirect.
+    pub issuer: String,
+    /// The metadata says `authorization_response_iss_parameter_supported`.
+    pub advertised: bool,
+}
+
+impl ExpectedIssuer {
+    /// A present `iss` must be the same string; a missing one passes only when the server never
+    /// promised to send it.
+    #[must_use]
+    pub fn accepts(&self, iss: Option<&str>) -> bool {
+        iss.map_or(!self.advertised, |iss| iss == self.issuer)
+    }
+}
+
 /// What the redirect carried.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Callback {
@@ -428,6 +446,20 @@ impl Loopback {
         timeout: Duration,
         cancel: &dyn Fn() -> bool,
     ) -> Result<Callback, IntegrationsError> {
+        self.wait_from(expected_state, None, timeout, cancel)
+    }
+
+    /// [`Self::wait`] that also refuses a redirect, successful or not, from another issuer.
+    ///
+    /// # Errors
+    /// Those of [`Self::wait`], or an issuer mismatch.
+    pub fn wait_from(
+        &self,
+        expected_state: &str,
+        issuer: Option<&ExpectedIssuer>,
+        timeout: Duration,
+        cancel: &dyn Fn() -> bool,
+    ) -> Result<Callback, IntegrationsError> {
         let deadline = Instant::now() + timeout;
         loop {
             if cancel() {
@@ -438,7 +470,7 @@ impl Loopback {
             }
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    if let Some(result) = handle(stream, expected_state) {
+                    if let Some(result) = handle(stream, expected_state, issuer) {
                         return result;
                     }
                 }
@@ -494,9 +526,22 @@ fn respond(mut stream: std::net::TcpStream, status: &str, body: &str) {
     );
 }
 
+fn wrong_issuer(stream: std::net::TcpStream) -> Result<Callback, IntegrationsError> {
+    respond(
+        stream,
+        "400 Bad Request",
+        "Invalid sign-in response. You can close this tab.",
+    );
+    Err(IntegrationsError::Protocol(
+        "the sign-in redirect did not come from the expected authorization server (issuer mismatch)"
+            .into(),
+    ))
+}
+
 fn handle(
     stream: std::net::TcpStream,
     expected_state: &str,
+    issuer: Option<&ExpectedIssuer>,
 ) -> Option<Result<Callback, IntegrationsError>> {
     let _ = stream.set_nonblocking(false);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
@@ -508,11 +553,17 @@ fn handle(
         return None;
     };
     let state = query_value(query, "state").unwrap_or_default();
+    let from_issuer =
+        issuer.is_none_or(|expected| expected.accepts(query_value(query, "iss").as_deref()));
     if let Some(error) = query_value(query, "error") {
         // Without the request's state anyone on this machine could abort the sign-in.
         if state != expected_state {
             respond(stream, "400 Bad Request", "Invalid sign-in response.");
             return None;
+        }
+        // Another server's error text is neither shown nor acted on.
+        if !from_issuer {
+            return Some(wrong_issuer(stream));
         }
         respond(
             stream,
@@ -533,6 +584,9 @@ fn handle(
         return Some(Err(IntegrationsError::Protocol(
             "the sign-in redirect did not match the request (state mismatch)".into(),
         )));
+    }
+    if !from_issuer {
+        return Some(wrong_issuer(stream));
     }
     respond(
         stream,
@@ -625,10 +679,26 @@ mod tests {
         let outcome = |query: &str| {
             let mut client = std::net::TcpStream::connect(address).unwrap();
             write!(client, "GET /callback?{query} HTTP/1.1\r\n\r\n").unwrap();
-            handle(listener.accept().unwrap().0, "s1").map(|result| result.is_err())
+            handle(listener.accept().unwrap().0, "s1", None).map(|result| result.is_err())
         };
         assert_eq!(outcome("error=access_denied"), None);
         assert_eq!(outcome("error=access_denied&state=other"), None);
         assert_eq!(outcome("error=access_denied&state=s1"), Some(true));
+    }
+
+    #[test]
+    fn a_present_issuer_must_match_exactly_and_a_promised_one_must_be_present() {
+        let expected = |advertised| ExpectedIssuer {
+            issuer: "https://auth.test".to_owned(),
+            advertised,
+        };
+        for advertised in [false, true] {
+            let expected = expected(advertised);
+            assert!(expected.accepts(Some("https://auth.test")));
+            // No normalising: a trailing slash or other case is another issuer.
+            assert!(!expected.accepts(Some("https://auth.test/")));
+            assert!(!expected.accepts(Some("https://AUTH.test")));
+            assert_eq!(expected.accepts(None), !advertised);
+        }
     }
 }

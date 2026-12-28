@@ -590,6 +590,9 @@ impl State {
                         card["instructions"] = instructions.into();
                     }
                     _ => {
+                        if extra.context.network {
+                            card["needs_network"] = true.into();
+                        }
                         if !extra.context.secrets.is_empty() {
                             card["gets_secrets"] = extra.context.secrets.into();
                         }

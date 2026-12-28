@@ -381,6 +381,12 @@ impl<'a> Measure<'a> {
             let changes = checkpoint.map_or(0, |_| {
                 crate::view::chat::rollup::signature(state, &session.id, index)
             });
+            // Claim notes under a reply change its height.
+            let changes = if msg.role == RoleKind::Assistant && !streaming {
+                changes ^ (state.evidence_claims(&session.id, &msg.text).len() as u64) << 56
+            } else {
+                changes
+            };
             keys.push(MsgKey {
                 key,
                 fingerprint: fingerprint(msg, expanded, streaming, changes),

@@ -19,6 +19,14 @@ pub enum McpError {
     /// The server process exited or could not be started.
     #[error("{0}")]
     Transport(String),
+    /// The server answered with a JSON-RPC error.
+    #[error("{text}")]
+    Rpc {
+        code: i64,
+        text: String,
+        /// Revisions named by an "unsupported protocol version" error.
+        supported: Vec<String>,
+    },
 }
 
 impl McpError {
@@ -45,7 +53,21 @@ impl McpError {
             | Self::Config(s)
             | Self::Timeout(s)
             | Self::Transport(s) => s,
+            Self::Rpc { text, .. } => text,
         }
+    }
+
+    /// The same kind of error with its text rewritten (to redact secrets).
+    pub(super) fn map_text(mut self, rewrite: impl FnOnce(&str) -> String) -> Self {
+        match &mut self {
+            Self::Message(s)
+            | Self::Protocol(s)
+            | Self::Config(s)
+            | Self::Timeout(s)
+            | Self::Transport(s) => *s = rewrite(s),
+            Self::Rpc { text, .. } => *text = rewrite(text),
+        }
+        self
     }
 }
 

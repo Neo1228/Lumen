@@ -55,6 +55,7 @@ flowchart BT
   ORCH["lumen-orchestration"] --> WS
   PLATFORM["lumen-platform"] --> COMMON
   PLATFORM["lumen-platform"] --> CORE
+  PROV["lumen-provider"] --> AGENTS
   PROV["lumen-provider"] --> COMMON
   PROV["lumen-provider"] --> COMPUTER
   PROV["lumen-provider"] --> INT
@@ -125,7 +126,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
-| `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release` |
+| `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
 | `lumen-platform` | `crates/lumen-platform` | Signed self-updater, opt-in telemetry, crash reports, local control endpoint (IPC), MCP server mode and mobile emulator control (`xcrun simctl`, `adb`) behind `lumen emulator` | `updater`, `telemetry`, `crash`, `ipc`, `mcp`, `http`, `emulator` |
 | `lumen-remote` | `crates/remote` | russh SSH server: host key, password, `authorized_keys`, channel output queue | `server`, `auth`, `files` |

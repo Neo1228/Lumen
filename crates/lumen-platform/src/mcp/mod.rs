@@ -11,6 +11,7 @@ pub mod tools;
 
 use std::io::{BufRead, Write};
 
+use lumen_common::mcp_server;
 use serde_json::{Value, json};
 
 use crate::error::PlatformError;
@@ -101,6 +102,9 @@ impl<B: Backend> Server<B> {
         if message.get("jsonrpc").and_then(Value::as_str) != Some("2.0") {
             return Some(error(&id, -32600, "jsonrpc must be \"2.0\""));
         }
+        if mcp_server::is_modern(message) {
+            return Some(self.handle_modern(message));
+        }
         Some(match method {
             "initialize" => self.initialize(&id, message.get("params").unwrap_or(&Value::Null)),
             "ping" => result(&id, json!({})),
@@ -134,6 +138,40 @@ impl<B: Backend> Server<B> {
         })
     }
 
+    /// One request of a 2026-07-28 client: no handshake, the same tools and gates.
+    fn handle_modern(&mut self, message: &Value) -> Value {
+        let version = self.version.clone();
+        mcp_server::answer(
+            message,
+            "lumen",
+            &version,
+            &SUPPORTED_VERSIONS,
+            json!({"tools": {}, "resources": {}, "prompts": {}}),
+            |method, params| match method {
+                "tools/list" => {
+                    let list: Vec<Value> = self.exposed().into_iter().map(descriptor).collect();
+                    Some(Ok(json!({ "tools": list })))
+                }
+                "tools/call" => {
+                    let reply = self.call_tool(&Value::Null, params);
+                    Some(match reply.get("error") {
+                        Some(error) => Err((
+                            error["code"].as_i64().unwrap_or(-32603),
+                            error["message"].as_str().unwrap_or_default().to_owned(),
+                        )),
+                        None => Ok(reply["result"].clone()),
+                    })
+                }
+                "resources/list" => Some(Ok(json!({ "resources": [] }))),
+                "resources/templates/list" => Some(Ok(json!({ "resourceTemplates": [] }))),
+                "resources/read" => Some(Err((-32602, "unknown resource".to_owned()))),
+                "prompts/list" => Some(Ok(json!({ "prompts": [] }))),
+                "prompts/get" => Some(Err((-32602, "unknown prompt".to_owned()))),
+                _ => None,
+            },
+        )
+    }
+
     fn initialize(&mut self, id: &Value, params: &Value) -> Value {
         let asked = params
             .get("protocolVersion")
@@ -143,7 +181,6 @@ impl<B: Backend> Server<B> {
             .iter()
             .find(|candidate| **candidate == asked)
             .unwrap_or(&SUPPORTED_VERSIONS[0]);
-        let _ = version;
         result(
             id,
             json!({

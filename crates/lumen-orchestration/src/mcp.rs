@@ -1,7 +1,8 @@
 //! MCP stdio tool surface for orchestration.
 //!
-//! Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout (MCP 2025-06-18 stdio transport):
-//! `initialize`, `notifications/initialized`, `ping`, `tools/list` and `tools/call`. Every tool
+//! Speaks newline-delimited JSON-RPC 2.0 on stdin/stdout. Clients of revision 2026-07-28 are served
+//! statelessly (`server/discover`, per-request `_meta`, `tools/list`, `tools/call`); clients of
+//! earlier revisions get `initialize`, `notifications/initialized` and `ping` as well. Every tool
 //! maps to the same operations as the `lumen orchestrate` CLI.
 
 use std::io::{BufRead, Write};
@@ -13,6 +14,7 @@ use crate::decompose::parse_plan;
 use crate::model::{MessageKind, OrchestrationConfig, TaskSpec};
 use crate::runtime::Orchestrator;
 use crate::store::Store;
+use lumen_common::mcp_server;
 
 /// Protocol revision answered when the client does not propose a supported one.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -242,6 +244,20 @@ fn handle_message(
     // Notifications (initialized, cancelled) have no id and take no reply.
     let id = request.get("id").cloned()?;
     let method = request.get("method").and_then(Value::as_str).unwrap_or("");
+    if mcp_server::is_modern(request) {
+        return Some(mcp_server::answer(
+            request,
+            "lumen-orchestration",
+            env!("CARGO_PKG_VERSION"),
+            &["2025-06-18", "2025-03-26", "2024-11-05"],
+            json!({"tools": {}}),
+            |method, _| match method {
+                "tools/list" => Some(Ok(json!({"tools": tool_definitions()}))),
+                "tools/call" => Some(call_result(orchestrator, data_dir, request)),
+                _ => None,
+            },
+        ));
+    }
     let result: Result<Value, (i64, String)> = match method {
         "initialize" => {
             let proposed = request
@@ -260,17 +276,7 @@ fn handle_message(
         }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({"tools": tool_definitions()})),
-        "tools/call" => {
-            let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
-            let name = params.get("name").and_then(Value::as_str).unwrap_or("");
-            let args = params
-                .get("arguments")
-                .cloned()
-                .unwrap_or_else(|| json!({}));
-            call_tool(orchestrator, data_dir, name, &args)
-                .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
-                .map_err(|err| (-32602, err))
-        }
+        "tools/call" => call_result(orchestrator, data_dir, request),
         other => Err((-32601, format!("method not found: {other}"))),
     };
     Some(match result {
@@ -279,6 +285,22 @@ fn handle_message(
             json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
         }
     })
+}
+
+fn call_result(
+    orchestrator: &mut Orchestrator,
+    data_dir: &Path,
+    request: &Value,
+) -> Result<Value, (i64, String)> {
+    let params = request.get("params").cloned().unwrap_or_else(|| json!({}));
+    let name = params.get("name").and_then(Value::as_str).unwrap_or("");
+    let args = params
+        .get("arguments")
+        .cloned()
+        .unwrap_or_else(|| json!({}));
+    call_tool(orchestrator, data_dir, name, &args)
+        .map(|value| json!({"content": [{"type": "text", "text": value.to_string()}]}))
+        .map_err(|err| (-32602, err))
 }
 
 #[allow(

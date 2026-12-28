@@ -44,6 +44,9 @@ pub(crate) fn send_codex_app_server(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    if let Err(why) = super::pinned::verify("Codex", executable, request) {
+        return fail(emit, ProviderError::Other(why));
+    }
     let mut cmd = Command::new(executable);
     cmd.arg("app-server").current_dir(&request.cwd);
     let wire = match Wire::spawn(cmd) {

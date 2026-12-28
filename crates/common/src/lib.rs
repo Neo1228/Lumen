@@ -20,9 +20,11 @@ pub mod fslock;
 pub mod guarded;
 pub mod hash;
 pub mod host;
+pub mod mcp_server;
 pub mod net_proxy;
 pub mod paths;
 pub mod proc;
+pub mod sandbox;
 pub mod secret_paths;
 pub mod secrets;
 #[cfg(any(test, feature = "test-support"))]

@@ -29,7 +29,7 @@ use alacritty_terminal::vte::ansi::Rgb;
 mod agent_keys;
 mod cells;
 mod cwd;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub mod deferred;
 mod emulator;
 mod find;
@@ -40,7 +40,7 @@ mod palette;
 mod predict;
 mod program_status;
 pub(crate) mod remote;
-#[cfg(any(unix, test))]
+#[cfg(any(unix, windows, test))]
 mod replay;
 mod search;
 pub mod shell;
@@ -282,7 +282,7 @@ pub(crate) struct Parts {
     title: Option<String>,
     cwd: Option<String>,
     /// Set for a session that resolves itself later, see [`deferred`].
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     deferred: Option<Arc<deferred::Slot>>,
 }
 
@@ -291,7 +291,7 @@ pub struct TerminalSession {
     master: Box<dyn MasterPty + Send>,
     /// Set when a terminal daemon owns the PTY: closing the pane detaches, [`Self::kill`] ends it.
     remote: Option<Arc<remote::RemoteLink>>,
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     deferred: Option<Arc<deferred::Slot>>,
     /// Keystrokes and pastes for the writer thread; dropped last so it can end.
     input: Option<Sender<Vec<u8>>>,
@@ -406,7 +406,7 @@ fn local_parts(
         remote: None,
         title: None,
         cwd: None,
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         deferred: None,
     })
 }
@@ -548,7 +548,7 @@ impl TerminalSession {
             remote,
             title,
             cwd,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             deferred,
         } = parts;
         let shared = Arc::new(Shared {
@@ -602,7 +602,7 @@ impl TerminalSession {
         } else {
             input.clone()
         };
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         let late = deferred.clone();
         let sink = mpsc::channel::<Vec<u8>>().0;
         let reader_thread = match thread::Builder::new()
@@ -614,7 +614,7 @@ impl TerminalSession {
                     match reader.read(&mut buffer) {
                         Ok(0) => break,
                         Ok(n) => {
-                            #[cfg(unix)]
+                            #[cfg(any(unix, windows))]
                             if let Some(slot) = &late {
                                 let (title, cwd) = slot.meta();
                                 if let Some(title) = title {
@@ -624,11 +624,11 @@ impl TerminalSession {
                                     *lock(&reader_shared.cwd) = Some(cwd);
                                 }
                             }
-                            #[cfg(unix)]
+                            #[cfg(any(unix, windows))]
                             let muted = late
                                 .as_ref()
                                 .is_some_and(|slot| slot.is_remote.load(Ordering::Acquire));
-                            #[cfg(not(unix))]
+                            #[cfg(not(any(unix, windows)))]
                             let muted = false;
                             if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
                                 *lock(&reader_shared.cwd) = Some(path);
@@ -664,7 +664,7 @@ impl TerminalSession {
             shared,
             master,
             remote,
-            #[cfg(unix)]
+            #[cfg(any(unix, windows))]
             deferred,
             input: Some(input),
             child,
@@ -1209,7 +1209,7 @@ impl TerminalSession {
 
     /// The daemon connection, once there is one.
     fn link(&self) -> Option<Arc<remote::RemoteLink>> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Some(slot) = &self.deferred {
             return slot.remote();
         }
@@ -1218,21 +1218,21 @@ impl TerminalSession {
 
     /// True when a deferred session found nothing to run or join.
     pub fn failed_to_start(&self) -> bool {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         return self.deferred.as_ref().is_some_and(|slot| slot.failed());
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         false
     }
 
     /// Further detached daemon sessions of the pane this one found, once.
     pub fn take_siblings(&mut self) -> Vec<String> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         return self
             .deferred
             .as_ref()
             .map(|slot| slot.siblings())
             .unwrap_or_default();
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         Vec::new()
     }
 
@@ -1263,7 +1263,7 @@ impl TerminalSession {
             }
             return;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if self
             .deferred
             .as_ref()
@@ -1303,7 +1303,7 @@ impl TerminalSession {
 
 impl Drop for TerminalSession {
     fn drop(&mut self) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if self.deferred.as_ref().is_some_and(|slot| slot.pending()) {
             // The daemon has not answered: whatever it starts is detached when it does.
             if let Some(slot) = &self.deferred {

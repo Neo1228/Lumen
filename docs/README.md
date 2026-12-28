@@ -23,6 +23,7 @@ Task-oriented guides for each area of the app.
 | [Voice dictation](guide/dictation.md) | Microphone capture tools, local Whisper and endpoint transcription, privacy, and permissions |
 | [Composer and command history](guide/command-history.md) | Sent-prompt recall, draft undo, session history, and search entry points |
 | [Sessions and history](guide/sessions.md) | Session management, history commands, session history, artifacts, persistence, and recovery |
+| [Evidence, cheaper models and cost per task](guide/evidence-and-costs.md) | The per-chat record, claim checks, model routing and the cost benchmark |
 | [Notifications and inbox](guide/notifications.md) | Toasts, inbox filters, native banners, quiet hours, do not disturb, and workspace mute |
 | [Editor and Vim](guide/editor-vim.md) | In-place editing, save conflicts, Vim mode, formatting, and editor shortcuts |
 | [LSP](guide/lsp.md) | Built-in language servers, LSP commands, diagnostics, and behavior limits |

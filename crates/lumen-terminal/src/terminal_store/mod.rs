@@ -321,7 +321,12 @@ fn daemon_reachable(data_dir: &Path, socket: &str) -> bool {
         })
         .unwrap_or(false)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        Path::new(socket) == crate::daemon::socket_path(data_dir)
+            && crate::daemon::running(data_dir)
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = data_dir;
         false

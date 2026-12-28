@@ -117,6 +117,14 @@ A turn that still fails its `on_stop` check after `retries` attempts ends with a
 
 Once gates were trusted, a hook file that changes, is removed or becomes invalid refuses every tool call until you review it (`/hooks trust`) or withdraw trust (`/hooks untrust`). The turn keeps the gates it started with.
 
+While the [command sandbox](agent-chat.md#command-sandbox) is on, gate hooks run confined like agent commands: they write only to the workspace and temporary folders, cannot read credential folders, and at **No network** have no network. A hook that cannot be confined does not run and counts as failed, so on a system without a sandbox the gates refuse. A check that needs more, such as one that writes to a build cache in your home folder, opts out on its own entry:
+
+```json
+{ "on_stop": [{ "command": "cargo test", "timeoutSeconds": 900, "sandbox": false }] }
+```
+
+The opt-out is part of the file you trust, and the trust review lists every command that has one. With the sandbox off, gate hooks run with your full access. The notification and worktree hooks above are not gates and are not confined.
+
 A linked worktree without trust of its own takes over the main checkout's `on_pre_tool_use` gates, run in the main checkout; trust the worktree to run its `on_post_tool_use` and `on_stop` checks there.
 
 ### Protected files
@@ -164,19 +172,27 @@ Lumen discovers MCP configuration in this order:
 
 - Stdio servers use `command`, optional `args` (up to 64) and `env` (up to 64 entries). Environment is an allow-list: `HOME`, `LOGNAME`, `PATH`, `SHELL`, `TERM`, `USER`, `LANG`, `LC_ALL`, `TMPDIR`, `TZ`, and `LC_*` inherit; configured `env` adds or overrides values. Lumen's API keys are not inherited.
 - Streamable HTTP servers use `url` with optional `headers`.
+- A server that answers `401` and offers OAuth gets a browser sign-in (PKCE, discovery from `WWW-Authenticate` or the well-known addresses). Lumen refuses a redirect whose `iss` is not the authorization server it started with (RFC 9207), and drops a stored sign-in once the server names another authorization server.
 - The loader accepts up to 16 servers and 128 entries per file; a bare server map without `mcpServers` is also read.
 - In Settings, disabled servers move from `mcpServers` to `disabledMcpServers`.
 - Workspace files stay off until `/mcp trust` grants a content-hash-bound trust; `/mcp untrust` withdraws it. `/mcp` prints a configuration summary.
 
 ### Transport and tool exposure
 
-- Stdio uses newline-delimited JSON messages (protocol revisions 2024-11-05, 2025-03-26, 2025-06-18). A legacy `Content-Length` framed server is still read, and so are batched replies (2025-03-26).
-- Streamable HTTP follows `Mcp-Session-Id`, `application/json`, and `text/event-stream` responses.
-- `initialize` negotiates the revision, `tools/list` refreshes on `notifications/tools/list_changed`, requests have bounded timeouts, and crashes restart with exponential backoff.
-- Lumen's client offers 2025-06-18. It does not speak 2025-11-25 (a client must be able to resume an event stream the server drops) or 2026-07-28 (no `initialize` handshake). A server that only speaks a revision Lumen does not know is reported and not used.
+- Lumen speaks protocol revisions 2026-07-28, 2025-06-18, 2025-03-26 and 2024-11-05. It asks a server `server/discover` first; a server that does not understand it gets the `initialize` handshake. It does not speak 2025-11-25 (a client must be able to resume an event stream the server drops). A server that only speaks a revision Lumen does not know is reported and not used.
+- Stdio uses newline-delimited JSON messages. A legacy `Content-Length` framed server is still read, and so are batched replies (2025-03-26).
+- Streamable HTTP follows `application/json` and `text/event-stream` responses. Older revisions use `Mcp-Session-Id`; 2026-07-28 requests carry `Mcp-Method`, `Mcp-Name` and the `Mcp-Param-*` headers a tool declares. A tool with an invalid header declaration is not offered.
+- Tool lists refresh on `notifications/tools/list_changed` (older revisions) or once their `ttlMs` has passed (2026-07-28; Lumen does not open `subscriptions/listen`). Requests have bounded timeouts, and crashes restart with exponential backoff.
 - Tools are exposed as `mcp__<server>__<tool>` and route through the Plan and approval policy. Mutating tools require approval outside Full.
 - If two tools would get the same name (servers `my server` and `my_server`, say), neither gets the plain name. Each is offered with a short suffix, and a call to the plain name is refused with the list of choices. Administrator rules apply to both the plain and the suffixed name.
 - Malformed entries report warnings without aborting a turn.
+
+### Input requests and tasks (2026-07-28)
+
+A server may answer a tool call by asking for something, or by turning it into a task.
+
+- **Input requests** become cards that wait in the attention queue: a form is a question card, and a link is a step for you to do, with the host shown. Lumen never opens the link itself. Only a person can answer: approval modes, saved rules and unattended hooks do not. Lumen does not offer sampling or roots, and refuses a server that asks for them.
+- **Tasks** (the `io.modelcontextprotocol/tasks` extension) are polled until they end. What the task says appears in the status line, a task that needs input raises the same card, and **Stop** sends `tasks/cancel`. A turn waits at most one hour. Lumen does not keep task ids across restarts.
 
 ### Changed tool definitions
 

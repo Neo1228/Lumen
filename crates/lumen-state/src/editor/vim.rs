@@ -336,6 +336,7 @@ impl State {
             editor.cursor,
             std::mem::take(&mut self.tools.vim_marks),
         );
+        buf.history = std::mem::take(&mut editor.history);
         let out = {
             let mut host = Host {
                 clipboard: &*self.clipboard,
@@ -347,6 +348,7 @@ impl State {
             f(&mut self.tools.vim, &mut buf, &mut host)
         };
         let changed = buf.revision() != 0;
+        editor.history = std::mem::take(&mut buf.history);
         let (text, cursor, marks) = buf.into_parts();
         editor.text = text;
         editor.cursor = cursor.min(editor.text.len());
@@ -354,6 +356,8 @@ impl State {
         self.tools.vim_marks = marks;
         if changed {
             editor.dirty = editor.text != editor.original_text;
+            // Extra cursors left from the plain editor no longer point anywhere.
+            self.tools.multi.clear();
         }
         self.sync_editor_view(changed);
         self.ensure_editor_caret_visible();

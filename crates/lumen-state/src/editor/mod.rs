@@ -185,12 +185,22 @@ impl State {
     pub(super) fn edit_buffer<R>(&mut self, edit: impl FnOnce(&mut TextField) -> R) -> Option<R> {
         let editor = self.editor.as_mut()?;
         let mut field = std::mem::take(&mut self.tools.field);
+        // The buffer keeps the one history; the field only reports what it changed.
+        field.journal_edits();
         field.swap_in(std::mem::take(&mut editor.text), editor.cursor);
         let rev = field.revision();
         let caret = field.caret();
+        let anchor = field.anchor();
         let out = edit(&mut field);
         let changed = field.revision() != rev;
         let moved = field.caret() != caret;
+        // A caret or selection that moved ends the typing run.
+        if !changed && (moved || field.anchor() != anchor) {
+            editor.history.break_run();
+        }
+        for edit in field.take_journal() {
+            editor.history.record_field(edit);
+        }
         editor.anchor = field.anchor();
         let (text, caret) = field.swap_out();
         editor.text = text;
@@ -198,7 +208,6 @@ impl State {
         if changed {
             editor.dirty = editor.text != editor.original_text;
             self.tools.multi.clear();
-            self.multi_undo_reset();
         }
         self.tools.field = field;
         if changed && self.editor.as_ref().is_some_and(|editor| editor.dirty) {
@@ -274,9 +283,12 @@ impl State {
         self.tools.bracket_cache.set(None);
     }
 
+    /// Forget everything tied to the buffer that was open. Its undo history lives on the
+    /// buffer itself and goes with it.
     pub(super) fn clear_editor_history(&mut self) {
         self.tools.field = TextField::default();
         self.tools.vim.reset_history();
+        self.tools.multi.clear();
         self.tools.text_rev = self.tools.text_rev.wrapping_add(1);
         self.tools.bar = None;
         self.tools.vim_marks.clear();
@@ -621,7 +633,7 @@ pub(crate) struct EditorToolsState {
     pub(crate) tool_timeout: Duration,
     /// Open editor buffers, their tab order and the split pane.
     pub(crate) tabs: tabs::EditorTabs,
-    /// Extra edit cursors and their snapshot undo stack.
+    /// Extra edit cursors and the column selection.
     pub(crate) multi: multi::MultiState,
     /// Go to Symbol picker and the cached outline scan.
     pub(crate) outline: outline::OutlineUi,

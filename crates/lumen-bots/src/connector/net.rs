@@ -146,6 +146,7 @@ pub(crate) struct Reply {
     pub status: u16,
     pub json: Value,
     pub retry_after: Option<Duration>,
+    pub www_authenticate: Option<String>,
 }
 
 impl Http {
@@ -177,6 +178,11 @@ impl Http {
             .and_then(|value| value.to_str().ok())
             .and_then(|text| text.trim().parse::<f64>().ok())
             .map(|secs| Duration::from_secs_f64(secs.clamp(0.0, 3600.0)));
+        let www_authenticate = response
+            .headers()
+            .get("www-authenticate")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_owned);
         let text = response
             .body_mut()
             .with_config()
@@ -197,6 +203,7 @@ impl Http {
             status,
             json,
             retry_after,
+            www_authenticate,
         })
     }
 

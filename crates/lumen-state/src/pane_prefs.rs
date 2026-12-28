@@ -227,6 +227,12 @@ pub struct PanePrefs {
     pub app_font_family: String,
     /// Usage pane: show the Usage Analytics summary.
     pub usage_analytics: bool,
+    /// Keep the local record of what each chat's turns ran, changed and spent.
+    pub evidence_ledger: bool,
+    /// `provider/model` for exploration subagents; empty keeps the chat's model.
+    pub explore_model: String,
+    /// `provider/model` for context summaries and commit messages; empty keeps the chat's model.
+    pub side_model: String,
     pub plugin_filter: String,
     pub plugin_sort: String,
     pub task_show_github: bool,
@@ -332,6 +338,9 @@ impl Default for PanePrefs {
             theme_dark_slot: "built-in".to_owned(),
             app_font_family: "geist".to_owned(),
             usage_analytics: true,
+            evidence_ledger: true,
+            explore_model: String::new(),
+            side_model: String::new(),
             plugin_filter: "all".to_owned(),
             plugin_sort: "popular".to_owned(),
             task_show_github: true,

@@ -6,8 +6,10 @@ use crate::mcp::content::{McpPrompt, McpResource};
 use crate::mcp::deferred::{self, Searchable, TOOL_SEARCH};
 use crate::mcp::http_transport::McpHttpClient;
 use crate::mcp::jsonrpc::MAX_TOOL_OUTPUT_BYTES;
+use crate::mcp::modern::Interaction;
 use crate::mcp::names::{disambiguated_name, mcp_tool_name};
 use crate::mcp::pins;
+use crate::types::ApprovalHook;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -118,10 +120,15 @@ impl Transport {
         }
     }
 
-    fn call_tool(&mut self, tool_name: &str, arguments: &Value) -> Result<String, McpError> {
+    fn call_tool(
+        &mut self,
+        tool_name: &str,
+        arguments: &Value,
+        interaction: &mut Interaction<'_>,
+    ) -> Result<String, McpError> {
         match self {
-            Self::Stdio(client) => Ok(client.call_tool(tool_name, arguments)?),
-            Self::Http(client) => client.call_tool(tool_name, arguments),
+            Self::Stdio(client) => client.call_tool(tool_name, arguments, interaction),
+            Self::Http(client) => client.call_tool(tool_name, arguments, interaction),
         }
     }
 
@@ -139,10 +146,14 @@ impl Transport {
         }
     }
 
-    fn read_resource(&mut self, uri: &str) -> Result<String, McpError> {
+    fn read_resource(
+        &mut self,
+        uri: &str,
+        interaction: &mut Interaction<'_>,
+    ) -> Result<String, McpError> {
         match self {
-            Self::Stdio(client) => client.read_resource(uri),
-            Self::Http(client) => client.read_resource(uri),
+            Self::Stdio(client) => client.read_resource(uri, interaction),
+            Self::Http(client) => client.read_resource(uri, interaction),
         }
     }
 
@@ -157,10 +168,11 @@ impl Transport {
         &mut self,
         name: &str,
         arguments: &BTreeMap<String, String>,
+        interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
         match self {
-            Self::Stdio(client) => client.get_prompt(name, arguments),
-            Self::Http(client) => client.get_prompt(name, arguments),
+            Self::Stdio(client) => client.get_prompt(name, arguments, interaction),
+            Self::Http(client) => client.get_prompt(name, arguments, interaction),
         }
     }
 
@@ -252,7 +264,7 @@ impl Server {
         lumen_common::admin_policy::current().check_mcp(self.config.launch())?;
         if self.config.is_http() {
             let mut client = McpHttpClient::connect(&self.config)?;
-            client.initialize()?;
+            client.negotiate()?;
             self.tools = if client.offers_tools {
                 client.list_tools()?
             } else {
@@ -268,7 +280,7 @@ impl Server {
             return Ok(());
         }
         let mut client = McpClient::spawn(&self.cwd, &self.config)?;
-        client.initialize()?;
+        client.negotiate()?;
         let tools = if client.offers_tools {
             client.list_tools()?
         } else {
@@ -443,6 +455,8 @@ pub(crate) struct McpManager {
     /// Tools loaded on demand, in load order.
     loaded: Vec<String>,
     conversation: String,
+    /// Who answers a server that asks for input during a call.
+    ask: Option<ApprovalHook>,
     pub(super) warnings: Vec<String>,
     pooled: bool,
 }
@@ -546,6 +560,7 @@ impl McpManager {
             store: None,
             loaded: Vec::new(),
             conversation: String::new(),
+            ask: None,
             warnings: Vec::new(),
             pooled: false,
         }
@@ -562,6 +577,11 @@ impl McpManager {
     pub(crate) fn resume(&mut self, conversation: String) {
         self.loaded = deferred::recall(&conversation);
         self.conversation = conversation;
+    }
+
+    /// The turn's approval hook, which also answers a server's requests for input.
+    pub(crate) fn set_asker(&mut self, ask: Option<ApprovalHook>) {
+        self.ask = ask;
     }
 
     fn load(&mut self, name: &str) {
@@ -737,6 +757,16 @@ impl McpManager {
         exposed_name: &str,
         arguments: &Value,
     ) -> Result<String, McpError> {
+        self.call_tool_reporting(exposed_name, arguments, &mut |_| {})
+    }
+
+    /// [`call_tool`](Self::call_tool), with `progress` hearing what a long task says.
+    pub(crate) fn call_tool_reporting(
+        &mut self,
+        exposed_name: &str,
+        arguments: &Value,
+        progress: &mut dyn FnMut(String),
+    ) -> Result<String, McpError> {
         if exposed_name == TOOL_SEARCH {
             return Ok(self.search_tools(arguments));
         }
@@ -773,7 +803,14 @@ impl McpManager {
         let Some(client) = server.client.as_mut() else {
             return Err(format!("MCP server for {exposed_name} is not running").into());
         };
-        let result = client.call_tool(&tool_name, arguments).map(bounded_result);
+        let mut interaction = Interaction {
+            server: &server.config.name,
+            ask: self.ask.as_ref(),
+            progress,
+        };
+        let result = client
+            .call_tool(&tool_name, arguments, &mut interaction)
+            .map(bounded_result);
         if !server.client.as_mut().is_some_and(Transport::is_alive) {
             server.client = None;
             server.record_failure();
@@ -857,7 +894,12 @@ impl McpManager {
             let Some(client) = server.client.as_mut() else {
                 continue;
             };
-            match client.read_resource(uri) {
+            let mut interaction = Interaction {
+                server: &server.config.name,
+                ask: self.ask.as_ref(),
+                progress: &mut |_| {},
+            };
+            match client.read_resource(uri, &mut interaction) {
                 Ok(text) => return Ok(text),
                 Err(err) => last_error = Some(err),
             }
@@ -911,7 +953,12 @@ impl McpManager {
         let Some(client) = server.client.as_mut() else {
             return Err(format!("MCP server '{server_name}' is not running").into());
         };
-        client.get_prompt(name, arguments)
+        let mut interaction = Interaction {
+            server: &server.config.name,
+            ask: self.ask.as_ref(),
+            progress: &mut |_| {},
+        };
+        client.get_prompt(name, arguments, &mut interaction)
     }
 
     pub(crate) fn status_summary(&self) -> Option<String> {
@@ -952,8 +999,13 @@ impl McpManager {
         let server = self.servers.get_mut(index).ok_or("no such server")?;
         server.ensure_running()?;
         let client = server.client.as_mut().ok_or("server not running")?;
+        let mut interaction = Interaction {
+            server: &server.config.name,
+            ask: self.ask.as_ref(),
+            progress: &mut |_| {},
+        };
         let result = client
-            .call_tool(tool, arguments)
+            .call_tool(tool, arguments, &mut interaction)
             .map(|text| truncate_bytes(&text, MAX_TOOL_OUTPUT_BYTES));
         if !server.client.as_mut().is_some_and(Transport::is_alive) {
             server.client = None;

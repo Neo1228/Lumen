@@ -48,6 +48,8 @@ fn_params_excessive_bools = "warn"
 lumen-framework = { path = "crates/framework" }
 lumen-common = { path = "crates/common" }
 dunce = "1.0"
+# Windows Job Objects for agent commands without unsafe code of ours (lumen-common).
+win32job = "2"
 lumen-input = { path = "crates/input" }
 lumen-ui = { path = "crates/ui" }
 lumen-render = { path = "crates/render" }
@@ -96,6 +98,14 @@ regex = "1"
 arboard = { version = "3.7.0", default-features = false }
 unicode-width = "0.2"
 unicode-segmentation = "1"
+# Structural search and the repository map (`lumen_editor::structural`): pattern matching with
+# metavariables over tree-sitter trees. Four grammar crates only; each adds parse tables to the
+# binary (see docs/development/dependencies.md).
+ast-grep-core = "0.51"
+tree-sitter-rust = "0.24"
+tree-sitter-typescript = "0.23"
+tree-sitter-python = "0.25"
+tree-sitter-go = "0.25"
 # Comment- and order-preserving edits of agent CLI TOML configs (folder trust); `lumen-agents`.
 keepawake = "0.6.1"
 portable-pty = "0.9.0"

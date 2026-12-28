@@ -45,6 +45,7 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | --- | --- |
 | `LUMEN_ALLOW_INSECURE_HTTP` | Set `1` to allow non-loopback plain HTTP for OpenGateway base URLs and Jira base URLs |
 | `LUMEN_BROWSER`, `CHROME_PATH`, `CHROMIUM_PATH` | Explicit browser executable path |
+| `LUMEN_WINDOWS_TERMINAL_DAEMON` | Set `1` on Windows to keep terminal shells running in the background daemon after the app quits. Off by default |
 | `LINEAR_API_KEY` | Linear GraphQL API key |
 | `JIRA_BASE_URL` | Jira Cloud base URL (HTTPS required unless insecure HTTP is explicitly allowed) |
 | `JIRA_EMAIL` | Jira account email |
