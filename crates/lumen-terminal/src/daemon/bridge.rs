@@ -20,7 +20,8 @@ const CLOSE_POLL: Duration = Duration::from_millis(50);
 pub(super) trait Pipe: AsyncRead + AsyncWrite + Send {}
 impl<T: AsyncRead + AsyncWrite + Send> Pipe for T {}
 
-type Half<T> = Mutex<T>;
+/// `None` once the stream is closed.
+type Half<T> = Mutex<Option<T>>;
 
 struct Inner {
     runtime: Handle,
@@ -47,8 +48,8 @@ impl Bridge {
         let (reader, writer) = tokio::io::split(boxed);
         Self(Arc::new(Inner {
             runtime,
-            reader: Mutex::new(reader),
-            writer: Mutex::new(writer),
+            reader: Mutex::new(Some(reader)),
+            writer: Mutex::new(Some(writer)),
             closed: AtomicBool::new(false),
             read_timeout: Mutex::new(None),
             write_timeout: Mutex::new(None),
@@ -77,17 +78,27 @@ impl Bridge {
     /// End the connection for every clone: reads return end of file and writes fail.
     pub(super) fn close(&self) {
         self.0.closed.store(true, Ordering::Release);
+        // The connection closes once both halves are gone, so the peer sees the end now and not
+        // when the last clone goes. A blocked read lets go within `CLOSE_POLL`; a write still
+        // running drops its half itself when it returns.
+        guard(&self.0.reader).take();
+        if let Ok(mut writer) = self.0.writer.try_lock() {
+            writer.take();
+        }
     }
 }
 
 impl Read for Bridge {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let deadline = guard(&self.0.read_timeout).map(|limit| Instant::now() + limit);
-        let mut reader = guard(&self.0.reader);
+        let mut slot = guard(&self.0.reader);
         loop {
             if self.0.closed.load(Ordering::Acquire) {
                 return Ok(0);
             }
+            let Some(reader) = slot.as_mut() else {
+                return Ok(0);
+            };
             // `read` is cancel safe: giving up after a poll loses no bytes.
             let polled = self
                 .0
@@ -112,7 +123,10 @@ impl Write for Bridge {
             return Err(io::ErrorKind::BrokenPipe.into());
         }
         let limit = *guard(&self.0.write_timeout);
-        let mut writer = guard(&self.0.writer);
+        let mut slot = guard(&self.0.writer);
+        let Some(writer) = slot.as_mut() else {
+            return Err(io::ErrorKind::BrokenPipe.into());
+        };
         let written = self.0.runtime.block_on(async {
             match limit {
                 Some(limit) => tokio::time::timeout(limit, writer.write(buf))
@@ -122,15 +136,22 @@ impl Write for Bridge {
             }
         });
         // A write given up half way leaves the frames out of step: nothing more may be sent.
-        if written.is_err() {
+        let failed = written.is_err();
+        if failed || self.0.closed.load(Ordering::Acquire) {
+            slot.take();
+        }
+        drop(slot);
+        if failed {
             self.close();
         }
         written
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        let mut writer = guard(&self.0.writer);
-        self.0.runtime.block_on(writer.flush())
+        match guard(&self.0.writer).as_mut() {
+            Some(writer) => self.0.runtime.block_on(writer.flush()),
+            None => Ok(()),
+        }
     }
 }
 
@@ -173,6 +194,11 @@ mod tests {
         here.close();
         assert_eq!(reader.join().expect("reader"), (*b"in", 0));
         assert!(here.write_all(b"late").is_err());
+        // The other side sees the end although this side's clones are still alive.
+        there
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .expect("limit");
+        assert_eq!(there.read(&mut got).expect("peer sees the end"), 0);
     }
 
     #[test]
