@@ -114,8 +114,11 @@ impl Policy {
         // Linux can only protect a path that exists; a repository may lack its hooks folder.
         #[cfg(target_os = "linux")]
         for dir in git_dirs.iter().filter(|dir| dir.is_dir()) {
-            std::fs::create_dir_all(dir.join("hooks"))
-                .map_err(|_| super::refusal("the repository's hooks folder cannot be protected"))?;
+            std::fs::create_dir_all(dir.join("hooks")).map_err(|err| {
+                super::refusal(&format!(
+                    "the repository's hooks folder cannot be protected: {err}"
+                ))
+            })?;
         }
         Ok(Self {
             workspace,
