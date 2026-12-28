@@ -12,22 +12,37 @@
 //! The daemon exits when it has had no session and no connection for a while, on `Shutdown`,
 //! or after `Retire` once its last session ended. Sessions end on an explicit close, when the
 //! shell exits and nobody collects it, or when nobody attached for a day; leaving the daemon
-//! always kills the shells it still holds. Unix only: elsewhere every call reports that the
-//! daemon is unavailable and terminals stay local.
+//! always kills the shells it still holds.
+//!
+//! On Windows the socket is a named pipe: `v<N>.sock` holds its random name, the daemon runs
+//! from a private copy of the program so updates can replace the original, and the data
+//! folder's access rules take the place of the file modes. Other systems have no daemon:
+//! every call says so and terminals stay local.
 
 use std::path::{Path, PathBuf};
 
 pub(crate) mod proto;
 
-#[cfg(unix)]
+#[cfg(any(windows, test))]
+mod bridge;
+#[cfg(any(unix, windows))]
 mod client;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod conn;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 mod server;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests;
+#[cfg(windows)]
+#[cfg(test)]
+mod tests_windows;
+#[cfg(unix)]
+#[path = "transport_unix.rs"]
+mod transport;
+#[cfg(windows)]
+#[path = "transport_windows.rs"]
+mod transport;
 
 pub use proto::SessionInfo;
 
@@ -72,21 +87,25 @@ pub struct DaemonStatus {
     pub sessions: Vec<SessionInfo>,
 }
 
-/// Socket of the daemon for `data_dir`.
+/// Whether a daemon holds its lock for `data_dir`.
+#[cfg(windows)]
+pub(crate) use transport::running;
+
+/// Socket of the daemon for `data_dir` (on Windows the file that names its pipe).
 pub fn socket_path(data_dir: &Path) -> PathBuf {
     data_dir
         .join("ptyd")
         .join(format!("v{}.sock", proto::PROTO_VERSION))
 }
 
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub(crate) use client::{attach_parts, attach_session, spawn_parts, spawn_session};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use client::{available, kill_session, shutdown, status};
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 pub use server::run;
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 mod unsupported {
     use std::path::Path;
 
@@ -116,5 +135,5 @@ mod unsupported {
     }
 }
 
-#[cfg(not(unix))]
+#[cfg(not(any(unix, windows)))]
 pub use unsupported::{available, kill_session, run, shutdown, status};

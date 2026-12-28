@@ -321,10 +321,32 @@ impl State {
         }
     }
 
-    /// Append one turn's usage to the bounded ledger. Called when a provider reports usage.
+    /// Append one turn's usage to the bounded ledger.
+    #[cfg(test)]
     pub(crate) fn record_usage_event(
         &mut self,
         session: &str,
+        input_tokens: u64,
+        output_tokens: u64,
+        cached_tokens: u64,
+        cost_usd: f64,
+    ) {
+        self.record_usage_as(
+            session,
+            None,
+            input_tokens,
+            output_tokens,
+            cached_tokens,
+            cost_usd,
+        );
+    }
+
+    /// Append one turn's usage to the bounded ledger. Called when a provider reports usage;
+    /// `routed` names a model other than the turn's own.
+    pub(crate) fn record_usage_as(
+        &mut self,
+        session: &str,
+        routed: Option<&str>,
         input_tokens: u64,
         output_tokens: u64,
         cached_tokens: u64,
@@ -351,6 +373,7 @@ impl State {
             |run| (run.provider.clone(), run.model.clone()),
         );
         let session_id = session.to_owned();
+        let model = routed.map_or(model, str::to_owned);
         let entry = UsageEntry {
             ts: now_secs(),
             session_id,

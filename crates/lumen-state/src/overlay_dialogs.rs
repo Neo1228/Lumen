@@ -1779,6 +1779,26 @@ fn trust_items(root: &std::path::Path, held: &TrustHeld) -> Vec<TrustItem> {
             });
         }
     }
+    // Above the file text, where the line limit of the screen cannot cut it off.
+    for item in &mut items {
+        if item.kind == TrustKind::Hooks {
+            let text = held
+                .hooks
+                .iter()
+                .flat_map(|pending| &pending.files)
+                .find(|(path, _)| same_file(&root.join(&item.path), path))
+                .map(|(_, text)| text.as_str())
+                .or_else(|| {
+                    held.entries
+                        .iter()
+                        .find(|entry| entry.source == item.kind && entry.path == item.path)
+                        .map(|entry| entry.text.as_str())
+                });
+            if let Some(note) = text.and_then(crate::hooks_trust::unsandboxed_note) {
+                item.preview = format!("{}\n\n{}", safe(&note), item.preview);
+            }
+        }
+    }
     if !items.iter().any(|item| item.open)
         && let Some(item) = items
             .iter_mut()

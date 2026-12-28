@@ -4,13 +4,17 @@
 //! Terminals run `command` + `args` directly (never through a shell string) with bounded output.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use lumen_common::sandbox::Level;
 use serde_json::{Value, json};
+
+use crate::native::command_sandbox;
 
 /// Longest file `fs/read_text_file` returns.
 const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
@@ -43,7 +47,7 @@ pub(crate) fn resolve_in_root(root: &Path, path: &str) -> Result<PathBuf, String
     let canonical_root = lumen_common::paths::canonicalize(root)
         .map_err(|err| format!("workspace root unavailable: {err}"))?;
     let mut probe = normal.clone();
-    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    let mut tail: Vec<OsString> = Vec::new();
     let resolved = loop {
         match lumen_common::paths::canonicalize(&probe) {
             Ok(real) => break real,
@@ -220,11 +224,36 @@ impl Terminals {
             .and_then(Value::as_str)
             .filter(|c| !c.is_empty())
             .ok_or("missing command")?;
-        let program = lumen_common::proc::resolve_program(command);
-        let mut cmd = Command::new(lumen_common::host::program(program));
-        if let Some(args) = params.get("args").and_then(Value::as_array) {
-            cmd.args(args.iter().filter_map(Value::as_str));
-        }
+        let program = lumen_common::host::program(lumen_common::proc::resolve_program(command));
+        let args: Vec<OsString> = params
+            .get("args")
+            .and_then(Value::as_array)
+            .map(|list| {
+                list.iter()
+                    .filter_map(Value::as_str)
+                    .map(OsString::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let level = command_sandbox::level();
+        // An ACP terminal has no way to ask for the network, so it stays closed when offline.
+        let mut cmd = if level == Level::Off {
+            let mut cmd = Command::new(program);
+            cmd.args(args);
+            cmd
+        } else {
+            let (mut cmd, tmpdir) = command_sandbox::confined(
+                root,
+                program.as_os_str(),
+                &args,
+                level,
+                false,
+                &[],
+                None,
+            )?;
+            cmd.env("TMPDIR", tmpdir);
+            cmd
+        };
         if let Some(env) = params.get("env").and_then(Value::as_array) {
             for pair in env {
                 if let (Some(name), Some(value)) = (

@@ -994,11 +994,20 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
             Err(err) => return Err(CliError::from(format!("error: trust_failed: {err}"))),
         }
     };
+    // Gate commands this trust lets run outside the command sandbox.
+    let unsandboxed = if hooks && trusted {
+        std::fs::read_to_string(&file)
+            .map(|text| lumen_workspace::hook_gate::unsandboxed(&text))
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
     let payload = json!({
         "repo": repo_canon.to_string_lossy(),
         "kind": if hooks { "hooks" } else { "repo" },
         "file": file.to_string_lossy(),
         "trusted": trusted,
+        "unsandboxed": unsandboxed,
     });
     if parsed.has("--json") {
         println!("{}", super::json_result(&payload)?);
@@ -1008,6 +1017,9 @@ fn worktree_trust(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
             file.display(),
             if trusted { "trusted" } else { "untrusted" }
         );
+        for command in &unsandboxed {
+            println!("runs outside the command sandbox: {command}");
+        }
     }
     Ok(0)
 }

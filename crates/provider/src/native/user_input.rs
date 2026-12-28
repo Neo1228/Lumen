@@ -406,9 +406,13 @@ pub(crate) struct Exposed {
 impl Exposed {
     pub(crate) fn new(grants: &[Grant]) -> Result<Self, String> {
         let mut exposed = Self::default();
+        // One folder per command, so a confined command reads its own files and no others.
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let folder = lumen_common::sandbox::secret_root()
+            .join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
         for grant in grants {
             let value = if grant.as_file {
-                let path = write_private_file(grant.value.expose().as_bytes())
+                let path = write_private_file(&folder, grant.value.expose().as_bytes())
                     .map_err(|err| format!("could not write the secret file: {err}"))?;
                 exposed
                     .files
@@ -421,6 +425,12 @@ impl Exposed {
         }
         Ok(exposed)
     }
+
+    /// The folder of the temporary secret files, when the command gets one.
+    pub(crate) fn folder(&self) -> Option<PathBuf> {
+        let (path, _) = self.files.first()?;
+        path.parent().map(PathBuf::from)
+    }
 }
 
 impl Drop for Exposed {
@@ -429,13 +439,15 @@ impl Drop for Exposed {
             let _ = std::fs::write(path, vec![0u8; *len]);
             let _ = std::fs::remove_file(path);
         }
+        if let Some(folder) = self.folder() {
+            let _ = std::fs::remove_dir(folder);
+        }
     }
 }
 
 /// A new file only this user can read, in a directory only this user can enter.
-fn write_private_file(content: &[u8]) -> std::io::Result<PathBuf> {
+fn write_private_file(dir: &std::path::Path, content: &[u8]) -> std::io::Result<PathBuf> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let dir = std::env::temp_dir().join(format!("lumen-secret-{}", std::process::id()));
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
@@ -443,7 +455,7 @@ fn write_private_file(content: &[u8]) -> std::io::Result<PathBuf> {
         use std::os::unix::fs::DirBuilderExt;
         builder.mode(0o700);
     }
-    builder.create(&dir)?;
+    builder.create(dir)?;
     let path = dir.join(NEXT.fetch_add(1, Ordering::Relaxed).to_string());
     // A leftover of an earlier process with this id is not reused.
     let _ = std::fs::remove_file(&path);

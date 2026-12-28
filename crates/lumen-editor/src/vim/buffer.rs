@@ -1,7 +1,8 @@
 //! The text a Vim engine edits: a string with a cursor, marks and an edit journal.
 //!
 //! Every mutation goes through [`Buffer::replace`], which keeps marks on their text and records
-//! the edit so the engine can undo a whole command as one step. Lines end with `\n`; a text that
+//! the edit so the engine can undo a whole command as one step, in the [`History`] the buffer
+//! shares with every other way of editing it. Lines end with `\n`; a text that
 //! ends in `\n` has no extra last line (Vim's "file ends with a newline"), though the cursor may
 //! still be placed at the very end while Insert mode is active.
 
@@ -10,13 +11,9 @@ use std::ops::Range;
 
 use lumen_core::textfield::boundary;
 
-/// One recorded replacement: `removed` was at `at`, `inserted` is there now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Edit {
-    pub at: usize,
-    pub removed: String,
-    pub inserted: String,
-}
+use crate::transaction::{History, Splice};
+
+pub use crate::transaction::Change as Edit;
 
 /// Most entries the jump list and the change list keep (Vim's `JUMPLISTSIZE`).
 const LIST_SIZE: usize = 100;
@@ -66,6 +63,18 @@ pub struct Buffer {
     pub(crate) marks: Marks,
     pub(crate) journal: Vec<Edit>,
     revision: u64,
+    /// Undo and redo of this text. A host lending its own text moves its history in and out.
+    pub history: History,
+}
+
+impl Splice for Buffer {
+    fn content(&self) -> &str {
+        &self.text
+    }
+
+    fn splice(&mut self, range: Range<usize>, with: &str) {
+        self.replace(range, with);
+    }
 }
 
 impl Marks {
@@ -91,6 +100,7 @@ impl Buffer {
             marks: Marks::new(),
             journal: Vec::new(),
             revision: 0,
+            history: History::default(),
         }
     }
 
@@ -103,6 +113,7 @@ impl Buffer {
             marks,
             journal: Vec::new(),
             revision: 0,
+            history: History::default(),
         }
     }
 

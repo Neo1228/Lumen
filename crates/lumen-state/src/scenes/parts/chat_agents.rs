@@ -11,7 +11,48 @@ use crate::State;
 /// A 40x24 PNG picture for the lightbox scene (generated stripes, no external files).
 const LIGHTBOX_PNG: &str = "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";
 
+/// The registry list of the `agents-registry` scenes: one row for each way an agent is offered.
+/// The first row shows the command Add would save: npx -y @tools/packaged-agent@1.4.0 --acp
+const REGISTRY: &str = r#"{"version":"1.0.0","agents":[
+    {"id":"packaged","name":"Packaged agent","version":"1.4.0","license":"Apache-2.0",
+     "description":"Runs through Node.js at a fixed version",
+     "distribution":{"npx":{"package":"@tools/packaged-agent@1.4.0","args":["--acp"]}}},
+    {"id":"python","name":"Python agent","version":"0.3.1","license":"MIT",
+     "description":"Runs through uv","distribution":{"uvx":{"package":"python-agent==0.3.1"}}},
+    {"id":"native","name":"Native agent","version":"2.0.0","license":"BSD-3-Clause",
+     "description":"Ships as a program to install first","website":"https://agents.invalid/native",
+     "distribution":{"binary":{"darwin-aarch64":{"cmd":"./native-agent"},
+     "linux-x86_64":{"cmd":"./native-agent"},"windows-x86_64":{"cmd":"native-agent.exe"}}}}
+]}"#;
+
 pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
+    ("chat-evidence", |state| state.scene_evidence_chat()),
+    ("ko-chat-evidence", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_evidence_chat();
+    }),
+    ("evidence", |state| state.scene_evidence_page()),
+    ("ko-evidence", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_evidence_page();
+    }),
+    ("settings-routing", |state| state.scene_settings_routing()),
+    ("ko-settings-routing", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_settings_routing();
+    }),
+    ("agents-registry", |state| {
+        state.scene_agent_registry(REGISTRY);
+    }),
+    ("ko-agents-registry", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_registry(REGISTRY);
+    }),
+    ("agent-changed", |state| state.scene_agent_changed()),
+    ("ko-agent-changed", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_agent_changed();
+    }),
     ("ko-trust-dialog", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_trust_dialog();

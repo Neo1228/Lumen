@@ -46,6 +46,17 @@
 - `lumen ask` is non-interactive and defaults to `--approvals deny`. `--approvals auto` allows every tool call for that invocation.
 - When the sandbox refuses an approved call, the approval is recorded as `Denied` rather than consumed and left `AwaitingApproval` forever.
 
+## Command sandbox
+
+`lumen_common::sandbox` confines agent-run shell commands when the user chooses a level; it is off by default. See the [user guide](../guide/agent-chat.md#command-sandbox) for levels and the per-system matrix.
+
+- Mechanisms are helper programs (`/usr/bin/sandbox-exec`; `bwrap` from system folders only, never `PATH`), so no `unsafe` code is involved. A level that cannot be enforced refuses the command.
+- The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
+- A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
+- Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
+- Network access for one command is an explicit approval (`ApprovalContext::network`).
+- Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
+
 ## Secrets typed for a command
 
 A value entered for [`request_secret`](../guide/agent-chat.md#secrets-and-steps-by-hand) is not part of the approval decision: the card hands it to the waiting call directly. It is held in memory only, set in the environment of one `run_command` (or a mode 0600 temporary file), masked in that command's output before anything is buffered or saved, masked again in every later tool result of the turn, and overwritten when the turn ends. A command that receives it is always shown for approval. Unattended hooks cannot supply a value, and a phone can send one only over an encrypted or loopback connection, never through the file-based approvals queue. Masking cannot follow a value a command transforms or transmits.
@@ -178,7 +189,7 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - Remote `authorized_keys` options are not enforced; unauthenticated connections share a timeout.
 - Policy path checks are lexical and do not resolve symlinks.
 - Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
-- Windows and Linux permission and sandbox paths are not verified at runtime.
+- Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI.
 
 ### Outbound fetch DNS pinning
 

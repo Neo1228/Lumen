@@ -365,6 +365,7 @@ impl MasterPty for DeferredMaster {
         Err(PtyError::msg("the session owns the writer"))
     }
 
+    #[cfg(unix)]
     fn process_group_leader(&self) -> Option<i32> {
         lock(&self.0.state)
             .master
@@ -372,10 +373,12 @@ impl MasterPty for DeferredMaster {
             .and_then(|master| master.process_group_leader())
     }
 
+    #[cfg(unix)]
     fn as_raw_fd(&self) -> Option<portable_pty::unix::RawFd> {
         None
     }
 
+    #[cfg(unix)]
     fn tty_name(&self) -> Option<PathBuf> {
         None
     }
@@ -415,6 +418,11 @@ impl Child for DeferredChild {
             .child
             .as_ref()
             .and_then(|child| child.process_id())
+    }
+
+    #[cfg(windows)]
+    fn as_raw_handle(&self) -> Option<std::os::windows::io::RawHandle> {
+        None
     }
 }
 
@@ -508,6 +516,24 @@ mod tests {
             .expect("deferred session")
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn without_a_daemon_the_program_runs_locally() {
+        let dir = std::env::temp_dir().join(format!("lumen-deferred-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let run = DeferredRun::new(&dir, "cmd.exe", &["/d", "/c", "echo got-local"], &[]);
+        let mut session = open(&dir, Some(run));
+        settle(&mut session, |session| {
+            session.transcript(20).join("\n").contains("got-local")
+        });
+        assert_eq!(session.persistent_key(), None);
+
+        let mut gone = open(&dir, None);
+        settle(&mut gone, TerminalSession::failed_to_start);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn without_a_daemon_the_shell_runs_locally_and_keeps_early_input() {
         let dir = std::env::temp_dir().join(format!("lumen-deferred-{}", std::process::id()));

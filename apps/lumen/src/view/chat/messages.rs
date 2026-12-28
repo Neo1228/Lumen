@@ -1001,6 +1001,12 @@ pub(in crate::view) fn assistant_items(
         select::shift(mark, items.len(), 0);
         items.extend(built);
     }
+    if !streaming {
+        let claims = state.evidence_claims(session_id, &msg.text);
+        items.extend(crate::view::evidence::claim_items(
+            state, session_id, index, &claims, chat_w,
+        ));
+    }
     items.push((22.0, blank(22.0)));
     items
 }

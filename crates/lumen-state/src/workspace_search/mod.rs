@@ -19,7 +19,7 @@ use std::time::Instant;
 use lumen_core::textfield::{Lines, TextField};
 use lumen_workspace::search::{
     DEFAULT_MAX_RESULTS, LinePattern, SearchBackend, SearchDone, SearchEngineKind, SearchEvent,
-    SearchFileResult, SearchMatch, SearchOptions,
+    SearchFileResult, SearchMatch, SearchOptions, StructuralQuery,
 };
 
 use crate::State;
@@ -117,6 +117,8 @@ pub struct SearchPanel {
     pub case_sensitive: bool,
     pub whole_word: bool,
     pub use_regex: bool,
+    /// The query is a code pattern (`$A.unwrap()`), matched on the syntax tree.
+    pub structural: bool,
     pub replace_open: bool,
     /// Include/exclude fields disclosed under the query options.
     pub filters_open: bool,
@@ -166,6 +168,7 @@ impl Default for SearchPanel {
             case_sensitive: false,
             whole_word: false,
             use_regex: false,
+            structural: false,
             replace_open: false,
             filters_open: false,
             preview: false,
@@ -328,6 +331,15 @@ impl SearchPanel {
     }
 }
 
+/// Whether the query of `options` can be searched for; the error says why not.
+fn check_pattern(options: &SearchOptions) -> Result<(), String> {
+    if options.structural {
+        StructuralQuery::new(options).map(|_| ())
+    } else {
+        LinePattern::new(options).map(|_| ())
+    }
+}
+
 fn match_word(count: usize) -> &'static str {
     if count == 1 { "match" } else { "matches" }
 }
@@ -480,7 +492,21 @@ impl State {
         options.include_pattern = self.search_panel.include.text().to_owned();
         options.exclude_pattern = self.search_panel.exclude.text().to_owned();
         options.max_results = DEFAULT_MAX_RESULTS;
+        options.structural = self.search_panel.structural;
+        if options.structural && self.search_panel.replace_open {
+            options.rewrite = Some(self.search_panel.replacement.text().to_owned());
+        }
         options
+    }
+
+    /// Switch between text search and structural (code pattern) search. The rewrite of a
+    /// pattern is always shown before it can be applied, so preview comes on with it.
+    pub fn search_toggle_structural(&mut self) {
+        self.search_panel.structural = !self.search_panel.structural;
+        if self.search_panel.structural && self.search_panel.replace_open {
+            self.search_panel.preview = true;
+        }
+        self.restart_search();
     }
 
     /// True when an include or exclude glob is set.
@@ -515,6 +541,11 @@ impl State {
             }
         } else {
             self.fields.kb_focus = Some(SearchField::Replace.key().to_owned());
+        }
+        // A structural result row carries its rewrite, so the scan runs again.
+        if self.search_panel.structural {
+            self.search_panel.preview = self.search_panel.replace_open;
+            self.restart_search();
         }
         self.search_panel.bump_layout();
     }
@@ -576,7 +607,7 @@ impl State {
     fn start_search_scan(&mut self) {
         let options = self.search_options();
         self.search_panel.bad_pattern = false;
-        if let Err(error) = LinePattern::new(&options) {
+        if let Err(error) = check_pattern(&options) {
             self.report_invalid_pattern(&error);
             self.search_panel.bad_pattern = true;
             self.search_panel.phase = SearchPhase::Error(crate::error_text::localize(&error));
@@ -659,6 +690,7 @@ impl State {
             case_sensitive: previous.case_sensitive,
             whole_word: previous.whole_word,
             use_regex: previous.use_regex,
+            structural: previous.structural,
             replace_open: previous.replace_open,
             preview: previous.preview,
             checkpoint: previous.checkpoint,

@@ -8,7 +8,7 @@ use std::path::Path;
 use lumen_core::dock::PRIMARY_GROUP;
 use lumen_core::hash::fnv1a64;
 use lumen_terminal::daemon::Program;
-#[cfg(unix)]
+#[cfg(any(unix, windows))]
 use lumen_terminal::terminal::deferred::{DeferredOpen, DeferredRun};
 use lumen_terminal::terminal::{TerminalConfig, TerminalSession};
 
@@ -34,7 +34,7 @@ fn belongs_to(key: &str, base: &str) -> bool {
 
 impl TerminalState {
     /// Whether a tab of this pane shows the daemon session `key`.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn holds(&self, key: &str) -> bool {
         self.session
             .iter()
@@ -90,7 +90,7 @@ impl State {
             .collect()
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn holds_key(&self, key: &str) -> bool {
         self.term.holds(key)
             || self.term_panes.values().any(|pane| pane.holds(key))
@@ -103,7 +103,7 @@ impl State {
     }
 
     fn daemon_allowed(&self) -> bool {
-        cfg!(unix)
+        cfg!(any(unix, windows))
             && !self.headless
             && !crate::platform::launched_headless()
             && lumen_terminal::daemon::available(&self.data_dir)
@@ -112,7 +112,7 @@ impl State {
     /// What a new or joined shell of the current pane asks of the daemon, `None` to run it
     /// locally. Nothing here talks to the daemon: the session does that on its own thread.
     /// `replacing` lets it take over the key of the tab it is about to replace.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn persist_plan(&self, replacing: bool, run: Option<DeferredRun>) -> Option<DeferredOpen> {
         if !self.daemon_allowed() {
             return None;
@@ -171,7 +171,7 @@ impl State {
         env: &[(&str, &str)],
         config: TerminalConfig,
     ) -> Result<TerminalSession, String> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if self.daemon_allowed() {
             let choice = lumen_terminal::terminal::shell::default_shell();
             let args: &[&str] = if choice.login { &["-l"] } else { &[] };
@@ -194,14 +194,14 @@ impl State {
         replacing: bool,
         config: TerminalConfig,
     ) -> Result<TerminalSession, String> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if let Some(plan) = self.persist_plan(
             replacing,
             Some(DeferredRun::new(run.cwd, run.program, run.args, run.env)),
         ) {
             return TerminalSession::open_deferred(plan, (run.rows, run.cols), config);
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = replacing;
         TerminalSession::spawn_with_env_config(
             run.cwd,
@@ -214,7 +214,7 @@ impl State {
         )
     }
 
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     fn held_keys(&self) -> Vec<String> {
         self.term
             .sessions()
@@ -250,7 +250,7 @@ impl State {
 
     /// Join the daemon session `key` of the pane without starting anything.
     fn join_session(&self, key: Option<String>, size: (u16, u16)) -> Option<TerminalSession> {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         {
             let mut plan = self.persist_plan(false, None)?;
             plan.join = true;
@@ -263,7 +263,7 @@ impl State {
             let config = self.settings_ui.prefs().terminal_config();
             TerminalSession::open_deferred(plan, size, config).ok()
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         {
             let _ = (key, size);
             None
@@ -286,7 +286,7 @@ impl State {
         {
             return false;
         }
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if !lumen_terminal::daemon::socket_path(&self.data_dir).exists() {
             return false;
         }

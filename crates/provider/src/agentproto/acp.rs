@@ -68,6 +68,9 @@ pub(crate) fn send_acp(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
+    if let Err(why) = super::pinned::verify(&agent.label, &agent.command, request) {
+        return fail(emit, ProviderError::Other(why));
+    }
     let mut cmd = Command::new(lumen_common::host::program(&agent.command));
     cmd.args(agent.quirks.args_for(&agent.args, request.mode))
         .current_dir(&request.cwd);

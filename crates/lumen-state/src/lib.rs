@@ -17,6 +17,7 @@ pub mod a11y_i18n_parts;
 mod accounts;
 mod admin;
 mod agent_backend;
+mod agent_change;
 mod agent_handoff;
 mod agent_hibernate;
 mod agent_history;
@@ -26,6 +27,7 @@ mod agent_launch_detect;
 mod agent_launch_plan;
 mod agent_launch_sessions;
 mod agent_maintain;
+mod agent_registry;
 mod agent_scenes;
 mod agent_session_list;
 pub use agent_session_list::{AGENT_SESSION_PAD_Y, AGENT_SESSION_ROW_H};
@@ -60,6 +62,8 @@ mod cli_accounts;
 mod clipboard;
 mod clipboard_image;
 mod clock;
+mod command_sandbox;
+pub use lumen_common::sandbox::Level as CommandSandboxLevel;
 mod common;
 mod composer_field;
 mod connections;
@@ -83,6 +87,7 @@ pub mod editor_files_parts;
 mod emulator_screen;
 mod error_text;
 mod errors;
+mod evidence;
 mod extents;
 mod file_jobs;
 mod file_trash;
@@ -109,6 +114,7 @@ mod mcp_extras;
 mod menu_nav;
 mod menus;
 mod model;
+mod model_routing;
 pub mod motion_parts;
 mod notes;
 mod notify;
@@ -204,12 +210,14 @@ pub mod plugin_ui {
 pub use self::accounts::{
     AccountModel, AccountProfile, AccountRow, LimitNote, PROFILE_PROVIDERS, profile_provider_for,
 };
+pub use self::agent_change::AgentChange;
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
 pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
 pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agent_maintain::AgentCommandPrompt;
+pub use self::agent_registry::{RegistryRow, RegistryStatus};
 pub use self::agent_status::{
     AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
     ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate,
@@ -366,6 +374,8 @@ pub fn localized_error(raw: &str) -> String {
     error_text::localize(raw)
 }
 pub use self::emulator_screen::{EmulatorScreen, ScreenFrame};
+pub use self::evidence::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
+pub use self::model_routing::RoutedWork;
 pub use self::orchestration::{
     ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
     orchestration_agent_for, orchestration_next_agent,
@@ -726,6 +736,8 @@ pub struct State {
     pub(crate) bots: bots_ui::BotsUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
+    /// The evidence ledger: what each chat ran, changed and spent.
+    pub(crate) evidence: evidence::EvidenceState,
     /// The live device screen on the Mobile page.
     pub(crate) emulator_screen: emulator_screen::ScreenUi,
     pub(crate) orchestration: orchestration::OrchestrationUi,
@@ -1131,6 +1143,7 @@ impl State {
             forge: forge_pages::ForgeUi::default(),
             bots,
             pages: pages::Pages::default(),
+            evidence: evidence::EvidenceState::new(&data_dir),
             emulator_screen: emulator_screen::ScreenUi::default(),
             orchestration: orchestration::OrchestrationUi::default(),
             expanded_details: HashSet::new(),

@@ -274,6 +274,29 @@ pub(super) fn tools_call_params(name: &str, arguments: &Value) -> Value {
     json!({"name": name, "arguments": arguments})
 }
 
+/// The error object of a JSON-RPC answer, keeping its code.
+pub(super) fn rpc_error(error: &Value) -> McpError {
+    let text = format_jsonrpc_error(error);
+    match error.get("code").and_then(Value::as_i64) {
+        Some(code) => McpError::Rpc {
+            code,
+            text,
+            supported: error
+                .pointer("/data/supported")
+                .and_then(Value::as_array)
+                .map(|list| {
+                    list.iter()
+                        .filter_map(Value::as_str)
+                        .take(16)
+                        .map(str::to_string)
+                        .collect()
+                })
+                .unwrap_or_default(),
+        },
+        None => McpError::Message(text),
+    }
+}
+
 fn format_jsonrpc_error(error: &Value) -> String {
     let message = error
         .get("message")
@@ -297,7 +320,7 @@ pub(super) fn match_response(
         return None;
     }
     if let Some(error) = message.get("error") {
-        return Some(Err(McpError::Message(format_jsonrpc_error(error))));
+        return Some(Err(rpc_error(error)));
     }
     match message.get("result") {
         Some(result) => Some(Ok(result.clone())),

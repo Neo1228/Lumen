@@ -81,6 +81,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
+| `command-sandbox.json` | JSON | The command sandbox level: `off`, `workspace` or `offline` |
 
 `LUMEN_HOME` overrides the data directory. The complete lookup order is in [Configuration and data directories](../getting-started/configuration.md).
 
@@ -429,7 +430,7 @@ Statuses are `pending`, `in_progress`, or `completed`. Missing or malformed file
 }
 ```
 
-Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` and `on_stop` commands, 30 seconds for `on_pre_tool_use` and `on_post_tool_use`, and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
+Flat event-to-list form or `hooks` wrapper. An entry is a command string or an object with `command` and an optional `timeoutSeconds` (1–3600); a gate hook entry may also set `"sandbox": false` to run outside the [command sandbox](../guide/agent-chat.md#command-sandbox). Commands receive JSON on stdin and `LUMEN_EVENT` / `LUMEN_HOOK_EVENT`. Limits: 64 KiB, 16 events, 8 commands per event, 512 characters per command, 4 KiB output per stream. Default timeout is 300 seconds for `on_worktree_created` and `on_stop` commands, 30 seconds for `on_pre_tool_use` and `on_post_tool_use`, and 3 seconds for every other event. The file must be trusted in `workspace-trust.json`; any edit revokes trust.
 
 Entries of the [gate events](../guide/extensions.md#gate-hooks) take two more keys: `tools` (tool names or `prefix*` patterns; absent means every tool) and, for `on_stop`, `retries` (0–10, default 3). `<data dir>/hook-gates.json` records which workspaces have trusted gates.
 
@@ -495,7 +496,9 @@ Per-repository settings read by the new-workspace dialog, the Repository setting
 
 `agent_updates.json` (mode `0600`) holds `{"last_check": <unix seconds>, "latest": {<agent id>: <version>}, "notified": {<agent id>: <version>}}`: the daily release check and the versions a notification was already shown for.
 
-`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read.
+`acp_agents.json` is an optional array of ACP agents to add (or override, by `id`) next to the built-in list: `{"id", "label", "command", "args", "env"}`. `command` is a name looked up on `PATH` or an absolute path; `id` allows lower-case letters, digits, `-` and `_`; at most 32 entries and 256 KiB are read. An entry added from the ACP registry also has `"registry": "<version>"`; Lumen changes and removes only those.
+
+`agent_binaries.json` maps each agent program path Lumen has started to `{"sha256", "version", "resolved"}`. Delete it to record the programs again.
 
 ## Secrets and integration accounts
 

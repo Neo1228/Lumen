@@ -1,13 +1,16 @@
-//! Workspace text search: ripgrep when available, an in-tree walker otherwise.
+//! Workspace search: text with ripgrep when available and an in-tree walker otherwise, or code
+//! structure with [`lumen_editor::structural`].
 //!
-//! Both backends share one option set, one match shape (clipped preview around the hit) and one
+//! The backends share one option set, one match shape (clipped preview around the hit) and one
 //! cancellation flag. Results stream as `SearchEvent::Matches` chunks so the UI can show them
 //! while the scan runs; `SearchEvent::Done` closes the scan with an honest truncation flag.
 //!
-//! Matching is line by line, with the linear-time syntax of [`lumen_editor::search::regex`].
+//! Text matching is line by line, with the linear-time syntax of
+//! [`lumen_editor::search::regex`].
 
 pub(crate) mod glob;
 mod rg;
+mod structural;
 mod walker;
 
 #[cfg(test)]
@@ -19,6 +22,7 @@ use std::sync::atomic::AtomicBool;
 use lumen_editor::search::{FindOptions, Finder};
 
 use self::glob::GlobSet;
+pub use self::structural::{RepoMap, StructuralMatch, StructuralQuery, repo_map};
 
 /// Default cap on matches returned across the workspace.
 pub const DEFAULT_MAX_RESULTS: usize = 2000;
@@ -37,6 +41,10 @@ pub struct SearchOptions {
     pub include_pattern: String,
     pub exclude_pattern: String,
     pub max_results: usize,
+    /// The query is a code pattern with `$A` metavariables; the text toggles do not apply.
+    pub structural: bool,
+    /// What a structural rewrite puts in place of each match.
+    pub rewrite: Option<String>,
 }
 
 impl SearchOptions {
@@ -49,6 +57,8 @@ impl SearchOptions {
             include_pattern: String::new(),
             exclude_pattern: String::new(),
             max_results: DEFAULT_MAX_RESULTS,
+            structural: false,
+            rewrite: None,
         }
     }
 
@@ -106,6 +116,8 @@ pub struct SearchMatch {
     pub line_content: String,
     pub display_column: u32,
     pub display_length: u32,
+    /// The whole match and its rewrite, for a structural search.
+    pub structural: Option<Box<StructuralMatch>>,
 }
 
 /// All hits in one workspace file, grouped by file.
@@ -121,6 +133,7 @@ pub enum SearchEngineKind {
     #[default]
     Walker,
     Ripgrep,
+    Structural,
 }
 
 impl SearchEngineKind {
@@ -128,6 +141,7 @@ impl SearchEngineKind {
         match self {
             Self::Ripgrep => "rg",
             Self::Walker => "walker",
+            Self::Structural => "tree-sitter",
         }
     }
 }
@@ -217,6 +231,7 @@ pub(crate) fn build_match(raw: RawMatch<'_>) -> Option<SearchMatch> {
         line_content,
         display_column: u32::try_from(display_column).unwrap_or(u32::MAX),
         display_length: u32::try_from(display_length).unwrap_or(u32::MAX),
+        structural: None,
     })
 }
 
@@ -280,11 +295,8 @@ impl Prepared {
     }
 }
 
-pub(crate) fn prepare(options: &SearchOptions) -> Result<Prepared, String> {
-    if options.query.trim().is_empty() {
-        return Err("Empty search".to_owned());
-    }
-    let finder = options.finder()?;
+/// The include and exclude globs of `options`, `None` for no filter.
+fn glob_filters(options: &SearchOptions) -> (Option<GlobSet>, Option<GlobSet>) {
     let include = if options.include_pattern.trim().is_empty() {
         None
     } else {
@@ -301,6 +313,15 @@ pub(crate) fn prepare(options: &SearchOptions) -> Result<Prepared, String> {
         let set = GlobSet::from_user(&options.exclude_pattern, false);
         (!set.is_empty()).then_some(set)
     };
+    (include, exclude)
+}
+
+pub(crate) fn prepare(options: &SearchOptions) -> Result<Prepared, String> {
+    if options.query.trim().is_empty() {
+        return Err("Empty search".to_owned());
+    }
+    let finder = options.finder()?;
+    let (include, exclude) = glob_filters(options);
     Ok(Prepared {
         finder,
         include,
@@ -317,6 +338,11 @@ pub fn run_search(
     cancel: &AtomicBool,
     emit: &mut dyn FnMut(SearchEvent),
 ) -> SearchDone {
+    if options.structural {
+        let done = structural::run(root, options, cancel, emit);
+        emit(SearchEvent::Done(done.clone()));
+        return done;
+    }
     let prepared = match prepare(options) {
         Ok(prepared) => prepared,
         Err(error) => {

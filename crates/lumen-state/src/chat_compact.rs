@@ -275,15 +275,64 @@ pub(crate) struct SummaryOutcome {
     pub(crate) output_tokens: u64,
     pub(crate) cached_input_tokens: u64,
     pub(crate) cost_usd: f64,
+    /// What each model asked spent, the failed cheaper attempt included.
+    pub(crate) spend: Vec<ModelSpend>,
 }
 
-/// Call the active model for a summary. Usage events are forwarded through `emit` when given.
-pub(crate) fn summarize(
+/// One model's share of a side request.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct ModelSpend {
+    pub(crate) model: String,
+    pub(crate) input_tokens: u64,
+    pub(crate) output_tokens: u64,
+    pub(crate) cached_input_tokens: u64,
+    pub(crate) cost_usd: f64,
+}
+
+/// Ask for a summary, on the cheaper `side_model` first when one is given and offered by the
+/// request's provider; the request's own model answers if the cheaper one fails or says nothing.
+pub(crate) fn summarize_routed(
     providers: &ProviderRegistry,
     request: &ChatRequest,
+    side_model: Option<&str>,
     mut emit: Option<&mut dyn FnMut(ChatEvent)>,
 ) -> Result<SummaryOutcome, String> {
+    let cheap = side_model.filter(|model| {
+        *model != request.model
+            && providers
+                .find(&request.provider, model)
+                .is_some_and(|spec| spec.available)
+    });
+    let Some(cheap) = cheap else {
+        return attempt(providers, request, false, emit, &mut Vec::new());
+    };
+    let mut routed = request.clone();
+    routed.model = cheap.to_owned();
+    let mut spend = Vec::new();
+    let forward = emit
+        .as_mut()
+        .map(|emit| &mut **emit as &mut dyn FnMut(ChatEvent));
+    let first = attempt(providers, &routed, true, forward, &mut spend);
+    if first.is_ok() || request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
+        return first;
+    }
+    attempt(providers, request, false, emit, &mut spend)
+}
+
+/// Call the request's model for a summary. Usage events are forwarded through `emit` when given,
+/// as [`ChatEvent::RoutedUsage`] when `routed`. `spend` collects what every attempt cost.
+fn attempt(
+    providers: &ProviderRegistry,
+    request: &ChatRequest,
+    routed: bool,
+    mut emit: Option<&mut dyn FnMut(ChatEvent)>,
+    spend: &mut Vec<ModelSpend>,
+) -> Result<SummaryOutcome, String> {
     let mut outcome = SummaryOutcome::default();
+    let mut used = ModelSpend {
+        model: request.model.clone(),
+        ..ModelSpend::default()
+    };
     let mut done_text = String::new();
     let mut error: Option<String> = None;
     {
@@ -301,18 +350,40 @@ pub(crate) fn summarize(
                 cached_input_tokens,
                 cost_usd,
             } => {
-                outcome.input_tokens = outcome.input_tokens.saturating_add(input_tokens);
-                outcome.output_tokens = outcome.output_tokens.saturating_add(output_tokens);
-                outcome.cached_input_tokens = outcome
-                    .cached_input_tokens
-                    .saturating_add(cached_input_tokens);
-                outcome.cost_usd += cost_usd;
+                used.input_tokens = used.input_tokens.saturating_add(input_tokens);
+                used.output_tokens = used.output_tokens.saturating_add(output_tokens);
+                used.cached_input_tokens =
+                    used.cached_input_tokens.saturating_add(cached_input_tokens);
+                used.cost_usd += if cost_usd > 0.0 {
+                    cost_usd
+                } else {
+                    providers
+                        .find(&request.provider, &request.model)
+                        .map_or(0.0, |spec| {
+                            spec.model_info().pricing.cost_usd(
+                                input_tokens,
+                                cached_input_tokens,
+                                output_tokens,
+                            )
+                        })
+                };
                 if let Some(emit) = emit.as_deref_mut() {
-                    emit(ChatEvent::Usage {
-                        input_tokens,
-                        output_tokens,
-                        cached_input_tokens,
-                        cost_usd,
+                    emit(if routed {
+                        ChatEvent::RoutedUsage {
+                            model: request.model.clone(),
+                            purpose: lumen_provider::Purpose::Side,
+                            input_tokens,
+                            output_tokens,
+                            cached_input_tokens,
+                            cost_usd,
+                        }
+                    } else {
+                        ChatEvent::Usage {
+                            input_tokens,
+                            output_tokens,
+                            cached_input_tokens,
+                            cost_usd,
+                        }
                     });
                 }
             }
@@ -323,6 +394,18 @@ pub(crate) fn summarize(
             error = Some("compaction request failed".to_string());
         }
     }
+    if used.input_tokens > 0 || used.output_tokens > 0 || used.cost_usd > 0.0 {
+        spend.push(used);
+    }
+    for used in spend.iter() {
+        outcome.input_tokens = outcome.input_tokens.saturating_add(used.input_tokens);
+        outcome.output_tokens = outcome.output_tokens.saturating_add(used.output_tokens);
+        outcome.cached_input_tokens = outcome
+            .cached_input_tokens
+            .saturating_add(used.cached_input_tokens);
+        outcome.cost_usd += used.cost_usd;
+    }
+    outcome.spend.clone_from(spend);
     if request.cancel.load(std::sync::atomic::Ordering::SeqCst) {
         return Err("cancelled".to_string());
     }

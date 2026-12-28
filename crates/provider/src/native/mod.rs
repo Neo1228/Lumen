@@ -2,6 +2,7 @@ mod agent_loop;
 mod agent_tools;
 mod approval;
 mod cancel;
+pub(crate) mod command_sandbox;
 mod context;
 mod defs;
 mod error;
@@ -12,6 +13,7 @@ mod paths;
 mod posix;
 mod reread;
 mod roots;
+pub mod routing;
 mod shell;
 mod stream;
 mod subagents;
@@ -55,6 +57,7 @@ pub use context::head_tail;
 pub(crate) use context::{
     Limits, Repeat, RepeatGuard, chars, is_context_overflow, send_with_retry, trim_after_overflow,
 };
+pub(crate) use defs::escape_controls;
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};
 pub(crate) use fs_tools::ToolOutcome;
 pub(crate) use patch::{apply_diff_text, apply_selected_hunks, multi_file_preview};

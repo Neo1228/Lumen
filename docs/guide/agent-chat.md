@@ -72,6 +72,8 @@ Claude Code, Codex and every ACP agent run behind their own machine protocols, s
 - **Sessions resume** across turns and restarts while the chat transcript still matches the agent's memory (`agent_sessions.json`); rewinding, retrying, compaction or switching the provider starts a fresh agent session and replays the visible history.
 - **Cancel** (`Esc`/Stop) interrupts the turn (`session/cancel`, a Claude `interrupt` request, Codex `turn/interrupt`), answers every open prompt as cancelled and kills the process tree if the agent does not stop within eight seconds.
 - Add your own ACP agent in `<data dir>/acp_agents.json`: `[{"id": "my-agent", "label": "My agent", "command": "my-agent", "args": ["--acp"], "env": {"KEY": "value"}}]` (ids are lower-case letters, digits, `-` and `_`; an entry with a built-in id replaces it).
+- **ACP registry**: the agent catalog's **Browse registry** reads the public [ACP registry](https://agentclientprotocol.com/get-started/registry). Each row shows the command **Add** would save. Package agents run through `npx` or `uvx` at a fixed version and are fetched on their first start. A binary-only agent can be added once its program is on `PATH`; Lumen does not download archives. The administrator's `providers` list applies. **Remove** only removes agents added this way.
+- **Changed agent programs**: Lumen records a SHA-256 of each agent program on its first start (chat agents and terminal launches). When the file differs later, nothing starts until you allow it, with the path and the old and new versions and hashes. Updates cause this too; the dialog says whether the version moved. Only the started file is hashed, not the packages it loads.
 
 - **Lumen's MCP servers** (the user's `mcp.json`, the trusted workspace file and plugin servers; none in Plan mode) are handed to the agent: ACP `mcpServers` of the session calls, Claude Code `--mcp-config <private temp file>` removed after the turn, Codex `config` overrides `mcp_servers.<name>` of `thread/start|resume` (the agent's own configured servers stay).
 - **MCP elicitation** from an MCP server inside Claude Code uses the question card: a form becomes one question per field, a request without fields becomes Accept / Decline, a link request shows the URL and asks Accept / Decline (open the link yourself). No approval channel or an unknown mode answers decline; dismissing the card cancels. Claude Code receives the workspace's [gate hooks](extensions.md#gate-hooks) as `hook_callback`s registered in `initialize`; without gates Lumen registers none.
@@ -86,6 +88,36 @@ Limits: a denial reason is delivered to Claude Code (permission `message`) and C
 In `ask` approvals the built-in agent's card can save a command for this project (**Always allow this exact command here**). The saved entry is bound to the exact command and arguments, the content of the workspace scripts it runs (including `Makefile`, `package.json` and `justfile` for their runners, and where a symlink points), the variables Lumen adds for the folder, and its network destinations (URLs in the command and, for git network commands, the repository's remotes). Any difference asks again and the card says what changed. Scripts that a bound script calls in turn are not followed.
 
 Risky commands, commands with variables or substitutions, and commands whose script cannot be pinned down (such as a glob) are never saved. **Settings → Repository → Always-allowed commands** lists the entries with what each is bound to and **Revoke**; `/approvals rules` and `/approvals forget N` do the same. [Gate hooks](extensions.md#gate-hooks) and protected files are decided before saved commands.
+
+## Command sandbox
+
+**Settings → Agents → Command sandbox** confines the shell commands Lumen runs for agents. It applies from the next command, in every mode, `full` included. It is off by default, so existing setups keep working.
+
+| Level | Files | Network |
+| --- | --- | --- |
+| Off | Your account's full access | On |
+| Workspace | Writes only to the workspace and temporary folders. Key and credential folders cannot be read or written | On |
+| No network | Same as Workspace | Off. The agent can ask to allow it for one command |
+
+It covers `run_command` of Lumen Native and the direct providers (subagents included) and the terminals Lumen starts for ACP agents. It does not cover agent CLIs that run their own commands (use their sandbox), terminal panes, `!` and `/run` commands you type, hooks, MCP servers or plugins. A [gate hook](extensions.md#gate-hooks) that runs workspace code (tests, a build) therefore runs what the agent wrote with your full access.
+
+- **Fail closed.** If the level cannot be enforced, the command is refused; it never runs unconfined. A workspace that is your home folder or holds it is refused too.
+- **Network.** Under **No network** the agent may set `network: true` on a command. The card then says so, and only a person can approve it: no mode, saved command, automatic policy or unattended run does. ACP terminals cannot ask, so their network stays off.
+- **Hidden credentials.** `.ssh`, `.aws`, `.azure`, `.gnupg`, `.kube`, `.okta`, the cloud, GitHub and Git credential files, `.netrc`, `.npmrc`, `.pypirc`, `.vault-token`, Docker, Terraform, Cargo and agent sign-in files, browser profiles, the keychain files, the places `KUBECONFIG`, `GNUPGHOME` and similar variables name, and Lumen's data folder. Other files stay readable, including `.env` files in the workspace and environment variables an ACP terminal inherits.
+- **Secrets you typed.** A command reads the [secret file](#secrets-and-steps-by-hand) made for it and no other command's.
+- **Git.** Commits work, also in linked worktrees. `.git/config` and `.git/hooks` are read-only, because git runs what they name later, outside the sandbox. Run `git init`, `git config` and `git remote add` yourself. On Linux the data of submodules (`.git/modules`) is read-only too, so commit inside a submodule yourself.
+- **Tools.** Caches in your home folder (`~/.cargo`, `~/.npm`) are not writable. ACP terminals keep your `HOME`, so a tool that writes there fails. Set the level to Off for that work.
+
+| System | Enforced by | Notes |
+| --- | --- | --- |
+| macOS | `sandbox-exec` (Seatbelt), deny by default | No Apple events, `open`, `launchctl`, preference writes, keychain service or setuid programs (`ps`, `sudo`). Unix sockets only inside the workspace and the sandbox's temporary folder, plus name lookup |
+| Linux with `bwrap` | bubblewrap: read-only system, writable binds, private `/tmp`, empty `/run`, own PID namespace | No network is a network namespace. At Workspace, abstract sockets and local TCP services are reachable. `git` protection covers files that exist when the command starts |
+| Linux without a working `bwrap` | Nothing | Commands are refused |
+| Windows | Nothing | Commands are refused. See below |
+
+On Windows each agent command runs in a Job Object, so what it leaves running ends with it, whatever the level. That is process containment, not a sandbox: limiting files or the network needs restricted tokens or an AppContainer, which Lumen cannot use without `unsafe` code.
+
+The level is stored in `command-sandbox.json` in the data folder. A damaged file means **No network**.
 
 ## Secrets and steps by hand
 

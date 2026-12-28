@@ -257,6 +257,7 @@ mod send_native_loop {
                         output_tokens,
                         ..
                     } => format!("usage:{input_tokens}+{output_tokens}"),
+                    ChatEvent::RoutedUsage { model, .. } => format!("routed:{model}"),
                     ChatEvent::Compacted { .. } => "compacted".to_string(),
                     ChatEvent::FileChange(_) => "file_change".to_string(),
                     ChatEvent::ResponseHeaders(_) => "headers".to_string(),

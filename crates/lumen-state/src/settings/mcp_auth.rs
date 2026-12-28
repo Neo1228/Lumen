@@ -169,8 +169,9 @@ impl State {
             let token = Pkce::generate().challenge;
             let result = tool_oauth::begin(&url, &redirect, &token).and_then(|session| {
                 let _ = send.send(Event::Open(session.authorize_url.clone()));
+                let issuer = session.expected_issuer();
                 let callback = listener
-                    .wait(&token, SIGN_IN_TIMEOUT, &|| {
+                    .wait_from(&token, Some(&issuer), SIGN_IN_TIMEOUT, &|| {
                         cancelled.load(Ordering::SeqCst)
                     })
                     .map_err(|err| err.to_string())?;

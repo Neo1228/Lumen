@@ -1,7 +1,10 @@
+use crate::native::command_sandbox;
 use crate::native::defs::arg_str;
 use crate::native::fs_tools::ToolOutcome;
 use crate::native::user_input::{Exposed, Patterns, Scrubber};
+use lumen_common::sandbox::Level;
 use serde_json::Value;
+use std::ffi::OsString;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -250,7 +253,6 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
     let Some(command) = arg_str(args, "command").filter(|c| !c.trim().is_empty()) else {
         return ToolOutcome::Error("run_command requires a non-empty command".to_string());
     };
-    let mut cmd = lumen_common::proc::script_command("-c", command);
     let timeout = args
         .get("timeout_secs")
         .and_then(Value::as_u64)
@@ -262,13 +264,52 @@ pub(super) fn tool_run_command(root: &Path, args: &Value) -> ToolOutcome {
         Ok(exposed) => exposed,
         Err(err) => return ToolOutcome::Error(err),
     };
-    match run_command_bounded(&mut cmd, root, timeout, SAVED_OUTPUT_LIMIT, &exposed) {
+    let level = command_sandbox::level();
+    // Approval has already happened: a call that asks for the network reaches here only after
+    // a person agreed to it.
+    let network = command_sandbox::asks_for_network(args);
+    let (mut cmd, tmpdir) = if level == Level::Off {
+        (lumen_common::proc::script_command("-c", command), None)
+    } else {
+        let shared = [scratch_home(), saved_dir()];
+        for dir in &shared {
+            let _ = fs::create_dir_all(dir);
+        }
+        let script = [OsString::from("-c"), OsString::from(command)];
+        let confined = command_sandbox::confined(
+            root,
+            "/bin/sh".as_ref(),
+            &script,
+            level,
+            network,
+            &shared,
+            exposed.folder().as_deref(),
+        );
+        match confined {
+            Ok((cmd, tmpdir)) => (cmd, Some(tmpdir)),
+            Err(err) => return ToolOutcome::Error(err),
+        }
+    };
+    match run_command_bounded(
+        &mut cmd,
+        root,
+        timeout,
+        SAVED_OUTPUT_LIMIT,
+        &exposed,
+        tmpdir.as_deref(),
+    ) {
         Ok(captured) => {
             let body = bounded_output(&captured.stdout, &captured.stderr);
-            let text = format!("exit code: {}\n{body}", captured.end.label());
+            let mut text = format!("exit code: {}\n{body}", captured.end.label());
             if captured.end == CommandEnd::Exit(0) {
                 ToolOutcome::Done(text)
             } else {
+                if let Some(note) = command_sandbox::failure_note(level, network) {
+                    if !text.ends_with('\n') {
+                        text.push('\n');
+                    }
+                    text.push_str(note);
+                }
                 ToolOutcome::Error(text)
             }
         }
@@ -293,6 +334,7 @@ pub fn run_shell_bounded(
         timeout,
         COMMAND_OUTPUT_LIMIT + READ_LIMIT_SLACK,
         &Exposed::default(),
+        None,
     )
     .map(|captured| (captured.end.code(), captured.stdout, captured.stderr))
 }
@@ -347,6 +389,7 @@ fn run_command_bounded(
     timeout: Duration,
     read_limit: usize,
     exposed: &Exposed,
+    tmpdir: Option<&Path>,
 ) -> Result<Captured, String> {
     cmd.current_dir(root)
         .stdin(Stdio::null())
@@ -356,7 +399,7 @@ fn run_command_bounded(
         .env(
             "PATH",
             std::env::var_os("PATH")
-                .unwrap_or_else(|| std::ffi::OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")),
+                .unwrap_or_else(|| OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")),
         )
         // Not the workspace: a login `.profile`/`.gitconfig` planted in a repository must not be read.
         .env("HOME", scratch_home())
@@ -364,6 +407,9 @@ fn run_command_bounded(
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env("LANG", "C.UTF-8")
         .env("TERM", "dumb");
+    if let Some(tmpdir) = tmpdir {
+        cmd.env("TMPDIR", tmpdir);
+    }
     // Windows: `cmd` and most programs fail to start without these.
     #[cfg(windows)]
     {
@@ -405,6 +451,9 @@ fn spawn_and_wait_command(
         .spawn()
         .map_err(|err| format!("run_command failed to spawn: {err}"))?;
     let pid = child.id();
+    // Windows has no process group to kill: a job ends what the command leaves behind.
+    #[cfg(windows)]
+    let job = lumen_common::proc::contain(&child);
     let Some(stdout) = child.stdout.take() else {
         let _ = child.kill();
         let _ = child.wait();
@@ -445,6 +494,8 @@ fn spawn_and_wait_command(
         let _ = child.wait();
     }
     crate::process::kill_process_group(pid);
+    #[cfg(windows)]
+    drop(job);
     let stdout = out.finish();
     let stderr = err.finish();
     if let Some(err) = wait_error {
@@ -490,6 +541,18 @@ mod end_tests {
             .spawn()
             .expect("spawn");
         let reader = PipeReader::start(child.stdout.take().expect("stdout"), 100, None);
+        // A loaded machine may start the shell later than `finish` waits for a closing pipe.
+        let started = Instant::now();
+        while !reader
+            .sink
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .text()
+            .contains("early")
+        {
+            assert!(started.elapsed() < Duration::from_secs(60), "no output");
+            thread::sleep(WAIT_POLL);
+        }
         let text = reader.finish();
         let _ = child.kill();
         let _ = child.wait();

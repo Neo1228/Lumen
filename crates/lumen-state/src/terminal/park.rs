@@ -226,7 +226,7 @@ impl State {
     /// Shells of an earlier run are only known to the daemon; end those of a removed folder too.
     /// Runs on its own thread: the daemon can take seconds to answer.
     fn end_detached_shells(&self, root: &str) {
-        #[cfg(unix)]
+        #[cfg(any(unix, windows))]
         if !self.headless && lumen_terminal::daemon::available(&self.data_dir) {
             let data_dir = self.data_dir.clone();
             let prefix = super::persist::workspace_prefix(Path::new(root));
@@ -241,7 +241,7 @@ impl State {
                 }
             }));
         }
-        #[cfg(not(unix))]
+        #[cfg(not(any(unix, windows)))]
         let _ = root;
     }
 }

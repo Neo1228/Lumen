@@ -8,6 +8,7 @@
 use std::io::{BufRead, Write};
 use std::path::Path;
 
+use lumen_common::mcp_server;
 use lumen_computer::ToolSettings;
 use serde_json::{Value, json};
 
@@ -42,6 +43,23 @@ pub fn serve_agent_tools(
         };
         let params = message.get("params").cloned().unwrap_or_default();
         let method = message.get("method").and_then(Value::as_str).unwrap_or("");
+        if mcp_server::is_modern(&message) {
+            let reply = mcp_server::answer(
+                &message,
+                "lumen-tools",
+                env!("CARGO_PKG_VERSION"),
+                &[PROTOCOL_VERSION],
+                json!({"tools": {}}),
+                |method, params| match method {
+                    "tools/list" => Some(Ok(json!({"tools": tool_list(data_dir)}))),
+                    "tools/call" => Some(Ok(call(root, data_dir, params))),
+                    _ => None,
+                },
+            );
+            writeln!(output, "{reply}")?;
+            output.flush()?;
+            continue;
+        }
         let result = match method {
             "initialize" => Some(json!({
                 "protocolVersion": params
@@ -145,5 +163,37 @@ mod tests {
         assert!(!names.contains(&HIDDEN_TOOL));
         assert!(!names.iter().any(|name| name.starts_with("computer_")));
         assert_eq!(replies[1]["result"]["isError"], true);
+    }
+
+    #[test]
+    fn a_client_without_a_handshake_discovers_and_lists() {
+        let dir = std::env::temp_dir().join(format!("lumen-tool-modern-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("dir");
+        let meta = json!({
+            "io.modelcontextprotocol/protocolVersion": mcp_server::MODERN_VERSION,
+            "io.modelcontextprotocol/clientCapabilities": {},
+        });
+        let input = format!(
+            "{}\n{}\n",
+            json!({"jsonrpc": "2.0", "id": 1, "method": "server/discover", "params": {"_meta": meta}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {"_meta": meta}}),
+        );
+        let mut output = Vec::new();
+        serve_agent_tools(&dir, &dir, input.as_bytes(), &mut output).expect("serve");
+        let _ = std::fs::remove_dir_all(&dir);
+        let replies: Vec<Value> = String::from_utf8(output)
+            .expect("utf8")
+            .lines()
+            .map(|line| serde_json::from_str(line).expect("json"))
+            .collect();
+        assert_eq!(replies[0]["result"]["supportedVersions"][0], "2026-07-28");
+        assert_eq!(replies[1]["result"]["resultType"], "complete");
+        assert!(replies[1]["result"]["ttlMs"].as_u64().is_some());
+        assert!(
+            !replies[1]["result"]["tools"]
+                .as_array()
+                .expect("tools")
+                .is_empty()
+        );
     }
 }

@@ -1,8 +1,6 @@
 //! One client connection on the daemon side: handshake, one-shot requests, then the stream of
 //! an attached session.
 
-use std::net::Shutdown;
-use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,6 +12,7 @@ use super::proto::{
     self, AttachInfo, Frame, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
 };
 use super::server::{Hub, MAX_SESSIONS, Session, lock};
+use super::transport::{self, Stream};
 use crate::terminal::{TerminalConfig, TerminalSession};
 
 /// A client has this long to say hello before the connection is dropped.
@@ -41,7 +40,7 @@ impl Drop for ConnGuard<'_> {
     }
 }
 
-fn reply(stream: &mut UnixStream, response: &Response) -> bool {
+fn reply(stream: &mut Stream, response: &Response) -> bool {
     proto::write_json(stream, response).is_ok()
 }
 
@@ -60,10 +59,10 @@ fn valid_key(key: &str) -> bool {
 }
 
 /// Serve one client until it leaves.
-pub(super) fn serve(hub: &Hub, mut stream: UnixStream) {
+pub(super) fn serve(hub: &Hub, mut stream: Stream) {
     let _guard = ConnGuard::new(hub);
     // The listener is non-blocking and macOS hands that flag on to accepted sockets.
-    if stream.set_nonblocking(false).is_err() {
+    if transport::set_blocking(&stream).is_err() {
         return;
     }
     let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
@@ -235,7 +234,7 @@ fn create(hub: &Hub, spec: SpawnSpec) -> Result<Arc<Session>, String> {
 }
 
 /// Join `session` and pump its output to the client until either side ends.
-fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, stream: UnixStream) {
+fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, stream: Stream) {
     let mut out = stream;
     let generation = session.generation.fetch_add(1, Ordering::AcqRel) + 1;
     let (tap, output) = mpsc::channel::<Vec<u8>>();
@@ -279,11 +278,11 @@ fn stream_session(hub: &Hub, session: &Arc<Session>, rows: u16, cols: u16, strea
         session.attached.store(false, Ordering::Release);
         *lock(&session.detached_since) = Some(Instant::now());
     }
-    let _ = out.shutdown(Shutdown::Both);
+    transport::close(&out);
 }
 
 /// Apply what the client sends: input, resizes and the stop request.
-fn read_client(session: &Session, mut stream: UnixStream, closed: &AtomicBool) {
+fn read_client(session: &Session, mut stream: Stream, closed: &AtomicBool) {
     loop {
         match proto::read_frame(&mut stream) {
             Ok(Frame::Input(bytes)) => lock(&session.term).send(&bytes),
@@ -309,7 +308,7 @@ fn pump(
     session: &Session,
     generation: u64,
     output: &Receiver<Vec<u8>>,
-    out: &mut UnixStream,
+    out: &mut Stream,
     closed: &AtomicBool,
     mut busy: bool,
 ) {

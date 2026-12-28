@@ -3,8 +3,8 @@
 
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
-use crate::state::SPEND_LIMIT_CHOICES;
 use crate::state::i18n::Arg;
+use crate::state::{RoutedWork, SPEND_LIMIT_CHOICES};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
@@ -57,6 +57,42 @@ fn format_usd(cost: f64) -> String {
     } else {
         format!("${cost:.2}")
     }
+}
+
+/// One routed-work setting: what is picked, a button taking the composer's model and, once set,
+/// one turning routing off.
+fn routing_row(state: &State, cols: SettingsCols, kp: &str, work: RoutedWork, title: &str) -> El {
+    let picked = state.routed_model(work);
+    let id = match work {
+        RoutedWork::Explore => "explore",
+        RoutedWork::Side => "side",
+    };
+    let description = if picked.is_empty() {
+        tr("chat_agents.routing.off")
+    } else {
+        picked.to_owned()
+    };
+    let mut buttons = Vec::new();
+    if let Some(model) = state.selected_model() {
+        let label = tr_args("chat_agents.routing.use", &[("model", Arg::Str(&model.id))]);
+        buttons.push(action_button(
+            state,
+            kp,
+            &format!("usage.route.{id}.use"),
+            &label,
+            move |s| s.set_routed_model(work, true),
+        ));
+    }
+    if !picked.is_empty() {
+        buttons.push(action_button(
+            state,
+            kp,
+            &format!("usage.route.{id}.off"),
+            "chat_agents.routing.turn_off",
+            move |s| s.set_routed_model(work, false),
+        ));
+    }
+    settings_action_row(cols, title, &description, buttons)
 }
 
 fn limit_row(limits: &ProviderLimits) -> El {
@@ -295,6 +331,48 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
             "spend_limit",
             kp,
             State::set_session_spend_limit,
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-evidence",
+        settings_switch_row(
+            state,
+            cols,
+            "chat_agents.evidence.setting",
+            "chat_agents.evidence.setting_desc",
+            state.pane_prefs().evidence_ledger,
+            &format!("{kp}settings.usage.evidence"),
+            State::set_evidence_ledger,
+        ),
+    ));
+    rows.push(settings_group_marker_desc(
+        "chat_agents.routing.title",
+        "chat_agents.routing.desc",
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-route-explore",
+        routing_row(
+            state,
+            cols,
+            kp,
+            RoutedWork::Explore,
+            "chat_agents.routing.explore",
+        ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-route-side",
+        routing_row(
+            state,
+            cols,
+            kp,
+            RoutedWork::Side,
+            "chat_agents.routing.side",
         ),
     ));
     rows.push(settings_group_marker_desc(

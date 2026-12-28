@@ -17,7 +17,8 @@ use lumen_core::timeutil::now_secs;
 use crate::State;
 use crate::approvals::Owner;
 use crate::chat_compact::{
-    CompactionPlan, SummaryOutcome, local_summary, pinned_summary, summarize, summary_request,
+    CompactionPlan, SummaryOutcome, local_summary, pinned_summary, summarize_routed,
+    summary_request,
 };
 use crate::chat_context::{
     base_system_prompt, build_context_for_model_with_images, compose_system_prompt,
@@ -121,6 +122,8 @@ pub(super) struct TurnPrep {
     pub(super) pins: crate::content_pins::ContentPins,
     /// Automatic compaction to summarize with the active model before this turn is sent.
     pub(super) compaction: Option<CompactionPlan>,
+    /// Which parts of the turn go to a cheaper model.
+    pub(super) models: crate::model_routing::TurnModels,
 }
 
 /// Summarize the old turns, announce the pinned summary, then send the real turn.
@@ -128,6 +131,7 @@ fn compact_before_turn(
     providers: &ProviderRegistry,
     request: &mut ChatRequest,
     plan: &CompactionPlan,
+    side_model: Option<&str>,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> bool {
     emit(ChatEvent::Status(crate::i18n::tr(
@@ -142,7 +146,8 @@ fn compact_before_turn(
         "",
         Arc::clone(&request.cancel),
     );
-    let outcome = match summarize(providers, &summary_request, Some(&mut *emit)) {
+    let summary = summarize_routed(providers, &summary_request, side_model, Some(&mut *emit));
+    let outcome = match summary {
         Ok(outcome) => outcome,
         Err(_) if request.cancel.load(std::sync::atomic::Ordering::SeqCst) => {
             emit(ChatEvent::Error("cancelled".into()));
@@ -195,7 +200,13 @@ pub(super) fn spawn_chat_turn(
             &prep.disabled_skills,
         );
         if let Some(plan) = &prep.compaction
-            && !compact_before_turn(&providers, &mut request, plan, emit)
+            && !compact_before_turn(
+                &providers,
+                &mut request,
+                plan,
+                prep.models.side.as_deref(),
+                emit,
+            )
         {
             return;
         }
@@ -204,7 +215,8 @@ pub(super) fn spawn_chat_turn(
             content: expand_mentions(&prep.prompt, &prep.cwd),
             images: prep.images,
         });
-        let _ = providers.send(&request, emit);
+        let _ =
+            lumen_provider::routing::scope(prep.models.routing, || providers.send(&request, emit));
     })
 }
 
@@ -640,6 +652,7 @@ impl State {
             side: false,
         };
         let prep = TurnPrep {
+            models: self.turn_started(&session_id, &raw, &request.provider, &request.model),
             base_system,
             prompt: raw,
             cwd: cwd.clone(),

@@ -186,6 +186,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/usage"], "/usage", |s, _| s.slash_usage()),
     slash(&["/context"], "/context", |s, _| s.open_context_panel()),
     slash(&["/stats"], "/stats [csv]", State::slash_stats),
+    slash(&["/evidence"], "/evidence [export]", State::slash_evidence),
     slash(&["/history"], "/history [query]", State::slash_history),
     slash(&["/artifacts"], "/artifacts", |s, _| {
         s.open_artifacts_page()

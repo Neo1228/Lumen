@@ -91,6 +91,12 @@ impl State {
         if let Some(status) = ended {
             self.turn_status(id, status);
         }
+        if drain.finished {
+            let slot = self.turn_slot(id);
+            if let Some(reply) = self.msg_at(slot).map(|msg| msg.text.clone()) {
+                self.evidence_reply(id, &reply, turn_ok);
+            }
+        }
         if let Some(reply) = goal_reply {
             self.goal_check_after_turn(&reply);
         }
@@ -137,6 +143,7 @@ impl State {
         for event in late {
             match event {
                 ChatEvent::FileChange(change) => {
+                    self.evidence_file(id, &change);
                     self.checkpoint_reopen_turn(id, message, &folder);
                     self.checkpoint_record_change(id, change);
                 }
@@ -149,14 +156,36 @@ impl State {
                     id,
                     slot,
                     Some((provider.clone(), model.clone())),
+                    None,
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                ),
+                ChatEvent::RoutedUsage {
+                    model: routed,
+                    purpose,
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                } => self.apply_usage_event(
+                    id,
+                    slot,
+                    Some((provider.clone(), routed)),
+                    Some(purpose),
                     input_tokens,
                     output_tokens,
                     cached_input_tokens,
                     cost_usd,
                 ),
                 ChatEvent::Tool(tool) => {
-                    if let Some(msg) = self.msg_at(slot) {
-                        record_tool(&mut msg.tools, tool);
+                    let ended = self.msg_at(slot).and_then(|msg| {
+                        let row = record_tool(&mut msg.tools, tool);
+                        msg.tools.get(row).cloned()
+                    });
+                    if let Some(note) = ended {
+                        self.evidence_tool(id, &note);
                     }
                 }
                 ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
@@ -267,6 +296,7 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::FileChange(change)) => {
+                    self.evidence_file(id, &change);
                     self.checkpoint_record_change(id, change);
                     drain.changed = true;
                 }
@@ -294,6 +324,33 @@ impl State {
                         id,
                         slot,
                         asked,
+                        None,
+                        input_tokens,
+                        output_tokens,
+                        cached_input_tokens,
+                        cost_usd,
+                    );
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::RoutedUsage {
+                    model,
+                    purpose,
+                    input_tokens,
+                    output_tokens,
+                    cached_input_tokens,
+                    cost_usd,
+                }) => {
+                    let slot = self.turn_slot(id);
+                    let asked = self
+                        .turn
+                        .chat(id)
+                        .and_then(|machine| machine.current())
+                        .map(|run| (run.provider.clone(), model));
+                    self.apply_usage_event(
+                        id,
+                        slot,
+                        asked,
+                        Some(purpose),
                         input_tokens,
                         output_tokens,
                         cached_input_tokens,
@@ -334,13 +391,18 @@ impl State {
         if tool.status == ToolStatus::Done && tool.kind() == ToolKind::Edit {
             self.diag.auto_pending = true;
         }
+        let mut ended = None;
         self.with_stream_msg(id, |msg| {
             if msg.tools.is_empty() {
                 let lead = msg.text.len() + buffered;
                 msg.lead = (lead > 0).then_some(lead);
             }
-            record_tool(&mut msg.tools, tool);
+            let row = record_tool(&mut msg.tools, tool);
+            ended = msg.tools.get(row).cloned();
         });
+        if let Some(note) = ended {
+            self.evidence_tool(id, &note);
+        }
     }
 
     /// Replace the pinned pending placeholder with the summary the compactor produced.
@@ -371,6 +433,7 @@ impl State {
     }
 
     /// Add `usage` to the reply at `slot`, priced for the provider and model that were asked.
+    /// `routed` marks a model other than the turn's own, which `asked` then names.
     #[allow(
         clippy::too_many_arguments,
         reason = "the four usage counts are one event's fields"
@@ -380,12 +443,16 @@ impl State {
         id: &str,
         slot: Option<(usize, usize)>,
         asked: Option<(String, String)>,
+        routed: Option<lumen_provider::Purpose>,
         input_tokens: u64,
         output_tokens: u64,
         cached_input_tokens: u64,
         cost_usd: f64,
     ) {
         let total = input_tokens.saturating_add(output_tokens);
+        let model = asked
+            .as_ref()
+            .map_or_else(|| self.model.clone(), |(_, model)| model.clone());
         let priced = if cost_usd > 0.0 {
             cost_usd
         } else {
@@ -407,9 +474,26 @@ impl State {
             msg.cached_tokens = msg.cached_tokens.saturating_add(cached_input_tokens);
             msg.cost_usd += priced;
         }
-        self.record_usage_event(id, input_tokens, output_tokens, cached_input_tokens, priced);
-        // The estimate it calibrates against is the context of the chat on screen.
-        if self.session_on_screen(id) {
+        self.record_usage_as(
+            id,
+            routed.map(|_| model.as_str()),
+            input_tokens,
+            output_tokens,
+            cached_input_tokens,
+            priced,
+        );
+        self.evidence_usage(
+            id,
+            &model,
+            routed.map_or("turn", lumen_provider::Purpose::as_str),
+            input_tokens,
+            output_tokens,
+            cached_input_tokens,
+            priced,
+        );
+        // The estimate it calibrates against is the context of the chat on screen; another
+        // model's request says nothing about it.
+        if routed.is_none() && self.session_on_screen(id) {
             self.record_token_calibration(input_tokens);
         }
     }
@@ -547,15 +631,15 @@ impl State {
 
 /// Add a tool event to a message's rows. A call that has an id updates its own row; one without
 /// is matched by name and arguments.
-fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) {
-    let existing = tools.iter_mut().find(|row| {
+fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) -> usize {
+    let existing = tools.iter().position(|row| {
         if tool.id.is_empty() {
             row.id.is_empty() && row.name == tool.name && row.detail == tool.detail
         } else {
             row.id == tool.id
         }
     });
-    if let Some(row) = existing {
+    if let Some((index, row)) = existing.and_then(|index| Some((index, tools.get_mut(index)?))) {
         row.status = tool.status.to_string();
         // Arguments arrive while the call runs; a finished event's detail only previews the
         // result, so it never replaces them.
@@ -566,6 +650,7 @@ fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) {
         if !tool.result.is_empty() {
             row.result = tool.result;
         }
+        index
     } else {
         tools.push(ToolNote {
             id: tool.id,
@@ -575,6 +660,7 @@ fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) {
             status: tool.status.to_string(),
             result: tool.result,
         });
+        tools.len() - 1
     }
 }
 
