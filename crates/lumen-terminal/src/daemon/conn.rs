@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::pipe;
 use super::proto::{
     self, AttachInfo, Frame, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
 };
@@ -95,8 +96,32 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
             },
             Request::Kill { key } => {
                 kill(hub, &key);
+                pipe::kill(hub, &key);
                 Response::Ok
             }
+            Request::Pipes => Response::Pipes {
+                pipes: pipe::list(hub),
+            },
+            Request::PipeSpawn(spec) => {
+                if !valid_key(&spec.key) {
+                    failure("invalid session key")
+                } else {
+                    match pipe::start(hub, &spec) {
+                        Ok(session) => {
+                            pipe::serve(hub, &spec.key, &session, stream);
+                            return;
+                        }
+                        Err(message) => failure(message),
+                    }
+                }
+            }
+            Request::PipeAttach { key } => match pipe::claim(hub, &key) {
+                Ok(session) => {
+                    pipe::serve(hub, &key, &session, stream);
+                    return;
+                }
+                Err(message) => failure(message),
+            },
             Request::Shutdown => {
                 let ok = reply(&mut stream, &Response::Ok);
                 hub.stop_all();
@@ -127,9 +152,11 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
                     None => failure(format!("no session {key}")),
                 }
             }
-            Request::Hello { .. } | Request::Resize { .. } | Request::Stop => {
-                failure("unexpected request")
-            }
+            Request::Hello { .. }
+            | Request::Resize { .. }
+            | Request::Stop
+            | Request::PipePin
+            | Request::PipeNote { .. } => failure("unexpected request"),
         };
         if !reply(&mut stream, &response) {
             return;
@@ -294,7 +321,7 @@ fn read_client(session: &Session, mut stream: Stream, closed: &AtomicBool) {
                 }
                 _ => {}
             },
-            Ok(Frame::Output(_)) => {}
+            Ok(Frame::Output(_) | Frame::Line(_)) => {}
             Err(_) => break,
         }
     }

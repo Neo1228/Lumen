@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::{conn, socket_path, transport};
+use super::{conn, pipe, socket_path, transport};
 use crate::terminal::TerminalSession;
 
 /// Most sessions one daemon holds.
@@ -25,6 +25,10 @@ pub(crate) struct ServerConfig {
     pub(crate) exited_keep: Duration,
     /// Housekeeping period.
     pub(crate) tick: Duration,
+    /// An agent nobody holds is ended after this long without a line.
+    pub(crate) pipe_idle: Duration,
+    /// Most bytes of one agent session's log.
+    pub(crate) pipe_log_bytes: usize,
 }
 
 impl Default for ServerConfig {
@@ -34,6 +38,8 @@ impl Default for ServerConfig {
             detached_ttl: Duration::from_secs(24 * 60 * 60),
             exited_keep: Duration::from_secs(10 * 60),
             tick: Duration::from_millis(250),
+            pipe_idle: Duration::from_secs(2 * 60 * 60),
+            pipe_log_bytes: 16 << 20,
         }
     }
 }
@@ -67,6 +73,7 @@ impl Session {
 /// State shared by the accept loop and the connection threads.
 pub(super) struct Hub {
     pub(super) sessions: Mutex<HashMap<String, Arc<Session>>>,
+    pub(super) pipes: Mutex<pipe::Pipes>,
     pub(super) token: String,
     pub(super) shutdown: AtomicBool,
     pub(super) retiring: AtomicBool,
@@ -76,7 +83,7 @@ pub(super) struct Hub {
 
 impl Hub {
     pub(super) fn session_count(&self) -> usize {
-        lock(&self.sessions).len()
+        lock(&self.sessions).len() + lock(&self.pipes).len()
     }
 
     /// End every session and ask the main loop to exit.
@@ -86,6 +93,10 @@ impl Hub {
         for session in sessions {
             session.stopped.store(true, Ordering::Release);
             lock(&session.term).kill();
+        }
+        let agents: Vec<_> = lock(&self.pipes).drain().map(|(_, s)| s).collect();
+        for agent in agents {
+            agent.kill();
         }
     }
 
@@ -184,6 +195,7 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
     let listener = transport::Listener::bind(data_dir)?;
     let hub = Arc::new(Hub {
         sessions: Mutex::new(HashMap::new()),
+        pipes: Mutex::new(HashMap::new()),
         token,
         shutdown: AtomicBool::new(false),
         retiring: AtomicBool::new(false),
@@ -199,7 +211,7 @@ pub(crate) fn run_with(data_dir: &Path, config: ServerConfig) -> Result<(), Stri
     let mut idle_since = Instant::now();
     while !hub.shutdown.load(Ordering::Acquire) {
         thread::sleep(hub.config.tick);
-        let sessions = hub.sweep();
+        let sessions = hub.sweep() + pipe::sweep(&hub);
         if sessions > 0 || hub.connections.load(Ordering::Acquire) > 0 {
             idle_since = Instant::now();
         }

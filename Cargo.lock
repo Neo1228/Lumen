@@ -2943,6 +2943,7 @@ version = "0.1.0"
 dependencies = [
  "lumen-common",
  "lumen-core",
+ "lumen-share",
  "lumen-workspace",
  "rand",
  "serde",

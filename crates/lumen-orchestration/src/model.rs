@@ -11,6 +11,8 @@ pub const MAX_TEXT_CHARS: usize = 8_000;
 pub const MAX_TASKS: usize = 128;
 /// Most attempts one task may make (1 initial + retries).
 pub const MAX_RETRIES: u32 = 8;
+/// Most acceptance criteria one spec gate may carry.
+pub const MAX_CRITERIA: usize = 32;
 
 /// Truncate `text` to `max` characters, marking the cut.
 pub fn truncate(text: &str, max: usize) -> String {
@@ -76,6 +78,104 @@ pub enum GateSpec {
         #[serde(default)]
         prompt: String,
     },
+    /// Numbered acceptance criteria. It passes when every bound check passes and every other
+    /// criterion is approved.
+    Spec(AcceptanceSpec),
+}
+
+/// What a task has to achieve, and how that is judged.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AcceptanceSpec {
+    #[serde(default)]
+    pub goal: String,
+    #[serde(default)]
+    pub non_goals: Vec<String>,
+    /// A criterion's number is its position, starting at 1.
+    pub criteria: Vec<Criterion>,
+    /// Who approves the criteria no command checks.
+    #[serde(default)]
+    pub verify: SpecVerifier,
+}
+
+impl AcceptanceSpec {
+    /// The numbered criteria.
+    pub fn numbered(&self) -> impl Iterator<Item = (u32, &Criterion)> {
+        (1..).zip(&self.criteria)
+    }
+
+    /// Numbers of the criteria no command checks.
+    pub fn unbound(&self) -> Vec<u32> {
+        self.numbered()
+            .filter(|(_, criterion)| criterion.check.is_empty())
+            .map(|(number, _)| number)
+            .collect()
+    }
+}
+
+/// One acceptance criterion.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Criterion {
+    pub text: String,
+    /// The command that proves it, as an argument vector (no shell); empty needs an approval.
+    #[serde(default, deserialize_with = "command_words")]
+    pub check: Vec<String>,
+}
+
+/// A command given as one line split at spaces, or as its argument vector.
+fn command_words<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Vec<String>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Command {
+        Line(String),
+        Words(Vec<String>),
+    }
+    Ok(match Option::<Command>::deserialize(input)? {
+        Some(Command::Line(line)) => line.split_whitespace().map(str::to_owned).collect(),
+        Some(Command::Words(words)) => words,
+        None => Vec::new(),
+    })
+}
+
+/// Who approves the criteria of a spec gate that no command checks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpecVerifier {
+    /// A person answers (`lumen orchestrate gate`, or Approve and Reject in the app).
+    #[default]
+    Person,
+    /// The reviewer agent, started afresh; a person may still answer first.
+    Session,
+}
+
+/// What judged one criterion.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CriterionJudge {
+    Check,
+    Person,
+    Session,
+}
+
+impl CriterionJudge {
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Check => "check",
+            Self::Person => "person",
+            Self::Session => "session",
+        }
+    }
+}
+
+/// The recorded judgement of one criterion.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CriterionResult {
+    pub number: u32,
+    pub passed: bool,
+    pub by: CriterionJudge,
+    /// What the check printed, or the note of whoever judged.
+    #[serde(default)]
+    pub detail: String,
+    pub at: u64,
 }
 
 impl GateSpec {
@@ -97,6 +197,7 @@ impl GateSpec {
         match self {
             Self::Tests { .. } => "tests",
             Self::Review { .. } => "review",
+            Self::Spec(_) => "spec",
         }
     }
 }
@@ -298,6 +399,9 @@ pub struct Task {
     pub error: Option<String>,
     #[serde(default)]
     pub gate_output: Option<String>,
+    /// Judgements of the latest spec gate, by criterion number.
+    #[serde(default)]
+    pub criteria: Vec<CriterionResult>,
     #[serde(default)]
     pub dispatches: Vec<Dispatch>,
     /// Insertion order, so scheduling is deterministic.
@@ -321,6 +425,27 @@ impl Task {
     /// Latest dispatch, if any.
     pub fn last_dispatch(&self) -> Option<&Dispatch> {
         self.dispatches.last()
+    }
+
+    /// The spec of the gate the task is at, when that gate is one.
+    pub fn current_spec(&self) -> Option<&AcceptanceSpec> {
+        match self.gates.get(self.gate_index as usize) {
+            Some(GateSpec::Spec(spec)) => Some(spec),
+            _ => None,
+        }
+    }
+
+    /// The task waits for a person alone: no process works on it, so it takes no slot, cannot
+    /// time out and survives a restart as it is.
+    pub fn waits_for_person(&self) -> bool {
+        self.state == TaskState::Review
+            && self.current_spec().is_some()
+            && self.active_dispatch().is_none()
+    }
+
+    /// The latest judgement of criterion `number`.
+    pub fn judgement(&self, number: u32) -> Option<&CriterionResult> {
+        self.criteria.iter().find(|result| result.number == number)
     }
 
     /// Latest running dispatch, if any.

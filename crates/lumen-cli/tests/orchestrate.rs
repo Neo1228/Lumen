@@ -217,3 +217,68 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
         Some(lumen_orchestration::RunState::Cancelled)
     );
 }
+
+#[test]
+fn acceptance_criteria_come_from_a_file_and_an_agent_of_the_run_cannot_approve_them() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-acceptance");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let plan = dir.join("plan.json");
+    std::fs::write(&plan, r#"{"tasks":[{"id":"t1","prompt":"p1"}]}"#).expect("plan");
+    let criteria = dir.join("criteria.json");
+    std::fs::write(
+        &criteria,
+        r#"{"goal":"g","criteria":[{"text":"ends well","check":["sh","-c","exit 0"]},{"text":"reads well"}]}"#,
+    )
+    .expect("criteria");
+    let run = |args: &[&str], role: &str| {
+        let mut command = Command::new(cli_bin());
+        command
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&data)
+            .env_remove("LUMEN_ORCHESTRATION_ROLE");
+        if !role.is_empty() {
+            command.env("LUMEN_ORCHESTRATION_ROLE", role);
+        }
+        command.output().expect("CLI")
+    };
+    let plan = plan.to_str().expect("path");
+    let started = ok_json(&run(&["start", "--plan", plan, "--json"], ""));
+    let id = started["meta"]["id"].as_str().expect("run id").to_owned();
+    let added = ok_json(&run(
+        &[
+            "add-task",
+            "--run",
+            &id,
+            "--id",
+            "t2",
+            "--acceptance",
+            criteria.to_str().expect("path"),
+            "--json",
+        ],
+        "",
+    ));
+    assert_eq!(added["gates"][0]["kind"], "spec");
+
+    let done = run(
+        &["done", "--run", &id, "--task", "t2", "--status", "ok"],
+        "",
+    );
+    assert!(done.status.success(), "{done:?}");
+    let shown = run(&["status", "--run", &id], "");
+    let text = String::from_utf8_lossy(&shown.stdout);
+    assert!(text.contains("1. passed (check): ends well"), "{text}");
+    assert!(text.contains("2. not judged: reads well"), "{text}");
+    assert!(text.contains("waiting for approval"), "{text}");
+
+    let approve = ["gate", "--run", &id, "--task", "t2", "--approve", "--json"];
+    for role in ["worker", "reviewer"] {
+        let refused = run(&approve, role);
+        assert!(!refused.status.success(), "{role} approved: {refused:?}");
+    }
+    let approved = ok_json(&run(&approve, ""));
+    assert_eq!(approved["tasks"][1]["state"], "passed");
+}

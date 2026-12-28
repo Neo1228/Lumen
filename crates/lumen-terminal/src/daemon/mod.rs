@@ -1,6 +1,7 @@
 //! The terminal daemon: a detached per-user process that owns shells and agent CLIs so they
 //! survive the app quitting or crashing, and that a new app instance reattaches to with the
-//! screen and scrollback intact.
+//! screen and scrollback intact. It also holds agents that speak over pipes ([`agent`]) for the
+//! chat, so their turns go on while the app is closed.
 //!
 //! Layout under `$data_dir/ptyd/`: `v<N>.sock` (the daemon's Unix socket, mode `0600`), `token`
 //! (shared secret, `0600`) and `lock` (held by the running daemon). The directory is `0700`, the
@@ -23,12 +24,16 @@ use std::path::{Path, PathBuf};
 
 pub(crate) mod proto;
 
+#[cfg(any(unix, windows))]
+pub mod agent;
 #[cfg(any(windows, test))]
 mod bridge;
 #[cfg(any(unix, windows))]
 mod client;
 #[cfg(any(unix, windows))]
 mod conn;
+#[cfg(any(unix, windows))]
+mod pipe;
 #[cfg(any(unix, windows))]
 mod server;
 #[cfg(unix)]
@@ -44,7 +49,7 @@ mod transport;
 #[path = "transport_windows.rs"]
 mod transport;
 
-pub use proto::SessionInfo;
+pub use proto::{PipeInfo, SessionInfo};
 
 /// How to start the daemon when none runs.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -79,6 +79,7 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/history` | /history [query] | Show session history |
 | `/artifacts` | /artifacts | Open Artifacts |
 | `/skills` | /skills [new\|command] | Open Skills, or create one |
+| `/save-skill` | /save-skill [name] | Draft a skill from this finished chat, to edit and save |
 | `/account, /accounts, /profile` | /account [name] | Show or switch accounts |
 | `/theme` | /theme [dark\|light] | Choose dark or light |
 | `/split` | /split [on\|off\|vertical\|horizontal\|axis] | Split the centre pane |

@@ -160,7 +160,7 @@ impl Read for RemoteReader {
                     }
                     _ => {}
                 },
-                Frame::Input(_) => {}
+                Frame::Input(_) | Frame::Line(_) => {}
             }
         }
     }

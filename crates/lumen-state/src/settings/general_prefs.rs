@@ -218,7 +218,8 @@ impl State {
             self.settings_ui.general.autosave_seen = None;
             return false;
         };
-        if editor.conflict {
+        // A draft nobody saved yet is not written behind the user's back.
+        if editor.conflict || editor.never_saved() {
             self.settings_ui.general.autosave_seen = None;
             return false;
         }

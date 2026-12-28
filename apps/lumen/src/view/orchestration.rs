@@ -112,6 +112,7 @@ fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
             .map(|gate| match gate {
                 crate::state::OrchestrationGate::Tests { .. } => tr("orchestration.gate.tests"),
                 crate::state::OrchestrationGate::Review { .. } => tr("orchestration.gate.review"),
+                crate::state::OrchestrationGate::Spec(_) => tr("chat_agents.spec.gate"),
             })
             .collect::<Vec<_>>()
             .join(" → ")
@@ -195,6 +196,128 @@ fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
         col = col.child(fixed_label(&detail_text, FS_TINY, muted(), 16.0));
     }
     (col, if detail.is_empty() { 66.0 } else { 84.0 })
+}
+
+/// A task's acceptance criteria, numbered, each with what judges it and how it stands. `None`
+/// for a task without a spec gate.
+fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
+    let spec = task.gates.iter().find_map(|gate| match gate {
+        crate::state::OrchestrationGate::Spec(spec) => Some(spec),
+        _ => None,
+    })?;
+    let inner = width - 28.0;
+    let line = |text: &str, color: Color| {
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(20.0))
+            .align(Align::Center)
+            .child(fixed_label(
+                &fit_text(text, FS_SMALL, inner, false),
+                FS_SMALL,
+                color,
+                18.0,
+            ))
+    };
+    let title = tr_args("chat_agents.spec.title", &[("task", Arg::Str(&task.id))]);
+    let mut rows = vec![
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(20.0))
+            .align(Align::Center)
+            .child(fixed_label_semibold(
+                &fit_text(&title, FS_SMALL, inner, true),
+                FS_SMALL,
+                fg_text(),
+                18.0,
+            )),
+    ];
+    let mut height = 20.0;
+    let goals = std::iter::once((&spec.goal, "chat_agents.spec.goal")).chain(
+        spec.non_goals
+            .iter()
+            .map(|text| (text, "chat_agents.spec.non_goal")),
+    );
+    for (text, id) in goals {
+        if !text.trim().is_empty() {
+            rows.push(line(&tr_args(id, &[("text", Arg::Str(text))]), muted()));
+            height += 20.0;
+        }
+    }
+    for (number, criterion) in spec.numbered() {
+        let judged = task.judgement(number);
+        let (verdict, color) = match judged.map(|result| result.passed) {
+            Some(true) => (tr("chat_agents.evidence.passed"), green()),
+            Some(false) => (tr("chat_agents.spec.failed"), red()),
+            None => (tr("chat_agents.spec.waiting"), dim()),
+        };
+        let how = if criterion.check.is_empty() {
+            tr(match judged.map(|result| result.by.label()) {
+                Some("person") => "chat_agents.evidence.by_person",
+                Some(_) => "chat_agents.evidence.by_session",
+                None => "chat_agents.spec.approval",
+            })
+        } else {
+            criterion.check.join(" ")
+        };
+        let pill_w = button_width(&verdict, 64.0, inner * 0.25);
+        let how_w = (text_width_px(&how, FS_TINY, false) + 8.0).min(inner * 0.35);
+        let text_w = (inner - pill_w - how_w - 16.0).max(60.0);
+        let text = format!("{number}. {}", criterion.text);
+        rows.push(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(24.0))
+                .gap(8.0)
+                .align(Align::Center)
+                .child(fixed_label(
+                    &fit_text(&text, FS_SMALL, text_w, false),
+                    FS_SMALL,
+                    fg_text(),
+                    18.0,
+                ))
+                .child(spacer())
+                .child(fixed_label(
+                    &fit_text(&how, FS_TINY, how_w, false),
+                    FS_TINY,
+                    muted(),
+                    16.0,
+                ))
+                .child(pill(&verdict, color, pill_w)),
+        );
+        height += 24.0;
+    }
+    height += 20.0;
+    let card = col()
+        .key(format!("orchestration.spec.{}", task.id))
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(14.0, 10.0, 14.0, 10.0))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .children(rows);
+    Some((card, height))
+}
+
+/// What a task waiting on a gate is waiting for.
+fn gate_line(task: &Task) -> String {
+    let review = task.state == TaskState::Review;
+    let id = ("task", Arg::Str(&task.id));
+    let Some(spec) = task.current_spec() else {
+        let key = if review {
+            "orchestration.gate_review_line"
+        } else {
+            "orchestration.gate_tests_line"
+        };
+        return tr_args(key, &[id]);
+    };
+    if !review {
+        return tr_args("chat_agents.spec.line_checks", &[id]);
+    }
+    if !task.waits_for_person() {
+        return tr_args("chat_agents.spec.line_session", &[id]);
+    }
+    let numbers: Vec<String> = spec.unbound().iter().map(u32::to_string).collect();
+    tr_args(
+        "chat_agents.spec.line_person",
+        &[id, ("numbers", Arg::Str(&numbers.join(", ")))],
+    )
 }
 
 fn section_title(text: &str, width: f32) -> El {
@@ -509,6 +632,27 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     }
     total += 6.0;
 
+    let judged = run.tasks.iter().any(|task| !task.criteria.is_empty());
+    if judged {
+        let label = tr("chat_agents.spec.ledger");
+        let button_w = button_width(&label, 96.0, width / 2.0);
+        blocks.push(
+            row()
+                .size(Size::Fixed(width), Size::Fixed(28.0))
+                .align(Align::Center)
+                .child(
+                    crate::view::widgets::small_button(
+                        state,
+                        &label,
+                        "orchestration.ledger",
+                        button_w,
+                    )
+                    .on_press(|s: &mut State| s.orchestration_open_ledger()),
+                ),
+        );
+        total += 28.0 + 8.0;
+    }
+
     blocks.push(section_title(&tr("orchestration.task_graph"), width));
     total += 26.0;
     if run.tasks.is_empty() {
@@ -536,6 +680,10 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         let (card, h) = task_card(state, task, retry, width);
         blocks.push(card);
         total += h + 8.0;
+        if let Some((card, h)) = spec_card(task, width) {
+            blocks.push(card);
+            total += h + 8.0;
+        }
     }
 
     // Gate queue: tasks waiting on review or verification.
@@ -550,15 +698,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         total += 26.0;
         for task in gates {
             let review = task.state == TaskState::Review;
-            let line = tr_args(
-                if review {
-                    "orchestration.gate_review_line"
-                } else {
-                    "orchestration.gate_tests_line"
-                },
-                &[("task", Arg::Str(&task.id))],
-            );
-            blocks.push(gate_row(state, &task.id, &line, review, width));
+            blocks.push(gate_row(state, &task.id, &gate_line(task), review, width));
             total += 28.0 + 4.0;
         }
     }

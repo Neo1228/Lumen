@@ -272,6 +272,7 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Thought(thought)) => {
+                    self.clear_stale_reply(id, true);
                     if !drain.thought.is_empty() {
                         drain.thought.push('\n');
                     }
@@ -283,6 +284,7 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Delta(delta)) => {
+                    self.clear_stale_reply(id, false);
                     drain.delta.push_str(&delta);
                     self.turn_status(
                         id,
@@ -291,13 +293,13 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Tool(tool)) => {
+                    self.clear_stale_reply(id, false);
                     // Text still buffered in this drain was said before the call.
                     self.apply_tool_event(id, tool, drain.delta.len());
                     drain.changed = true;
                 }
                 Ok(ChatEvent::FileChange(change)) => {
-                    self.evidence_file(id, &change);
-                    self.checkpoint_record_change(id, change);
+                    self.apply_file_change(id, change);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::ResponseHeaders(headers)) => {
@@ -382,6 +384,55 @@ impl State {
             }
         }
         drain
+    }
+
+    /// A joined turn repeats its reply from the start: drop what is shown the first time it does.
+    fn clear_stale_reply(&mut self, id: &str, thought: bool) {
+        if self
+            .turn
+            .chat_mut(id)
+            .is_some_and(|machine| machine.take_stale(thought))
+        {
+            // A long turn loses its oldest lines: the rebuilt reply says so.
+            let cut = !thought && self.hosted_slot(id).is_some_and(|slot| slot.truncated());
+            self.with_stream_msg(id, |msg| {
+                if thought {
+                    msg.thought.clear();
+                } else {
+                    msg.text.clear();
+                    if cut {
+                        msg.text = crate::i18n::tr("chat_agents.detached.truncated");
+                        msg.text.push_str("\n\n");
+                        msg.lead = None;
+                    }
+                }
+            });
+        }
+    }
+
+    /// Keep a change the running turn reported. A replay of a joined turn repeats the ones the
+    /// run that left already put in a checkpoint: those are skipped.
+    fn apply_file_change(&mut self, id: &str, change: lumen_provider::FileChange) {
+        if !self.change_already_kept(id, &change) {
+            self.evidence_file(id, &change);
+            self.checkpoint_record_change(id, change);
+        }
+    }
+
+    fn change_already_kept(&self, id: &str, change: &lumen_provider::FileChange) -> bool {
+        let Some(message) = self
+            .turn
+            .chat(id)
+            .and_then(|machine| machine.current())
+            .filter(|run| run.joined)
+            .map(|run| run.message)
+        else {
+            return false;
+        };
+        self.turn_checkpoint(id, message)
+            .map(|turn| turn.id)
+            .and_then(|turn| self.turn_file_texts(turn, &change.path))
+            .is_some_and(|(_, after)| change.after.bytes() == Some(after.as_bytes()))
     }
 
     fn apply_tool_event(&mut self, id: &str, tool: ToolActivity, buffered: usize) {
@@ -578,6 +629,7 @@ impl State {
         else {
             return;
         };
+        self.forget_held_turn(id);
         self.checkpoint_commit_turn(id);
         self.scm_reread_turn_scope();
         self.flush_agent_sessions();

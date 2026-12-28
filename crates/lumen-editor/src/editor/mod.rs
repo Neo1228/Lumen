@@ -126,6 +126,35 @@ pub fn load(cwd: &Path, path: &str, max_bytes: usize) -> Result<EditorState, Str
 }
 
 impl EditorState {
+    /// A buffer for a file that does not exist yet: nothing is on disk until it is saved. Its
+    /// folder has to exist. A save refuses to replace a file that appeared meanwhile.
+    #[must_use]
+    pub fn unsaved_file(path: String, text: String) -> Self {
+        Self {
+            path,
+            text,
+            original_text: String::new(),
+            original_hash: String::new(),
+            cursor: 0,
+            anchor: None,
+            dirty: true,
+            conflict: false,
+            encoding: Encoding::default(),
+            eol: Eol::default(),
+            mixed_eols: None,
+            disk_mtime: None,
+            notebook: None,
+            history: History::default(),
+        }
+    }
+
+    /// Whether the file of this buffer has not been written yet: only the user's own save may
+    /// create it.
+    #[must_use]
+    pub fn never_saved(&self) -> bool {
+        self.original_hash.is_empty()
+    }
+
     /// Take back the newest step and put the caret where it started. `false` with nothing to
     /// undo.
     pub fn undo(&mut self) -> Option<Transaction> {
@@ -293,6 +322,10 @@ impl EditorState {
     /// Whether the file on disk differs from what was read: by size/mtime first, by content when
     /// those moved. A file that vanished counts as changed.
     pub fn changed_on_disk(&self, cwd: &Path) -> bool {
+        // Never saved: only a file that appeared meanwhile is a change.
+        if self.never_saved() {
+            return cwd.join(&self.path).exists();
+        }
         let Ok((target, _)) = resolve_path(cwd, &self.path) else {
             return true;
         };

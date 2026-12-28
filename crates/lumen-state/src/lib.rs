@@ -18,6 +18,7 @@ mod accounts;
 mod admin;
 mod agent_backend;
 mod agent_change;
+mod agent_detach;
 mod agent_handoff;
 mod agent_hibernate;
 mod agent_history;
@@ -161,6 +162,7 @@ pub mod settings_b_parts;
 mod sharing;
 pub mod sidebar_home_parts;
 mod sidebar_plan;
+mod skill_draft;
 mod skill_review;
 mod skills;
 mod slash;
@@ -1307,9 +1309,15 @@ impl State {
         if !self.headless {
             self.load_crash_report();
         }
-        if self.repair_interrupted_turns() {
+        // Replies an agent in the daemon is still writing are not interrupted ones.
+        let held = self.plan_held_turns();
+        let lost = self.mark_lost_turns(&held);
+        if self.repair_interrupted_turns(&held.running) {
             self.save();
             self.resume_interrupted_active_turn();
+        } else if lost {
+            // Offered for retry, never sent again by itself: the agent may have acted already.
+            self.save();
         }
         let stamp = self.store_stamp();
         self.mark_sessions_synced(stamp);
@@ -1349,6 +1357,7 @@ impl State {
         for notice in std::mem::take(&mut self.notices) {
             self.push_system(notice);
         }
+        self.join_held_turns(held);
         self.store.bench_seen = self.bench.clone();
     }
 

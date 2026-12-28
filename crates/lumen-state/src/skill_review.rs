@@ -403,6 +403,9 @@ impl State {
     /// stays approved.
     pub(crate) fn content_saved_in_editor(&mut self, path: &str, before: &str) {
         let full = self.cwd.join(path);
+        if self.skill_draft_saved(&full) {
+            return;
+        }
         let pins = self.content_pins();
         let instructions = chat_context::instruction_files(&self.cwd);
         let canonical = lumen_common::paths::canonicalize(&full).unwrap_or_else(|_| full.clone());

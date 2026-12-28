@@ -20,13 +20,13 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 const START_WAIT: Duration = Duration::from_secs(4);
 
 /// Why a connection failed: the daemon is absent (start one) or it refused us (do not retry).
-enum Failure {
+pub(super) enum Failure {
     Absent(String),
     Refused(String),
 }
 
 impl Failure {
-    fn message(self) -> String {
+    pub(super) fn message(self) -> String {
         match self {
             Self::Absent(text) | Self::Refused(text) => text,
         }
@@ -34,14 +34,14 @@ impl Failure {
 }
 
 /// An authenticated connection and what the daemon said about itself.
-struct Connected {
-    stream: Stream,
+pub(super) struct Connected {
+    pub(super) stream: Stream,
     pid: u32,
     build: String,
     protocol: u32,
 }
 
-fn connect(data_dir: &Path) -> Result<Connected, Failure> {
+pub(super) fn connect(data_dir: &Path) -> Result<Connected, Failure> {
     // The endpoint is checked before the token is read, let alone sent.
     let mut stream = transport::connect(data_dir).map_err(Failure::Absent)?;
     let token = fs::read_to_string(data_dir.join("ptyd").join("token"))
@@ -130,7 +130,7 @@ fn start_daemon(data_dir: &Path, launch: &Launch) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure(target: &PersistTarget) -> Result<Connected, String> {
+pub(super) fn ensure(target: &PersistTarget) -> Result<Connected, String> {
     match connect(&target.data_dir) {
         Ok(connected) => return Ok(connected),
         Err(Failure::Refused(text)) => return Err(text),
@@ -252,7 +252,7 @@ pub(crate) fn attach_parts(target: &PersistTarget, rows: u16, cols: u16) -> Resu
     into_parts(connected.stream, &target.key, &info)
 }
 
-fn call(stream: &mut Stream, request: &Request) -> Result<Response, String> {
+pub(super) fn call(stream: &mut Stream, request: &Request) -> Result<Response, String> {
     proto::write_json(stream, request).map_err(|err| format!("daemon: {err}"))?;
     proto::read_json::<Response>(stream).map_err(|err| format!("daemon: {err}"))
 }
