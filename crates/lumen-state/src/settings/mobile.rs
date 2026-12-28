@@ -887,11 +887,19 @@ mod tests {
     use super::*;
     use lumen_core::testutil::TestDir;
 
+    /// A free port these tests can bind, release and bind again. It lies below the ranges
+    /// systems hand out for port 0 and for outgoing connections, so nothing else running
+    /// beside the test takes it while the companion restarts (a restart that loses the port
+    /// leaves nothing listening).
     #[cfg(unix)]
     fn free_port() -> u16 {
-        std::net::TcpListener::bind("127.0.0.1:0")
-            .and_then(|listener| listener.local_addr())
-            .map(|addr| addr.port())
+        const FIRST: u32 = 20_000;
+        const SPAN: u32 = 12_000;
+        // Tests run one per process: spread the processes apart.
+        let start = std::process::id().wrapping_mul(17) % SPAN;
+        (0..SPAN)
+            .filter_map(|step| u16::try_from(FIRST + (start + step) % SPAN).ok())
+            .find(|port| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok())
             .unwrap_or(0)
     }
 
@@ -1136,6 +1144,8 @@ esac"#,
         state.settings_ui.mobile.port = port;
         state.mobile_restore();
         settle(&mut state);
+        let mobile = state.settings_ui().mobile();
+        assert!(mobile.running(), "{:?}", mobile.error());
         assert!(pair_as(port, "guest@mail.test").contains("403"));
 
         state.mobile_set_tailnet_any_user(true);

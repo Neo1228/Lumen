@@ -644,6 +644,7 @@ PlatformCli	scripts/package_macos.sh
 PlatformCli	scripts/package_windows.sh
 PlatformCli	scripts/release_checksums.sh
 PlatformCli	scripts/ci/*
+PlatformCli	scripts/ci/preflight.sh
 PlatformCli	scripts/e2e/*
 PlatformCli	scripts/linux_computer_live.sh
 PlatformCli	scripts/real-tools.sh

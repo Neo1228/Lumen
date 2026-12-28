@@ -14,9 +14,17 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-/// Version of this protocol. It is part of the socket file name, so daemons of different
-/// protocol versions never talk to each other's clients.
+/// Version of the wire format. It is part of the socket file name, so daemons with
+/// incompatible formats never talk to each other's clients.
+pub(crate) const SOCKET_VERSION: u32 = 1;
+/// What this build speaks. Each version only adds requests to the one before it: a client
+/// and a daemon use what both of them know, so a daemon that is still running from before
+/// an update keeps serving its shells.
 pub(crate) const PROTO_VERSION: u32 = 2;
+/// Oldest protocol this build still talks to.
+pub(crate) const MIN_PROTO_VERSION: u32 = 1;
+/// First protocol with agent sessions over pipes.
+pub(crate) const PIPE_PROTO_VERSION: u32 = 2;
 /// Longest line of an agent session; a longer one is reported by size instead.
 pub(crate) const MAX_LINE: usize = 8 << 20;
 /// Longest note a client keeps with an agent session.

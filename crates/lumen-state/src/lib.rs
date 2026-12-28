@@ -757,6 +757,7 @@ pub struct State {
     search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
     /// Slow commands (git, shell, forge, browser) running off the UI thread.
     tasks: Vec<tasks::Task>,
+    held_wait: Option<agent_detach::HeldWait>,
     /// Issuer of the task continuation that is running right now, if any.
     task_origin: Option<tasks::TaskOrigin>,
     /// Automation precheck running off the UI thread, with the automation it belongs to.
@@ -1158,6 +1159,7 @@ impl State {
             lsp_diagnostics: Vec::new(),
             search_cache: RefCell::new(None),
             tasks: Vec::new(),
+            held_wait: None,
             task_origin: None,
             automation_job: None,
             automation_inflight: Vec::new(),

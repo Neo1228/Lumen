@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 use super::pipe;
 use super::proto::{
-    self, AttachInfo, Frame, PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
+    self, AttachInfo, Frame, PIPE_PROTO_VERSION, Request, Response, SessionInfo, SpawnSpec,
 };
 use super::server::{Hub, MAX_SESSIONS, Session, lock};
 use super::transport::{self, Stream};
@@ -68,15 +68,18 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
     }
     let _ = stream.set_read_timeout(Some(HANDSHAKE_TIMEOUT));
     let _ = stream.set_write_timeout(Some(WRITE_TIMEOUT));
-    let Ok(Request::Hello { token, .. }) = proto::read_json::<Request>(&mut stream) else {
+    let Ok(Request::Hello { proto, token, .. }) = proto::read_json::<Request>(&mut stream) else {
         return;
     };
     if token != hub.token {
         let _ = reply(&mut stream, &failure("bad token"));
         return;
     }
+    // Both sides use the older of the two protocols; a client that only knows the first
+    // one accepts no other number.
+    let spoken = proto.min(hub.config.protocol);
     let hello = Response::Hello {
-        proto: PROTO_VERSION,
+        proto: spoken,
         build: env!("CARGO_PKG_VERSION").to_owned(),
         pid: std::process::id(),
         sessions: hub.session_count(),
@@ -90,6 +93,15 @@ pub(super) fn serve(hub: &Hub, mut stream: Stream) {
         let Ok(request) = proto::read_json::<Request>(&mut stream) else {
             return;
         };
+        // A daemon of the first protocol cannot read these and hangs up.
+        if hub.config.protocol < PIPE_PROTO_VERSION
+            && matches!(
+                request,
+                Request::Pipes | Request::PipeSpawn(_) | Request::PipeAttach { .. }
+            )
+        {
+            return;
+        }
         let response = match request {
             Request::List => Response::Sessions {
                 sessions: list(hub),

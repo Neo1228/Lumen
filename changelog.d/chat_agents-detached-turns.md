@@ -6,5 +6,5 @@ section: Added
 
 section: Changed
 
-- The terminal daemon speaks a new protocol version. Shells held by a daemon of an earlier
-  version are not joined by this one; that daemon ends them on its own after a day.
+- The terminal daemon speaks a second protocol version. A daemon started before the update keeps
+  serving its shells; ACP turns run inside the app until that daemon has ended.

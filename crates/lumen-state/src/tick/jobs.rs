@@ -402,6 +402,14 @@ const BASE_JOBS: &[JobSlot] = &[
         true,
     ),
     slot(
+        "held_turns",
+        &["HeldWait.job"],
+        &["poll_held_turns"],
+        Some(held_turns_pending),
+        poll_held_turns,
+        true,
+    ),
+    slot(
         "workspace_info",
         &["WorkspaceInfo.branch_job", "WorkspaceInfo.host_job"],
         &["poll_workspace_info"],
@@ -749,6 +757,14 @@ fn poll_dap(state: &mut State) -> bool {
 
 fn poll_tasks(state: &mut State) -> bool {
     state.poll_tasks()
+}
+
+fn held_turns_pending(state: &State) -> bool {
+    state.held_wait.is_some()
+}
+
+fn poll_held_turns(state: &mut State) -> bool {
+    state.poll_held_turns()
 }
 
 fn poll_workspace_info(state: &mut State) -> bool {

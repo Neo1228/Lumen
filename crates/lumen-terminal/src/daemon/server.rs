@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use super::proto::PROTO_VERSION;
 use super::{conn, pipe, socket_path, transport};
 use crate::terminal::TerminalSession;
 
@@ -29,6 +30,9 @@ pub(crate) struct ServerConfig {
     pub(crate) pipe_idle: Duration,
     /// Most bytes of one agent session's log.
     pub(crate) pipe_log_bytes: usize,
+    /// Newest protocol it speaks: the build's own, lower only to stand in for a daemon
+    /// started before an update.
+    pub(crate) protocol: u32,
 }
 
 impl Default for ServerConfig {
@@ -40,6 +44,7 @@ impl Default for ServerConfig {
             tick: Duration::from_millis(250),
             pipe_idle: Duration::from_secs(2 * 60 * 60),
             pipe_log_bytes: 16 << 20,
+            protocol: PROTO_VERSION,
         }
     }
 }

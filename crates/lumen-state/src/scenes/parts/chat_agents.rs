@@ -41,7 +41,9 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::Ko);
         state.scene_evidence_run();
     }),
-    ("orchestration-spec", |state| state.scene_orchestration_spec()),
+    ("orchestration-spec", |state| {
+        state.scene_orchestration_spec()
+    }),
     ("ko-orchestration-spec", |state| {
         state.set_language(crate::Lang::Ko);
         state.scene_orchestration_spec();

@@ -139,3 +139,24 @@ fn the_status_segments_open_pickers_and_change_eol_encoding_and_indent() {
     runtime.frame(0.0);
     assert!(runtime.state().editor_status_picker().is_none());
 }
+
+#[test]
+fn the_footer_has_24_px_targets_and_speaks_the_interface_language() {
+    let dir = temp_dir("chrome-footer");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    assert!(state.apply_scene("editor-footer"), "unknown scene");
+    state.set_language(crate::state::Lang::Ko);
+    let runtime = runtime_for(state, (1512.0, 948.0));
+    let tree = runtime.tree_text();
+    for key in [
+        "editor.problems",
+        "editor.status.eol",
+        "editor.status.encoding",
+        "editor.status.indent",
+    ] {
+        let (_, _, w, h) = tree_rect(tree, &format!("key={key} "));
+        assert!(w >= 24.0 && h >= 24.0, "{key} is {w}x{h}");
+    }
+    assert!(tree.contains("공백: "), "{tree}");
+    assert!(!tree.contains("Spaces: "), "{tree}");
+}
