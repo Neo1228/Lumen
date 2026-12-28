@@ -4,8 +4,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::state::SettingsField;
 use crate::state::i18n::Arg;
+use crate::state::{SettingsField, TailnetDiagnosis, tailnet_diagnosis_text};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, action_button_width, named_button, text_field};
@@ -17,7 +17,8 @@ use crate::view::settings::metrics::{
 use crate::view::settings::rows::settings_label_col;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
-    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row_locked,
+    settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
+    settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
@@ -729,34 +730,20 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         "settings.tailscale",
         "settings.serve_the_companion_over_tailscale_with_a_trusted_certificate",
     )];
-    let (mut status_text, ready) = match mobile.tailscale() {
-        None => (tr("settings.tailscale_not_checked"), false),
-        Some(status) if !status.installed => (
-            status
-                .reported_error()
-                .map_or_else(|| tr("settings.tailscale_cli_missing"), str::to_owned),
-            false,
-        ),
-        Some(status) if !status.running => (
-            tr_args(
-                "settings.tailscale_not_running",
-                &[(
-                    "state",
-                    Arg::Str(if status.backend_state.is_empty() {
-                        "unknown"
-                    } else {
-                        status.backend_state.as_str()
-                    }),
-                )],
-            ),
-            false,
-        ),
-        Some(status) if status.magic_dns_name().is_none() => {
-            (tr("settings.tailscale_no_dns"), false)
-        }
-        Some(status) => {
+    let found = mobile.tailnet_diagnosis();
+    let ready = found.as_ref().is_some_and(|found| !found.blocks_tailnet());
+    let taken = matches!(found, Some(TailnetDiagnosis::PortTaken { .. }));
+    let problem = found.as_ref().and_then(tailnet_diagnosis_text);
+    let mut status_text = match mobile.tailscale() {
+        None => tr("settings.tailscale_not_checked"),
+        Some(status) => problem.unwrap_or_else(|| {
             let name = status.magic_dns_name().unwrap_or("");
-            let text = if mobile.tailscale_serving() {
+            // The probe read port 443 and found nothing although Lumen set Serve up.
+            let gone =
+                status.serve_config.is_some() && matches!(found, Some(TailnetDiagnosis::Ready));
+            if mobile.tailscale_serving() && gone {
+                tr("platform_cli.tailscale.diag.serve_gone")
+            } else if mobile.tailscale_serving() {
                 tr_args(
                     "settings.tailscale_serving_serve",
                     &[("url", Arg::Str(&format!("https://{name}/pair")))],
@@ -772,36 +759,45 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                     "settings.tailscale_connected_as",
                     &[("name", Arg::Str(name))],
                 )
-            };
-            (text, true)
-        }
+            }
+        }),
     };
     if !status_text.ends_with('.') {
         status_text.push('.');
     }
-    let description = tr_args(
-        "settings.tailscale_desc_line",
-        &[
-            ("status", Arg::Str(&status_text)),
-            ("desc", Arg::Str(&tr("settings.tailscale_desc"))),
-        ],
-    );
+    // A missing step is all the row has to say; otherwise it also says what Serve is for.
+    let description = if found.as_ref().and_then(tailnet_diagnosis_text).is_some() {
+        status_text
+    } else {
+        tr_args(
+            "settings.tailscale_desc_line",
+            &[
+                ("status", Arg::Str(&status_text)),
+                ("desc", Arg::Str(&tr("settings.tailscale_desc"))),
+            ],
+        )
+    };
+    let mut check_controls = vec![action_button(
+        state,
+        kp,
+        "mobile.tailscale.check",
+        "settings.tailscale_check",
+        |s| s.mobile_tailscale_probe(),
+    )];
+    if mobile.tailnet_help_url().is_some() {
+        check_controls.push(action_button(
+            state,
+            kp,
+            "mobile.tailscale.help",
+            "platform_cli.tailscale.open_page",
+            State::mobile_tailscale_open_help,
+        ));
+    }
     rows.push(anchored(
         state,
         kp,
         "tailscale",
-        settings_action_row(
-            cols,
-            "settings.tailscale",
-            &description,
-            vec![action_button(
-                state,
-                kp,
-                "mobile.tailscale.check",
-                "settings.tailscale_check",
-                |s| s.mobile_tailscale_probe(),
-            )],
-        ),
+        settings_action_row(cols, "settings.tailscale", &description, check_controls),
     ));
     if ready {
         let mut flow_controls = Vec::new();
@@ -814,13 +810,15 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 |s| s.mobile_tailscale_stop_serve(),
             ));
         } else {
-            flow_controls.push(action_button(
-                state,
-                kp,
-                "mobile.tailscale.serve",
-                "settings.tailscale_serve",
-                |s| s.mobile_tailscale_serve(),
-            ));
+            if !taken {
+                flow_controls.push(action_button(
+                    state,
+                    kp,
+                    "mobile.tailscale.serve",
+                    "settings.tailscale_serve",
+                    |s| s.mobile_tailscale_serve(),
+                ));
+            }
             if mobile.tailscale_cert() {
                 flow_controls.push(action_button(
                     state,
@@ -845,6 +843,7 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             "settings.tailscale_help",
             flow_controls,
         ));
+        rows.extend(tailnet_account_row(state, cols, kp));
     }
     // What the buttons above run, so the user can also do (and undo) it by hand.
     let port = mobile_port(state);
@@ -856,6 +855,54 @@ fn tailscale_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
     ));
     rows
+}
+
+/// Who Serve answers: this computer's account or the whole tailnet.
+fn tailnet_account_row(state: &State, cols: SettingsCols, kp: &str) -> Option<El> {
+    let mobile = state.settings_ui().mobile();
+    let status = mobile.tailscale()?;
+    let title = "platform_cli.tailscale.access.title";
+    if status.self_tagged {
+        return Some(settings_info_row(
+            title,
+            tr("platform_cli.tailscale.access.tagged"),
+        ));
+    }
+    let login = status.self_login.as_deref()?;
+    let description = if mobile.tailnet_any_user() {
+        tr("platform_cli.tailscale.access.anyone_desc")
+    } else {
+        tr_args(
+            "platform_cli.tailscale.access.owner_desc",
+            &[("login", Arg::Str(login))],
+        )
+    };
+    Some(settings_toggle_row(
+        state,
+        SettingsCols {
+            small: true,
+            ..cols
+        },
+        title,
+        &description,
+        &choice_options(
+            mobile.tailnet_any_user(),
+            &[
+                (
+                    "platform_cli.tailscale.access.owner",
+                    "settings.mobile.tailnet.owner",
+                    false,
+                ),
+                (
+                    "platform_cli.tailscale.access.anyone",
+                    "settings.mobile.tailnet.anyone",
+                    true,
+                ),
+            ],
+        ),
+        kp,
+        State::mobile_set_tailnet_any_user,
+    ))
 }
 
 fn mobile_port(state: &State) -> u16 {

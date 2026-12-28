@@ -14,6 +14,8 @@ use super::types::CompanionConfig;
 #[derive(Debug)]
 pub(crate) struct Inner {
     pub config: CompanionConfig,
+    /// Tailnet logins allowed through `tailscale serve`; empty checks nothing.
+    pub tailnet_logins: Vec<String>,
     pub tls: TlsContext,
     pub stop: AtomicBool,
     /// Live [`super::CompanionServer`] handles; the last drop stops the server.
@@ -42,6 +44,7 @@ impl Inner {
         let actions = ActionLog::load(&config.data_dir);
         Ok(Self {
             config,
+            tailnet_logins: Vec::new(),
             tls,
             stop: AtomicBool::new(false),
             handles: AtomicUsize::new(1),

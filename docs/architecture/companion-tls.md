@@ -128,6 +128,12 @@ serves that certificate directly instead of the local CA:
 lumen companion --tailscale-cert       # fetches the certificate, binds 0.0.0.0:7341, serves HTTPS
 ```
 
+Before either flow, Lumen names the first missing step (signed out, approval, MagicDNS, HTTPS
+certificates, a port 443 that serves something else); it never replaces a Serve configuration it did
+not make. Behind Serve, a proxied request must carry the owner's `Tailscale-User-Login` unless the
+whole tailnet was allowed, and a request marked `Tailscale-Funnel-Request` reaches only signed
+webhooks. The check needs a loopback listener; see [Tailscale](../guide/tailscale.md#who-can-open-the-phone-app).
+
 The Settings → Mobile pane offers the same flows: **Tailscale** shows the detected name, **Serve on
 tailnet** / **Stop serving**, **Get certificate** / **Remove certificate**, and while either flow
 runs it shows the copyable `https://<magicdns>/pair` (or `https://<magicdns>:7341/pair`) address and

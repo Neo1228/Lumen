@@ -3,7 +3,7 @@ title: 휴대폰 앱
 description: 컴퓨터가 제공하는 Lumen 웹 앱을 iPhone 홈 화면에 추가해 세션을 보고 승인하는 방법
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/guide/phone-app.mdx
 translationOf: docs/guide/phone-app.md
-sourceSha256: 18367b7b276d
+sourceSha256: da3abfd8bf5e
 sidebar:
   order: 1
 ---
@@ -43,7 +43,7 @@ iOS는 앱을 추가할 때 Safari의 쿠키만 복사합니다([WebKit: Safari 
 
 ## 누가 무엇을 볼 수 있나
 
-Tailscale Serve는 주소를 tailnet에 있는 기기(그리고 컴퓨터를 함께 쓰는 사람)에서만 접근하게 합니다. 트래픽은 컴퓨터까지 암호화되고, 인증서의 개인 키는 컴퓨터에 남습니다. HTTPS를 켜면 컴퓨터 이름과 tailnet 이름이 공개 Certificate Transparency 로그에 기록됩니다([Tailscale: Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)). 따라서 민감한 이름의 컴퓨터라면 먼저 이름을 바꾸세요.
+Tailscale Serve는 주소를 tailnet에 있는 기기(그리고 컴퓨터를 함께 쓰는 사람)에서만 접근하게 합니다. 그중에서도 Lumen은 컴퓨터가 로그인한 Tailscale 계정에만 응답합니다. **Who may connect through Tailscale**에서 **Whole tailnet**을 고르면 달라집니다([자세히, 영문](../tailscale/#who-can-open-the-phone-app)). 트래픽은 컴퓨터까지 암호화되고, 인증서의 개인 키는 컴퓨터에 남습니다. HTTPS를 켜면 컴퓨터 이름과 tailnet 이름이 공개 Certificate Transparency 로그에 기록됩니다([Tailscale: Enabling HTTPS](https://tailscale.com/docs/how-to/set-up-https-certificates)). 따라서 민감한 이름의 컴퓨터라면 먼저 이름을 바꾸세요.
 
 페어링된 휴대폰은 모두 승인에 응답할 수 있고 터미널에 입력할 수 있습니다. 직접 관리하는 기기만 페어링하세요.
 
@@ -56,7 +56,7 @@ Tailscale Serve는 주소를 tailnet에 있는 기기(그리고 컴퓨터를 함
 | 경로 | 인터넷에 공개 | 트래픽을 읽을 수 있는 주체 | 비용과 제한 | 필요한 것 |
 | --- | --- | --- | --- | --- |
 | **Tailscale Serve** (지원) | 아니요 | 사용자의 기기와 컴퓨터뿐 | 개인 요금제 무료, 최대 6명 ([요금](https://tailscale.com/pricing), [Serve](https://tailscale.com/docs/features/tailscale-serve)) | 계정, 양쪽 기기에 앱 |
-| Tailscale Funnel | 예 | TLS는 컴퓨터에서 끝나며, 누구나 로그인 페이지에 접근 가능 | 무료. 443, 8443, 10000 포트만 가능 ([Funnel](https://tailscale.com/docs/features/tailscale-funnel)) | 계정 |
+| Tailscale Funnel (거부) | 예 | TLS는 컴퓨터에서 끝나며, 누구나 접근 가능 | 무료. 443, 8443, 10000 포트만 가능 ([Funnel](https://tailscale.com/docs/features/tailscale-funnel)) | 계정 |
 | Cloudflare 빠른 터널 | 예, 무작위 주소 | Cloudflare에서 TLS가 끝나 Cloudflare가 읽을 수 있음 | 무료. 가동 시간 보장 없음, 서버 전송 이벤트 미지원 ([제한](https://developers.cloudflare.com/tunnel/get-started/quick-tunnels)) | `cloudflared` |
 | Cloudflare 이름 있는 터널 | 예, 접근 규칙을 추가하지 않는 한 | Cloudflare에서 TLS가 끝나 Cloudflare가 읽을 수 있음 | 무료 요금제. 주소 변경을 피할 수 있음 ([라우팅](https://developers.cloudflare.com/tunnel/concepts/routing)) | 계정과 Cloudflare에 등록한 도메인 |
 | 학생 크레딧으로 호스팅 | 예 | 호스트 | 크레딧이 소진됨 ([GitHub Student Developer Pack](https://education.github.com/pack)) | 학생 인증, 보통 카드 |
@@ -64,7 +64,7 @@ Tailscale Serve는 주소를 tailnet에 있는 기기(그리고 컴퓨터를 함
 
 GitHub Pages 같은 정적 호스팅은 컴패니언을 실행할 수 없으므로 컴퓨터에 닿는 방법이 아닙니다.
 
-Lumen은 Tailscale만 직접 제어합니다. 다른 경로는 Lumen이 설정하거나 시험하지 않습니다.
+Lumen은 Tailscale Serve만 직접 제어합니다. 다른 경로는 Lumen이 설정하거나 시험하지 않으며, Funnel로 들어온 페이지와 페어링 요청은 거부합니다. 단계가 빠졌거나 실패하면 [Tailscale](../tailscale/#when-something-is-missing)(영문)을 보세요.
 
 ## iPhone에서의 제한
 

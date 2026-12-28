@@ -7,5 +7,6 @@ mod http_features;
 mod lifecycle;
 mod secrets;
 mod security;
+mod tailnet;
 mod tls;
 mod wire;

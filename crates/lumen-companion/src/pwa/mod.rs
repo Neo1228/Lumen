@@ -30,7 +30,7 @@ mod tests;
 
 pub use push::push_notify;
 pub use secret_inbox::{offer_secrets, take_secrets};
-pub use server::{CompanionServer, start};
+pub use server::{CompanionServer, start, start_for_tailnet};
 pub use store::take_approvals;
 pub use tls::TlsMode;
 pub use types::{CompanionAction, CompanionConfig, PairedDevice};
