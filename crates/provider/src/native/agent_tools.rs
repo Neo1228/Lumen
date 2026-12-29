@@ -186,9 +186,6 @@ pub(crate) struct ToolScope {
     pub(crate) computer: bool,
 }
 
-/// Older edit tools: `edit` accepts their input, so only it is offered. Calls still run.
-const UNLISTED_TOOLS: [&str; 2] = ["apply_patch", "replace_in_file"];
-
 impl ToolScope {
     /// Browser tools need a running workspace browser or a user who speaks of one; computer
     /// tools need computer use to be on.
@@ -209,8 +206,7 @@ impl ToolScope {
     }
 
     pub(super) fn allows(self, name: &str) -> bool {
-        !UNLISTED_TOOLS.contains(&name)
-            && (self.browser || !name.starts_with("browser_"))
+        (self.browser || !name.starts_with("browser_"))
             && (self.computer || !name.starts_with("computer_"))
             && !(self.plan && super::approval::plan_denied(HarnessMode::Plan, name, &Value::Null))
     }
@@ -1030,10 +1026,11 @@ mod scope_tests {
         assert!(bare.iter().all(|name| !name.starts_with("browser_")));
         assert!(bare.iter().all(|name| !name.starts_with("computer_")));
         assert!(bare.iter().any(|name| name == "edit"));
+        // `edit` takes the input of the older edit tools, so only it is offered; calls still run.
         assert!(
             !bare
                 .iter()
-                .any(|name| UNLISTED_TOOLS.contains(&name.as_str()))
+                .any(|name| name == "apply_patch" || name == "replace_in_file")
         );
         let plan = offered(true, true, true);
         for name in ["write_file", "edit", "run_command", "browser_click"] {

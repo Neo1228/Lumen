@@ -273,6 +273,8 @@ pub struct ChatRequest {
     pub budget: TokenBudget,
     /// A side request (summary, draft): the model gets no tools.
     pub side: bool,
+    /// Errors the host's language servers report for files the agent just edited.
+    pub diagnostics: Option<DiagnosticsHook>,
 }
 
 /// Limits on delegated work. The token caps count input plus output; zero means no cap.
@@ -285,6 +287,22 @@ pub struct TokenBudget {
     /// Most subagents the built-in agent runs at once; zero means the default.
     pub parallel: usize,
 }
+
+/// One language-server error in a file the agent edited.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PostEditError {
+    /// Workspace-relative path.
+    pub path: String,
+    /// 1-based.
+    pub line: u32,
+    /// 1-based.
+    pub column: u32,
+    pub message: String,
+}
+
+/// Asked after an edit with the absolute paths it wrote; returns the new errors in them. It may
+/// block for a short bounded time, and returns at once when no language server covers the files.
+pub type DiagnosticsHook = Arc<dyn Fn(&[PathBuf]) -> Vec<PostEditError> + Send + Sync>;
 
 #[cfg(test)]
 impl ChatRequest {
@@ -305,6 +323,7 @@ impl ChatRequest {
             budget: Default::default(),
             agent_session: None,
             side: false,
+            diagnostics: None,
         }
     }
 }

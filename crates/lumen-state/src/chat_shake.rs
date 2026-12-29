@@ -6,6 +6,7 @@
 //! therefore acts only when the history is close to the budget, when the cache is cold anyway,
 //! or when the saving repays the re-read over the requests still to come.
 
+use lumen_core::session::ToolRound;
 use std::collections::BTreeSet;
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -152,12 +153,61 @@ struct Detach {
     min_bytes: usize,
 }
 
-/// The stored form a worker has written for the message of `fingerprint`.
-struct Detached {
-    fingerprint: u64,
-    id: String,
-    stand_in: String,
-    cut_tokens: u64,
+/// What a worker has written to the spill store, to take out of its chat.
+enum Detached {
+    /// The attached files of the message of `fingerprint`.
+    Files {
+        fingerprint: u64,
+        id: String,
+        stand_in: String,
+        cut_tokens: u64,
+    },
+    /// The long texts of recorded calls: the rounds as they were, and with stand-ins.
+    Rounds {
+        before: Vec<ToolRound>,
+        after: Vec<ToolRound>,
+    },
+}
+
+/// Bytes of recorded calls a chat keeps before old turns give up their long texts. Well past
+/// what a tool loop keeps in its window, so those turns would be trimmed before being read.
+const ROUNDS_BYTE_CAP: usize = 2 * 1024 * 1024;
+
+fn rounds_bytes(rounds: &[ToolRound]) -> usize {
+    rounds.iter().map(ToolRound::text_bytes).sum()
+}
+
+/// The old turns whose recorded results and arguments are to leave a chat that holds more than
+/// [`ROUNDS_BYTE_CAP`] of them, each with the texts to store. Turns no request reads in full
+/// (summarized or shaken) go first, then the oldest, until half the cap is left: a rewrite of
+/// the prompt cache is then rare. The newest turns a shake leaves alone are never touched.
+fn rounds_over_cap(messages: &[Msg]) -> Vec<(Detached, Vec<String>)> {
+    let mut held: usize = messages.iter().map(|msg| rounds_bytes(&msg.rounds)).sum();
+    if held <= ROUNDS_BYTE_CAP {
+        return Vec::new();
+    }
+    let live = live_start(messages);
+    let mut old: Vec<(usize, &Msg)> = messages
+        .iter()
+        .enumerate()
+        .take(protected_from(messages, AUTO_KEPT_TURNS))
+        .filter(|(_, msg)| !msg.rounds.is_empty())
+        .collect();
+    old.sort_by_key(|(index, msg)| *index >= live && !msg.shake.tools);
+    let mut cut = Vec::new();
+    for (_, msg) in old {
+        if held <= ROUNDS_BYTE_CAP / 2 {
+            break;
+        }
+        let (after, texts) = shake::shake_rounds(&msg.rounds, &lumen_provider::spill::id_of);
+        if texts.is_empty() {
+            continue;
+        }
+        held = held.saturating_sub(rounds_bytes(&msg.rounds)) + rounds_bytes(&after);
+        let before = msg.rounds.clone();
+        cut.push((Detached::Rounds { before, after }, texts));
+    }
+    cut
 }
 
 /// A worker writing attached files of one chat to the spill store.
@@ -215,7 +265,7 @@ fn store_detached(item: Detach, estimate: &dyn Fn(&str) -> usize) -> Option<Deta
         .iter()
         .chain([&full])
         .all(|text| lumen_provider::spill::put(text).is_some());
-    stored.then(|| Detached {
+    stored.then(|| Detached::Files {
         fingerprint: item.fingerprint,
         id: lumen_provider::spill::id_of(&full),
         cut_tokens: estimate(&full).saturating_sub(estimate(&stand_in)) as u64,
@@ -287,7 +337,13 @@ pub(crate) fn plan(
         }
         let mut add = ShakeMark::default();
         if classes.tools && !msg.shake.tools && !msg.tools.is_empty() {
-            add.tools = tool_activity_block(&msg.tools).chars().count() > tool_chars;
+            let recorded: usize = msg
+                .rounds
+                .iter()
+                .flat_map(|round| &round.calls)
+                .map(|call| call.arguments.len() + call.result.len())
+                .sum();
+            add.tools = recorded.max(tool_activity_block(&msg.tools).chars().count()) > tool_chars;
         }
         if classes.images && !msg.shake.images && msg.role == RoleKind::User {
             add.images = !msg.images.is_empty();
@@ -439,10 +495,9 @@ impl State {
         }
         let session_id = session.id.clone();
         let (provider, model) = (provider.to_owned(), model.to_owned());
-        lumen_provider::spill::set_root(&self.host.data_dir.join(SPILL_DIR));
         #[cfg(test)]
         let gate = std::sync::Arc::clone(&self.chat.context.detach_gate);
-        let job = Job::spawn(move || {
+        self.spawn_detach(session_id, move || {
             #[cfg(test)]
             let _gate = gate.lock();
             let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
@@ -451,10 +506,42 @@ impl State {
                 .filter_map(|item| store_detached(item, &estimate))
                 .collect()
         });
+    }
+
+    fn spawn_detach(
+        &mut self,
+        session_id: String,
+        work: impl FnOnce() -> Vec<Detached> + Send + 'static,
+    ) {
+        lumen_provider::spill::set_root(&self.host.data_dir.join(SPILL_DIR));
+        let job = Job::spawn(work);
         self.chat
             .context
             .detaching
             .push(DetachJob { session_id, job });
+    }
+
+    /// Keep what the recorded calls of a chat hold in memory and on disk bounded: see
+    /// [`rounds_over_cap`]. A worker stores the texts before they leave.
+    fn bound_rounds(&mut self, session_index: usize) {
+        let Some(session) = self.chats.sessions.get(session_index) else {
+            return;
+        };
+        let cut = rounds_over_cap(&session.messages);
+        if cut.is_empty() {
+            return;
+        }
+        let session_id = session.id.clone();
+        self.spawn_detach(session_id, move || {
+            cut.into_iter()
+                .filter(|(_, texts)| {
+                    texts
+                        .iter()
+                        .all(|text| lumen_provider::spill::put(text).is_some())
+                })
+                .map(|(rounds, _)| rounds)
+                .collect()
+        });
     }
 
     pub(crate) fn shake_detach_pending(&self) -> bool {
@@ -484,11 +571,23 @@ impl State {
             };
             for one in done {
                 for msg in &mut session.messages {
-                    if message_fingerprint(msg) == one.fingerprint {
-                        msg.attached = Some(one.stand_in.clone());
-                        msg.attached_ref = Some(one.id.clone());
-                        msg.attached_cut_tokens = one.cut_tokens;
-                        changed = true;
+                    match &one {
+                        Detached::Files {
+                            fingerprint,
+                            id,
+                            stand_in,
+                            cut_tokens,
+                        } if message_fingerprint(msg) == *fingerprint => {
+                            msg.attached = Some(stand_in.clone());
+                            msg.attached_ref = Some(id.clone());
+                            msg.attached_cut_tokens = *cut_tokens;
+                            changed = true;
+                        }
+                        Detached::Rounds { before, after } if msg.rounds == *before => {
+                            msg.rounds.clone_from(after);
+                            changed = true;
+                        }
+                        Detached::Files { .. } | Detached::Rounds { .. } => {}
                     }
                 }
             }
@@ -510,6 +609,8 @@ impl State {
         model: &str,
         mode: ShakeMode,
     ) -> Option<usize> {
+        // Whatever the mode: this bounds what is kept, not what a request sends.
+        self.bound_rounds(session_index);
         let session = self.chats.sessions.get(session_index)?;
         let sent_to = (provider.to_owned(), model.to_owned(), self.models.effort);
         let previous = self

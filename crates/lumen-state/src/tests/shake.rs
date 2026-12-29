@@ -681,3 +681,206 @@ fn the_shaken_count_includes_attached_files_that_left_the_chat() {
     // Every provider gets the stand-in.
     assert_eq!(shaken_totals(messages(&state), "ollama", "x").1, 1);
 }
+
+/// The rounds the built-in agent would have recorded for `tools`, one call each.
+fn recorded(tools: &[ToolNote]) -> Vec<ToolRound> {
+    tools
+        .iter()
+        .enumerate()
+        .map(|(n, tool)| ToolRound {
+            calls: vec![lumen_provider::ToolExchange {
+                id: format!("call_{n}"),
+                name: tool.name.clone(),
+                arguments: serde_json::json!({"path": format!("src/module_{n}.rs")}).to_string(),
+                result: tool.result.clone(),
+            }],
+            ..Default::default()
+        })
+        .collect()
+}
+
+#[test]
+fn recorded_calls_are_sent_as_rounds_and_old_sessions_as_text() {
+    let mut messages = fixture(5);
+    let old = context_of(&messages, "openai");
+    assert!(old.history.iter().all(|m| m.rounds.is_empty()));
+    let json = serde_json::to_string(&messages).expect("json");
+    assert!(!json.contains("\"rounds\""), "{json}");
+    let fingerprint = message_fingerprint(&messages[1]);
+
+    messages[1].text = "Reading first.\n\nI rewrote the modules.".into();
+    messages[1].rounds = recorded(&messages[1].tools);
+    messages[1].rounds[0].text = "Reading first.".into();
+    assert_ne!(message_fingerprint(&messages[1]), fingerprint);
+    let sent = context_of(&messages, "openai");
+    assert_eq!(sent.history[1].content, "I rewrote the modules.");
+    assert_eq!(sent.history[1].rounds.len(), 30);
+    assert_eq!(
+        sent.history[1].rounds[0].calls[0].result,
+        messages[1].tools[0].result
+    );
+    // Agents that build their own context still read one text.
+    let external = context_of(&messages, "claude-cli");
+    assert!(external.history[1].rounds.is_empty());
+    assert!(
+        external.history[1]
+            .content
+            .contains("[Tool activity from this turn")
+    );
+
+    // A shake keeps every call and replaces what it answered.
+    plan(&messages, false, Classes::ALL, &estimate).apply(&mut messages);
+    let shaken = context_of(&messages, "openai");
+    assert_eq!(shaken.history[1].rounds.len(), 30);
+    assert!(
+        shaken.history[1].rounds[0].calls[0]
+            .result
+            .contains("characters; read_file shake:")
+    );
+    let rows = crate::chat_context::shaken_rows(&messages);
+    let reply = rows.iter().find(|row| !row.sent.1.is_empty()).expect("row");
+    assert_eq!(reply.texts.len(), 30);
+    assert_eq!(reply.sent.1, shaken.history[1].rounds);
+}
+
+/// Token counts of the shake fixture: the text blob, structured rounds, and each shaken. Run
+/// with `--no-capture` to read them.
+#[test]
+fn what_replaying_the_fixture_costs() {
+    let count = |messages: &[Msg]| {
+        crate::chat_context::estimate_messages_for_model(messages, "anthropic", "claude-sonnet-4-5")
+    };
+    let shaken = |messages: &[Msg]| {
+        let mut messages = messages.to_vec();
+        plan(&messages, false, Classes::ALL, &estimate).apply(&mut messages);
+        count(&messages)
+    };
+    let flat = fixture(5);
+    let mut rounds = flat.clone();
+    rounds[1].rounds = recorded(&rounds[1].tools);
+    println!(
+        "shake fixture tokens: flat {} (shaken {}), structured {} (shaken {})",
+        count(&flat),
+        shaken(&flat),
+        count(&rounds),
+        shaken(&rounds),
+    );
+    let long: Vec<Msg> = (0..40).flat_map(|_| rounds[..2].to_vec()).collect();
+    let started = std::time::Instant::now();
+    let tokens = count(&long);
+    println!(
+        "estimating {tokens} tokens of 1200 recorded calls took {:?}",
+        started.elapsed()
+    );
+    assert!(count(&rounds) > count(&flat), "all 30 results are sent");
+    assert!(shaken(&rounds) * 2 < count(&rounds));
+}
+
+#[test]
+fn a_turn_keeps_its_rounds_for_the_next_one() {
+    let dir = TestDir::with_prefix("lumen-shake", "rounds");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    let workspace = dir.join("workspace");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    state.set_workspace(&workspace);
+    let seen: Seen = Arc::default();
+    let sink = Arc::clone(&seen);
+    let round = recorded(&[write_call(0)]).remove(0);
+    let sent = round.clone();
+    assert!(
+        state.add_fake_model("openai", "fake-shake", move |request, emit| {
+            if let Ok(mut seen) = sink.lock() {
+                seen.push(request.clone());
+            }
+            emit(ChatEvent::ToolRound(sent.clone()));
+            emit(ChatEvent::Delta("done".into()));
+            emit(ChatEvent::Done {
+                text: "done".into(),
+            });
+        })
+    );
+    state.models.provider = "openai".into();
+    state.models.model = "fake-shake".into();
+    state.new_session();
+    send(&mut state, &seen, "first");
+    let second = send(&mut state, &seen, "second");
+    assert_eq!(second.messages[1].rounds, [round]);
+    assert_eq!(second.messages[1].content, "done");
+}
+
+#[test]
+fn a_long_tool_heavy_chat_keeps_its_recorded_calls_bounded_and_replayable() {
+    let (mut state, dir, _seen) = state_on("openai", "bounded");
+    let exchange = |turn: usize, n: usize| lumen_provider::ToolExchange {
+        id: format!("call_{turn}_{n}"),
+        name: "read_file".into(),
+        arguments: serde_json::json!({"path": format!("src/{n}.rs")}).to_string(),
+        result: format!("file {turn} {n}\n{}", "x".repeat(30_000)),
+    };
+    let history: Vec<Msg> = (0..40)
+        .flat_map(|turn| {
+            let mut reply = Msg::assistant("read them");
+            reply.rounds = (0..4)
+                .map(|n| ToolRound {
+                    calls: vec![exchange(turn, n)],
+                    ..Default::default()
+                })
+                .collect();
+            [Msg::user(format!("turn {turn}")), reply]
+        })
+        .collect();
+    set_messages(&mut state, history.clone());
+    let held = |messages: &[Msg]| -> usize {
+        messages
+            .iter()
+            .flat_map(|msg| &msg.rounds)
+            .map(ToolRound::text_bytes)
+            .sum()
+    };
+    assert!(held(&history) > 4 * 1024 * 1024);
+    let index = state.active_index();
+    state.auto_shake(index, 1_000_000, "openai", "fake-shake", ShakeMode::Off);
+    lumen_common::testutil::wait_for("the old calls to be stored", || {
+        state.tick();
+        !state.shake_detach_pending()
+    });
+    let bounded = messages(&state).to_vec();
+    assert!(
+        held(&bounded) <= 1024 * 1024 + 30_000 * 4,
+        "{}",
+        held(&bounded)
+    );
+    // The newest turns are as they were, and every call is still answered.
+    assert_eq!(bounded[79].rounds, history[79].rounds);
+    let sent = build_context_for_model_with_images(
+        &bounded,
+        4_000_000,
+        "openai",
+        "claude-sonnet-4-5",
+        &|_| Vec::new(),
+    );
+    let calls: Vec<_> = sent
+        .history
+        .iter()
+        .flat_map(|m| &m.rounds)
+        .flat_map(|round| &round.calls)
+        .collect();
+    assert_eq!(calls.len(), 160);
+    let id = calls[0]
+        .result
+        .split("read_file shake:")
+        .nth(1)
+        .map(|rest| &rest[..32])
+        .expect("a stored id");
+    let stored = std::fs::read_to_string(dir.join(format!("data/shake/{id}.txt"))).expect("spill");
+    assert_eq!(stored, history[1].rounds[0].calls[0].result);
+    // Under the cap nothing changes again.
+    state.auto_shake(index, 1_000_000, "openai", "fake-shake", ShakeMode::Off);
+    assert!(!state.shake_detach_pending());
+    // A turn a shake already stands in for sends the same bytes once its record is cut.
+    let mut shaken = history;
+    shaken[1].shake.tools = true;
+    let before = context_of(&shaken, "openai").history[1].clone();
+    shaken[1].rounds = bounded[1].rounds.clone();
+    assert_eq!(context_of(&shaken, "openai").history[1], before);
+}

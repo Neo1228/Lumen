@@ -26,6 +26,15 @@ pub(crate) struct ParkedServer {
 }
 
 impl ParkedServer {
+    /// The live session and its plan; `None` while waiting for a crash restart.
+    pub(crate) fn running(&self) -> Option<(&Session, &LspPlan)> {
+        self.session.as_ref().map(|session| (session, &self.plan))
+    }
+
+    pub(crate) fn running_mut(&mut self) -> Option<(&mut Session, &LspPlan)> {
+        self.session.as_mut().map(|session| (session, &self.plan))
+    }
+
     pub(crate) fn name(&self) -> &str {
         self.command
             .as_deref()
@@ -144,6 +153,7 @@ impl State {
                     Event::Diagnostics { path, items } => {
                         self.code.lsp_diagnostics.retain(|diag| diag.path != path);
                         self.code.lsp_diagnostics.extend(items);
+                        self.code.tools.agent_lsp.published(&path);
                         changed = true;
                     }
                     Event::ApplyEdit { id, .. } => session.reply_apply_edit(

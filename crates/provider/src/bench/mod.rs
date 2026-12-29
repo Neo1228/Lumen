@@ -429,6 +429,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         role: Role::User,
         content: content.to_owned(),
         images: Vec::new(),
+        rounds: Vec::new(),
     };
     let mut request = ChatRequest {
         provider: options.provider.clone(),
@@ -442,6 +443,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         cancel: Arc::new(AtomicBool::new(false)),
         approval: Some(approval(options.allow_commands)),
         agent_session: None,
+        diagnostics: None,
         mcp_servers: Vec::new(),
         budget: Default::default(),
         side: false,
@@ -456,6 +458,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
             role: Role::Assistant,
             content: seen.reply.clone(),
             images: Vec::new(),
+            rounds: Vec::new(),
         });
         request.messages.push(user(followup));
         request.cancel = Arc::new(AtomicBool::new(false));

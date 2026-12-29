@@ -87,6 +87,28 @@ pub(super) fn read_current(
     }
 }
 
+/// Whether both paths name one file on disk (a case-only spelling, or a hard link).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!(
+            (fs::metadata(a), fs::metadata(b)),
+            (Ok(a), Ok(b)) if a.dev() == b.dev() && a.ino() == b.ino()
+        )
+    }
+    #[cfg(not(unix))]
+    {
+        matches!(
+            (
+                lumen_common::paths::canonicalize(a),
+                lumen_common::paths::canonicalize(b)
+            ),
+            (Ok(a), Ok(b)) if a == b
+        )
+    }
+}
+
 pub(super) fn plan_patch(
     root: &Path,
     args: &Value,
@@ -96,7 +118,8 @@ pub(super) fn plan_patch(
     let mut order: Vec<String> = Vec::new();
     let mut states: HashMap<String, FileState> = HashMap::new();
     let mut current_content: HashMap<String, Option<String>> = HashMap::new();
-    for (op_index, op) in ops.iter().enumerate() {
+    let mut moves: Vec<(PathBuf, PathBuf)> = Vec::new();
+    for op in &ops {
         let requested = match op.old_path.as_deref() {
             Some(old) if old != op.path => old,
             _ => &op.path,
@@ -135,7 +158,6 @@ pub(super) fn plan_patch(
                     resolved: resolved.clone(),
                     rel: workspace_relative(root, &resolved),
                     original: original.clone(),
-                    current: original.clone(),
                     kind: ChangeKind::Modified,
                     encoding,
                     before_bytes,
@@ -174,7 +196,6 @@ pub(super) fn plan_patch(
                     resolved: dest_resolved.clone(),
                     rel: workspace_relative(root, &dest_resolved),
                     original: original.clone(),
-                    current: original.clone(),
                     kind: ChangeKind::Modified,
                     encoding,
                     before_bytes,
@@ -183,8 +204,23 @@ pub(super) fn plan_patch(
             current_content.insert(dest_key.clone(), original);
             order.push(dest_key.clone());
         }
-        let working_key = if dest_key == key { key } else { dest_key };
-        let current = current_content.get(&working_key).cloned().flatten();
+        let renames = dest_key != key;
+        if renames {
+            if same_file(&resolved, &dest_resolved) {
+                return Err(format!(
+                    "apply_patch: `{requested}` and `{}` are the same file; renaming it onto itself would delete it",
+                    op.path
+                )
+                .into());
+            }
+            // The renamed file keeps the source's encoding.
+            let encoding = states.get(&key).map(|state| state.encoding);
+            if let (Some(encoding), Some(state)) = (encoding, states.get_mut(&dest_key)) {
+                state.encoding = encoding;
+            }
+        }
+        // The content the change starts from is the source's; for a rename it lands elsewhere.
+        let current = current_content.get(&key).cloned().flatten();
         let display = &op.path;
         let next: Option<String> = match &op.kind {
             OpKind::Unified {
@@ -268,16 +304,16 @@ pub(super) fn plan_patch(
                 None
             }
         };
-        if let Some(state) = states.get_mut(&working_key) {
-            state.kind = match (state.original.is_some(), next.is_some()) {
-                (false, true) => ChangeKind::Added,
-                (true, false) => ChangeKind::Deleted,
-                _ => ChangeKind::Modified,
-            };
-            state.current = next.clone();
+        if renames {
+            current_content.insert(key, None);
+            // A file renamed twice still comes from the one on disk.
+            let origin = moves
+                .iter()
+                .find(|(_, to)| *to == resolved)
+                .map_or_else(|| resolved.clone(), |(from, _)| from.clone());
+            moves.push((origin, dest_resolved));
         }
-        current_content.insert(working_key, next);
-        let _ = op_index;
+        current_content.insert(dest_key, next);
     }
 
     let mut files = Vec::with_capacity(order.len());
@@ -370,6 +406,7 @@ pub(super) fn plan_patch(
     };
     Ok(PatchPlan {
         root: root.to_path_buf(),
+        moves,
         files,
         preview: ApprovalPreview {
             files: preview_files,

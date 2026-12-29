@@ -376,3 +376,57 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
     }));
     assert!(!indexing_chip(&state));
 }
+
+/// Run the turn's callback on a worker, as the agent loop does, while the UI keeps ticking.
+fn ask_diagnostics(state: &mut State, file: PathBuf) -> Vec<lumen_provider::PostEditError> {
+    let hook = state.diagnostics_hook();
+    let worker = std::thread::spawn(move || hook(&[file]));
+    assert!(wait_until(|| {
+        state.tick();
+        worker.is_finished()
+    }));
+    worker.join().expect("hook")
+}
+
+#[test]
+fn an_agent_edit_gets_the_new_errors_from_the_running_server_only() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent", "BROKEN before\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    assert!(wait_until(|| {
+        state.tick();
+        state.editor_footer().is_some_and(|f| f.errors == 1)
+    }));
+    let open = dir.join("workspace/note.rs");
+    fs::write(&open, "BROKEN before\nok BROKEN\n").expect("edit");
+    let errors = ask_diagnostics(&mut state, open);
+    assert_eq!(
+        errors
+            .iter()
+            .map(|e| (e.path.as_str(), e.line, e.column, e.message.as_str()))
+            .collect::<Vec<_>>(),
+        [("note.rs", 2, 4, "broken here")],
+        "the error that was there before the turn is not repeated"
+    );
+
+    // A file the editor does not have open is opened for the check.
+    let other = dir.join("workspace/other.rs");
+    fs::write(&other, "BROKEN\n").expect("edit");
+    let errors = ask_diagnostics(&mut state, other);
+    assert_eq!(
+        errors.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+        ["other.rs"]
+    );
+}
+
+#[test]
+fn an_agent_edit_never_waits_without_a_server() {
+    let (state, dir) = fresh_state("lspe-agent-none");
+    let file = dir.join("workspace/note.rs");
+    fs::write(&file, "BROKEN\n").expect("edit");
+    // No tick runs, so anything but an immediate answer would sit until the timeout.
+    let hook = state.diagnostics_hook();
+    assert!(hook(&[file]).is_empty());
+    assert!(!state.code.tools.agent_lsp.has_work(), "nothing was queued");
+}

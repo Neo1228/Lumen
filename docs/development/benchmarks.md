@@ -84,6 +84,40 @@ The changes: the event reader lends its payload from one buffer instead of handi
 `String` for each event, and the Anthropic reader borrows each event's `delta` instead of cloning
 it.
 
+## Agent command snapshots and symbol map
+
+Apple M3 Pro, release build with `LTO=off` and 16 codegen units, other builds running.
+
+A `run_command` snapshots the workspace before and after. On 20,000 files, 2,000 of them
+(15.6 MB) with their bytes kept, median of seven later commands:
+
+```sh
+cargo test --release -p lumen-provider perf_snapshot -- --ignored --nocapture
+```
+
+| Cost added to a command | Before | After |
+| --- | --- | --- |
+| First command in a folder | 335 ms | 218 to 258 ms |
+| Later commands | 363 ms | 108 to 124 ms |
+
+The kept bytes (at most 16 MB for each of four folders) stay in memory and are read again only
+when a file's length, modification time, change time or inode differs. Windows reports no change
+time, so every file is still read there.
+
+`symbol_map` on this repository (about 2,480 source files, 40 files and 8 KB at most), ranked by
+the files that mention each declared name instead of taken in name order:
+
+| One-off measurement | Before | After |
+| --- | --- | --- |
+| Time for the first call | 27 ms | 286 ms |
+| Time for a repeat call | 27 ms | 121 to 137 ms |
+| Symbols mentioned in another file that are listed | 172 (0.7%) | 371 (1.5%) |
+| Distinct names mentioned in another file that are listed | 165 | 358 |
+| Files listed | 20 | 7 |
+
+Ranking has to read every file once. What was read is held per folder, and a repeat call reads
+only changed files; its time is the walk of the whole tree (126 ms here).
+
 ## Binary size
 
 `scripts/ci/size_budget.sh` is a nightly alarm, not a gate: the macOS release build of

@@ -4,6 +4,8 @@
 
 use serde_json::{Value, json};
 
+use lumen_core::session::{ToolExchange, ToolRound};
+
 use super::reread::ReadGuard;
 use crate::types::ProviderError;
 
@@ -66,6 +68,8 @@ pub(crate) struct Limits {
     trigger: usize,
     keep: usize,
     min_saving: usize,
+    /// The size of the last request as the provider counted it, and how many messages it held.
+    reported: Option<(usize, usize)>,
 }
 
 impl Limits {
@@ -75,6 +79,7 @@ impl Limits {
             trigger,
             keep: KEEP_CHARS.min(trigger / 2),
             min_saving: MIN_SAVING_CHARS.min(trigger / 5),
+            reported: None,
         }
     }
 
@@ -88,6 +93,28 @@ impl Limits {
             trigger: 0,
             keep: 0,
             min_saving: 1,
+            reported: None,
+        }
+    }
+
+    /// Size the transcript by the provider's own count of the last request, which held its first
+    /// `messages` messages, plus an estimate of what was appended since. `0` tokens (not
+    /// reported) keeps the estimate of the whole request.
+    pub(crate) fn reported(mut self, input_tokens: u64, messages: usize) -> Self {
+        let size = usize::try_from(input_tokens)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(CHARS_PER_TOKEN);
+        self.reported = (size > 0).then_some((size, messages));
+        self
+    }
+
+    /// Characters the next request of `messages` is taken to be.
+    fn size_of(&self, messages: &[Value], fixed: usize) -> usize {
+        match self.reported {
+            Some((size, held)) if held <= messages.len() => {
+                size.saturating_add(messages[held..].iter().map(chars).sum())
+            }
+            _ => fixed + messages.iter().map(chars).sum::<usize>(),
         }
     }
 }
@@ -356,8 +383,7 @@ fn cleared_result(text: &str) -> String {
 /// once the request passes the limit. `fixed` is the size of what is not in `messages` (system
 /// prompt and tool definitions). Returns how many results and calls were cut.
 pub(crate) fn trim(messages: &mut [Value], fixed: usize, limits: Limits) -> usize {
-    let size = fixed + messages.iter().map(chars).sum::<usize>();
-    if size <= limits.trigger {
+    if limits.size_of(messages, fixed) <= limits.trigger {
         return 0;
     }
     let lengths: Vec<usize> = result_slots(messages)
@@ -441,6 +467,129 @@ pub(crate) fn is_context_overflow(error: &ProviderError) -> bool {
     ]
     .iter()
     .any(|needle| text.contains(needle))
+}
+
+/// Characters of a result, or of one call's arguments, kept in a [`ToolRound`]; about 8k tokens,
+/// so nearly every result is sent back exactly as the model first read it.
+const RECORD_CHARS: usize = 32_000;
+/// The result of a call the turn ended before answering.
+const NOT_RUN: &str = "[not run: the turn was stopped]";
+
+/// The text of a wire `content` value: a string, or its first text part.
+fn wire_text(content: &Value) -> &str {
+    content
+        .as_str()
+        .or_else(|| content.pointer("/0/text").and_then(Value::as_str))
+        .unwrap_or_default()
+}
+
+fn record_arguments(arguments: String) -> String {
+    if arguments.len() <= RECORD_CHARS {
+        return arguments;
+    }
+    let Ok(mut value) = serde_json::from_str::<Value>(&arguments) else {
+        return "{}".to_string();
+    };
+    cut_long_arguments(&mut value);
+    value.to_string()
+}
+
+fn record_result(text: &str) -> String {
+    if text.chars().count() <= RECORD_CHARS {
+        return text.to_owned();
+    }
+    let short = head_tail(text, RECORD_CHARS);
+    match crate::spill::put(text) {
+        Some(id) => format!("{short}\n[full output: read_file shake:{id}]"),
+        None => short,
+    }
+}
+
+/// The round that `messages` hold, in any of the three wire shapes: the assistant message with
+/// its calls, then their results. `None` when the first message calls nothing.
+pub(crate) fn tool_round(messages: &[Value]) -> Option<ToolRound> {
+    let (assistant, answers) = messages.split_first()?;
+    let mut round = ToolRound {
+        reasoning: assistant["responses_items"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default(),
+        ..ToolRound::default()
+    };
+    let mut call = |id: &str, name: &Value, arguments: String| {
+        round.calls.push(ToolExchange {
+            id: id.to_owned(),
+            name: name.as_str().unwrap_or_default().to_owned(),
+            arguments: record_arguments(arguments),
+            result: NOT_RUN.to_string(),
+        });
+    };
+    for part in assistant["tool_calls"].as_array().into_iter().flatten() {
+        let function = &part["function"];
+        let arguments = function["arguments"].as_str().unwrap_or("{}").to_owned();
+        call(id_of(part, "id"), &function["name"], arguments);
+    }
+    if let Some(text) = assistant["content"].as_str() {
+        round.text.push_str(text);
+    }
+    for block in assistant["content"].as_array().into_iter().flatten() {
+        if block["type"] == "text" {
+            round
+                .text
+                .push_str(block["text"].as_str().unwrap_or_default());
+        } else if block["type"] == "tool_use" {
+            call(
+                id_of(block, "id"),
+                &block["name"],
+                block["input"].to_string(),
+            );
+        }
+    }
+    for part in assistant["parts"].as_array().into_iter().flatten() {
+        if let Some(function) = part.get("functionCall") {
+            call("", &function["name"], function["args"].to_string());
+        } else if part["thought"] != true {
+            round
+                .text
+                .push_str(part["text"].as_str().unwrap_or_default());
+        }
+    }
+    if round.calls.is_empty() {
+        return None;
+    }
+    let mut results: Vec<(&str, &str)> = Vec::new();
+    for message in answers {
+        if message["role"] == "tool" {
+            results.push((
+                id_of(message, "tool_call_id"),
+                wire_text(&message["content"]),
+            ));
+        }
+        for block in message["content"].as_array().into_iter().flatten() {
+            if block["type"] == "tool_result" {
+                results.push((id_of(block, "tool_use_id"), wire_text(&block["content"])));
+            }
+        }
+        for part in message["parts"].as_array().into_iter().flatten() {
+            if let Some(result) = part.pointer("/functionResponse/response/result") {
+                results.push(("", result.as_str().unwrap_or_default()));
+            }
+        }
+    }
+    // By id where the wire has one, else in call order.
+    let mut answered = vec![false; round.calls.len()];
+    for (id, result) in results {
+        let at = round
+            .calls
+            .iter()
+            .enumerate()
+            .position(|(at, call)| !answered[at] && call.id == id);
+        if let Some(at) = at.or_else(|| answered.iter().position(|done| !done)) {
+            answered[at] = true;
+            round.calls[at].result = record_result(result);
+        }
+    }
+    Some(round)
 }
 
 /// Attempts for one request, and the longest the server's `retry-after` is honored.
@@ -568,6 +717,7 @@ mod tests {
             trigger: 8_000,
             keep: 6_000,
             min_saving: 1_000,
+            reported: None,
         };
         let shapes = [
             (0..4)
@@ -593,6 +743,7 @@ mod tests {
         trigger: 8_000,
         keep: 6_000,
         min_saving: 1_000,
+        reported: None,
     };
 
     /// Four write calls and their results, in the OpenAI, Anthropic and Gemini shapes.
@@ -722,6 +873,72 @@ mod tests {
         let after = tokens(&messages);
         println!("in-loop write loop (40 calls): {before} -> {after} input tokens");
         assert!(after * 2 < before, "{before} -> {after}");
+    }
+
+    #[test]
+    fn a_round_reads_the_same_from_each_wire_shape_and_long_texts_are_stored() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-trim", "round");
+        crate::spill::set_root(&dir.join("shake"));
+        let long = "line\n".repeat(RECORD_CHARS);
+        let args = json!({"path": "a.rs"});
+        let shapes = [
+            vec![
+                json!({"role": "assistant", "content": "look", "responses_items": [{"type": "reasoning"}],
+                    "tool_calls": [
+                        {"id": "a", "type": "function", "function": {"name": "read_file", "arguments": args.to_string()}},
+                        {"id": "b", "type": "function", "function": {"name": "glob", "arguments": "{}"}}]}),
+                json!({"role": "tool", "tool_call_id": "b", "content": "found"}),
+                json!({"role": "tool", "tool_call_id": "a", "content": long}),
+            ],
+            vec![
+                json!({"role": "assistant", "content": [{"type": "text", "text": "look"},
+                    {"type": "tool_use", "id": "a", "name": "read_file", "input": args},
+                    {"type": "tool_use", "id": "b", "name": "glob", "input": {}}]}),
+                json!({"role": "user", "content": [
+                    {"type": "tool_result", "tool_use_id": "a", "content": [{"type": "text", "text": long}]},
+                    {"type": "tool_result", "tool_use_id": "b", "content": "found"}]}),
+            ],
+            vec![
+                json!({"role": "model", "parts": [{"text": "hm", "thought": true}, {"text": "look"},
+                    {"functionCall": {"name": "read_file", "args": args}},
+                    {"functionCall": {"name": "glob", "args": {}}}]}),
+                json!({"role": "user", "parts": [
+                    {"functionResponse": {"name": "read_file", "response": {"result": long}}},
+                    {"functionResponse": {"name": "glob", "response": {"result": "found"}}}]}),
+            ],
+        ];
+        for (at, messages) in shapes.iter().enumerate() {
+            let round = tool_round(messages).unwrap();
+            assert_eq!(round.text, "look", "shape {at}");
+            assert_eq!(round.calls[0].arguments, args.to_string());
+            assert_eq!(round.calls[1].result, "found");
+            let read = &round.calls[0].result;
+            assert!(read.len() < long.len());
+            assert!(
+                read.contains(&format!("shake:{}", crate::spill::id_of(&long))),
+                "{at}"
+            );
+            assert_eq!(round.reasoning.len(), usize::from(at == 0));
+        }
+        // A call the turn ended before answering still has a result.
+        assert_eq!(
+            tool_round(&shapes[0][..1]).unwrap().calls[0].result,
+            NOT_RUN
+        );
+        assert!(tool_round(&[json!({"role": "assistant", "content": "done"})]).is_none());
+    }
+
+    #[test]
+    fn the_reported_count_decides_when_to_trim() {
+        let mut messages: Vec<Value> = (0..4)
+            .map(|i| json!({"role": "tool", "tool_call_id": i, "content": big()}))
+            .collect();
+        // Far over by bytes, yet the provider counted few tokens (cached or compact text).
+        let counted = SMALL_LIMITS.reported(500, messages.len());
+        assert_eq!(trim(&mut messages.clone(), 0, counted), 0);
+        // Small by bytes of what was appended, yet the provider counted past the limit.
+        let counted = SMALL_LIMITS.reported(3_000, messages.len());
+        assert!(trim(&mut messages, 0, counted) > 0);
     }
 
     #[test]

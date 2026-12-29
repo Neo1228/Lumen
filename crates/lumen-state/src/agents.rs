@@ -168,6 +168,7 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
         ChatEvent::FileChange(_)
         | ChatEvent::CacheWrite { .. }
         | ChatEvent::Compacted { .. }
+        | ChatEvent::ToolRound(_)
         | ChatEvent::ResponseHeaders(_) => false,
         // A spawned agent's cache misses are not part of a chat's usage.
         ChatEvent::CacheBreak { .. } => false,
@@ -364,6 +365,7 @@ impl State {
             mcp_servers: plugin_mcp_servers(&self.ext.plugins),
             budget: self.agent_run_token_budget(),
             agent_session: None,
+            diagnostics: Some(self.diagnostics_hook()),
             side: false,
         };
         self.evidence_agent_started(id, &request.model);

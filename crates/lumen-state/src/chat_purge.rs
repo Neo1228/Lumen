@@ -2,6 +2,7 @@
 //! transcript among them, go as soon as the delete can no longer be taken back; images and inline
 //! `@file` text leave with the transcript.
 
+use lumen_core::session::ToolRound;
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -34,6 +35,18 @@ fn attachment_ids(msg: &Msg) -> Vec<String> {
     ids
 }
 
+/// The stored texts the recorded calls name.
+fn round_refs(rounds: &[ToolRound]) -> impl Iterator<Item = String> {
+    rounds
+        .iter()
+        .flat_map(|round| &round.calls)
+        .flat_map(|call| {
+            let mut ids = shake::stored_ids(&call.result);
+            ids.extend(shake::stored_ids(&call.arguments));
+            ids
+        })
+}
+
 /// Every id a request built from `session` can have stored a text under: each of its blocks and
 /// tool logs, whether or not it is marked now (an undone shake leaves the text behind).
 fn spill_ids(session: &Session) -> Vec<String> {
@@ -49,6 +62,12 @@ fn spill_ids(session: &Session) -> Vec<String> {
         if !msg.tools.is_empty() {
             ids.push(spill::id_of(&shake::tool_spill_text(&msg.tools)));
             ids.extend(msg.tools.iter().map(|tool| spill::id_of(&tool.result)));
+        }
+        if !msg.rounds.is_empty() {
+            // What a shake cuts from the rounds, and what recording them already stored.
+            let replaced = shake::shake_rounds(&msg.rounds, &spill::id_of).1;
+            ids.extend(replaced.iter().map(|text| spill::id_of(text)));
+            ids.extend(round_refs(&msg.rounds));
         }
     }
     ids

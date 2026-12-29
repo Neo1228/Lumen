@@ -8,6 +8,7 @@ fn said(role: Role, content: &str) -> ChatMessage {
         role,
         content: content.to_owned(),
         images: Vec::new(),
+        rounds: Vec::new(),
     }
 }
 
@@ -33,7 +34,10 @@ fn turn(
     at: Instant,
 ) -> Option<CacheBreakCause> {
     in_conversation(conversation, || PrefixWatch::new(request))
-        .and_then(|watch| watch.compare(request, tools, &[], at))
+        .and_then(|watch| {
+            let wire = crate::wire::messages_json("", &request.messages);
+            watch.compare(request, tools, &wire, at)
+        })
         .map(|(cause, _)| cause)
 }
 
@@ -163,4 +167,50 @@ fn the_same_inputs_give_the_same_prefix_bytes() {
     assert_eq!(version_of(&["a"], "s").len(), VERSION_CHARS);
     assert_ne!(version_of(&["a"], "s"), version_of(&["a"], "s "));
     assert_ne!(version_of(&["a", "b"], "s"), version_of(&["b", "a"], "s"));
+}
+
+/// The multi-turn cost of replaying tool calls: each turn's first request has to repeat the
+/// previous turn's last one. Run with `--no-capture` for the counts.
+#[test]
+fn replayed_rounds_keep_the_cache_across_turns() {
+    let rewrites = |structured: bool| {
+        let id = if structured { "rounds" } else { "flat" };
+        let mut history: Vec<ChatMessage> = Vec::new();
+        let mut count = 0;
+        for turn in 0..5 {
+            history.push(said(Role::User, &format!("question {turn}")));
+            let mut asked = request(&[]);
+            asked.provider = "openai".to_owned();
+            asked.model = "gpt-6.2-sol".to_owned();
+            asked.messages.clone_from(&history);
+            let watch = in_conversation(id, || PrefixWatch::new(&asked)).expect("watched");
+            let mut wire = crate::wire::messages_json(&asked.system, &asked.messages);
+            let mut send = |wire: &[Value]| {
+                let cause = watch.compare(&asked, &Value::Null, wire, Instant::now());
+                count += usize::from(
+                    cause.is_some_and(|(cause, _)| cause == CacheBreakCause::HistoryRewritten),
+                );
+            };
+            send(&wire);
+            let call = format!("call_{turn}");
+            wire.push(json!({"role": "assistant", "content": null, "tool_calls": [
+                {"id": call, "type": "function", "function": {"name": "read_file", "arguments": "{}"}}]}));
+            wire.push(json!({"role": "tool", "tool_call_id": call, "content": "fn main() {}"}));
+            send(&wire);
+            let round = crate::native::tool_round(&wire[wire.len() - 2..]).expect("a round");
+            let mut reply = said(Role::Assistant, "read it");
+            if structured {
+                reply.rounds = vec![round];
+            } else {
+                reply
+                    .content
+                    .push_str("\n\n[Tool activity] read_file: fn main() {}");
+            }
+            history.push(reply);
+        }
+        count
+    };
+    let (flat, structured) = (rewrites(false), rewrites(true));
+    println!("history rewrites over 5 turns: flat {flat}, structured {structured}");
+    assert_eq!((flat, structured), (4, 0));
 }

@@ -373,6 +373,7 @@ pub(super) fn run_call(
             result: String::new(),
         }));
     }
+    let mut edited = Vec::new();
     let mut undone = None;
     let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
         // Siblings take turns here too: one must not watch the files while another writes them.
@@ -431,6 +432,7 @@ pub(super) fn run_call(
             {
                 sibling.note_changes(root, name, &args, &changes);
             }
+            edited = edited_files(root, name, &changes);
             absolute_changes(ctx.root, root, &mut changes);
             super::super::user_input::current().scrub_changes(&mut changes);
             // Sent while the turn is held, so changes are recorded in the order they happened.
@@ -446,6 +448,9 @@ pub(super) fn run_call(
     };
     // Everything hooks, the model, the transcript and the logs get from here on.
     let vault = super::super::user_input::current();
+    if let Some(report) = post_edit_errors(request.diagnostics.as_ref(), &edited) {
+        result.push_str(&report);
+    }
     result = vault.scrub(result);
     if let Some(reverted) = undone {
         result.push_str(&reverted.note);

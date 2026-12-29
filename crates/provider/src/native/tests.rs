@@ -252,6 +252,7 @@ mod send_native_loop {
                     ChatEvent::Thought(text) => format!("thought:{text}"),
                     ChatEvent::Delta(text) => format!("delta:{text}"),
                     ChatEvent::Tool(tool) => format!("tool:{}:{}", tool.name, tool.status),
+                    ChatEvent::ToolRound(round) => format!("round:{}", round.calls.len()),
                     ChatEvent::Usage {
                         input_tokens,
                         output_tokens,
@@ -388,6 +389,7 @@ mod send_native_loop {
                 "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
+                "round:1",
                 "delta:all done",
                 "usage:6+2",
                 "done:all done"
@@ -422,6 +424,7 @@ mod send_native_loop {
                 "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
+                "round:1",
                 "delta:ok",
                 "done:ok"
             ]
@@ -454,6 +457,7 @@ mod send_native_loop {
                 "cache:first_request",
                 "tool:list_dir:error",
                 "tool:list_dir:error",
+                "round:2",
                 "delta:ok",
                 "done:ok"
             ]
@@ -486,6 +490,7 @@ mod send_native_loop {
             [
                 "cache:first_request",
                 "tool:write_file:denied",
+                "round:1",
                 "delta:planned",
                 "done:planned"
             ]

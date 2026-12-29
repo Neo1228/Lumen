@@ -33,12 +33,18 @@ pub(super) fn run_steps(
         pipeline: gate::builtin_pipeline(gates, request, sibling.is_some(), &vault),
     };
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
+    let responses = crate::openai::responses::applies(&request.provider, base, &request.model);
+    if !responses {
+        crate::openai::responses::strip_items(&mut messages);
+    }
     let mut last_content = String::new();
     let mut streamed_text = false;
     let scope = crate::native::ToolScope::detect(root, request);
     let limits = Limits::for_model("lumen-native", &request.model);
     let mut repeats = RepeatGuard::default();
     let mut overflowed = false;
+    // The input tokens of the last request and the messages it held.
+    let mut counted = (0, 0);
     // A subagent has its own prompt and cache; only the conversation's requests are compared.
     let prefix = sibling
         .is_none()
@@ -67,6 +73,7 @@ pub(super) fn run_steps(
         } else {
             tool_definitions_for(&mcp.tool_definitions(), depth == 0, scope)
         };
+        let limits = limits.reported(counted.0, counted.1);
         repeats.trim(&mut messages, chars(&tools), limits)?;
         let body = ChatBody {
             model: &request.model,
@@ -111,16 +118,36 @@ pub(super) fn run_steps(
                     turn_text.push_str(piece);
                     (sink.borrow_mut())(ChatEvent::Delta(shown));
                 };
-                stream::post_chat_stream(
-                    agent,
-                    base,
-                    key,
-                    &body,
-                    &request.cancel,
-                    &mut headers,
-                    &mut on_text,
-                    &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
-                )
+                if responses {
+                    crate::openai::responses::post(
+                        crate::openai::responses::Target {
+                            agent,
+                            base,
+                            key,
+                            cancel: &request.cancel,
+                        },
+                        &crate::openai::responses::Turn {
+                            model: body.model,
+                            messages: body.messages,
+                            tools: body.tools.as_ref(),
+                            prompt_cache_key: body.prompt_cache_key.as_deref(),
+                            reasoning_effort: body.reasoning_effort,
+                        },
+                        &mut headers,
+                        &mut on_text,
+                    )
+                } else {
+                    stream::post_chat_stream(
+                        agent,
+                        base,
+                        key,
+                        &body,
+                        &request.cancel,
+                        &mut headers,
+                        &mut on_text,
+                        &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
+                    )
+                }
             };
             if let Some(headers) = headers {
                 emit(ChatEvent::ResponseHeaders(headers));
@@ -151,6 +178,7 @@ pub(super) fn run_steps(
                     && trim_after_overflow(&mut messages) =>
             {
                 overflowed = true;
+                counted = (0, 0);
                 continue;
             }
             Err(err) => return Err(err),
@@ -159,6 +187,7 @@ pub(super) fn run_steps(
             streamed_text = true;
         }
         if let Some(usage) = response.get("usage").filter(|u| !u.is_null()) {
+            counted = (usage_numbers(usage).input_tokens, messages.len());
             totals.add(usage, emit);
         }
         let Some(message) = response.pointer("/choices/0/message") else {
@@ -215,6 +244,13 @@ pub(super) fn run_steps(
             "content": assistant_content,
             "tool_calls": sanitized_calls,
         }));
+        // The model's reasoning goes back with its tool results.
+        if let (Some(items), Some(last)) = (
+            message.get(crate::openai::responses::ITEMS_KEY),
+            messages.last_mut(),
+        ) {
+            last[crate::openai::responses::ITEMS_KEY] = items.clone();
+        }
         let before = messages.len();
         let mut ready = run_reads_together(&pending, &ctx, turn, emit);
         let mut stuck = false;
@@ -281,6 +317,11 @@ pub(super) fn run_steps(
             ));
         }
         lift_tool_images(&mut messages, before);
+        if sibling.is_none()
+            && let Some(round) = crate::native::context::tool_round(&messages[before - 1..])
+        {
+            emit(ChatEvent::ToolRound(round));
+        }
     }
 
     // Running out of turns must not pass for finishing while a check still fails.

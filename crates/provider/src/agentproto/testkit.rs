@@ -138,6 +138,7 @@ pub(crate) fn request(mode: HarnessMode, approval: Option<ApprovalHook>) -> Chat
             role: Role::User,
             content: "hello agent".to_string(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         approval,
         ..ChatRequest::for_test()

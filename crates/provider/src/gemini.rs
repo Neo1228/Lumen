@@ -1,6 +1,7 @@
 //! Direct Gemini generateContent provider: streaming SSE, tool/function calling and inline images.
 
 use crate::native::{images_to_drop, split_image_result};
+use crate::wire::{call_arguments, closing_text};
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -99,20 +100,47 @@ fn history_contents(request: &ChatRequest) -> Vec<Value> {
         if role == "user" {
             seen_user = true;
         }
-        let parts = parts_for_message(msg, role == "user");
+        let mut parts = parts_for_message(msg, role == "user");
+        if !msg.rounds.is_empty() && role == "model" {
+            for round in &msg.rounds {
+                let mut calls = Vec::with_capacity(round.calls.len() + 1);
+                if !round.text.is_empty() {
+                    calls.push(json!({"text": round.text}));
+                }
+                calls.extend(round.calls.iter().map(|call| {
+                    json!({"functionCall": {"name": call.name, "args": call_arguments(&call.arguments)}})
+                }));
+                push_merged(&mut out, "model", calls);
+                let results: Vec<Value> = round
+                    .calls
+                    .iter()
+                    .map(|call| {
+                        json!({"functionResponse": {
+                            "name": call.name, "response": {"result": call.result}}})
+                    })
+                    .collect();
+                push_merged(&mut out, "user", results);
+            }
+            parts = vec![json!({"text": closing_text(&msg.content)})];
+        }
         if parts.is_empty() {
             continue;
         }
-        match out.last_mut() {
-            Some(last) if last.get("role").and_then(Value::as_str) == Some(role) => {
-                if let Some(existing) = last.get_mut("parts").and_then(Value::as_array_mut) {
-                    existing.extend(parts);
-                }
-            }
-            _ => out.push(json!({"role": role, "parts": parts})),
-        }
+        push_merged(&mut out, role, parts);
     }
     out
+}
+
+/// Append `parts`, joined to the last entry when it has the same role.
+fn push_merged(out: &mut Vec<Value>, role: &str, parts: Vec<Value>) {
+    match out.last_mut() {
+        Some(last) if last.get("role").and_then(Value::as_str) == Some(role) => {
+            if let Some(existing) = last.get_mut("parts").and_then(Value::as_array_mut) {
+                existing.extend(parts);
+            }
+        }
+        _ => out.push(json!({"role": role, "parts": parts})),
+    }
 }
 
 /// The `thinkingConfig` of `effort` for `model`: a token budget for the 2.5 series, a level for
@@ -263,6 +291,8 @@ fn run_turns(
     let limits = crate::native::Limits::for_model(PROVIDER_ID, &request.model);
     let mut overflowed = false;
     let prefix = crate::prefix::PrefixWatch::new(request);
+    // The input tokens of the last request and the messages it held.
+    let mut counted = (0, 0);
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -282,7 +312,7 @@ fn run_turns(
             runtime.definitions()
         };
         let fixed = tools.iter().map(crate::native::chars).sum::<usize>() + request.system.len();
-        runtime.trim(&mut contents, fixed, limits)?;
+        runtime.trim(&mut contents, fixed, limits.reported(counted.0, counted.1))?;
         let body = request_body(request, &contents, &tools);
         if let Some(prefix) = &prefix {
             prefix.observe(request, &body["tools"], &contents, emit);
@@ -294,10 +324,12 @@ fn run_turns(
                     && crate::native::trim_after_overflow(&mut contents) =>
             {
                 overflowed = true;
+                counted = (0, 0);
                 continue;
             }
             other => other?,
         };
+        counted = (outcome.input_tokens, contents.len());
         used.add(
             outcome.input_tokens,
             outcome.output_tokens,
@@ -338,6 +370,9 @@ fn run_turns(
         }
         response_parts.extend(images);
         contents.push(json!({"role": "user", "parts": response_parts}));
+        if let Some(round) = crate::native::tool_round(&contents[contents.len() - 2..]) {
+            emit(ChatEvent::ToolRound(round));
+        }
         prune_tool_images(&mut contents);
         if runtime.stuck {
             return Err(ProviderError::Api(
@@ -652,5 +687,41 @@ mod effort_tests {
             absorb_chunk(&chunk, &mut outcome, &mut |_| {}).unwrap();
         }
         assert_eq!(outcome.output_tokens, 510);
+    }
+}
+
+#[cfg(test)]
+mod replay_tests {
+    use super::*;
+
+    #[test]
+    fn recorded_rounds_are_sent_back_as_function_calls_and_responses() {
+        let said = |role, content: &str, rounds| ChatMessage {
+            role,
+            content: content.to_string(),
+            images: Vec::new(),
+            rounds,
+        };
+        let round = lumen_core::session::ToolRound {
+            calls: vec![lumen_core::session::ToolExchange {
+                id: String::new(),
+                name: "glob".into(),
+                arguments: "{}".into(),
+                result: "a.rs".into(),
+            }],
+            ..Default::default()
+        };
+        let mut request = ChatRequest::for_test();
+        request.messages = vec![
+            said(Role::User, "one", Vec::new()),
+            said(Role::Assistant, "found", vec![round]),
+        ];
+        let contents = history_contents(&request);
+        assert_eq!(contents[1]["parts"][0]["functionCall"]["name"], "glob");
+        assert_eq!(
+            contents[2]["parts"][0]["functionResponse"]["response"]["result"],
+            "a.rs"
+        );
+        assert_eq!(contents[3]["parts"][0]["text"], "found");
     }
 }

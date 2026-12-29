@@ -1,5 +1,7 @@
 //! OpenGateway (OpenAI-compatible) streaming chat completions.
 
+pub(crate) mod responses;
+
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -96,9 +98,14 @@ fn stream_completion(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
+    let mut messages = messages_json(&request.system, &request.messages);
+    if responses::applies(&request.provider, base, &request.model) {
+        return respond(agent, base, key, request, &messages, emit);
+    }
+    responses::strip_items(&mut messages);
     let mut body = json!({
         "model": request.model,
-        "messages": messages_json(&request.system, &request.messages),
+        "messages": messages,
         "stream": true,
         "stream_options": {"include_usage": true},
     });
@@ -141,6 +148,69 @@ fn stream_completion(
         emit(ChatEvent::Status("stream ended without [DONE]".to_string()));
     }
     emit(ChatEvent::Done { text: state.text });
+    Ok(())
+}
+
+/// The same turn without tools, for a model served only by `/responses`.
+fn respond(
+    agent: &ureq::Agent,
+    base: &str,
+    key: &str,
+    request: &ChatRequest,
+    messages: &[Value],
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(), ProviderError> {
+    if let Some(prefix) = crate::prefix::PrefixWatch::new(request) {
+        prefix.observe(request, &Value::Null, messages, emit);
+    }
+    let mut headers = None;
+    let mut text = String::new();
+    let (answer, streamed) = responses::post(
+        responses::Target {
+            agent,
+            base,
+            key,
+            cancel: &request.cancel,
+        },
+        &responses::Turn {
+            model: &request.model,
+            messages,
+            tools: None,
+            prompt_cache_key: None,
+            reasoning_effort: crate::openai_compat::reasoning_effort(request),
+        },
+        &mut headers,
+        &mut |piece| {
+            text.push_str(piece);
+            emit(ChatEvent::Delta(piece.to_owned()));
+        },
+    )?;
+    if let Some(headers) = headers {
+        emit(ChatEvent::ResponseHeaders(headers));
+    }
+    if !streamed {
+        text = crate::wire::content_text(answer.pointer("/choices/0/message/content"));
+        if !text.is_empty() {
+            emit(ChatEvent::Delta(text.clone()));
+        }
+    }
+    if let Some(usage) = answer.get("usage") {
+        let written = usage["prompt_tokens_details"]["cache_write_tokens"]
+            .as_u64()
+            .unwrap_or(0);
+        if written > 0 {
+            emit(ChatEvent::CacheWrite { tokens: written });
+        }
+        let numbers = crate::wire::usage_numbers(usage);
+        let pricing = model_info(&request.provider, &request.model).pricing;
+        emit(ChatEvent::Usage {
+            input_tokens: numbers.input_tokens,
+            output_tokens: numbers.output_tokens,
+            cached_input_tokens: numbers.cached_input_tokens,
+            cost_usd: cost_with_cache_write(pricing, &numbers, usage),
+        });
+    }
+    emit(ChatEvent::Done { text });
     Ok(())
 }
 

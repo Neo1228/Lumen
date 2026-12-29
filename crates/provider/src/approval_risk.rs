@@ -51,7 +51,8 @@ pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
     match name.as_str() {
         "read" | "read_file" | "write" | "write_file" | "edit" | "multiedit" | "notebookedit"
         | "replace_in_file" | "apply_patch" => {
-            if body.contains("*** Delete File:") {
+            // A rename removes the old path.
+            if body.contains("*** Delete File:") || body.contains("*** Move to:") {
                 return Some(ApprovalRisk::Delete);
             }
             let first = body.lines().next().unwrap_or_default();

@@ -223,6 +223,12 @@ impl State {
     /// Drain the session, restart a dead one when its backoff is due, keep the tick polling while
     /// anything is outstanding. Returns whether something visible changed.
     pub(super) fn poll_lsp_job(&mut self) -> bool {
+        let changed = self.poll_lsp_sessions();
+        self.poll_agent_lsp();
+        changed
+    }
+
+    fn poll_lsp_sessions(&mut self) -> bool {
         let now = self.store.clock.now();
         let mut changed = self.poll_parked_servers();
         changed |= self.poll_lsp_apply();
@@ -284,6 +290,7 @@ impl State {
             Event::Diagnostics { path, items } => {
                 self.code.lsp_diagnostics.retain(|diag| diag.path != path);
                 self.code.lsp_diagnostics.extend(items);
+                self.code.tools.agent_lsp.published(&path);
             }
             Event::Response {
                 kind,

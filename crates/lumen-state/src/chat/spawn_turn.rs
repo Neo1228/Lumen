@@ -89,6 +89,7 @@ pub(super) fn compact_before_turn(
             role: Role::System,
             content: pinned,
             images: Vec::new(),
+            rounds: Vec::new(),
         },
     );
     true
@@ -149,6 +150,7 @@ pub(super) fn spawn_chat_turn_with(
                 .content
                 .unwrap_or_else(|| expand_mentions(&prep.prompt, &prep.cwd)),
             images: prep.images,
+            rounds: Vec::new(),
         });
         let _ = lumen_provider::in_conversation(&extras.conversation, || {
             lumen_provider::routing::scope(prep.models.routing, || providers.send(&request, emit))
@@ -200,8 +202,10 @@ pub(super) fn store_shaken(rows: &[ShakenRow], messages: &mut [ChatMessage]) {
             }
         }
         if stored < row.texts.len() {
-            for message in messages.iter_mut().filter(|m| m.content == row.sent) {
-                message.content.clone_from(&row.whole);
+            let sent = |m: &&mut ChatMessage| m.content == row.sent.0 && m.rounds == row.sent.1;
+            for message in messages.iter_mut().filter(sent) {
+                message.content.clone_from(&row.whole.0);
+                message.rounds.clone_from(&row.whole.1);
             }
         }
     }

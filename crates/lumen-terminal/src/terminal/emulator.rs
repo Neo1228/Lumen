@@ -119,6 +119,8 @@ pub(super) struct Emulator {
     commands: Vec<ShellCommand>,
     /// Command whose `C` arrived but not yet `D`.
     pending_command: Option<ShellCommand>,
+    /// The pending command's `C` has arrived: any later one is program output.
+    pending_started: bool,
     /// Streaming inline-image protocol parser.
     image_scanner: ImageScanner,
     /// Images placed on the screen, anchored by grid line (shifted with history/scrolling).
@@ -159,6 +161,7 @@ impl Emulator {
             prompt_marks: Vec::new(),
             commands: Vec::new(),
             pending_command: None,
+            pending_started: false,
             image_scanner: ImageScanner::new(),
             inline_images: Vec::new(),
             cell_px: (8.0, 19.0),
@@ -327,6 +330,9 @@ impl Emulator {
             Self::shift_line(&mut command.prompt_line, delta);
             Self::shift_line(&mut command.input_line, delta);
             Self::shift_line(&mut command.output_line, delta);
+            for (line, _) in &mut command.continuations {
+                Self::shift_line(line, delta);
+            }
             if let Some(line) = &mut command.end_line {
                 Self::shift_line(line, delta);
             }
@@ -335,6 +341,9 @@ impl Emulator {
             Self::shift_line(&mut command.prompt_line, delta);
             Self::shift_line(&mut command.input_line, delta);
             Self::shift_line(&mut command.output_line, delta);
+            for (line, _) in &mut command.continuations {
+                Self::shift_line(line, delta);
+            }
         }
     }
 
@@ -344,11 +353,15 @@ impl Emulator {
         self.prompt_marks
             .retain(|line| *line >= top && *line <= bottom + 1);
         self.commands.retain(|command| {
-            let anchor = command.end_line.unwrap_or(command.output_line);
+            // A command without output ends above where its output would have started.
+            let anchor = command
+                .end_line
+                .map_or(command.output_line, |end| end.max(command.output_line));
             anchor >= top
         });
         if self
             .pending_command
+            .as_ref()
             .is_some_and(|command| command.output_line < top)
         {
             self.pending_command = None;
@@ -356,6 +369,18 @@ impl Emulator {
         if self.commands.len() > 1000 {
             let drop = self.commands.len() - 1000;
             self.commands.drain(..drop);
+        }
+    }
+
+    /// A command whose prompt starts at `line`, `col`, before any later mark says more.
+    fn command_at(line: i32, col: u16) -> ShellCommand {
+        ShellCommand {
+            prompt_line: line,
+            input_line: line,
+            input_col: col,
+            output_line: line,
+            output_col: col,
+            ..ShellCommand::default()
         }
     }
 
@@ -370,40 +395,38 @@ impl Emulator {
                 if self.prompt_marks.last() != Some(&line) {
                     self.prompt_marks.push(line);
                 }
-                self.pending_command = Some(ShellCommand {
-                    prompt_line: line,
-                    input_line: line,
-                    input_col: col,
-                    output_line: line,
-                    output_col: col,
-                    end_line: None,
-                    exit: None,
-                });
+                self.pending_command = Some(Self::command_at(line, col));
+                self.pending_started = false;
             }
             MarkKind::PromptEnd => {
                 if let Some(command) = &mut self.pending_command {
-                    command.input_line = line;
-                    command.input_col = col;
+                    if event.continuation {
+                        command.continuations.retain(|(held, _)| *held < line);
+                        command.continuations.push((line, col));
+                    } else {
+                        command.input_line = line;
+                        command.input_col = col;
+                        command.continuations.clear();
+                    }
                 }
             }
             MarkKind::CommandStart => {
-                let command = self.pending_command.get_or_insert(ShellCommand {
-                    prompt_line: line,
-                    input_line: line,
-                    input_col: col,
-                    output_line: line,
-                    output_col: col,
-                    end_line: None,
-                    exit: None,
-                });
+                let command = self
+                    .pending_command
+                    .get_or_insert_with(|| Self::command_at(line, col));
                 command.output_line = line;
                 command.output_col = col;
+                if !std::mem::replace(&mut self.pending_started, true) {
+                    command.command = event.command;
+                }
             }
             MarkKind::CommandFinished => {
                 let Some(mut command) = self.pending_command.take() else {
                     return;
                 };
-                command.end_line = Some(line);
+                // A mark at the start of a line ends the output on the line above, so the
+                // next prompt is not part of it.
+                command.end_line = Some(if col == 0 { line - 1 } else { line });
                 command.exit = event.exit.or(Some(0));
                 self.commands.push(command);
             }

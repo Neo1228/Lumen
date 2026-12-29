@@ -21,7 +21,7 @@ use crate::view::widgets::controls::{
 };
 use crate::view::widgets::{
     ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
-    modal_overlay, popover_surface, scrim, spacer,
+    modal_overlay, popover_surface_on, scrim, spacer,
 };
 use lumen_i18n::Arg;
 
@@ -62,8 +62,9 @@ pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f3
 const ROW_H: f32 = 30.0;
 const PAD: f32 = 7.0;
 
+/// A status-bar panel: it opens above the bar.
 fn menu_surface(key: &str) -> El {
-    popover_surface(key).clip()
+    popover_surface_on(key, crate::view::widgets::enter::Side::Top).clip()
 }
 
 /// Leading icon of a saved agent prompt in the quick-commands menu.

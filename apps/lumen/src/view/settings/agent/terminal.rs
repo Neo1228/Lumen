@@ -248,6 +248,15 @@ pub(super) fn terminal_reference_rows(
             ),
         ));
     }
+    rows.push(settings_switch_row(
+        state,
+        cols,
+        "settings_a.terminal.shell_integration",
+        "settings_a.terminal.shell_integration_desc",
+        state.settings_ui().prefs().terminal_shell_integration,
+        &format!("{kp}settings.term.shell_integration"),
+        State::set_terminal_shell_integration,
+    ));
     let shell_end = rows.len();
     rows.push(settings_group_marker_desc(
         "settings.rendering",

@@ -44,6 +44,9 @@ pub(crate) const QUIET_TURN_COLLAPSE_DURATION: f32 = 0.280;
 /// Tab-entry caret full period (`tab-entry-caret`: 850 ms step-end, infinite).
 pub(crate) const TAB_ENTRY_CARET_PERIOD: f32 = 0.850;
 
+/// Bottom subagent sheet sliding up (`cubic-bezier(0.2, 0.8, 0.2, 1)`).
+pub(crate) const WORKER_SHEET_DURATION: f32 = 0.220;
+
 /// Loading shimmer sweep period.
 pub const SHIMMER_PERIOD: f32 = 2.0;
 /// Skeleton bar shimmer sweep period (the reference palette skeleton bar: 1.45 s).
@@ -183,7 +186,7 @@ impl Transition {
 
 /// Named transitions: one per interaction, so a duration is never picked ad hoc.
 pub mod transitions {
-    use super::{DURATION_BASE, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
+    use super::{DURATION_BASE, DURATION_FAST, DURATION_MEDIUM, DURATION_SLOW, Easing, Transition};
 
     /// Hover tint appearing (`transition-colors`: 150 ms, ease-in-out, both ways).
     pub const HOVER_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseInOut);
@@ -206,6 +209,23 @@ pub mod transitions {
     /// A toast of the stack sliding in or out (400 ms, the stack library's curve).
     pub const TOAST_STACK: Transition =
         Transition::new(super::DURATION_TOAST_STACK, Easing::Emphasized);
+    /// A toast of the stack leaving: 200 ms ease-in.
+    pub const TOAST_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseIn);
+    /// Bottom subagent sheet rising.
+    pub const WORKER_SHEET: Transition =
+        Transition::new(super::WORKER_SHEET_DURATION, Easing::Sheet);
+    /// Side drawer and sheet sliding in from its edge.
+    pub const DRAWER_IN: Transition = Transition::new(DURATION_SLOW, Easing::SwiftOut);
+    /// Side drawer and sheet leaving.
+    pub const DRAWER_OUT: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseIn);
+    /// Inline bar, banner or card appearing in place.
+    pub const INLINE_IN: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
+    /// Inline bar, banner or card leaving.
+    pub const INLINE_OUT: Transition = Transition::new(DURATION_FAST, Easing::EaseIn);
+    /// A row added to a list.
+    pub const LIST_INSERT: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
+    /// Content swapping state (loading, empty, ready).
+    pub const STATE_SWAP: Transition = Transition::new(DURATION_BASE, Easing::EaseOut);
     /// Sidebar collapse and expand.
     pub const SIDEBAR: Transition = Transition::new(DURATION_MEDIUM, Easing::EaseInOut);
     /// Accordion and collapsible height (the disclosure chevron turn: 200 ms ease-in-out).

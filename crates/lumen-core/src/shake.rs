@@ -12,7 +12,7 @@ use std::ops::Range;
 
 use serde::{Deserialize, Serialize};
 
-use crate::session::{MsgImage, ToolNote};
+use crate::session::{MsgImage, ToolNote, ToolRound};
 
 /// Body lines of a shaken block that stay visible.
 const KEPT_LINES: usize = 3;
@@ -266,6 +266,65 @@ pub fn stored_ids(text: &str) -> Vec<String> {
         })
         .filter(|id| !id.is_empty())
         .collect()
+}
+
+/// A result or argument shorter than this is left as it is.
+const ROUND_RESULT_CHARS: usize = 600;
+const ROUND_ARGUMENT_CHARS: usize = 2_000;
+
+/// `rounds` with their long results and arguments replaced by stand-ins, and the texts replaced.
+/// The calls themselves stay, so the model still sees what it ran.
+#[must_use]
+pub fn shake_rounds(
+    rounds: &[ToolRound],
+    id: &dyn Fn(&str) -> String,
+) -> (Vec<ToolRound>, Vec<String>) {
+    let mut out = rounds.to_vec();
+    let mut replaced = Vec::new();
+    for call in out.iter_mut().flat_map(|round| &mut round.calls) {
+        if call.result.len() > ROUND_RESULT_CHARS {
+            let first = call.result.lines().next().unwrap_or_default();
+            let short = format!(
+                "{}\n[shaken: {} characters; read_file shake:{}]",
+                clipped(first, KEPT_LINE_CHARS),
+                call.result.chars().count(),
+                id(&call.result),
+            );
+            replaced.push(std::mem::replace(&mut call.result, short));
+        }
+        if call.arguments.len() > ROUND_ARGUMENT_CHARS
+            && let Ok(mut arguments) = serde_json::from_str(&call.arguments)
+        {
+            shake_arguments(&mut arguments, id, &mut replaced);
+            call.arguments = arguments.to_string();
+        }
+    }
+    (out, replaced)
+}
+
+fn shake_arguments(
+    value: &mut serde_json::Value,
+    id: &dyn Fn(&str) -> String,
+    replaced: &mut Vec<String>,
+) {
+    use serde_json::Value;
+    match value {
+        Value::String(text) if text.len() > ROUND_ARGUMENT_CHARS => {
+            let note = format!(
+                "[shaken: {} chars; read_file shake:{}]",
+                text.chars().count(),
+                id(text)
+            );
+            replaced.push(std::mem::replace(text, note));
+        }
+        Value::Array(items) => items
+            .iter_mut()
+            .for_each(|item| shake_arguments(item, id, replaced)),
+        Value::Object(map) => map
+            .values_mut()
+            .for_each(|item| shake_arguments(item, id, replaced)),
+        _ => {}
+    }
 }
 
 /// Every call of one reply with its stored result: what a shaken tool block can be read back as.

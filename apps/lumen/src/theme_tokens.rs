@@ -691,6 +691,9 @@ pub(crate) fn tab_active_over(base: Color) -> Color {
     mix(token.foreground, base, if token.dark { 20.0 } else { 14.0 })
 }
 
+#[path = "theme_tokens_scale.rs"]
+mod scale;
+pub(crate) use scale::*;
 #[path = "theme_tokens_contrast.rs"]
 mod contrast;
 #[path = "theme_tokens_motion.rs"]

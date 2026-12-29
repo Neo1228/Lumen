@@ -334,12 +334,14 @@ impl State {
                 role: Role::User,
                 content: input,
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             cancel: Arc::new(AtomicBool::new(false)),
             approval: None,
             mcp_servers: Vec::new(),
             budget: Default::default(),
             agent_session: None,
+            diagnostics: None,
             side: true,
         };
         let side = self.routed_on(crate::RoutedWork::Side, &spec.provider);

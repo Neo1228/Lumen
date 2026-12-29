@@ -40,6 +40,7 @@ pub(super) fn parse_edits_array(edits: &[Value]) -> Result<Vec<FileOp>, ToolErro
                     old,
                     new,
                     replace_all,
+                    hunk: None,
                 });
             }
             if parsed.is_empty() {
@@ -82,6 +83,7 @@ pub(super) fn parse_edits_array(edits: &[Value]) -> Result<Vec<FileOp>, ToolErro
                     old: old.to_owned(),
                     new: new.to_owned(),
                     replace_all,
+                    hunk: None,
                 }],
             },
         });
@@ -124,6 +126,7 @@ pub(super) fn parse_apply_patch_args(args: &Value) -> Result<Vec<FileOp>, ToolEr
                 old: old.to_owned(),
                 new: new.to_owned(),
                 replace_all,
+                hunk: None,
             }],
         },
     }])

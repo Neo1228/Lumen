@@ -4,7 +4,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{
-    CARD_PAD_X_PX, CARD_RADIUS_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
+    CARD_PAD_X_PX, DESC_FS_PX, DESC_LINE_H_PX, GROUP_GAP_PX, GROUP_HEADING_FS_PX,
     GROUP_HEADING_H_PX, GROUP_SPACING_PX, LABEL_H_COMFORTABLE_PX, LABEL_H_COMPACT_PX,
     ROW_H_COMFORTABLE_PX, ROW_H_COMPACT_PX, ROW_MIN_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX,
 };
@@ -676,7 +676,7 @@ pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description:
 
 /// Wrap each run of settings rows under a marker in a group card: a `text-settings-heading font-semibold` title (15px on a 21px line), `space-y-3`
 /// (12px), then a `rounded-xl border border-border bg-card px-5` card whose rows are split by
-/// `border-t border-border`. `shadow-xs` is drawn behind the card by `card_shadow::with_shadow`. Groups sit
+/// `border-t border-border`. `shadow-xs` is drawn behind the card by `widgets::shadow_card`. Groups sit
 /// 40px apart (`SettingsSection.tsx:163` `gap-10`).
 pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_prefix: &str) -> El {
     let children = std::mem::take(&mut page.children);
@@ -778,12 +778,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             }
             out.push(blank(GROUP_GAP_PX));
         }
-        out.push(crate::view::widgets::shadow_card(
-            card,
-            outer_w,
-            card_h,
-            CARD_RADIUS_PX,
-        ));
+        out.push(crate::view::widgets::shadow_card(card));
         out.push(blank(GROUP_SPACING_PX));
     };
     for child in children {

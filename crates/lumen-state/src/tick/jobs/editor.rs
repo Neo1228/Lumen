@@ -38,6 +38,8 @@ pub(super) const LSP_JOB: JobSlot = slot(
     ],
     &[
         "poll_lsp_job",
+        "poll_lsp_sessions",
+        "poll_agent_lsp",
         "poll_lsp_apply",
         "poll_parked_servers",
         "poll_lsp_format_deadline",
@@ -167,7 +169,8 @@ fn poll_lsp(state: &mut State) -> bool {
 }
 
 fn lsp_pending(state: &State) -> bool {
-    state.code.tools.lsp_job.is_some() || state.code.tools.lsp_x.apply.is_some()
+    let tools = &state.code.tools;
+    tools.lsp_job.is_some() || tools.lsp_x.apply.is_some() || tools.agent_lsp.has_work()
 }
 
 fn poll_debug(state: &mut State) -> bool {

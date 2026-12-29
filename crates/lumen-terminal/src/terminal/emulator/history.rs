@@ -83,12 +83,17 @@ impl Emulator {
         let start_line = command.input_line.min(command.output_line);
         let end_line = command.input_line.max(command.output_line);
         let cols = self.term.columns();
-        let mut lines = Vec::new();
+        let mut lines: Vec<String> = Vec::new();
+        let mut wrapped = false;
         for line in start_line..=end_line {
             let from = if line == command.input_line {
                 usize::from(command.input_col)
             } else {
-                0
+                command
+                    .continuations
+                    .iter()
+                    .find(|(held, _)| *held == line)
+                    .map_or(0, |(_, col)| usize::from(*col))
             };
             let to = if line == command.output_line {
                 usize::from(command.output_col)
@@ -100,7 +105,15 @@ impl Emulator {
             } else {
                 self.line_text_cols(Line(line), from, to)
             };
-            lines.push(text);
+            // A row the screen wrapped is the same input line as the row above.
+            match lines.last_mut() {
+                Some(held) if wrapped => held.push_str(&text),
+                _ => lines.push(text),
+            }
+            wrapped = cols > 0
+                && self.term.grid()[Line(line)][Column(cols - 1)]
+                    .flags
+                    .contains(Flags::WRAPLINE);
         }
         while lines.last().is_some_and(String::is_empty) {
             lines.pop();
@@ -119,7 +132,12 @@ impl Emulator {
     pub(crate) fn command_history(&self) -> Vec<String> {
         self.commands
             .iter()
-            .filter_map(|command| self.command_text(command))
+            .filter_map(|command| {
+                command
+                    .command
+                    .clone()
+                    .or_else(|| self.command_text(command))
+            })
             .collect()
     }
 

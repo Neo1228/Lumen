@@ -12,6 +12,7 @@
 //! reads the spill file without loading the session back. Quick-open shows `State::cold_preview`.
 //! The 24-message model context never reads a cold session: only the active one is sent.
 
+use lumen_core::session::ToolRound;
 use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -659,6 +660,8 @@ fn session_heap_bytes(session: &Session) -> usize {
                             + tool.result.capacity()
                     })
                     .sum::<usize>()
+                + msg.rounds.capacity() * size_of::<ToolRound>()
+                + msg.rounds.iter().map(ToolRound::text_bytes).sum::<usize>()
         })
         .sum();
     session.messages.capacity() * size_of::<Msg>() + per_message
@@ -668,6 +671,32 @@ fn session_heap_bytes(session: &Session) -> usize {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    #[test]
+    fn a_long_session_of_recorded_calls_is_weighed_like_its_text() {
+        let session = |rounds: usize| {
+            let call = lumen_core::session::ToolExchange {
+                id: "call_1".into(),
+                name: "read_file".into(),
+                arguments: "{}".into(),
+                result: "x".repeat(8_000),
+            };
+            let mut reply = Msg::assistant("done");
+            reply.rounds = vec![
+                ToolRound {
+                    calls: vec![call],
+                    ..ToolRound::default()
+                };
+                rounds
+            ];
+            let mut session: Session = serde_json::from_str("{}").expect("an empty session");
+            session.messages = vec![reply; 50];
+            session
+        };
+        let held = session_heap_bytes(&session(10)) - session_heap_bytes(&session(0));
+        let text = 50 * 10 * 8_000;
+        assert!((text..text + text / 10).contains(&held), "{held}");
+    }
 
     #[test]
     #[allow(

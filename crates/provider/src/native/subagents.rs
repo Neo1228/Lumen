@@ -354,6 +354,7 @@ fn prepare(args: &Value, parent: &ChatRequest, root: &Path, number: usize) -> Re
         role: Role::User,
         content: prompt.to_string(),
         images: Vec::new(),
+        rounds: Vec::new(),
     }];
     let line = prompt.split_whitespace().collect::<Vec<_>>().join(" ");
     Ok(Job {
@@ -486,6 +487,8 @@ impl Running {
                 emit(ChatEvent::Tool(tool));
             }
             event @ (ChatEvent::FileChange(_) | ChatEvent::ResponseHeaders(_)) => emit(event),
+            // A subagent's calls are not the model's: its report is the `task` result.
+            ChatEvent::ToolRound(_) => {}
             ChatEvent::CacheWrite { tokens } => {
                 self.cache_write = self.cache_write.saturating_add(tokens);
             }

@@ -22,6 +22,7 @@ mod format;
 mod intel;
 mod keys;
 mod line_url;
+pub(crate) mod lsp_agent;
 mod lsp_edit;
 mod lsp_menu;
 mod lsp_more;
@@ -625,6 +626,8 @@ pub(crate) struct EditorToolsState {
     /// The Markdown preview's front-matter card shows its fields.
     pub(crate) md_front_open: bool,
     pub(crate) lsp_job: Option<crate::lsp::LspJob>,
+    /// Turns waiting for the servers' view of the files they wrote.
+    pub(crate) agent_lsp: lsp_agent::AgentLsp,
     /// Breakpoints, the debug-adapter session and what the Debug panel shows.
     pub(crate) debug: debug::DebugState,
     pub(crate) format_runner: FormatRunner,
@@ -671,6 +674,7 @@ impl EditorToolsState {
             lsp_backoff: lumen_editor::lsp::Backoff::default(),
             lsp_auto: false,
             lsp_override: None,
+            agent_lsp: lsp_agent::AgentLsp::default(),
             lsp_disabled: false,
             lsp_note: None,
             lsp_caps: None,

@@ -1,4 +1,5 @@
 use super::*;
+use lumen_core::session::ToolRound;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageAttachment {
@@ -18,6 +19,10 @@ pub struct ChatMessage {
     /// Inline images sent with this message as vision content blocks.
     #[serde(default)]
     pub images: Vec<ImageAttachment>,
+    /// The tool calls and results of an assistant turn, sent before `content` as the structured
+    /// calls the model made. Empty for agents that only take text.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<ToolRound>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -154,6 +159,9 @@ pub enum ChatEvent {
     Thought(String),
     Delta(String),
     Tool(ToolActivity),
+    /// A round of the built-in agent's tool calls ended: what to keep so later turns send them
+    /// back as calls and results. Not sent for a subagent.
+    ToolRound(ToolRound),
     /// A file tool call completed and changed a workspace file.
     FileChange(FileChange),
     /// Prompt tokens of the next [`Self::Usage`] that were written to the provider's cache

@@ -1,4 +1,5 @@
 use super::*;
+use lumen_core::session::ToolRound;
 
 /// The earlier conversation a request carries.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -143,20 +144,56 @@ pub(crate) fn applies_shake(provider: &str) -> bool {
     matches!(provider, "lumen-native" | "openai" | "anthropic" | "gemini")
 }
 
-/// The text a non-error transcript message contributes when replayed to the model (attachments
-/// and tool activity included), cut as its mark says when `shake` is set.
+/// What a non-error transcript message sends the model, as one text for counting: attachments and
+/// tool activity included, cut as its mark says when `shake` is set.
 pub(crate) fn replay_content(msg: &Msg, shake: bool) -> String {
+    let (mut content, rounds) = replay_parts(msg, shake);
+    for round in &rounds {
+        content.push_str(&round.text);
+        for call in &round.calls {
+            for part in [&call.name, &call.arguments, &call.result] {
+                content.push('\n');
+                content.push_str(part);
+            }
+        }
+    }
+    content
+}
+
+/// The reply without the text its rounds already carry.
+fn closing_reply<'a>(text: &'a str, rounds: &[ToolRound]) -> &'a str {
+    rounds
+        .iter()
+        .filter(|round| !round.text.is_empty())
+        .fold(text, |rest, round| {
+            rest.trim_start_matches('\n')
+                .strip_prefix(round.text.as_str())
+                .unwrap_or(rest)
+        })
+        .trim_start_matches('\n')
+}
+
+/// What a message sends: its text and, where `shake` says Lumen builds the request and the
+/// reply's calls were recorded, the calls as structured rounds. Elsewhere the calls are part of
+/// the text, and no rounds come back.
+pub(crate) fn replay_parts(msg: &Msg, shake: bool) -> (String, Vec<ToolRound>) {
     let mark = if shake {
         msg.shake
     } else {
         ShakeMark::default()
     };
-    let mut content = if mark.blocks_over > 0 {
-        cut_prompt(msg, mark.blocks_over as usize).0
-    } else {
-        msg.attached.as_deref().unwrap_or(&msg.text).to_owned()
+    let structured = shake && !msg.rounds.is_empty();
+    let mut content = match (structured, mark.blocks_over as usize) {
+        // A reply's rounds carry the text it said before its calls.
+        (true, 0) => closing_reply(&msg.text, &msg.rounds).to_owned(),
+        (true, min) => {
+            let id = &lumen_provider::spill::id_of;
+            shake::shake_blocks(closing_reply(&msg.text, &msg.rounds), min, id).0
+        }
+        (false, 0) => msg.attached.as_deref().unwrap_or(&msg.text).to_owned(),
+        (false, min) => cut_prompt(msg, min).0,
     };
-    if !msg.tools.is_empty() {
+    if !msg.tools.is_empty() && !structured {
         let full = tool_activity_block(&msg.tools);
         let short = mark.tools.then(|| {
             let id = lumen_provider::spill::id_of(&shake::tool_spill_text(&msg.tools));
@@ -176,7 +213,12 @@ pub(crate) fn replay_content(msg: &Msg, shake: bool) -> String {
             content.push_str(&shake::image_note(image));
         }
     }
-    content
+    let rounds = match structured {
+        true if mark.tools => shake::shake_rounds(&msg.rounds, &lumen_provider::spill::id_of).0,
+        true => msg.rounds.clone(),
+        false => Vec::new(),
+    };
+    (content, rounds)
 }
 
 /// The prompt of `msg` with its blocks of at least `min_bytes` cut, and the texts replaced.
@@ -205,8 +247,8 @@ pub(crate) struct ShakenRow {
     pub(crate) texts: Vec<String>,
     /// Ids of texts stored when attached files left the session; only the store holds them.
     pub(crate) refs: Vec<String>,
-    pub(crate) sent: String,
-    pub(crate) whole: String,
+    pub(crate) sent: (String, Vec<ToolRound>),
+    pub(crate) whole: (String, Vec<ToolRound>),
 }
 
 /// The texts a request built from `messages` names by `shake:` id, so they can be stored before
@@ -214,10 +256,19 @@ pub(crate) struct ShakenRow {
 pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
     let mut rows = Vec::new();
     for msg in messages.iter().skip(live_start(messages)) {
-        if msg.error || (msg.shake.is_none() && msg.attached_ref.is_none()) {
+        let mut refs: Vec<String> = msg
+            .rounds
+            .iter()
+            .flat_map(|round| &round.calls)
+            .flat_map(|call| {
+                let mut ids = shake::stored_ids(&call.result);
+                ids.extend(shake::stored_ids(&call.arguments));
+                ids
+            })
+            .collect();
+        if msg.error || (msg.shake.is_none() && msg.attached_ref.is_none() && refs.is_empty()) {
             continue;
         }
-        let mut refs = Vec::new();
         if let Some(id) = &msg.attached_ref {
             refs.push(id.clone());
             refs.extend(shake::stored_ids(
@@ -228,7 +279,9 @@ pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
         if msg.shake.blocks_over > 0 {
             texts.extend(cut_prompt(msg, msg.shake.blocks_over as usize).1);
         }
-        if msg.shake.tools && !msg.tools.is_empty() {
+        if msg.shake.tools && !msg.rounds.is_empty() {
+            texts.extend(shake::shake_rounds(&msg.rounds, &lumen_provider::spill::id_of).1);
+        } else if msg.shake.tools && !msg.tools.is_empty() {
             texts.push(shake::tool_spill_text(&msg.tools));
         }
         if texts.is_empty() && refs.is_empty() {
@@ -243,8 +296,8 @@ pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
         rows.push(ShakenRow {
             texts,
             refs,
-            sent: replay_content(msg, true),
-            whole: replay_content(&unshaken, true),
+            sent: replay_parts(msg, true),
+            whole: replay_parts(&unshaken, true),
         });
     }
     rows
@@ -343,21 +396,22 @@ pub(super) fn build_context_with(
         if *role != Role::System {
             context.first_kept = context.first_kept.min(*index);
         }
-        let (content, images) = match &cut {
-            Some((at, short, images)) if *at == slot => (short.clone(), *images),
-            _ => (content_of(msg), true),
+        let (content, rounds, images, counted) = match &cut {
+            Some((at, short, images)) if *at == slot => {
+                (short.clone(), Vec::new(), *images, estimate(short))
+            }
+            _ => {
+                let (content, rounds) = replay_parts(msg, shake);
+                (content, rounds, true, estimate(&content_of(msg)))
+            }
         };
-        context.used_tokens =
-            context
-                .used_tokens
-                .saturating_add(estimate(&content).saturating_add(if images {
-                    images_cost(msg)
-                } else {
-                    0
-                }));
+        context.used_tokens = context
+            .used_tokens
+            .saturating_add(counted.saturating_add(if images { images_cost(msg) } else { 0 }));
         context.history.push(ChatMessage {
             role: *role,
             content,
+            rounds,
             images: if images && *role == Role::User && replayed_images(msg, shake) > 0 {
                 images_of(msg)
             } else {

@@ -1,6 +1,7 @@
 //! The pull request side column: reviewers, assignees, labels and other sections.
 
 use super::*;
+use crate::view::widgets::surfaces::Banner;
 
 pub(super) fn pr_detail_sections(
     state: &State,
@@ -48,8 +49,14 @@ pub(super) fn pr_detail_sections(
             width,
         ));
         if let Some(error) = &pr.checks_error {
-            let (box_el, _) = error_box(std::slice::from_ref(error), width);
-            page = page.child(box_el);
+            let (banner, _) = Banner::unkeyed(error, width)
+                .action(
+                    "forge.pr.checks_retry",
+                    &tr("forge.projects.retry"),
+                    State::refresh_forge_checks,
+                )
+                .wrapped(state);
+            page = page.child(banner);
         } else if pr.checks.is_empty() {
             page = page.child(line(tr("forge.checks.none"), FS_SMALL, muted(), 20.0));
         } else {

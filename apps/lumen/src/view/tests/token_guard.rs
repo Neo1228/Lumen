@@ -1,5 +1,6 @@
 //! Design-token ratchet: view code must reach colours, radii, type sizes, icon sizes, hover
-//! alphas and buttons through the token layer and the shared widget kit, not through literals.
+//! alphas, spacing, motion, elevation and buttons through the token layer and the shared widget
+//! kit, not through literals or private copies of shared widgets.
 //!
 //! Each rule counts occurrences per file in non-test view code. `token_ratchet.txt` records the
 //! current count per `path<TAB>rule`; a count may only fall. A rise, or a new file with a
@@ -31,6 +32,20 @@ const DUPLICATE_FNS: [&str; 6] = [
     "menu_row",
     "empty_state",
     "separator",
+];
+
+/// Prefixes of the newer shared widgets (`ListRow`, `Banner`, `Chip`, `InlineEdit`, ...).
+const WIDGET_FNS: [&str; 10] = [
+    "list_row",
+    "inline_empty",
+    "inline_edit",
+    "confirm_button",
+    "danger_button",
+    "error_box",
+    "error_block",
+    "banner",
+    "popover_surface",
+    "chip",
 ];
 
 fn view_root() -> PathBuf {
@@ -143,7 +158,67 @@ fn count_pattern(lines: &[&str], pattern: &str, accept: impl Fn(&str) -> bool) -
     count
 }
 
+/// The arguments of a call whose opening paren precedes `text`: split at top-level commas, up to
+/// the closing paren (or the end of the text).
+fn top_level_args(text: &str) -> Vec<&str> {
+    let mut args = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' if depth == 0 => {
+                args.push(&text[start..i]);
+                return args;
+            }
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                args.push(&text[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    args.push(&text[start..]);
+    args
+}
+
+/// A numeric literal other than zero: `0.0` insets state "none", not a spacing choice.
+fn is_nonzero_literal(arg: &str) -> bool {
+    let number: String = arg
+        .trim()
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == '.' || *c == '_')
+        .collect();
+    number
+        .replace('_', "")
+        .parse::<f32>()
+        .is_ok_and(|value| value != 0.0)
+}
+
+fn count_spacing(lines: &[&str]) -> usize {
+    let gap = count_pattern(lines, ".gap(", |args| {
+        top_level_args(args)
+            .first()
+            .is_some_and(|arg| is_nonzero_literal(arg))
+    });
+    let insets: usize = ["edges(", "Edges::all(", "Edges::xy("]
+        .iter()
+        .map(|pattern| {
+            count_pattern(lines, pattern, |args| {
+                top_level_args(args)
+                    .iter()
+                    .any(|arg| is_nonzero_literal(arg))
+            })
+        })
+        .sum();
+    gap + insets
+}
+
 fn count_duplicate_fns(lines: &[&str]) -> usize {
+    count_fns(lines, &DUPLICATE_FNS)
+}
+
+fn count_fns(lines: &[&str], prefixes: &[&str]) -> usize {
     lines
         .iter()
         .filter(|line| {
@@ -155,7 +230,7 @@ fn count_duplicate_fns(lines: &[&str]) -> usize {
                 .or_else(|| trimmed.strip_prefix("pub "))
                 .unwrap_or(trimmed);
             body.strip_prefix("fn ")
-                .is_some_and(|name| DUPLICATE_FNS.iter().any(|prefix| name.starts_with(prefix)))
+                .is_some_and(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)))
         })
         .count()
 }
@@ -187,6 +262,22 @@ fn file_counts(source: &str) -> Vec<(&'static str, usize)> {
         ),
         ("raw-button", count_pattern(&lines, ".button(", |_| true)),
         ("dup-component", count_duplicate_fns(&lines)),
+        ("private-widget", count_fns(&lines, &WIDGET_FNS)),
+        ("spacing-literal", count_spacing(&lines)),
+        (
+            "motion-literal",
+            ["Transition::new(", "Easing::", "Flash::new("]
+                .iter()
+                .map(|pattern| count_pattern(&lines, pattern, |_| true))
+                .sum(),
+        ),
+        (
+            "elevation-literal",
+            ["drop_shadow(", "ShadowLayer::new(", "Shadow::"]
+                .iter()
+                .map(|pattern| count_pattern(&lines, pattern, |_| true))
+                .sum(),
+        ),
     ]
 }
 
@@ -297,4 +388,19 @@ fn token_guard_counts_known_shapes() {
     assert_eq!(counts["alpha-literal"], 1);
     assert_eq!(counts["radius-literal"], 1);
     assert_eq!(counts["dup-component"], 1);
+}
+
+#[test]
+fn token_guard_counts_spacing_motion_elevation_and_private_widgets() {
+    let source = "x.gap(8.0).gap(0.0).gap(SPACE_MD).gap(if a { 1.0 } else { 2.0 });\n\
+                  x.padding(Edges::xy(8.0, 0.0)).padding(edges(0.0, 0.0, 0.0, 0.0));\n\
+                  x.padding(Edges::all(SPACE_MD)).padding(edges(SPACE_MD, 2.0, 0.0, 0.0));\n\
+                  let t = Transition::new(0.2, Easing::Ease);\n\
+                  x.shadow(lumen_framework::Shadow::sm()); drop_shadow(0.0);\n\
+                  fn list_row_item() {}\nfn confirm_button() {}\n";
+    let counts: BTreeMap<_, _> = file_counts(source).into_iter().collect();
+    assert_eq!(counts["spacing-literal"], 3);
+    assert_eq!(counts["motion-literal"], 2);
+    assert_eq!(counts["elevation-literal"], 2);
+    assert_eq!(counts["private-widget"], 2);
 }

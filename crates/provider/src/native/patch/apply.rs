@@ -287,7 +287,14 @@ pub(super) fn apply_search_blocks_lf(
 ) -> Result<String, ToolError> {
     let original_had_newline = content.ends_with('\n');
     let mut text = content.to_owned();
+    // Hunks come in file order: each is looked for after the one before.
+    let mut cursor = 0;
     for (block_index, block) in blocks.iter().enumerate() {
+        if let Some(place) = &block.hunk {
+            cursor = apply_hunk(&mut text, block, place, cursor)
+                .map_err(|reason| hunk_error(path, block_index, &reason))?;
+            continue;
+        }
         let old_lines = normalize_blocks(&block.old);
         let new_text = if block.new.is_empty() {
             String::new()
@@ -388,6 +395,111 @@ pub(super) fn apply_search_blocks_lf(
         }
     }
     Ok(text)
+}
+
+fn hunk_error(path: &str, block_index: usize, reason: &str) -> ToolError {
+    unified_error(path, format!("hunk {} {reason}", block_index + 1))
+}
+
+/// The first line at or after `from` that is `anchor`, else one that contains it.
+fn find_anchor(lines: &[String], anchor: &str, from: usize) -> Option<usize> {
+    let after = lines.get(from..).unwrap_or_default();
+    let block = [anchor.to_owned()];
+    (0..=3)
+        .find_map(|mode| (0..after.len()).find(|&at| block_matches_at(after, &block, at, mode)))
+        .or_else(|| after.iter().position(|line| line.contains(anchor)))
+        .map(|at| from + at)
+}
+
+/// Where the old lines of a hunk are, at or after `from`, and the whitespace rule that matched.
+fn find_hunk(
+    lines: &[String],
+    old: &[String],
+    place: &HunkPlace,
+    from: usize,
+) -> Result<(usize, u8), String> {
+    let last = lines.len().checked_sub(old.len());
+    for mode in 0..=3 {
+        if place.at_end
+            && let Some(at) =
+                last.filter(|&at| at >= from && block_matches_at(lines, old, at, mode))
+        {
+            return Ok((at, mode));
+        }
+        let matching = |start: usize| {
+            (start..=last.unwrap_or_default()).filter(|&at| block_matches_at(lines, old, at, mode))
+        };
+        // Out of order is still a match, when nothing follows the previous hunk.
+        let start = if matching(from).next().is_some() {
+            from
+        } else {
+            0
+        };
+        let mut found = matching(start);
+        if let Some(at) = found.next() {
+            let others = found.count();
+            if others > 0 && place.anchors.is_empty() {
+                return Err(format!(
+                    "matches {} places; include more context lines or name the enclosing line after `@@`",
+                    others + 1
+                ));
+            }
+            return Ok((at, mode));
+        }
+    }
+    Err(format!(
+        "did not match. Re-read the file and copy the current lines exactly.\nExpected:\n{}\nNearby file lines:\n{}",
+        old.join("\n"),
+        nearby(lines, from)
+    ))
+}
+
+/// Apply one `@@` hunk to `text` and return the line after it.
+fn apply_hunk(
+    text: &mut String,
+    block: &SearchBlock,
+    place: &HunkPlace,
+    cursor: usize,
+) -> Result<usize, String> {
+    let trailing = text.ends_with('\n') || text.is_empty();
+    let mut lines: Vec<String> = text.lines().map(|l| strip_cr(l).to_owned()).collect();
+    let old = normalize_blocks(&block.old);
+    let new = normalize_blocks(&block.new);
+    let mut from = cursor;
+    for (depth, anchor) in place.anchors.iter().enumerate() {
+        // The hunk may repeat its innermost anchor as context, so the search starts on it.
+        let start = if depth == 0 { from } else { from + 1 };
+        from = find_anchor(&lines, anchor, start)
+            .or_else(|| {
+                (depth == 0)
+                    .then(|| find_anchor(&lines, anchor, 0))
+                    .flatten()
+            })
+            .ok_or_else(|| {
+                format!(
+                    "anchor `{}` is not in the file",
+                    crate::native::defs::escape_controls(anchor)
+                )
+            })?;
+    }
+    let (at, replacement) = if old.is_empty() {
+        (lines.len(), new)
+    } else {
+        let (at, mode) = find_hunk(&lines, &old, place, from)?;
+        let replacement = if mode >= 2 {
+            reindent(&new, &old, lines.get(at..).unwrap_or_default())
+        } else {
+            new
+        };
+        (at, replacement)
+    };
+    let next = at + replacement.len();
+    lines.splice(at..at + old.len(), replacement);
+    *text = lines.join("\n");
+    if trailing && !text.is_empty() {
+        text.push('\n');
+    }
+    Ok(next)
 }
 
 pub(super) fn ambiguous(path: &str, block_index: usize, matches: usize) -> ToolError {
@@ -504,6 +616,30 @@ pub(in crate::native) fn apply_patch(
             };
         }
     }
+    // A rename is approved whole: half of it would copy a file or lose one.
+    if let (Some(ids), Some(complete)) = (selection, complete) {
+        let renamed = |planned: &PlannedFile| {
+            plan.moves
+                .iter()
+                .any(|(from, to)| planned.state.resolved == *from || planned.state.resolved == *to)
+        };
+        let hunks: Vec<&PreviewHunk> = plan
+            .files
+            .iter()
+            .zip(&complete.files)
+            .filter(|(planned, _)| renamed(planned))
+            .flat_map(|(_, shown)| &shown.hunks)
+            .collect();
+        let chosen = hunks.iter().filter(|hunk| ids.contains(&hunk.id)).count();
+        if chosen != 0 && chosen != hunks.len() {
+            return PatchResult {
+                outcome: ToolOutcome::Error(
+                    "apply_patch: approve every hunk of a rename, or none of them".to_owned(),
+                ),
+                changes: Vec::new(),
+            };
+        }
+    }
     // Compute the final bytes for each file (all files or selected preview hunks).
     type Target<'a> = (
         PathBuf,
@@ -587,14 +723,32 @@ pub(in crate::native) fn apply_patch(
             changes: Vec::new(),
         };
     }
+    // A rename writes the new file before it removes the old one, and keeps its permissions.
+    targets.sort_by_key(|(path, _, _, after, _)| {
+        after.is_none() && plan.moves.iter().any(|(from, _)| from == path)
+    });
+    let origin = |path: &Path| {
+        plan.moves
+            .iter()
+            .find(|(_, to)| to == path)
+            .map(|(from, _)| from.as_path())
+    };
     // Apply all writes; on any failure restore what this call already changed.
     let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
     let executable: Vec<bool> = targets
         .iter()
-        .map(|(path, ..)| is_executable(path))
+        .map(|(path, ..)| is_executable(origin(path).unwrap_or(path)))
         .collect();
     for (path, _, before, after, _) in &targets {
-        let result = write_file_op(path, after.as_deref(), true);
+        let mut result = write_file_op(path, after.as_deref(), true);
+        if result.is_ok() {
+            applied.push((path.clone(), before.clone()));
+            if after.is_some()
+                && let Some(Ok(source)) = origin(path).map(fs::metadata)
+            {
+                result = fs::set_permissions(path, source.permissions());
+            }
+        }
         if let Err(err) = result {
             let mut rollback_failed = 0usize;
             for (done_path, old) in applied.iter().rev() {
@@ -618,7 +772,6 @@ pub(in crate::native) fn apply_patch(
                 changes: Vec::new(),
             };
         }
-        applied.push((path.clone(), before.clone()));
     }
     let mut changes = Vec::new();
     let mut summary = Vec::new();

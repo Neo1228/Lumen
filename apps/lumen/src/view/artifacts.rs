@@ -17,6 +17,7 @@ use crate::view::theme::{
     red,
 };
 use crate::view::theme::{ICON_MD, RADIUS_LG};
+use crate::view::widgets::chip::Chip;
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{
     self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
@@ -198,36 +199,6 @@ fn search_row(state: &State, width: f32) -> El {
     row_el
 }
 
-fn action_chip(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(26.0))
-        .fill(if active {
-            t().accent
-        } else if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(
-            if active {
-                Color::TRANSPARENT
-            } else {
-                t().panel_border
-            },
-            1.0,
-        )
-        .radius(RADIUS_MD)
-        .center()
-        .child(fixed_label_medium(
-            &fit_text(label, FS_SMALL, width - 12.0, false),
-            FS_SMALL,
-            if active { fg_text() } else { muted() },
-            17.0,
-        ))
-}
-
 fn action_label(filter: ArtifactActionFilter) -> String {
     match filter {
         ArtifactActionFilter::All => tr("artifacts.action.all"),
@@ -268,16 +239,12 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
     for filter in ArtifactActionFilter::ALL {
         let label = action_label(filter);
         let chip_w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(46.0);
-        row_el = row_el.child(
-            action_chip(
-                state,
-                &label,
-                &format!("artifacts.action.{}", filter.key()),
-                filter == active_action,
-                chip_w,
-            )
-            .on_press(move |s: &mut State| s.artifacts_set_action_filter(filter)),
-        );
+        row_el = row_el.child(Chip::new(&label).width(chip_w).radius(RADIUS_MD).filter(
+            state,
+            &format!("artifacts.action.{}", filter.key()),
+            filter == active_action,
+            move |s: &mut State| s.artifacts_set_action_filter(filter),
+        ));
     }
     row_el = row_el.child(spacer());
     let count_label = tr_count("artifacts.file_count", count);

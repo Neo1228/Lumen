@@ -188,12 +188,14 @@ impl AgentRunner for ProviderRunner {
                 },
                 content: turn.text.clone(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             })
             .collect();
         messages.push(ChatMessage {
             role: Role::User,
             content: request.prompt.clone(),
             images: Vec::new(),
+            rounds: Vec::new(),
         });
         let chat = ChatRequest {
             provider,
@@ -215,6 +217,7 @@ impl AgentRunner for ProviderRunner {
             mcp_servers: request.mcp_servers.clone(),
             budget: Default::default(),
             agent_session: None,
+            diagnostics: None,
             side: false,
         };
         let mut streamed = String::new();

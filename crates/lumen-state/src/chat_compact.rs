@@ -267,12 +267,14 @@ pub(crate) fn summary_request(
             role: Role::User,
             content: transcript,
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         cancel,
         approval: None,
         mcp_servers: Vec::new(),
         budget: Default::default(),
         agent_session: None,
+        diagnostics: None,
         side: true,
     }
 }

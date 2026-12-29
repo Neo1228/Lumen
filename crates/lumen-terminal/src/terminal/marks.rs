@@ -22,15 +22,19 @@ pub enum MarkKind {
 }
 
 /// What one OSC 133 marker said.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShellEvent {
     pub kind: MarkKind,
     /// Exit code reported by `D;<code>` (negative for a signal-killed command).
     pub exit: Option<i32>,
+    /// The command line a `C` mark carries (`cmdline_url=`), decoded.
+    pub command: Option<String>,
+    /// A `B` mark at the end of a continuation prompt (`k=s`).
+    pub continuation: bool,
 }
 
 /// One running or finished command tracked from the markers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ShellCommand {
     /// Grid line of the prompt that started this command.
     pub prompt_line: i32,
@@ -46,6 +50,10 @@ pub struct ShellCommand {
     pub end_line: Option<i32>,
     /// Exit status (`0` success, non-zero failure, `None` until `D` arrives).
     pub exit: Option<i32>,
+    /// The command line as the shell reported it, when it did.
+    pub command: Option<String>,
+    /// Line and column where input carries on after each continuation prompt.
+    pub continuations: Vec<(i32, u16)>,
 }
 
 impl ShellCommand {
@@ -69,7 +77,8 @@ pub(crate) struct Osc133Scanner {
 /// Marker bytes including the `ESC ] 133 ;` prefix.
 const PREFIX: &[u8] = b"\x1b]133;";
 /// Longest marker payload accepted; longer sequences are dropped rather than buffered forever.
-const MAX_PENDING: usize = 512;
+/// A `C` mark carries the command line, so this is generous.
+const MAX_PENDING: usize = 16 * 1024;
 
 impl Osc133Scanner {
     pub(crate) fn new() -> Self {
@@ -159,15 +168,35 @@ fn parse(payload: &[u8]) -> Option<ShellEvent> {
         "D" => MarkKind::CommandFinished,
         _ => return None,
     };
-    let exit = if kind == MarkKind::CommandFinished {
-        parts
-            .next()
-            .map(str::trim)
-            .and_then(|value| value.parse::<i32>().ok())
-    } else {
-        None
+    let mut event = ShellEvent {
+        kind,
+        exit: None,
+        command: None,
+        continuation: false,
     };
-    Some(ShellEvent { kind, exit })
+    match kind {
+        MarkKind::CommandFinished => {
+            event.exit = parts.next().and_then(|value| value.trim().parse().ok());
+        }
+        MarkKind::CommandStart => {
+            event.command = parts
+                .find_map(|part| part.strip_prefix("cmdline_url="))
+                .and_then(command_line);
+        }
+        MarkKind::PromptEnd => event.continuation = parts.any(|part| part == "k=s"),
+        MarkKind::PromptStart => {}
+    }
+    Some(event)
+}
+
+/// A reported command line. The history picker runs it, so one with control bytes (which a
+/// program could use to hide text) is refused.
+fn command_line(encoded: &str) -> Option<String> {
+    let text = super::cwd::percent_decode(encoded);
+    let plain = !text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'));
+    (plain && !text.trim().is_empty()).then(|| text.trim().to_owned())
 }
 
 impl fmt::Display for MarkKind {
@@ -185,6 +214,18 @@ impl fmt::Display for MarkKind {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_line_and_a_continuation_prompt_are_read() {
+        let mut scanner = Osc133Scanner::new();
+        let events = scanner.feed(
+            b"\x1b]133;C;cmdline_url=echo%20a%3Bb%0Ac\x07\x1b]133;B;k=s\x07\
+              \x1b]133;C;cmdline_url=rm%1B%5B2K\x07",
+        );
+        assert_eq!(events[0].1.command.as_deref(), Some("echo a;b\nc"));
+        assert!(events[1].1.continuation);
+        assert_eq!(events[2].1.command, None, "control bytes are refused");
+    }
 
     #[test]
     fn scanner_parses_bel_and_string_terminators() {

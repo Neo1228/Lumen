@@ -194,6 +194,7 @@ impl State {
                         self.evidence_tool(id, &note);
                     }
                 }
+                ChatEvent::ToolRound(round) => self.keep_round(slot, round),
                 ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
                 ChatEvent::CacheWrite { tokens } => self.note_cache_write(id, slot, tokens),
                 // A summary that arrived is paid for and complete: stopping keeps it.
@@ -216,6 +217,12 @@ impl State {
             self.save();
         }
         changed
+    }
+
+    fn keep_round(&mut self, slot: Option<(usize, usize)>, round: lumen_provider::ToolRound) {
+        if let Some(msg) = self.msg_at(slot) {
+            msg.rounds.push(round);
+        }
     }
 
     pub(crate) fn msg_at(
@@ -294,6 +301,12 @@ impl State {
         );
     }
 
+    fn stream_round(&mut self, id: &str, round: lumen_provider::ToolRound) -> bool {
+        self.clear_stale_reply(id, false);
+        self.with_stream_msg(id, |msg| msg.rounds.push(round));
+        true
+    }
+
     fn drain_turn_events(&mut self, id: &str, rx: &Receiver<ChatEvent>) -> TurnDrain {
         let mut drain = TurnDrain::default();
         loop {
@@ -321,6 +334,7 @@ impl State {
                     self.apply_tool_event(id, tool, drain.delta.len());
                     drain.changed = true;
                 }
+                Ok(ChatEvent::ToolRound(round)) => drain.changed |= self.stream_round(id, round),
                 Ok(ChatEvent::FileChange(change)) => {
                     self.apply_file_change(id, change);
                     drain.changed = true;
@@ -437,6 +451,7 @@ impl State {
                     msg.thought.clear();
                 } else {
                     msg.text.clear();
+                    msg.rounds.clear();
                     if cut {
                         msg.text = lumen_i18n::tr("chat_agents.detached.truncated");
                         msg.text.push_str("\n\n");

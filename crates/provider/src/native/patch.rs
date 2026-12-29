@@ -21,7 +21,7 @@ pub use preview::text_diff_preview;
 pub(crate) use preview::{Side, sides_preview, single_file_preview};
 use preview::{apply_selected_preview, full_diff, join_lines, lcs_ops};
 use search_replace::{decode_patch_text, pick_str};
-use unified::{parse_unified_patch, strip_cr, unified_error};
+use unified::{parse_hunk_header, parse_unified_patch, strip_cr, unified_error};
 
 use std::collections::HashMap;
 
@@ -75,6 +75,17 @@ struct SearchBlock {
     old: String,
     new: String,
     replace_all: bool,
+    /// Set for a `@@` hunk, which matches whole lines in file order.
+    hunk: Option<HunkPlace>,
+}
+
+/// Where a `@@` hunk says it goes.
+#[derive(Clone, Debug, Default)]
+struct HunkPlace {
+    /// Lines that come before the hunk, outermost first (the text after `@@`).
+    anchors: Vec<String>,
+    /// The hunk ends the file (`*** End of File`).
+    at_end: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -109,7 +120,6 @@ struct FileState {
     resolved: PathBuf,
     rel: Option<String>,
     original: Option<String>,
-    current: Option<String>,
     kind: ChangeKind,
     /// How the file is encoded on disk, kept by the write; UTF-8 for a new one.
     encoding: Encoding,
@@ -126,6 +136,8 @@ pub(super) struct PatchPlan {
     root: PathBuf,
     files: Vec<PlannedFile>,
     preview: ApprovalPreview,
+    /// Renames as (file on disk, where its content goes).
+    moves: Vec<(PathBuf, PathBuf)>,
 }
 
 pub(super) struct PatchResult {

@@ -1,14 +1,36 @@
-//! The toned chip. Text badges with explicit metrics use `badge_pill`.
+//! The toned chip and the selectable filter chip. Text badges with explicit metrics use
+//! `badge_pill`.
 
+use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_TINY, RADIUS_PILL};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_XS, FS_SMALL, FS_TINY, RADIUS_PILL, TextRole, fg_text, muted,
+};
+use crate::view::widgets::is_hovered;
+use crate::view::widgets::press::Pressable;
 
 /// Colour family of a chip.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::view) enum ChipTone {
     /// Explicit fill, ink and border.
     Custom(Color, Color, Color),
+    /// A soft wash of one hue with that hue as ink: status and category labels
+    /// (`Tint(green())` success, `Tint(yellow())` warning, `Tint(red())` danger).
+    Tint(Color),
+}
+
+impl ChipTone {
+    fn colors(self) -> (Color, Color, Color) {
+        match self {
+            Self::Custom(fill, ink, border) => (fill, ink, border),
+            Self::Tint(hue) => (
+                crate::theme_tokens::mix(hue, t().background, 12.0),
+                hue,
+                crate::theme_tokens::mix(hue, t().background, 30.0),
+            ),
+        }
+    }
 }
 
 /// Description of one chip. Build with [`Chip::new`] and chain the builders.
@@ -21,7 +43,10 @@ pub(in crate::view) struct Chip<'a> {
 }
 
 impl<'a> Chip<'a> {
-    const HEIGHT: f32 = 20.0;
+    /// Height of a static chip.
+    const HEIGHT: f32 = CONTROL_XS;
+    /// Height of a filter chip.
+    const FILTER_HEIGHT: f32 = 26.0;
 
     pub(in crate::view) fn new(label: &'a str) -> Self {
         Self {
@@ -47,8 +72,9 @@ impl<'a> Chip<'a> {
         self
     }
 
+    /// The static chip.
     pub(in crate::view) fn view(&self) -> El {
-        let ChipTone::Custom(fill, ink, border) = self.tone;
+        let (fill, ink, border) = self.tone.colors();
         let shown = fit_text(self.label, FS_TINY, (self.width - 16.0).max(8.0), true);
         row()
             .label(self.label)
@@ -61,7 +87,51 @@ impl<'a> Chip<'a> {
                 El::text(shown, FS_TINY, ink)
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(16.0)),
+                    .height(Size::Fixed(TextRole::Caption.style().line)),
             )
+    }
+
+    /// A filter toggle keyed `key`: taller, filled while `selected`, washed on hover.
+    pub(in crate::view) fn filter(
+        &self,
+        state: &State,
+        key: &str,
+        selected: bool,
+        press: impl Fn(&mut State) + 'static,
+    ) -> El {
+        let (fill, border) = if selected {
+            (t().accent, Color::TRANSPARENT)
+        } else if is_hovered(state, key) {
+            (fg_u8(ALPHA_HOVER), t().panel_border)
+        } else {
+            (Color::TRANSPARENT, t().panel_border)
+        };
+        let ink = if selected { fg_text() } else { muted() };
+        let shown = fit_text(self.label, FS_SMALL, self.width - 12.0, false);
+        Pressable::new(key, self.label).rest(fill).build(
+            row()
+                .size(Size::Fixed(self.width), Size::Fixed(Self::FILTER_HEIGHT))
+                .border(border, 1.0)
+                .radius(self.radius)
+                .checked(selected)
+                .center()
+                .child(crate::view::widgets::fixed_label_medium(
+                    &shown, FS_SMALL, ink, 17.0,
+                )),
+            press,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tint_chip_washes_its_hue_and_keeps_it_as_ink() {
+        let (fill, ink, border) = ChipTone::Tint(t().success).colors();
+        assert_eq!(ink, t().success);
+        assert_ne!(fill, ink);
+        assert_ne!(border, fill);
     }
 }

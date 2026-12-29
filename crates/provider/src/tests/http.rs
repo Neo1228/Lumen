@@ -33,6 +33,7 @@ fn request() -> ChatRequest {
             role: Role::User,
             content: "hi".into(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         ..ChatRequest::for_test()
     }

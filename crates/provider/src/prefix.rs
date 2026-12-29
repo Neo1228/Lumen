@@ -10,7 +10,6 @@
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -89,13 +88,10 @@ pub fn in_conversation<T>(id: &str, send: impl FnOnce() -> T) -> T {
 
 /// What the previous request of a conversation held.
 struct Sent {
-    turn: u64,
     model: String,
     tools: String,
     system: String,
     effort: Effort,
-    /// The host's history, one digest per message.
-    history: Vec<u64>,
     /// The messages as sent, one digest each.
     wire: Vec<u64>,
     at: Instant,
@@ -106,13 +102,11 @@ static SENT: Mutex<VecDeque<(String, Sent)>> = Mutex::new(VecDeque::new());
 /// Watches the model requests of one turn.
 pub(crate) struct PrefixWatch {
     conversation: String,
-    turn: u64,
 }
 
 impl PrefixWatch {
     /// `None` for a side request: it neither reuses nor disturbs the conversation's cache.
     pub(crate) fn new(request: &ChatRequest) -> Option<Self> {
-        static TURNS: AtomicU64 = AtomicU64::new(0);
         if request.side {
             return None;
         }
@@ -128,10 +122,7 @@ impl PrefixWatch {
                 .hash(&mut hasher);
             conversation = format!("\0{:016x}", hasher.finish());
         }
-        Some(Self {
-            conversation,
-            turn: TURNS.fetch_add(1, Ordering::Relaxed),
-        })
+        Some(Self { conversation })
     }
 
     /// Call once per model request, before it is sent, with the tool definitions and messages
@@ -156,24 +147,10 @@ impl PrefixWatch {
         at: Instant,
     ) -> Option<(CacheBreakCause, String)> {
         let now = Sent {
-            turn: self.turn,
             model: format!("{}/{}", request.provider, request.model),
             tools: tools_hash(tools),
             system: lumen_common::hash::sha256_hex(request.system.as_bytes()),
             effort: request.effort,
-            history: request
-                .messages
-                .iter()
-                .map(|message| {
-                    let mut hasher = DefaultHasher::new();
-                    message.role.as_str().hash(&mut hasher);
-                    message.content.hash(&mut hasher);
-                    for image in &message.images {
-                        image.data.hash(&mut hasher);
-                    }
-                    hasher.finish()
-                })
-                .collect(),
             wire: wire.iter().map(digest).collect(),
             at,
         };
@@ -196,13 +173,9 @@ impl PrefixWatch {
 }
 
 fn cause(previous: &Sent, now: &Sent, model: &str) -> Option<CacheBreakCause> {
-    // Within a turn the request grows from the previous one. A new turn starts over from the
-    // host's history, which leaves out the last turn's tool rounds: that is not a rewrite.
-    let appended = if previous.turn == now.turn {
-        now.wire.starts_with(&previous.wire)
-    } else {
-        now.history.starts_with(&previous.history)
-    };
+    // A request reuses the cache of the previous one when it repeats its messages and only
+    // appends, within a turn and across turns alike.
+    let appended = now.wire.starts_with(&previous.wire);
     let claude =
         now.model.starts_with("anthropic/") || model.to_ascii_lowercase().contains("claude");
     let ttl = if claude { CLAUDE_TTL } else { OTHER_TTL };

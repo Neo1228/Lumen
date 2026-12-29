@@ -326,6 +326,12 @@ impl State {
         ));
     }
 
+    /// Applies to shells started from now on.
+    pub fn set_terminal_shell_integration(&mut self, on: bool) {
+        self.app.settings_ui.prefs.terminal_shell_integration = on;
+        self.save_prefs();
+    }
+
     pub fn set_terminal_copy_on_select(&mut self, on: bool) {
         self.app.settings_ui.prefs.terminal_copy_on_select = on;
         self.save_prefs();
@@ -403,7 +409,7 @@ impl State {
         }
     }
 
-    /// Repaint when the OS Reduce Motion or High Contrast poller changed a flag.
+    /// Repaint when the OS accessibility poller changed a flag.
     pub(crate) fn sync_os_accessibility(&mut self) -> bool {
         let reduced = self
             .app
@@ -419,7 +425,18 @@ impl State {
             self.app.settings_ui.os_reduce_motion_seen.replace(reduced) != reduced;
         let contrast_changed =
             self.app.settings_ui.os_high_contrast_seen.replace(contrast) != contrast;
-        reduced_changed || contrast_changed
+        let solid = self
+            .app
+            .settings_ui
+            .os_reduce_transparency
+            .load(Ordering::Relaxed);
+        let solid_changed = self
+            .app
+            .settings_ui
+            .os_reduce_transparency_seen
+            .replace(solid)
+            != solid;
+        reduced_changed || contrast_changed || solid_changed
     }
 
     /// Test hook: set the cached OS Reduce Motion flag.
@@ -430,6 +447,19 @@ impl State {
             .os_reduce_motion
             .store(reduced, Ordering::Relaxed);
         self.app.settings_ui.os_reduce_motion_seen.set(reduced);
+    }
+
+    /// Whether window chrome may be drawn translucent over the blurred desktop.
+    #[must_use]
+    pub fn window_chrome_translucent(&self) -> bool {
+        crate::os::chrome_translucent(
+            self.window_glass_active(),
+            self.pane_prefs().appearance_reduce_effects,
+            self.app
+                .settings_ui
+                .os_reduce_transparency
+                .load(Ordering::Relaxed),
+        )
     }
 
     /// Whether the host reports its High Contrast accessibility setting.
@@ -709,6 +739,13 @@ impl State {
             &self.host.data_dir,
             cwd,
         ));
+        if self.app.settings_ui.prefs.terminal_shell_integration {
+            let scripts = self.host.data_dir.join("shell-integration");
+            hook_env.push((
+                lumen_terminal::terminal::SHELL_INTEGRATION_ENV.to_owned(),
+                scripts.to_string_lossy().into_owned(),
+            ));
+        }
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))

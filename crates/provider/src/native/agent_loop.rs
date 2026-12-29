@@ -16,8 +16,8 @@ use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
 use crate::model_table::{ModelPricing, model_info};
 
 use crate::native::approval::{
-    asks_first, execute_tool_traced, plan_denial_detail, plan_denied, preview_for_call,
-    request_approval, requires_approval,
+    asks_first, edited_files, execute_tool_traced, plan_denial_detail, plan_denied,
+    post_edit_errors, preview_for_call, request_approval, requires_approval,
 };
 
 use crate::native::context::{

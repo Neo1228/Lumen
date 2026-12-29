@@ -102,7 +102,22 @@ fn report_path(payload: &[u8]) -> Option<String> {
     // `file://host/path` or `file:///path`; the host is not needed to show the path.
     let path = &rest[rest.find('/')?..];
     let decoded = percent_decode(path);
-    (decoded.starts_with('/') && !decoded.contains('\0')).then_some(decoded)
+    if !decoded.starts_with('/') || decoded.contains('\0') {
+        return None;
+    }
+    // `file:///C:/x` names `C:/x`.
+    Some(
+        match cfg!(windows).then(|| drive_path(&decoded)).flatten() {
+            Some(path) => path.to_owned(),
+            None => decoded,
+        },
+    )
+}
+
+/// `C:/x` out of `/C:/x`.
+fn drive_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix('/')?;
+    matches!(rest.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic()).then_some(rest)
 }
 
 /// `%XX` escapes decoded (invalid ones kept as they are).
@@ -247,6 +262,13 @@ mod tests {
         let mut scanner = CwdScanner::new();
         assert_eq!(scanner.feed(&long), None);
         assert_eq!(scanner.feed(b"\x1b]7;file:///ok\x07"), Some("/ok".into()));
+    }
+
+    #[test]
+    fn a_drive_report_loses_the_leading_slash() {
+        assert_eq!(drive_path("/C:/Users/me"), Some("C:/Users/me"));
+        assert_eq!(drive_path("/var/log"), None);
+        assert_eq!(drive_path("C:/x"), None);
     }
 
     #[test]

@@ -62,6 +62,7 @@ fn turn(dir: &TestDir, prompt: &str, replies: Vec<Value>) -> (Vec<Value>, Vec<St
             role: Role::User,
             content: prompt.into(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         mcp_servers: vec![server],
         approval: Some(auto_approve_hook()),

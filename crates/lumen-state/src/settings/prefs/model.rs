@@ -32,6 +32,8 @@ pub struct Prefs {
     pub indent_width: u8,
     /// Shell the terminal starts instead of the account's; empty means the account's shell.
     pub terminal_shell: String,
+    /// New shells report their prompts, commands and directory to the terminal.
+    pub terminal_shell_integration: bool,
     /// Vertical density of the Settings page.
     pub density: Density,
     /// Editor and viewer text size in pixels.
@@ -165,6 +167,7 @@ impl Default for Prefs {
             quiet_end: crate::notify::QUIET_HOURS_DEFAULT_END,
             indent_width: 0,
             terminal_shell: String::new(),
+            terminal_shell_integration: true,
             density: Density::Comfortable,
             editor_font_size: EDITOR_FONT_DEFAULT,
             terminal_font_size: TERMINAL_FONT_DEFAULT,

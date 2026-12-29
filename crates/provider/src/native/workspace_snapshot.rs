@@ -5,12 +5,16 @@
 //! it reaches is stamped with its length and modification time; bytes are kept only under the
 //! per-file, file-count and total caps. A changed file whose bytes were not kept is reported as
 //! [`FileContent::Unknown`], never as created or deleted, so a restore cannot remove it.
+//!
+//! The kept bytes of the last snapshot of a few roots stay in memory, so the next snapshot reads
+//! only the files whose length, times or inode changed since.
 
 use crate::native::patch::line_counts;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, SystemTime};
 
 use crate::types::{FileChange, FileContent};
 
@@ -26,6 +30,11 @@ const MAX_FILE_BYTES: u64 = 2 * 1024 * 1024;
 const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 /// Most changed files reported for one command (matches the checkpoint turn cap).
 const MAX_CHANGES: usize = 200;
+/// Most roots whose kept bytes are held between snapshots.
+const MAX_REUSED_ROOTS: usize = 4;
+/// A file changed this recently is read again next time: a second write within the file
+/// system's timestamp granularity would leave its stamp as it was.
+const SETTLE: Duration = Duration::from_secs(2);
 
 /// Folders skipped by the snapshot walk: VCS metadata, Lumen state, dependency/build output.
 const SKIPPED_DIRS: &[&str] = &[
@@ -45,10 +54,68 @@ const SKIPPED_DIRS: &[&str] = &[
     ".vscode",
 ];
 
-#[derive(Clone, Debug)]
-struct Captured {
-    hash: String,
-    bytes: Vec<u8>,
+/// What must be unchanged for kept bytes to stand for a file. The change time cannot be set by
+/// a program, so a rewrite that restores length and modification time still differs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stamp {
+    len: u64,
+    modified: (i64, i64),
+    changed: (i64, i64),
+    inode: (u64, u64),
+}
+
+/// `None` where the platform reports no change time: every file is then read every time.
+fn stamp(meta: &fs::Metadata) -> Option<Stamp> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt as _;
+        Some(Stamp {
+            len: meta.len(),
+            modified: (meta.mtime(), meta.mtime_nsec()),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+            inode: (meta.dev(), meta.ino()),
+        })
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        None
+    }
+}
+
+impl Stamp {
+    fn settled(&self, now: SystemTime, settle: Duration) -> bool {
+        let (secs, nanos) = self.changed;
+        let (Ok(secs), Ok(nanos)) = (u64::try_from(secs), u32::try_from(nanos)) else {
+            return false;
+        };
+        now.duration_since(SystemTime::UNIX_EPOCH + Duration::new(secs, nanos))
+            .is_ok_and(|age| age >= settle)
+    }
+}
+
+type Reusable = HashMap<String, (Stamp, Arc<[u8]>)>;
+
+/// The reusable bytes per root, least recently captured first.
+static REUSE: Mutex<Vec<(PathBuf, Arc<Reusable>)>> = Mutex::new(Vec::new());
+
+fn reusable(root: &Path) -> Option<Arc<Reusable>> {
+    let held = REUSE.lock().unwrap_or_else(PoisonError::into_inner);
+    held.iter()
+        .find(|(path, _)| path == root)
+        .map(|(_, files)| Arc::clone(files))
+}
+
+fn keep_for_reuse(root: &Path, files: Reusable) {
+    let mut held = REUSE.lock().unwrap_or_else(PoisonError::into_inner);
+    held.retain(|(path, _)| path != root);
+    if files.is_empty() {
+        return;
+    }
+    if held.len() >= MAX_REUSED_ROOTS {
+        held.remove(0);
+    }
+    held.push((root.to_path_buf(), Arc::new(files)));
 }
 
 #[derive(Clone, Debug)]
@@ -57,19 +124,19 @@ struct Seen {
     modified: Option<SystemTime>,
     executable: bool,
     /// `None` when the file is present but its bytes were not kept.
-    captured: Option<Captured>,
+    captured: Option<Arc<[u8]>>,
 }
 
 impl Seen {
     fn content(&self) -> FileContent {
         self.captured.as_ref().map_or(FileContent::Unknown, |kept| {
-            FileContent::Bytes(kept.bytes.clone())
+            FileContent::Bytes(kept.to_vec())
         })
     }
 
     fn unchanged(&self, after: &Self) -> bool {
         match (&self.captured, &after.captured) {
-            (Some(old), Some(new)) => old.hash == new.hash,
+            (Some(old), Some(new)) => Arc::ptr_eq(old, new) || old == new,
             _ => self.len == after.len && self.modified == after.modified,
         }
     }
@@ -86,6 +153,13 @@ pub(crate) struct WorkspaceSnapshot {
 /// Snapshot `root` before a shell command runs. A folder that cannot be read leaves the
 /// snapshot incomplete.
 pub(crate) fn capture(root: &Path) -> WorkspaceSnapshot {
+    capture_settled(root, SETTLE)
+}
+
+fn capture_settled(root: &Path, settle: Duration) -> WorkspaceSnapshot {
+    let previous = reusable(root);
+    let mut next = Reusable::new();
+    let now = SystemTime::now();
     let mut snapshot = WorkspaceSnapshot {
         files: BTreeMap::new(),
         complete: true,
@@ -109,6 +183,7 @@ pub(crate) fn capture(root: &Path) -> WorkspaceSnapshot {
         for (name, path) in names {
             if snapshot.files.len() >= MAX_WALKED_FILES {
                 snapshot.complete = false;
+                keep_for_reuse(root, next);
                 return snapshot;
             }
             let rel = if rel_dir.is_empty() {
@@ -136,26 +211,55 @@ pub(crate) fn capture(root: &Path) -> WorkspaceSnapshot {
                 && meta.len() <= MAX_FILE_BYTES
                 && kept < MAX_SNAPSHOT_FILES
                 && total.saturating_add(meta.len() as usize) <= MAX_SNAPSHOT_BYTES;
-            let captured = fits.then(|| fs::read(&path).ok()).flatten().map(|bytes| {
-                total = total.saturating_add(bytes.len());
-                kept += 1;
-                Captured {
-                    hash: lumen_common::hash::sha256_hex(&bytes),
-                    bytes,
-                }
-            });
+            let captured = fits
+                .then(|| {
+                    let stamp = stamp(&meta);
+                    let held = stamp.and_then(|stamp| {
+                        previous
+                            .as_deref()?
+                            .get(&rel)
+                            .filter(|(seen, _)| *seen == stamp)
+                            .map(|(_, bytes)| Arc::clone(bytes))
+                    });
+                    let bytes = match held {
+                        Some(bytes) => bytes,
+                        None => Arc::from(fs::read(&path).ok()?),
+                    };
+                    total = total.saturating_add(bytes.len());
+                    kept += 1;
+                    if let Some(stamp) = stamp.filter(|stamp| stamp.settled(now, settle)) {
+                        next.insert(rel.clone(), (stamp, Arc::clone(&bytes)));
+                    }
+                    Some(bytes)
+                })
+                .flatten();
             snapshot.files.insert(
                 rel,
                 Seen {
                     len: meta.len(),
                     modified: meta.modified().ok(),
-                    executable: meta.is_file() && crate::native::fs_tools::is_executable(&path),
+                    executable: is_executable(&meta),
                     captured,
                 },
             );
         }
     }
+    keep_for_reuse(root, next);
     snapshot
+}
+
+/// Whether the walked file can be run as a program, from the metadata already read.
+fn is_executable(meta: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
 }
 
 /// Changes between `before` and `after`, bounded to [`MAX_CHANGES`] files in path order.
@@ -328,5 +432,81 @@ mod tests {
         assert_eq!(changes[0].before.bytes(), Some(&b"one\n"[..]));
         // Absence was not established, so the restore may not delete it.
         assert_eq!(changes[1].before, FileContent::Unknown);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unchanged_bytes_are_reused_and_a_rewrite_that_keeps_length_and_time_is_seen() {
+        let dir = TestDir::with_prefix("lumen-shell-snap", "reuse");
+        let root: &Path = &dir;
+        fs::write(root.join("same.txt"), "same\n").unwrap();
+        fs::write(root.join("swap.txt"), "aaaa\n").unwrap();
+        let modified = fs::metadata(root.join("swap.txt"))
+            .unwrap()
+            .modified()
+            .unwrap();
+        let before = capture_settled(root, Duration::ZERO);
+        // Past the coarsest change-time tick of the file systems tests run on.
+        std::thread::sleep(Duration::from_millis(50));
+        let file = fs::File::options()
+            .write(true)
+            .open(root.join("swap.txt"))
+            .unwrap();
+        std::io::Write::write_all(&mut &file, b"bbbb\n").unwrap();
+        file.set_modified(modified).unwrap();
+        drop(file);
+        let after = capture_settled(root, Duration::ZERO);
+
+        let kept = |snapshot: &WorkspaceSnapshot| snapshot.files["same.txt"].captured.clone();
+        assert!(Arc::ptr_eq(&kept(&before).unwrap(), &kept(&after).unwrap()));
+        let changes = diff(&before, &after);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].before.bytes(), Some(&b"aaaa\n"[..]));
+        assert_eq!(changes[0].after.bytes(), Some(&b"bbbb\n"[..]));
+    }
+
+    #[test]
+    fn a_file_changed_just_now_is_not_kept_for_reuse() {
+        let dir = TestDir::with_prefix("lumen-shell-snap", "fresh");
+        let root: &Path = &dir;
+        fs::write(root.join("new.txt"), "new\n").unwrap();
+        capture(root);
+        assert!(reusable(root).is_none());
+    }
+
+    /// Times what one `run_command` costs around the command, on 20,000 files of which 2,000
+    /// (15.6 MB) have their bytes kept.
+    #[test]
+    #[ignore = "timing; run in release with --nocapture"]
+    fn perf_snapshot() {
+        let dir = TestDir::with_prefix("lumen-shell-snap", "perf");
+        let root: &Path = &dir;
+        let kept = vec![b'k'; 8 * 1024];
+        for folder in 0..200 {
+            let sub = root.join(format!("d{folder:03}"));
+            fs::create_dir(&sub).unwrap();
+            for file in 0..100 {
+                let body: &[u8] = if folder < 20 { &kept } else { b"x\n" };
+                fs::write(sub.join(format!("f{file:02}")), body).unwrap();
+            }
+        }
+        // Let the files age past any freshness window before the first capture.
+        std::thread::sleep(Duration::from_secs(3));
+        let mut times = Vec::new();
+        for run in 0..8 {
+            let start = std::time::Instant::now();
+            let before = capture(root);
+            let after = capture(root);
+            assert!(diff(&before, &after).is_empty());
+            times.push((run, start.elapsed()));
+        }
+        eprintln!("first: {:?}", times[0].1);
+        let mut rest: Vec<_> = times[1..].iter().map(|t| t.1).collect();
+        rest.sort();
+        eprintln!(
+            "later median: {:?} min: {:?}",
+            rest[rest.len() / 2],
+            rest[0]
+        );
     }
 }

@@ -1,5 +1,8 @@
 //! Helpers for OpenAI-compatible JSON bodies shared by the provider adapters.
 
+use std::collections::HashSet;
+
+use lumen_core::session::ToolRound;
 use serde_json::{Value, json};
 
 use crate::config::truncate_chars;
@@ -17,6 +20,7 @@ pub(crate) fn messages_json(system: &str, history: &[ChatMessage]) -> Vec<Value>
         out.push(json!({"role": "system", "content": system}));
     }
     let mut seen_user = false;
+    let mut ids = CallIds::default();
     let mut pending: Option<(Role, String, Vec<ImageAttachment>)> = None;
     let flush = |out: &mut Vec<Value>,
                  pending: &mut Option<(Role, String, Vec<ImageAttachment>)>| {
@@ -34,6 +38,12 @@ pub(crate) fn messages_json(system: &str, history: &[ChatMessage]) -> Vec<Value>
         if msg.role == Role::System {
             flush(&mut out, &mut pending);
             out.push(json!({"role": "system", "content": msg.content}));
+            continue;
+        }
+        if !msg.rounds.is_empty() {
+            flush(&mut out, &mut pending);
+            round_messages(&mut out, &msg.rounds, &mut ids);
+            out.push(json!({"role": "assistant", "content": closing_text(&msg.content)}));
             continue;
         }
         match pending.take() {
@@ -60,6 +70,70 @@ pub(crate) fn messages_json(system: &str, history: &[ChatMessage]) -> Vec<Value>
     }
     flush(&mut out, &mut pending);
     out
+}
+
+/// Each round as it went out: the assistant message with its calls, then one `tool` message each.
+fn round_messages(out: &mut Vec<Value>, rounds: &[ToolRound], ids: &mut CallIds) {
+    for round in rounds {
+        let named: Vec<String> = round.calls.iter().map(|call| ids.next(&call.id)).collect();
+        let calls: Vec<Value> = round
+            .calls
+            .iter()
+            .zip(&named)
+            .map(|(call, id)| {
+                json!({"id": id, "type": "function",
+                    "function": {"name": call.name, "arguments": call.arguments}})
+            })
+            .collect();
+        let content = Some(&round.text).filter(|text| !text.is_empty());
+        let mut assistant = json!({"role": "assistant", "content": content, "tool_calls": calls});
+        if !round.reasoning.is_empty() {
+            assistant["responses_items"] = Value::Array(round.reasoning.clone());
+        }
+        out.push(assistant);
+        out.extend(
+            round.calls.iter().zip(named).map(
+                |(call, id)| json!({"role": "tool", "tool_call_id": id, "content": call.result}),
+            ),
+        );
+    }
+}
+
+/// The reply that closes a replayed turn. One that ended on its calls still has to say
+/// something, so the next prompt does not merge into their results.
+pub(crate) fn closing_text(content: &str) -> &str {
+    if content.is_empty() {
+        "(the turn ended without a reply)"
+    } else {
+        content
+    }
+}
+
+/// The call ids of one request. A replayed id is kept as recorded, so the request repeats the
+/// bytes of the one that made the call; a missing or repeated one is renamed by position.
+#[derive(Default)]
+pub(crate) struct CallIds(HashSet<String>);
+
+impl CallIds {
+    pub(crate) fn next(&mut self, id: &str) -> String {
+        let mut id = if id.is_empty() {
+            format!("call_h{}", self.0.len())
+        } else {
+            id.to_owned()
+        };
+        while !self.0.insert(id.clone()) {
+            id = format!("{id}_{}", self.0.len());
+        }
+        id
+    }
+}
+
+/// The recorded arguments of a call as a JSON object, `{}` when they are not one.
+pub(crate) fn call_arguments(arguments: &str) -> Value {
+    serde_json::from_str(arguments)
+        .ok()
+        .filter(Value::is_object)
+        .unwrap_or_else(|| json!({}))
 }
 
 /// A plain string when there are no images, or an OpenAI content-part array with data URLs.
@@ -237,6 +311,7 @@ mod tests {
             role,
             content: content.to_string(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }
     }
 
@@ -271,6 +346,7 @@ mod tests {
                 media_type: "image/png".into(),
                 data: "iVBORw0KGgo=".into(),
             }],
+            rounds: Vec::new(),
         }];
         let json = messages_json("", &history);
         let parts = json[0]["content"].as_array().unwrap();

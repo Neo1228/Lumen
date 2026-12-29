@@ -12,8 +12,8 @@ pub use event::{
 pub use model::{Effort, HarnessMode, ModelSpec, Role};
 pub use request::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest,
-    ChatRequest, QuestionAnswer, QuestionOption, SecretAsk, SecretSlot, SubagentRef, TokenBudget,
-    Withdrawal, auto_approve_hook, deny_all_hook,
+    ChatRequest, DiagnosticsHook, PostEditError, QuestionAnswer, QuestionOption, SecretAsk,
+    SecretSlot, SubagentRef, TokenBudget, Withdrawal, auto_approve_hook, deny_all_hook,
 };
 pub use session::AgentSession;
 

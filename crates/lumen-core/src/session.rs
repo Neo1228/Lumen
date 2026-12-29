@@ -46,6 +46,61 @@ pub struct ToolNote {
     pub parent: String,
 }
 
+/// One round of tool calls of a reply, as it went to the model: what it said, what it called and
+/// what each call answered. Later turns send it back as structured calls and results, so the
+/// cached prefix of the conversation stays the same.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolRound {
+    /// Text the model said before the calls of this round.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub text: String,
+    /// Opaque reasoning items a wire format wants back with its calls, kept verbatim.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reasoning: Vec<serde_json::Value>,
+    pub calls: Vec<ToolExchange>,
+}
+
+impl ToolRound {
+    /// Bytes of text the round holds, for memory accounting.
+    #[must_use]
+    pub fn text_bytes(&self) -> usize {
+        let calls: usize = self
+            .calls
+            .iter()
+            .map(|call| call.id.len() + call.name.len() + call.arguments.len() + call.result.len())
+            .sum();
+        let reasoning: usize = self.reasoning.iter().map(json_bytes).sum();
+        self.text.len() + calls + reasoning
+    }
+}
+
+/// Bytes of the strings in `value`.
+fn json_bytes(value: &serde_json::Value) -> usize {
+    use serde_json::Value;
+    match value {
+        Value::String(text) => text.len(),
+        Value::Array(items) => items.iter().map(json_bytes).sum(),
+        Value::Object(map) => map
+            .iter()
+            .map(|(key, value)| key.len() + json_bytes(value))
+            .sum(),
+        _ => 8,
+    }
+}
+
+/// One call of a [`ToolRound`] and its result.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToolExchange {
+    /// The provider's id of the call; empty where the wire matches results by position.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    pub name: String,
+    /// The arguments as a JSON object.
+    pub arguments: String,
+    /// The result as the model read it; a long one is cut and names where the whole is kept.
+    pub result: String,
+}
+
 impl ToolNote {
     pub fn state(&self) -> ToolStatus {
         ToolStatus::parse(&self.status)
@@ -95,6 +150,10 @@ pub struct Msg {
     pub worked_secs: Option<u32>,
     #[serde(default)]
     pub tools: Vec<ToolNote>,
+    /// The calls of `tools` as the model made them, for later requests. Empty for replies saved
+    /// before they were kept and for agents that keep their own history; not written while empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rounds: Vec<ToolRound>,
     /// Bytes of `text` the model said before its first tool call; they read above the calls.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lead: Option<usize>,
@@ -216,6 +275,7 @@ impl Msg {
             thought_secs: None,
             worked_secs: None,
             tools: Vec::new(),
+            rounds: Vec::new(),
             lead: None,
             decisions: Vec::new(),
             error: false,
@@ -418,6 +478,19 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix_text(&mut hash, &tool.detail);
         fp_mix_text(&mut hash, &tool.status);
         fp_mix_text(&mut hash, &tool.result);
+    }
+    // Mixed only when set, so a message without rounds keeps its earlier fingerprint.
+    for round in &msg.rounds {
+        fp_mix_text(&mut hash, &round.text);
+        for item in &round.reasoning {
+            fp_mix_text(&mut hash, &item.to_string());
+        }
+        for call in &round.calls {
+            fp_mix_text(&mut hash, &call.id);
+            fp_mix_text(&mut hash, &call.name);
+            fp_mix_text(&mut hash, &call.arguments);
+            fp_mix_text(&mut hash, &call.result);
+        }
     }
     // Mixed only when set, so a message without decisions keeps its earlier fingerprint.
     for decision in &msg.decisions {

@@ -81,6 +81,7 @@ fn turn(cwd: &Path) -> ChatRequest {
             role: Role::User,
             content: "fix it with sk-secret".into(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         approval: Some(Arc::new(|_| ApprovalDecision::Approve)),
         ..ChatRequest::for_test()

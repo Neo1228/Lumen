@@ -76,6 +76,21 @@ fn osc133_marks_drive_prompt_navigation_output_copy_and_exit_status() {
     assert!(session.view_offset() < first || session.view_offset() == 0);
 }
 
+/// A command's output can print marks of its own; they must not rename it in the history.
+#[test]
+fn only_the_first_command_start_names_the_command() {
+    let dir = temp_dir("osc133-rename");
+    let script = "printf '\\033]133;A\\007\\033]133;C;cmdline_url=cat%%20log\\007\
+        \\033]133;C;cmdline_url=other\\007\\033]133;D;0\\007'; echo DONE_MARKER";
+    let mut session = TerminalSession::spawn_with_args(&dir, "/bin/sh", &["-c", script], 10, 60)
+        .unwrap_or_else(|err| panic!("cannot spawn /bin/sh on a pty: {err}"));
+    wait_for("the marks", || {
+        session.poll();
+        screen(&session).contains("DONE_MARKER")
+    });
+    assert_eq!(session.command_history(), ["cat log"]);
+}
+
 fn spawn_program(dir: &Path, program: &str) -> TerminalSession {
     TerminalSession::spawn_with_args(dir, program, &[], 8, 40)
         .unwrap_or_else(|err| panic!("cannot spawn {program}: {err}"))

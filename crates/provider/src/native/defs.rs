@@ -108,44 +108,8 @@ fn native_tool_definitions() -> Value {
         {
             "type": "function",
             "function": {
-                "name": "replace_in_file",
-                "description": "Replace an exact text snippet in an existing workspace file. Fails if old_text is missing or ambiguous unless replace_all is true.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "path": {"type": "string", "description": "File path to edit."},
-                        "old_text": {"type": "string", "description": "Exact existing text to replace."},
-                        "new_text": {"type": "string", "description": "Replacement text."},
-                        "replace_all": {"type": "boolean", "description": "Replace every occurrence. Defaults to false."},
-                        "expected_hash": {"type": "string", "description": "Optional content hash that the file must match before editing."}
-                    },
-                    "required": ["path", "old_text", "new_text"]
-                }
-            }
-        },
-        {
-            "type": "function",
-            "function": {
-                "name": "apply_patch",
-                "description": "Apply a diff-based edit atomically across one or more workspace files. Accepts a unified diff (`--- a/path`, `+++ b/path`, `@@ -a,b +c,d @@`; use /dev/null to create or delete), search/replace blocks (`*** Update File: path` with `<<<<<<< SEARCH` / ======= / `>>>>>>> REPLACE`, `*** Add File: path`, `*** Delete File: path`), or `edits`: an array of `{path, search/old_text, replace/new_text, replace_all?}` or `{path, blocks: [...]}`. Context matching tolerates indentation and whitespace drift. If any file fails, no file is written.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "patch": {"type": "string", "description": "Unified diff or search/replace block text."},
-                        "edits": {"type": "array", "description": "Array of per-file search/replace edits.", "items": {"type": "object"}},
-                        "path": {"type": "string", "description": "Single-file edit path when not passing patch or edits."},
-                        "old_text": {"type": "string", "description": "Existing text to replace (single-file mode)."},
-                        "new_text": {"type": "string", "description": "Replacement text (single-file mode)."},
-                        "replace_all": {"type": "boolean", "description": "Replace every occurrence (single-file mode)."}
-                    }
-                }
-            }
-        },
-        {
-            "type": "function",
-            "function": {
                 "name": "edit",
-                "description": "Edit one workspace file using a search/replace pair (`path` with `old_text`/`new_text` or `search`/`replace`, optional `blocks` array), or the same `patch` / `edits` forms as apply_patch. Matching tolerates whitespace drift; ambiguous matches fail with a clear message.",
+                "description": "Edit existing files atomically: if one change fails, nothing is written. For one file pass `path` with `old_text` and `new_text`, or `blocks`: [{old_text, new_text, replace_all?}]. For several files pass `edits`: [{path, old_text, new_text, replace_all?}], or `patch`: a unified diff, or `*** Update File: path` followed by hunks, each an `@@` line (optionally naming the enclosing line, e.g. `@@ fn main() {`) and then lines starting with a space (context), `-` or `+`; a `*** Move to: new/path` line right after `*** Update File:` renames it; also `*** Add File: path` with `+` lines and `*** Delete File: path`. Matching tolerates whitespace drift; ambiguous matches fail with a clear message.",
                 "parameters": {
                     "type": "object",
                     "properties": {
@@ -154,8 +118,8 @@ fn native_tool_definitions() -> Value {
                         "new_text": {"type": "string", "description": "Replacement text."},
                         "replace_all": {"type": "boolean", "description": "Replace every occurrence."},
                         "blocks": {"type": "array", "description": "Search/replace blocks for one file.", "items": {"type": "object"}},
-                        "patch": {"type": "string", "description": "Unified diff or search/replace block text."},
-                        "edits": {"type": "array", "description": "Array of per-file search/replace edits.", "items": {"type": "object"}}
+                        "patch": {"type": "string", "description": "Unified diff, or `*** Update File:` patch text."},
+                        "edits": {"type": "array", "description": "Per-file search/replace edits.", "items": {"type": "object"}}
                     }
                 }
             }
@@ -182,7 +146,7 @@ fn native_tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "symbol_map",
-                "description": "List the declarations (name and line) of the Rust, TS/JS, Python and Go files under a path. Cheaper than reading files to find where something is.",
+                "description": "List the declarations (name and line) of the Rust, TS/JS, Python and Go files under a path, most referenced files first. Cheaper than reading files to find where something is.",
                 "parameters": {
                     "type": "object",
                     "properties": {

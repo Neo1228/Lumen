@@ -352,6 +352,7 @@ impl State {
             budget: self.turn_token_budget(),
             agent_session,
             side: false,
+            diagnostics: Some(self.diagnostics_hook()),
         };
         self.hold_agent_turn(&session_id, &request, placeholder_index);
         let extras = self.turn_extras(session_index, &request.provider, content);

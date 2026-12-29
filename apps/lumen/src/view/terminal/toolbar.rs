@@ -76,37 +76,16 @@ pub(super) fn terminal_toolbar(
         let field_w = (left_budget - icon_w - 6.0).clamp(80.0, 260.0);
         let rename = rename.filter(|_| field_w >= 80.0);
         if let Some(rename) = rename {
-            let shown = fit_text(&rename.text, FS_SMALL, (field_w - 14.0).max(24.0), false);
-            let caret_x = if shown.chars().count() < rename.text.chars().count() {
-                None
-            } else {
-                let before: String = rename.text.chars().take(rename.caret).collect();
-                Some(text_width_px(&before, FS_SMALL, false))
-            };
-            let mut field = row()
-                .key(format!("{key_prefix}terminal.rename.field"))
-                .role("textbox")
-                .label(tr("terminal.rename_placeholder"))
-                .size(Size::Fixed(field_w), Size::Fixed(24.0))
-                .padding(Edges::xy(6.0, 0.0))
-                .border(t().primary, 1.0)
-                .radius(RADIUS_SM)
-                .align(Align::Center);
-            if rename.text.is_empty() {
-                field = field.child(
-                    El::text(tr("terminal.rename_placeholder"), FS_SMALL, muted())
-                        .size(Size::Fixed((field_w - 12.0).max(20.0)), Size::Fixed(16.0)),
-                );
-            } else {
-                field = field.child(
-                    El::text(shown, FS_SMALL, t().foreground)
-                        .size(Size::Fixed((field_w - 12.0).max(20.0)), Size::Fixed(16.0)),
-                );
-            }
-            if let Some(caret_x) = caret_x {
-                field = field.child(rule(6.0 + half_px(caret_x), 4.0, 1.0, 16.0, t().foreground));
-            }
-            toolbar = toolbar.child(field);
+            toolbar = toolbar.child(
+                crate::view::widgets::inline_edit::InlineEdit {
+                    key: &format!("{key_prefix}terminal.rename.field"),
+                    label: &tr("terminal.rename_placeholder"),
+                    text: &rename.text,
+                    caret: rename.caret,
+                    width: field_w,
+                }
+                .view(),
+            );
         }
     } else if tabs.len() <= 1 {
         toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));

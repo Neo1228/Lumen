@@ -1,5 +1,6 @@
 //! On-disk schema of `sessions.json` and the per-session serialization cache.
 
+use lumen_core::session::ToolRound;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -267,7 +268,10 @@ fn encode_session(session: &Session) -> Option<JsonText> {
     let text_bytes: usize = session
         .messages
         .iter()
-        .map(|msg| msg.text.len() + msg.thought.len() + ENCODED_MESSAGE_OVERHEAD)
+        .map(|msg| {
+            let rounds: usize = msg.rounds.iter().map(ToolRound::text_bytes).sum();
+            msg.text.len() + msg.thought.len() + rounds + ENCODED_MESSAGE_OVERHEAD
+        })
         .sum();
     let mut buf = Vec::with_capacity(text_bytes + text_bytes / 16 + ENCODED_MESSAGE_OVERHEAD);
     serde_json::to_writer(&mut buf, session).ok()?;
@@ -295,6 +299,7 @@ fn text_bytes(session: &Session) -> usize {
                     .iter()
                     .map(|tool| tool.detail.len() + tool.result.len())
                     .sum::<usize>()
+                + msg.rounds.iter().map(ToolRound::text_bytes).sum::<usize>()
         })
         .sum()
 }

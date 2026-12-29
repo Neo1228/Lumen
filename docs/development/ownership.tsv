@@ -471,6 +471,7 @@ EditorFiles	crates/lumen-state/src/file_jobs.rs
 EditorFiles	crates/lumen-state/src/file_jobs/*
 EditorFiles	crates/lumen-state/src/viewer_ext/*
 EditorFiles	crates/lumen-state/src/lsp.rs
+EditorFiles	crates/lumen-state/src/editor/lsp_agent.rs
 EditorFiles	crates/lumen-state/src/dap.rs
 EditorFiles	crates/lumen-state/src/notes.rs
 EditorFiles	crates/lumen-state/src/workspace_search/*
@@ -779,6 +780,7 @@ Pixel	apps/lumen/src/view/tests/token_guard.rs
 Pixel	apps/lumen/src/view/tests/token_ratchet.txt
 Pixel	apps/lumen/src/theme_tokens.rs
 Pixel	apps/lumen/src/theme_tokens_contrast.rs
+Pixel	apps/lumen/src/theme_tokens_scale.rs
 Pixel	apps/lumen/src/theme_tokens_tests.rs
 Pixel	apps/lumen/src/icons.rs
 Pixel	crates/render/*

@@ -49,6 +49,8 @@ mod emulator;
 mod find;
 mod images;
 mod input;
+mod integration;
+pub use integration::SHELL_INTEGRATION_ENV;
 mod marks;
 mod palette;
 mod predict;
@@ -59,13 +61,15 @@ mod replay;
 mod search;
 pub mod shell;
 mod sixel;
-#[cfg(unix)]
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_corpus;
 #[cfg(test)]
 mod tests_images;
+#[cfg(unix)]
+#[cfg(test)]
+mod tests_integration;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_predict;

@@ -73,9 +73,12 @@ pub struct SettingsUi {
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Cached OS High Contrast flag, filled on a background thread.
     pub(crate) os_high_contrast: Arc<AtomicBool>,
+    /// Cached OS Reduce Transparency flag, filled on the same background thread.
+    pub(crate) os_reduce_transparency: Arc<AtomicBool>,
     /// Last accessibility atomics observed by `tick`; a change repaints the window.
     pub(crate) os_reduce_motion_seen: Cell<bool>,
     pub(crate) os_high_contrast_seen: Cell<bool>,
+    pub(crate) os_reduce_transparency_seen: Cell<bool>,
     /// Cached OS dark appearance, refreshed by a poller while `os_follow_theme` is set.
     pub(crate) os_dark: Arc<AtomicBool>,
     /// Whether the poller should read the OS appearance (mirrors `Prefs::follow_system_theme`).
@@ -120,6 +123,7 @@ impl SettingsUi {
         crate::os::watch_os_settings(
             &self.os_reduce_motion,
             &self.os_high_contrast,
+            &self.os_reduce_transparency,
             &self.os_dark,
             &self.os_follow_theme,
         );
@@ -128,6 +132,7 @@ impl SettingsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let os_reduce_motion = Arc::new(AtomicBool::new(false));
         let os_high_contrast = Arc::new(AtomicBool::new(false));
+        let os_reduce_transparency = Arc::new(AtomicBool::new(false));
         let prefs = Prefs::load(data_dir);
         let os_dark = Arc::new(AtomicBool::new(false));
         let os_follow_theme = Arc::new(AtomicBool::new(prefs.follow_system_theme));
@@ -173,6 +178,8 @@ impl SettingsUi {
             os_dark,
             os_follow_theme,
             os_high_contrast,
+            os_reduce_transparency,
+            os_reduce_transparency_seen: Cell::new(false),
             os_high_contrast_seen: Cell::new(false),
             shortcuts_available: true,
             open_select: None,

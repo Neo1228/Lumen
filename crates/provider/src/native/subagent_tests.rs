@@ -183,6 +183,7 @@ pub(super) fn request(root: &TestDir, mode: HarnessMode) -> ChatRequest {
             role: Role::User,
             content: "go".into(),
             images: Vec::new(),
+            rounds: Vec::new(),
         }],
         approval: Some(auto_approve_hook()),
         ..ChatRequest::for_test()

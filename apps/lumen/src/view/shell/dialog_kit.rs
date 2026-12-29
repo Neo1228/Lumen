@@ -7,7 +7,7 @@ use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red,
+    FS_BODY, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red,
 };
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, footer_button,
@@ -101,14 +101,9 @@ pub(in crate::view) fn field(
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
         .size(Size::Fixed(inner), Size::Fixed(30.0));
-    col()
-        .gap(2.0)
-        .size(Size::Fixed(inner), Size::Fixed(FIELD_BLOCK_H))
-        .child(
-            El::text(label.to_owned(), FS_TINY, muted())
-                .size(Size::Fixed(inner), Size::Fixed(16.0)),
-        )
-        .child(input)
+    crate::view::widgets::forms::Field::new(label, inner)
+        .build(input, 30.0)
+        .0
 }
 
 /// Error text in the destructive colour, wrapped to up to three lines.

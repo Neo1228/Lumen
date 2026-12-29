@@ -446,6 +446,7 @@ impl State {
             budget: TokenBudget::default(),
             agent_session: slot,
             side: false,
+            diagnostics: Some(self.diagnostics_hook()),
         };
         self.checkpoint_begin_turn(&turn.session, turn.message, &turn.cwd);
         let rx = crate::chat::spawn_joined_turn(Arc::clone(&self.models.providers), request);

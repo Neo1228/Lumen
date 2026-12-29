@@ -8,13 +8,14 @@ pub(in crate::view) mod drag;
 pub(in crate::view) mod enter;
 pub(in crate::view) mod feedback;
 pub(in crate::view) mod forms;
+pub(in crate::view) mod inline_edit;
 pub(in crate::view) mod keys;
+pub(in crate::view) mod list_row;
 pub(in crate::view) mod menu;
 mod overlay;
 pub(in crate::view) mod plain_link_row;
 pub(in crate::view) mod press;
 mod segmented;
-mod shadow;
 mod spinner;
 mod states;
 pub(in crate::view) mod surfaces;
@@ -26,20 +27,20 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, slug, text_width_px, text_width_px_weight};
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, ICON_MD, ICON_SM, PICKER_ROW_H, RADIUS_MD,
-    RADIUS_SM, dim, edges, fg_text, muted, sidebar_surface, wash,
+    RADIUS_SM, TextRole, dim, edges, fg_text, muted, sidebar_surface, wash,
 };
 
 pub(super) use forms::input_frame;
 pub(super) use overlay::{
-    dialog_surface, drop_shadow, lift, modal_overlay, overlay_root, pane_focus_rim,
-    popover_surface, scrim, workspace_reveal_glow,
+    dialog_surface, drop_shadow, elevate, lift, modal_overlay, overlay_root, pane_focus_rim,
+    popover_surface, popover_surface_on, scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
     SWITCH_W, checkbox, segment_group, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled, switch_control_with,
 };
 pub(super) use spinner::{disclosure_chevron, loading_spinner, progress_fill, working_spinner};
-pub(super) use states::{empty_state, loading_pane, loading_row, panel_note};
+pub(super) use states::{empty_state, inline_empty, loading_pane, loading_row, panel_note};
 pub(super) use surfaces::{DialogScaffold, group_card, shadow_card};
 
 /// A dashed rectangle outline built from absolute 1px/2px edge segments. Used where the
@@ -104,6 +105,7 @@ pub(super) fn is_hovered(state: &State, key: &str) -> bool {
 pub(super) const SECTION_HEADER_H: f32 = 36.0;
 
 pub(super) fn section_header(title: &str, right: &str) -> El {
+    let group = TextRole::GroupTitle.style();
     let title_color = crate::theme_tokens::mix(muted(), sidebar_surface(), 80.0);
 
     let mut key = String::with_capacity("section.".len() + title.len());
@@ -117,7 +119,12 @@ pub(super) fn section_header(title: &str, right: &str) -> El {
         .padding(edges(8.0, 4.0, 8.0, 0.0))
         .align(Align::Center)
         .gap(6.0)
-        .child(fixed_label_semibold(title, FS_SMALL, title_color, 16.0))
+        .child(fixed_label_semibold(
+            title,
+            group.size,
+            title_color,
+            group.line,
+        ))
         .child(spacer())
         .child(
             El::text(right, FS_TINY, dim())
@@ -725,6 +732,7 @@ pub(in crate::view) fn icon_pill_button(
         } else {
             Color::TRANSPARENT
         })
+        .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
         .center()
         .child(El::icon(
@@ -934,6 +942,7 @@ pub(in crate::view) fn text_button_icon(
         .size(Size::Fixed(width), Size::Fixed(height))
         .radius(8.0)
         .fill(fill)
+        .fade_fill()
         .border(
             border,
             if tone == TextButtonTone::Ghost {

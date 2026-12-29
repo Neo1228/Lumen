@@ -97,12 +97,14 @@ pub(super) fn local_parts(
     for (name, value) in inherited {
         cmd.env(name, value);
     }
-    cmd.args(args);
     cmd.cwd(cwd);
     if let Some(home) = lumen_core::host::child_home() {
         cmd.env("HOME", home);
     }
     set_pane_env(&mut cmd, env);
+    // After every variable is in place: the integration reads and replaces some of them.
+    let args = integration::prepare(&mut cmd, program, args, env);
+    cmd.args(args);
     cmd.env("TERM", "xterm-256color");
     cmd.env("COLORTERM", "truecolor");
     cmd.env("TERM_PROGRAM", "Lumen");

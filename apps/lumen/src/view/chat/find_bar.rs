@@ -5,9 +5,10 @@ use crate::icons::AppIcon;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{Elevation, ICON_MD, RADIUS_MD};
 use crate::view::theme::{FS_SMALL, FS_TINY, muted, over, wash};
-use crate::view::theme::{ICON_MD, RADIUS_MD};
-use crate::view::widgets::{drop_shadow, is_hovered};
+use crate::view::widgets::enter::{self, Side};
+use crate::view::widgets::{elevate, is_hovered};
 use lumen_framework::{AccessInfo, Live};
 
 const FIND_W: f32 = 340.0;
@@ -196,8 +197,9 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
     let mut outer = row()
         .size(Size::Fixed(width), Size::Fixed(FIND_H))
         .absolute(x, 8.0)
-        .layer(2);
-    for layer in drop_shadow(0.0, 0.0, width, FIND_H, 8.0, 8.0, 24.0, (0.45, 0.16)) {
+        .layer(2)
+        .enter(enter::panel("chat.find.bar", Side::Bottom));
+    for layer in elevate(Elevation::Popover, 0.0, 0.0, width, FIND_H, 8.0) {
         outer = outer.child(layer);
     }
     Some(outer.child(panel))

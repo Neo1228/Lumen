@@ -88,6 +88,76 @@ fn state_fill_inks_meet_wcag_aa() {
     }
 }
 
+/// `wash` composited over the opaque `surface`.
+fn over(wash: Color, surface: Color) -> Color {
+    let a = f32::from(wash.a) / 255.0;
+    let ch = |fg: u8, bg: u8| (f32::from(fg) * a + f32::from(bg) * (1.0 - a)).round() as u8;
+    Color::rgb(
+        ch(wash.r, surface.r),
+        ch(wash.g, surface.g),
+        ch(wash.b, surface.b),
+    )
+}
+
+/// Body and secondary text stay at AA on a hovered and on a selected row, on every surface a list
+/// sits on, with the runtime's own hover tint on top, in all four token sets. Popover and sheet
+/// materials carry the same floor.
+#[test]
+fn state_and_material_fills_keep_text_at_aa() {
+    for (dark, high) in [(true, false), (false, false), (true, true), (false, true)] {
+        set_dark(dark);
+        set_high_contrast(high);
+        let theme = tokens();
+        let tint = if dark {
+            Color::rgba(255, 255, 255, 8)
+        } else {
+            Color::rgba(0, 0, 0, 8)
+        };
+        let label = format!("dark={dark} high={high}");
+        for (surface, bg) in [
+            ("background", theme.background),
+            ("card", theme.card),
+            ("sidebar", theme.worktree_sidebar),
+            ("popover", Material::Popover.fill()),
+            ("sheet", Material::Sheet.fill()),
+            ("panel", theme.panel_surface),
+        ] {
+            for (state, fill) in [
+                ("rest", bg),
+                ("hover", over(tint, over(state_hover(), bg))),
+                ("selected", over(tint, over(state_selected(), bg))),
+            ] {
+                for (ink, fg) in [
+                    ("foreground", theme.foreground),
+                    ("muted", theme.muted_foreground),
+                ] {
+                    assert_text_aa(&format!("{label} {surface} {state} {ink}"), fg, fill);
+                }
+            }
+        }
+    }
+    set_dark(true);
+    set_high_contrast(false);
+}
+
+#[test]
+fn a_disabled_colour_is_half_as_opaque_and_only_scrims_are_translucent() {
+    assert_eq!(
+        disabled(Color::rgb(10, 20, 30)),
+        Color::rgba(10, 20, 30, 127)
+    );
+    for material in [
+        Material::ModalScrim,
+        Material::SheetScrim,
+        Material::MenuScrim,
+    ] {
+        assert!(material.alpha() < 255);
+    }
+    for material in [Material::Popover, Material::Sheet] {
+        assert_eq!(material.fill().a, 255);
+    }
+}
+
 /// Every text token cleared 4.5:1 against each surface it is painted on.
 fn assert_text_aa(name: &str, fg: Color, bg: Color) {
     let ratio = contrast(fg, bg);

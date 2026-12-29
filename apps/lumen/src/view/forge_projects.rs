@@ -93,11 +93,7 @@ fn option_color(name: &str) -> Color {
 
 fn option_chip(label: &str, color: Color, width: f32) -> El {
     Chip::new(label)
-        .tone(ChipTone::Custom(
-            mix(color, t().background, 12.0),
-            color,
-            mix(color, t().background, 30.0),
-        ))
+        .tone(ChipTone::Tint(color))
         .width(width)
         .radius(RADIUS_LG)
         .view()

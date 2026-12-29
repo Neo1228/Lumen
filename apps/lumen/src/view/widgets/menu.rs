@@ -4,11 +4,9 @@ use crate::icons::{self, AppIcon};
 use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_TINY, RADIUS_MD, wash};
+use crate::view::theme::{FS_TINY, RADIUS_MD, disabled, wash};
 use crate::view::widgets::is_hovered;
 
-/// `data-[disabled]:opacity-40`.
-const DISABLED_MENU_ALPHA: f32 = 0.4;
 const CHEVRON: f32 = 14.0;
 const PAD_X: f32 = 8.0;
 const GAP: f32 = 8.0;
@@ -145,11 +143,7 @@ impl<'a> MenuItem<'a> {
             t().popover_foreground
         };
         let dimmed = |color| {
-            if self.enabled {
-                color
-            } else {
-                faded(color, DISABLED_MENU_ALPHA)
-            }
+            if self.enabled { color } else { disabled(color) }
         };
         let ink = dimmed(base);
         let secondary = dimmed(t().muted_foreground);

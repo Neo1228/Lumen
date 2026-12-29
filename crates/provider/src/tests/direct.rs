@@ -51,6 +51,7 @@ fn request_with_cwd(cwd: &std::path::Path) -> ChatRequest {
             role: Role::User,
             content: "What is in this image?".into(),
             images: vec![small_image()],
+            rounds: Vec::new(),
         }],
         ..ChatRequest::for_test()
     }

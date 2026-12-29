@@ -104,6 +104,7 @@ mod tests {
             role,
             content,
             images: Vec::new(),
+            rounds: Vec::new(),
         }
     }
 

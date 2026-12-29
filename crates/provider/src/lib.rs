@@ -97,6 +97,7 @@ pub const SUBAGENT_USAGE: &str = "subagent_usage";
 pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
 /// Most subagents the built-in agent runs at once, whatever the request asks for.
 pub const SUBAGENT_PARALLEL_MAX: usize = 8;
+pub use lumen_core::session::{ToolExchange, ToolRound};
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
     ModelFamily, ModelInfo, ModelPricing, PRICES_CHECKED, context_window, family_for, input_budget,
@@ -119,10 +120,10 @@ pub use tokens::{
 pub use types::{
     AgentQuestion, AgentSession, ApprovalContext, ApprovalDecision, ApprovalHook, ApprovalKind,
     ApprovalPreview, ApprovalRequest, ChangeKind, ChangeKindLine, ChatEvent, ChatMessage,
-    ChatRequest, Effort, Failure, FailureCause, FileChange, FileContent, HarnessMode,
-    ImageAttachment, ModelSpec, PreviewFile, PreviewHunk, PreviewLine, ProviderError,
-    QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot, SubagentRef,
-    TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
+    ChatRequest, DiagnosticsHook, Effort, Failure, FailureCause, FileChange, FileContent,
+    HarnessMode, ImageAttachment, ModelSpec, PostEditError, PreviewFile, PreviewHunk, PreviewLine,
+    ProviderError, QuestionAnswer, QuestionOption, ResponseHeaders, Role, SecretAsk, SecretSlot,
+    SubagentRef, TokenBudget, ToolActivity, ToolKind, Unseen, UnseenSide, UnseenWhy, Withdrawal,
     auto_approve_hook, deny_all_hook,
 };
 

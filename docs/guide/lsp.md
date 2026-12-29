@@ -65,6 +65,7 @@ Aliases include `/lsp status`, `/lsp problems`, `/lsp def`, `/lsp references`, `
 - Language-server diagnostics appear in the problem list and editor/viewer markers.
 - `/diagnostics [path]` (alias `/diag`) runs bounded `cargo check --message-format=json` in the background and parses compiler messages. It applies to Rust workspaces.
 - Edits mark diagnostics stale and trigger a refresh.
+- After the built-in agent edits a file that a running server covers, new errors are appended to the tool result. The turn waits at most 1.5 s; no server is started for it, and agents with their own CLI are not affected.
 - The viewer header shows the count as `N diag`.
 
 ## Behavior and limits

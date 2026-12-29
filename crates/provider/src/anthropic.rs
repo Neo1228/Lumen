@@ -5,6 +5,8 @@ use crate::native::{
     Limits, chars, images_to_drop, is_context_overflow, send_with_retry, split_image_result,
     trim_after_overflow,
 };
+use crate::wire::{CallIds, call_arguments, closing_text};
+use lumen_core::session::ToolRound;
 use std::io::BufReader;
 
 use serde_json::{Value, json};
@@ -168,6 +170,7 @@ fn history_messages(request: &ChatRequest) -> Vec<Value> {
     let mut system = normalize_system(&request.system, &request.messages);
     let mut out: Vec<Value> = Vec::new();
     let mut seen_user = false;
+    let mut ids = CallIds::default();
     let mut pending: Option<(String, Vec<Value>)> = None;
     let flush = |out: &mut Vec<Value>, pending: &mut Option<(String, Vec<Value>)>| {
         if let Some((role, blocks)) = pending.take() {
@@ -196,7 +199,25 @@ fn history_messages(request: &ChatRequest) -> Vec<Value> {
             Role::Assistant => "assistant",
             Role::System => continue,
         };
-        let blocks = content_blocks(msg, role == "user");
+        let mut blocks = content_blocks(msg, role == "user");
+        if !msg.rounds.is_empty() && role == "assistant" {
+            for round in &msg.rounds {
+                let (calls, results) = round_blocks(round, &mut ids);
+                match pending.take() {
+                    Some((pending_role, mut earlier)) if pending_role == "assistant" => {
+                        earlier.extend(calls);
+                        out.push(json!({"role": "assistant", "content": earlier}));
+                    }
+                    other => {
+                        pending = other;
+                        flush(&mut out, &mut pending);
+                        out.push(json!({"role": "assistant", "content": calls}));
+                    }
+                }
+                out.push(json!({"role": "user", "content": results}));
+            }
+            blocks = vec![json!({"type": "text", "text": closing_text(&msg.content)})];
+        }
         if blocks.is_empty() {
             continue;
         }
@@ -221,6 +242,33 @@ fn history_messages(request: &ChatRequest) -> Vec<Value> {
     }
     mark_cache(&mut out);
     out
+}
+
+/// The `tool_use` blocks of a replayed round, and the results that answer them.
+fn round_blocks(round: &ToolRound, ids: &mut CallIds) -> (Vec<Value>, Vec<Value>) {
+    let mut calls = Vec::with_capacity(round.calls.len() + 1);
+    let mut results = Vec::with_capacity(round.calls.len());
+    if !round.text.is_empty() {
+        calls.push(json!({"type": "text", "text": round.text}));
+    }
+    for call in &round.calls {
+        // The API takes only these characters in an id; other providers' ids may hold more.
+        let id: String = ids
+            .next(&call.id)
+            .chars()
+            .map(|c| {
+                if c.is_ascii_alphanumeric() || matches!(c, '_' | '-') {
+                    c
+                } else {
+                    '_'
+                }
+            })
+            .collect();
+        calls.push(json!({"type": "tool_use", "id": id, "name": call.name,
+            "input": call_arguments(&call.arguments)}));
+        results.push(json!({"type": "tool_result", "tool_use_id": id, "content": call.result}));
+    }
+    (calls, results)
 }
 
 /// Keep the message cache breakpoints on the last block of the newest user message and of the
@@ -335,6 +383,8 @@ fn run_turns(
     let limits = Limits::for_model(PROVIDER_ID, &request.model);
     let mut overflowed = false;
     let prefix = crate::prefix::PrefixWatch::new(request);
+    // The input tokens of the last request and the messages it held.
+    let mut counted = (0, 0);
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -354,7 +404,7 @@ fn run_turns(
             runtime.definitions()
         };
         let fixed = tools.iter().map(chars).sum::<usize>() + request.system.len();
-        if runtime.trim(&mut messages, fixed, limits)? > 0 {
+        if runtime.trim(&mut messages, fixed, limits.reported(counted.0, counted.1))? > 0 {
             forget_stale_thinking(&mut messages, &request.model);
             mark_cache(&mut messages);
         }
@@ -371,6 +421,7 @@ fn run_turns(
                         && trim_after_overflow(&mut messages) =>
                 {
                     overflowed = true;
+                    counted = (0, 0);
                     forget_stale_thinking(&mut messages, &request.model);
                     mark_cache(&mut messages);
                     continue;
@@ -387,6 +438,7 @@ fn run_turns(
             cache_write_tokens,
             assistant_content,
         } = turn_result;
+        counted = (input_tokens, messages.len());
         used.add(input_tokens, output_tokens, cached_tokens);
         used.cache_write = used.cache_write.saturating_add(cache_write_tokens);
         if !text.is_empty() {
@@ -417,6 +469,9 @@ fn run_turns(
             }));
         }
         messages.push(json!({"role": "user", "content": results}));
+        if let Some(round) = crate::native::tool_round(&messages[messages.len() - 2..]) {
+            emit(ChatEvent::ToolRound(round));
+        }
         if prune_tool_images(&mut messages) {
             forget_stale_thinking(&mut messages, &request.model);
         }
@@ -933,6 +988,49 @@ mod cache_mark_tests {
     use super::*;
 
     #[test]
+    fn recorded_rounds_are_sent_back_as_calls_and_results() {
+        let exchange = |id: &str| lumen_core::session::ToolExchange {
+            id: id.to_string(),
+            name: "read_file".into(),
+            arguments: r#"{"path":"a.rs"}"#.into(),
+            result: "body".into(),
+        };
+        let said = |role, content: &str, rounds| ChatMessage {
+            role,
+            content: content.to_string(),
+            images: Vec::new(),
+            rounds,
+        };
+        // Ids are unique across the request and hold only the characters the API takes.
+        let round = ToolRound {
+            text: "look".into(),
+            reasoning: Vec::new(),
+            calls: vec![exchange("f.read:0"), exchange("f.read:0")],
+        };
+        let mut request = ChatRequest::for_test();
+        request.messages = vec![
+            said(Role::User, "one", Vec::new()),
+            said(Role::Assistant, "", vec![round]),
+            said(Role::User, "two", Vec::new()),
+        ];
+        let messages = history_messages(&request);
+        let ids: Vec<&str> = messages[1]["content"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|block| block["id"].as_str())
+            .collect();
+        assert_eq!(ids.len(), 2);
+        assert_ne!(ids[0], ids[1]);
+        assert!(ids.iter().all(|id| !id.contains(['.', ':'])), "{ids:?}");
+        assert_eq!(messages[1]["content"][1]["input"]["path"], "a.rs");
+        assert_eq!(messages[2]["content"][1]["tool_use_id"], ids[1]);
+        // A turn that ended on its calls still closes before the next prompt.
+        assert_eq!(messages.len(), 5);
+        assert_eq!(messages[3]["role"], "assistant");
+    }
+
+    #[test]
     fn the_marks_follow_the_newest_two_user_messages() {
         let user =
             |text: &str| json!({"role": "user", "content": [{"type": "text", "text": text}]});
@@ -1030,6 +1128,7 @@ mod reply_tests {
                 role: Role::User,
                 content: "go".into(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             ..ChatRequest::for_test()
         };
@@ -1092,6 +1191,7 @@ mod reply_tests {
                 role: Role::User,
                 content: "hi".into(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             ..ChatRequest::for_test()
         };
@@ -1254,6 +1354,7 @@ mod reply_tests {
                 role: Role::User,
                 content: "list".into(),
                 images: Vec::new(),
+                rounds: Vec::new(),
             }],
             ..ChatRequest::for_test()
         };

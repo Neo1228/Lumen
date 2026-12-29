@@ -342,6 +342,9 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         };
         let mut line = row()
             .key(format!("queue.row.{index}"))
+            .enter(crate::view::widgets::enter::list_insert(&format!(
+                "queue.row.{index}"
+            )))
             .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
             .padding(edges(12.0, 0.0, 6.0, 0.0))
             .gap(8.0)

@@ -8,8 +8,8 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, control_border, dim, fg_text, muted, wash};
 use crate::view::theme::{FS_SMALL, ICON_MD, RADIUS_MD};
+use crate::view::theme::{control_border, dim, fg_text, muted, wash};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -332,8 +332,8 @@ pub(in crate::view) fn locked_button(state: &State, key: &str, label: &str) -> E
     )
 }
 
-/// A button for a destructive action: it reads "Press again to confirm" in the warning colour
-/// once armed, and does the work on the second press.
+/// A settings button for a destructive action: the shared confirm button under the pane's key
+/// prefix.
 pub(in crate::view) fn danger_button(
     state: &State,
     key_prefix: &str,
@@ -342,37 +342,12 @@ pub(in crate::view) fn danger_button(
     armed: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
-    let shown = tr(if armed {
-        "settings.press_again_to_confirm"
-    } else {
-        label
-    });
-    let width = (text_width_px(&shown, FS_BODY, true) + 26.0)
-        .ceil()
-        .max(48.0);
-    let key = format!("{key_prefix}settings.{id}");
-    let hovered = crate::view::widgets::is_hovered(state, &key);
-    let tint = t().destructive;
-    let spec = ButtonSpec::new(&key, &shown)
-        .variant(ButtonVariant::DangerOutline)
-        .size(ButtonSize::Md32)
-        .height(BUTTON_H)
-        .width(width)
-        .font(FS_BODY)
-        .radius(RADIUS_MD)
-        .ink(if armed || hovered { tint } else { muted() })
-        .fill(if armed {
-            wash(tint, 40)
-        } else if hovered {
-            wash(tint, 24)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(if armed || hovered {
-            tint
-        } else {
-            control_border()
-        });
-    Button::new(spec).on_press(on_press).build(state)
+    crate::view::widgets::controls::ConfirmButton {
+        key: &format!("{key_prefix}settings.{id}"),
+        label: &tr(label),
+        confirm: &tr("settings.press_again_to_confirm"),
+        armed,
+        height: BUTTON_H,
+    }
+    .build(state, on_press)
 }

@@ -83,6 +83,7 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `editor_formatters` | object | empty object | Editor -> External formatter command per language/extension |
 | `terminal_scrollback` | integer | 5000 | Terminal -> Scrollback (offered 5000, 10000, 25000, 50000; clamped 1000-50000) |
 | `terminal_copy_on_select` | bool | false | Terminal -> Copy selection on release |
+| `terminal_shell_integration` | bool | true | Terminal -> Shell integration |
 | `terminal_palette` | string | `midnight` | Terminal -> Named colour scheme (midnight, paper, tundra, ember, slate, orchid) |
 | `suppress_when_focused` | bool | true | Notifications -> Suppress banners while the window is focused |
 | `notify_sound` | bool | true | Notifications -> Notification sounds |
