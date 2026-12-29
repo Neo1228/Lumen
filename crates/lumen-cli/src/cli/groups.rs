@@ -4,7 +4,6 @@
 //! JSON envelope and exit codes as the base commands.
 
 use std::path::{Path, PathBuf};
-use std::process::Command as Proc;
 
 use serde_json::{Value, json};
 
@@ -139,7 +138,7 @@ fn file_extra(
             emit(&value, json_out, || println!("opened {path}"))
         }
         "open-changed" => {
-            let output = Proc::new("git")
+            let output = lumen_common::proc::command("git")
                 .args([
                     "-C",
                     &std::env::current_dir()
@@ -279,7 +278,7 @@ fn repo(sub: &str, parsed: &spec::Parsed, dir: &Path, json_out: bool) -> Result<
                 "search-refs" => {
                     let query = flag(parsed, "--query").unwrap_or("");
                     let root = &store.projects[index].task_root;
-                    let output = Proc::new("git")
+                    let output = lumen_common::proc::command("git")
                         .args(["-C", root, "for-each-ref", "--format=%(refname:short)"])
                         .output()
                         .map_err(|err| CliError::coded("git_failed", err.to_string()))?;
@@ -449,7 +448,7 @@ fn worktree(
             super::worktree::run_worktree(&forwarded, Some(dir))
         }
         "current" => {
-            let output = Proc::new("git")
+            let output = lumen_common::proc::command("git")
                 .args(["rev-parse", "--show-toplevel"])
                 .output()
                 .map_err(|err| CliError::coded("git_failed", err.to_string()))?;
@@ -995,7 +994,7 @@ fn artifacts(
 
 fn diagnostics(dir: &Path, json_out: bool) -> Result<i32, CliError> {
     let pid = std::process::id();
-    let rss_kb = Proc::new("ps")
+    let rss_kb = lumen_common::proc::command("ps")
         .args(["-o", "rss=", "-p", &pid.to_string()])
         .output()
         .ok()
@@ -1023,7 +1022,7 @@ fn diagnostics(dir: &Path, json_out: bool) -> Result<i32, CliError> {
 }
 
 fn program_on_path(name: &str) -> bool {
-    std::env::var_os("PATH")
+    lumen_common::proc::login_env::var_os("PATH")
         .is_some_and(|paths| lumen_core::proc::find_on_path(name, &paths).is_some())
 }
 
@@ -1459,7 +1458,7 @@ fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError
         } else {
             ("xclip", &["-selection", "clipboard"])
         };
-        let mut child = Proc::new(program)
+        let mut child = lumen_common::proc::command(program)
             .args(args)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::null())
@@ -1482,7 +1481,7 @@ fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError
     } else {
         ("xclip", &["-o", "-selection", "clipboard"])
     };
-    let output = Proc::new(program)
+    let output = lumen_common::proc::command(program)
         .args(args)
         .output()
         .map_err(unavailable)?;

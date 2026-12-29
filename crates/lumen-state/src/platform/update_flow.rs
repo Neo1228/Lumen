@@ -94,7 +94,7 @@ impl UpdateFlow {
 fn running(version: &str) -> Running {
     Running {
         exe: std::env::current_exe().unwrap_or_default(),
-        appimage: std::env::var_os("APPIMAGE").map(std::path::PathBuf::from),
+        appimage: lumen_common::proc::login_env::var_os("APPIMAGE").map(std::path::PathBuf::from),
         version: version.to_owned(),
         pid: std::process::id(),
     }

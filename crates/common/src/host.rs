@@ -40,7 +40,7 @@ pub fn program(name: impl Into<PathBuf>) -> PathBuf {
 /// Unset when empty.
 #[must_use]
 pub fn dir_var(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name)
+    crate::proc::login_env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .filter(|path| allows(path))
@@ -90,7 +90,7 @@ mod scratch {
     ];
 
     fn real_host() -> bool {
-        std::env::var_os("LUMEN_TEST_REAL_HOST").is_some_and(|value| value == "1")
+        crate::proc::login_env::var_os("LUMEN_TEST_REAL_HOST").is_some_and(|value| value == "1")
     }
 
     static ROOTS: LazyLock<Vec<PathBuf>> = LazyLock::new(|| {
@@ -122,7 +122,7 @@ mod scratch {
         }
         let fake = bare
             .then(|| {
-                let dirs = std::env::var_os("PATH")?;
+                let dirs = crate::proc::login_env::var_os("PATH")?;
                 let dirs = std::env::join_paths(std::env::split_paths(&dirs).filter(|d| inside(d)));
                 crate::proc::find_on_path(name.to_str()?, &dirs.ok()?)
             })
@@ -141,7 +141,8 @@ mod scratch {
     }
 
     pub(super) fn child_home() -> Option<PathBuf> {
-        let inherited = std::env::var_os("HOME").is_some_and(|home| inside(Path::new(&home)));
+        let inherited =
+            crate::proc::login_env::var_os("HOME").is_some_and(|home| inside(Path::new(&home)));
         (!inherited).then(home)
     }
 
@@ -182,7 +183,7 @@ mod tests {
 
     #[test]
     fn a_child_keeps_a_home_the_caller_chose() {
-        let mut command = Command::new("sh");
+        let mut command = crate::proc::command("sh");
         command.env("HOME", "/chosen");
         isolate(&mut command);
         assert!(

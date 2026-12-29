@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -114,7 +114,7 @@ fn start_daemon(data_dir: &Path, launch: &Launch) -> Result<(), String> {
     } else {
         program
     };
-    let mut command = Command::new(program);
+    let mut command = lumen_core::proc::command(program);
     command
         .args(&launch.args)
         .env("LUMEN_HOME", data_dir)
@@ -199,7 +199,7 @@ pub(crate) fn spawn_parts(
     let mut connected = ensure(target)?;
     // The shell gets the app's environment, not the daemon's (which is whatever the first
     // launch had), plus what the caller adds.
-    let mut vars: Vec<(String, String)> = std::env::vars_os()
+    let mut vars: Vec<(String, String)> = lumen_core::proc::login_env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         // Windows keeps per-drive folders in variables that start with `=`.
         .filter(|(key, _)| !key.starts_with('='))
@@ -268,7 +268,9 @@ const WINDOWS_OPT_IN: &str = "LUMEN_WINDOWS_TERMINAL_DAEMON";
 /// On Windows it is opt-in until CI has proven the named-pipe daemon: a fault there would
 /// leave every terminal without output, which the local fallback cannot notice.
 pub fn available(data_dir: &Path) -> bool {
-    if cfg!(windows) && std::env::var_os(WINDOWS_OPT_IN).is_none_or(|value| value != "1") {
+    if cfg!(windows)
+        && lumen_core::proc::login_env::var_os(WINDOWS_OPT_IN).is_none_or(|value| value != "1")
+    {
         return false;
     }
     socket_path(data_dir).exists()

@@ -3,7 +3,6 @@
 //! appears at most once per run.
 
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -36,7 +35,11 @@ pub(crate) struct PerfNotices {
 
 /// Free and total bytes of the volume holding `path`, from `df -Pk`.
 fn disk_space(path: &Path) -> Option<(u64, u64)> {
-    let output = Command::new("df").arg("-Pk").arg(path).output().ok()?;
+    let output = lumen_common::proc::command("df")
+        .arg("-Pk")
+        .arg(path)
+        .output()
+        .ok()?;
     if !output.status.success() {
         return None;
     }

@@ -89,8 +89,8 @@ pub(crate) struct RecorderPlan {
 
 /// Detect everything on the current machine.
 pub(crate) fn detect_current(path_var: &OsStr) -> DictationBackends {
-    let recorder_override = std::env::var("LUMEN_DICTATION_RECORDER").ok();
-    let whisper_override = std::env::var("LUMEN_WHISPER_BIN").ok();
+    let recorder_override = lumen_common::proc::login_env::var("LUMEN_DICTATION_RECORDER").ok();
+    let whisper_override = lumen_common::proc::login_env::var("LUMEN_WHISPER_BIN").ok();
     let mut backends = detect_in(
         path_var,
         recorder_override.as_deref(),
@@ -367,9 +367,9 @@ fn dshow_args(device: &str, wav: &str, secs: &str) -> Vec<String> {
 
 #[cfg(target_os = "windows")]
 fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
-    let mut command = Command::new(lumen_common::host::program(ffmpeg));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(ffmpeg));
     command
         .args([
             "-hide_banner",

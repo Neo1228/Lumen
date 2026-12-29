@@ -137,7 +137,7 @@ impl State {
     /// The releases URL in use: the environment override, else the configured file value.
     #[must_use]
     pub fn releases_url(&self) -> String {
-        let env = std::env::var(ENV_URL).unwrap_or_default();
+        let env = lumen_common::proc::login_env::var(ENV_URL).unwrap_or_default();
         let env = env.trim();
         if !env.is_empty() {
             return env.to_owned();

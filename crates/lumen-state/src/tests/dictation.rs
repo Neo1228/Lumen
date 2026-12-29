@@ -216,7 +216,7 @@ fn quitting_while_recording_leaves_no_recorder_or_clip() {
 
     drop(state);
 
-    let alive = std::process::Command::new("kill")
+    let alive = lumen_common::proc::command("kill")
         .args(["-0", pid.trim()])
         .stderr(std::process::Stdio::null())
         .status()

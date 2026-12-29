@@ -5,7 +5,7 @@
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
@@ -252,7 +252,7 @@ fn clone_worker(
     cancel: &AtomicBool,
 ) -> Result<PathBuf, String> {
     let existed = dest.exists();
-    let mut command = Command::new("git");
+    let mut command = lumen_common::proc::command("git");
     command
         .args(["clone", "--progress", "--"])
         .arg(url)
@@ -632,7 +632,7 @@ impl State {
             ));
             return;
         }
-        let init = Command::new("git")
+        let init = lumen_common::proc::command("git")
             .arg("-C")
             .arg(&dest)
             .args(["init", "-q", "-b", "main"])

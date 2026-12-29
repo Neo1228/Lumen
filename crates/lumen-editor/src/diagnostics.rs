@@ -1,7 +1,7 @@
 //! Lightweight compiler diagnostics (`cargo check` JSON).
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -111,7 +111,7 @@ fn command_diagnostics_until(
     cwd: &Path,
     expired: &mut dyn FnMut() -> bool,
 ) -> String {
-    let mut command = Command::new(program);
+    let mut command = proc::command(program);
     command
         .args(args)
         .current_dir(cwd)

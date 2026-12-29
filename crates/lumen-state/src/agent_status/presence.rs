@@ -175,7 +175,7 @@ pub fn foreground_process(shell_pid: u32) -> Option<ForegroundProcess> {
 
 #[cfg(all(unix, not(target_os = "linux")))]
 fn ps_output(args: &[&str]) -> Option<String> {
-    let output = std::process::Command::new("ps")
+    let output = lumen_common::proc::command("ps")
         .args(args)
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

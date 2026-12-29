@@ -589,7 +589,7 @@ impl AdminPolicy {
     /// As [`Self::check_ssh`].
     pub fn check_ssh_with(&self, program: &str, args: &[String]) -> Result<(), Denied> {
         self.check_ssh(args, |query| {
-            let output = std::process::Command::new(crate::host::program(program))
+            let output = crate::proc::command(crate::host::program(program))
                 .args(query)
                 .output()
                 .ok()

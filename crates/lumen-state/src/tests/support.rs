@@ -286,7 +286,7 @@ pub(super) fn release(dir: &Path) {
 
 #[cfg(unix)]
 pub(super) fn pid_is_alive(pid: u32) -> bool {
-    std::process::Command::new("kill")
+    lumen_common::proc::command("kill")
         .args(["-0", &pid.to_string()])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -400,7 +400,7 @@ pub(super) fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEv
 }
 
 pub(super) fn has_python() -> bool {
-    let available = std::process::Command::new("python3")
+    let available = lumen_common::proc::command("python3")
         .arg("--version")
         .output()
         .is_ok_and(|o| o.status.success());

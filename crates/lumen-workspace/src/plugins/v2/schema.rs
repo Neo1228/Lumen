@@ -190,7 +190,7 @@ mod tests {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../docs/schemas/plugins")
             .join(name);
-        if std::env::var_os("LUMEN_UPDATE_GOLDEN").is_some() {
+        if lumen_common::proc::login_env::var_os("LUMEN_UPDATE_GOLDEN").is_some() {
             assert!(std::fs::write(&path, actual).is_ok());
             return;
         }

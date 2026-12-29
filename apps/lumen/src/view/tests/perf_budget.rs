@@ -39,7 +39,7 @@ fn report(name: &str, mut samples: Vec<f64>) -> (f64, f64, f64) {
 }
 
 fn check(name: &str, value: f64, default: f64) {
-    let limit = std::env::var(format!("LUMEN_PERF_MAX_{name}"))
+    let limit = lumen_common::proc::login_env::var(format!("LUMEN_PERF_MAX_{name}"))
         .ok()
         .and_then(|text| text.parse().ok())
         .unwrap_or(default);

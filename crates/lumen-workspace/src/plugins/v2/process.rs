@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex};
@@ -143,7 +143,7 @@ impl PluginProcess {
             ctx.workspace.as_deref(),
         );
         let (program, args) = super::sandbox::wrap(spec.sandbox, &plan, &spec.program, &spec.args)?;
-        let mut command = Command::new(program);
+        let mut command = lumen_common::proc::command(program);
         command
             .args(args)
             .current_dir(&spec.cwd)
@@ -152,7 +152,7 @@ impl PluginProcess {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         for name in PASS_ENV {
-            if let Some(value) = std::env::var_os(name) {
+            if let Some(value) = lumen_common::proc::login_env::var_os(name) {
                 command.env(name, value);
             }
         }

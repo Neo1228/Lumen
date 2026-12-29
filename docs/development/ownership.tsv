@@ -1024,3 +1024,4 @@ UiPolish	crates/lumen-state/src/tests/modal_input_menu.rs
 Shake	crates/lumen-state/src/tests/shake.rs
 Surfaces	crates/lumen-state/src/two_windows.rs
 Portable	crates/lumen-workspace/src/tool_pipeline.rs
+Perf	crates/lumen-state/src/tick/login_env.rs

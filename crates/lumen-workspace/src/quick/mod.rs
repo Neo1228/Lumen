@@ -8,7 +8,7 @@ use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashSet};
 use std::fs;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
@@ -426,7 +426,7 @@ struct GitOutput {
 }
 
 fn run_git_bounded(root: &Path, args: &[&str], max_bytes: usize) -> Option<GitOutput> {
-    let mut command = Command::new("git");
+    let mut command = proc::command("git");
     command
         .arg("-C")
         .arg(root)
@@ -659,7 +659,7 @@ pub fn search_symbols(root: &Path, query: &str) -> Result<Vec<SymbolHit>, Symbol
     if needle.is_empty() {
         return Ok(Vec::new());
     }
-    let mut command = Command::new("rg");
+    let mut command = proc::command("rg");
     command
         .current_dir(root)
         .args([

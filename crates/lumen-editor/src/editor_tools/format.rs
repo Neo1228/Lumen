@@ -2,7 +2,7 @@
 
 use std::io::Write;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
 use std::time::Duration;
 
@@ -293,7 +293,7 @@ fn run_formatter_command(
     cwd: Option<&Path>,
     timeout: Duration,
 ) -> Result<String, String> {
-    let mut cmd = Command::new(command);
+    let mut cmd = lumen_core::proc::command(command);
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -424,7 +424,7 @@ mod tests {
 
     #[test]
     fn json_format_text_when_python3_available() {
-        let available = Command::new("python3")
+        let available = lumen_core::proc::command("python3")
             .arg("--version")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -521,7 +521,7 @@ mod tests {
             .to_owned();
         assert!(!pid.is_empty(), "background pid not written");
         let alive = || {
-            Command::new("kill")
+            lumen_core::proc::command("kill")
                 .args(["-0", &pid])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

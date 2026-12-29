@@ -235,7 +235,7 @@ fn shard(index: usize) {
             }
         }
     }
-    if let Ok(path) = std::env::var("KO_REPORT") {
+    if let Ok(path) = lumen_common::proc::login_env::var("KO_REPORT") {
         let report: String = found
             .iter()
             .map(|(text, scene)| format!("{text}\t{scene}\n"))

@@ -289,7 +289,7 @@ pub fn keychain_password(service: &str) -> Option<String> {
     if !cfg!(target_os = "macos") {
         return None;
     }
-    let user = std::env::var("USER")
+    let user = lumen_common::proc::login_env::var("USER")
         .ok()
         .filter(|user| {
             !user.is_empty()
@@ -298,7 +298,7 @@ pub fn keychain_password(service: &str) -> Option<String> {
                     .all(|ch| ch.is_ascii_alphanumeric() || "._-".contains(ch))
         })
         .unwrap_or_else(|| "claude-code-user".to_owned());
-    let mut command = std::process::Command::new(lumen_common::host::program("/usr/bin/security"));
+    let mut command = lumen_common::proc::command(lumen_common::host::program("/usr/bin/security"));
     command
         .args(["find-generic-password", "-s", service, "-a", &user, "-w"])
         .stdin(std::process::Stdio::null())

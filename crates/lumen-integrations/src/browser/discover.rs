@@ -5,7 +5,7 @@ use std::path::PathBuf;
 /// Discover Chrome/Chromium (macOS apps, Linux binaries, Windows paths).
 pub fn find_browser() -> Option<PathBuf> {
     for var in ["LUMEN_BROWSER", "CHROME_PATH", "CHROMIUM_PATH"] {
-        if let Some(raw) = std::env::var_os(var) {
+        if let Some(raw) = lumen_common::proc::login_env::var_os(var) {
             let candidate = PathBuf::from(raw);
             if candidate.is_file() && lumen_common::host::allows(&candidate) {
                 return Some(candidate);
@@ -31,7 +31,7 @@ fn platform_browser() -> Option<PathBuf> {
         "Microsoft Edge Canary.app/Contents/MacOS/Microsoft Edge Canary",
     ];
     let mut roots = vec![PathBuf::from("/Applications")];
-    if let Some(home) = std::env::var_os(lumen_core::env::HOME) {
+    if let Some(home) = lumen_common::proc::login_env::var_os(lumen_core::env::HOME) {
         roots.push(PathBuf::from(home).join("Applications"));
     }
     first_file(roots.iter().flat_map(|root| APPS.map(|app| root.join(app)))).or_else(|| {
@@ -73,7 +73,7 @@ fn platform_browser() -> Option<PathBuf> {
         "/var/lib/flatpak/exports/bin/com.google.Chrome",
     ];
     let mut candidates: Vec<PathBuf> = ABSOLUTE.iter().map(PathBuf::from).collect();
-    if let Some(home) = std::env::var_os(lumen_core::env::HOME) {
+    if let Some(home) = lumen_common::proc::login_env::var_os(lumen_core::env::HOME) {
         let home = PathBuf::from(home);
         for rel in [
             ".local/share/flatpak/exports/bin/com.google.Chrome",
@@ -122,7 +122,7 @@ fn platform_browser() -> Option<PathBuf> {
     ];
     let roots: Vec<PathBuf> = ["PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"]
         .into_iter()
-        .filter_map(std::env::var_os)
+        .filter_map(lumen_common::proc::login_env::var_os)
         .map(PathBuf::from)
         .collect();
     first_file(
@@ -158,7 +158,7 @@ fn first_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> 
 /// First `dir/name` on `PATH` (directory order, then name order) that is a file.
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn find_in_path(names: &[&str]) -> Option<PathBuf> {
-    let path = std::env::var_os(lumen_core::env::PATH)?;
+    let path = lumen_common::proc::login_env::var_os(lumen_core::env::PATH)?;
     first_file(
         std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |name| dir.join(name))),
     )

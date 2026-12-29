@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -407,7 +407,7 @@ fn spawn_recorder(spec: &PipelineSpec, plan: &RecorderPlan) -> Result<Child, Str
     let stderr = fs::File::create(&spec.log_path)
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
-    let mut command = Command::new(&plan.program);
+    let mut command = proc::command(&plan.program);
     command
         .args(&plan.args)
         .stdin(Stdio::null())
@@ -429,7 +429,7 @@ fn stop_recorder(child: &mut Child) {
     let pid = child.id();
     #[cfg(unix)]
     {
-        let _ = Command::new("kill")
+        let _ = proc::command("kill")
             .args(["-INT", "--", &format!("-{pid}")])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -438,7 +438,7 @@ fn stop_recorder(child: &mut Child) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let _ = proc::command("taskkill")
             .args(["/PID", &pid.to_string(), "/T"])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -668,7 +668,7 @@ fn run_whisper_until(
 ) -> Result<String, String> {
     let model_text = model.to_string_lossy().into_owned();
     let wav_text = wav.to_string_lossy().into_owned();
-    let mut command = Command::new(bin);
+    let mut command = proc::command(bin);
     command
         .args([
             "-m",

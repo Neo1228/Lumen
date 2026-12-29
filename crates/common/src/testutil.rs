@@ -34,7 +34,7 @@ pub fn wait_for(what: &str, mut cond: impl FnMut() -> bool) {
     reason = "most callers run git for its effect"
 )]
 pub fn git(dir: &Path, args: &[&str]) -> String {
-    let output = std::process::Command::new("git")
+    let output = crate::proc::command("git")
         .arg("-C")
         .arg(dir)
         .args([
@@ -90,11 +90,11 @@ pub fn init_repo(dir: &Path) {
 #[cfg(unix)]
 #[must_use]
 pub fn is_pid_alive(pid: u32) -> bool {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     if pid == 0 || i32::try_from(pid).is_err() {
         return false;
     }
-    Command::new("kill")
+    crate::proc::command("kill")
         .args(["-0", &pid.to_string()])
         .stdout(Stdio::null())
         .stderr(Stdio::null())

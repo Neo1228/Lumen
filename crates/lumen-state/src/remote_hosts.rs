@@ -120,7 +120,7 @@ pub struct RemoteEntry {
 /// SSH executable: `$LUMEN_SSH` when set, else `ssh` from PATH.
 #[must_use]
 pub(crate) fn ssh_program() -> String {
-    std::env::var("LUMEN_SSH")
+    lumen_common::proc::login_env::var("LUMEN_SSH")
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
@@ -434,7 +434,7 @@ fn piped_command(
     env: &[(String, String)],
 ) -> Result<Command, String> {
     crate::admin::check_ssh(program, args)?;
-    let mut command = Command::new(lumen_common::host::program(program));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(program));
     command
         .args(args)
         .envs(env.iter().map(|(key, value)| (key, value)))
@@ -1731,7 +1731,7 @@ impl State {
             self.status = StatusMessage::error(reason);
             return;
         }
-        let child = match Command::new(lumen_common::host::program(&program))
+        let child = match lumen_common::proc::command(lumen_common::host::program(&program))
             .args(&args)
             .envs(env)
             .stdin(Stdio::null())

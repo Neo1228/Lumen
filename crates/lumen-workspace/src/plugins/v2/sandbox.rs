@@ -19,7 +19,7 @@
 use super::caps::{Capability, CapabilityKind, FsRoot, Scope};
 use lumen_common::sandbox::sbpl_quote;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::LazyLock;
 
 /// How the child is confined.
@@ -85,7 +85,7 @@ impl SandboxStatus {
 
 /// Look for an executable on `PATH` (or at an absolute path).
 fn find_program(name: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    let path = lumen_common::proc::login_env::var_os("PATH")?;
     std::env::split_paths(&path)
         .map(|dir| dir.join(name))
         .find(|candidate| candidate.is_file())
@@ -135,7 +135,7 @@ fn probe() -> SandboxStatus {
 }
 
 fn runs_ok(program: &Path, args: &[&str]) -> bool {
-    Command::new(program)
+    lumen_common::proc::command(program)
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -485,7 +485,7 @@ mod tests {
                 &["-c".into(), script.into()],
             )
             .unwrap();
-            let mut child = Command::new(program)
+            let mut child = lumen_common::proc::command(program)
                 .args(args)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())
@@ -567,9 +567,6 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    use std::process::Command;
-
-    #[cfg(target_os = "macos")]
     #[test]
     fn the_macos_sandbox_refuses_writes_into_git() {
         let dir = crate::test_dir::TestDir::new("sandbox-git");
@@ -581,7 +578,7 @@ mod tests {
         };
         let shell = Path::new("/bin/sh");
         let write = |name: &str| {
-            Command::new("/usr/bin/sandbox-exec")
+            lumen_common::proc::command("/usr/bin/sandbox-exec")
                 .args(["-p", &macos_profile(&plan, shell), "/bin/sh", "-c"])
                 .arg(format!("echo x > '{}'", ws.join(name).display()))
                 .status()

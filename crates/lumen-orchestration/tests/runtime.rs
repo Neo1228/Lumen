@@ -145,7 +145,7 @@ fn tests_gate_command_failure_retries_then_fails() {
 
 #[test]
 fn each_task_runs_in_its_own_git_worktree() {
-    let probe = std::process::Command::new("git").arg("--version").output();
+    let probe = lumen_common::proc::command("git").arg("--version").output();
     assert!(probe.is_ok(), "git must be installed to run this test");
     let dir = TestDir::new("worktree");
     let repo = dir.join("repo");

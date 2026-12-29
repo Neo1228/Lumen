@@ -1,7 +1,6 @@
 use crate::config::gateway::push_unique;
 use lumen_common::secrets::Secret;
 use serde_json::Value;
-use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -108,7 +107,7 @@ pub(crate) fn provider_config_path_for(explicit: Option<PathBuf>, data_dir: &Pat
 
 /// The provider config, or defaults when the file is absent or unreadable.
 pub(crate) fn provider_config() -> ProviderConfig {
-    let explicit = env::var_os("LUMEN_PROVIDER_CONFIG")
+    let explicit = lumen_common::proc::login_env::var_os("LUMEN_PROVIDER_CONFIG")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from);
     read_provider_config(&provider_config_path_for(

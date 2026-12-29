@@ -117,7 +117,7 @@ fn an_agent_session_has_one_holder_and_replays_over_the_pipe() {
         "/C".to_owned(),
         "echo ready& set /p line=".to_owned(),
     ];
-    let env: Vec<(String, String)> = std::env::vars().collect();
+    let env: Vec<(String, String)> = lumen_core::proc::login_env::vars().collect();
     let program = AgentProgram {
         cwd: &cwd,
         program: "cmd",

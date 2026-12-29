@@ -553,7 +553,7 @@ pub fn running_as_root() -> bool {
     }
     #[cfg(all(unix, not(target_os = "linux")))]
     {
-        std::process::Command::new("id")
+        lumen_common::proc::command("id")
             .arg("-u")
             .output()
             .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")

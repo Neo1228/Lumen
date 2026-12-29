@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Read;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::cdp::CdpClient;
@@ -111,7 +111,9 @@ impl Host {
         if !cfg!(target_os = "linux") {
             return None;
         }
-        let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+        let set = |name| {
+            lumen_common::proc::login_env::var_os(name).is_some_and(|value| !value.is_empty())
+        };
         // The second number of the `Uid:` line is the effective user.
         let root = fs::read_to_string("/proc/self/status").is_ok_and(|status| {
             status
@@ -214,7 +216,7 @@ fn launch_inner(
     // A new browser process has lost its session cookies: the stored ones are due again.
     let _ = fs::remove_file(profile_dir.join(super::cookies::SEEDED_MARKER));
 
-    let mut command = Command::new(lumen_common::host::program(&browser_path));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(&browser_path));
     command
         .arg(format!("--user-data-dir={}", profile_dir.display()))
         .args(BROWSER_FLAGS)

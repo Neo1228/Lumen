@@ -106,7 +106,7 @@ impl State {
         );
         self.report_install_outcome();
         self.load_crash_dialog();
-        if with_ipc && std::env::var_os("LUMEN_NO_IPC").is_none() {
+        if with_ipc && lumen_common::proc::login_env::var_os("LUMEN_NO_IPC").is_none() {
             self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
             lumen_platform::logging::startup_mark("ipc_started");
         }
@@ -133,7 +133,9 @@ impl State {
     /// terminal mirror and CLI can drive the same state. Desktop-only services (crash guard,
     /// install record, consent dialog) are not started here.
     pub fn start_headless_control_endpoint(&mut self) {
-        if self.platform.ipc.is_none() && std::env::var_os("LUMEN_NO_IPC").is_none() {
+        if self.platform.ipc.is_none()
+            && lumen_common::proc::login_env::var_os("LUMEN_NO_IPC").is_none()
+        {
             self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
         }
     }

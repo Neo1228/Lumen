@@ -3,7 +3,7 @@
 //! worktree name, base branch and prompt that fill the dialog.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_core::jobs::Job;
@@ -285,7 +285,7 @@ fn slugify(title: &str) -> String {
 }
 
 fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, String> {
-    let mut command = Command::new(program);
+    let mut command = lumen_common::proc::command(program);
     command
         .args(args)
         .current_dir(root)

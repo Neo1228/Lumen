@@ -279,7 +279,7 @@ impl State {
             self.dictation.backends = fixed.clone();
             return;
         }
-        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        let path_var = lumen_common::proc::login_env::var_os("PATH").unwrap_or_default();
         let mut backends = detect_current(&path_var);
         let prefs = &self.settings_ui.prefs;
         backends.whisper_model = if prefs.dictation_whisper_model.trim().is_empty() {

@@ -844,7 +844,9 @@ impl State {
         ];
         let env_configured: Vec<&'static str> = env_names
             .into_iter()
-            .filter(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+            .filter(|name| {
+                lumen_common::proc::login_env::var_os(name).is_some_and(|value| !value.is_empty())
+            })
             .collect();
         let home = lumen_core::proc::home_dir();
         let dotenv_path = home

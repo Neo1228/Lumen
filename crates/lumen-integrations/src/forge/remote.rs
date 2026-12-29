@@ -401,7 +401,7 @@ pub fn detect_remote(cwd: &Path) -> Option<ForgeRemote> {
         remote,
         &HostLookup {
             account: &|host| crate::accounts::provider_for_host(host).and_then(kind_of_provider),
-            env: &|key| std::env::var(key).ok(),
+            env: &|key| lumen_common::proc::login_env::var(key).ok(),
             signed_in: &cli_signed_in,
             ssh_hostname: &ssh_hostname,
         },

@@ -715,7 +715,7 @@ end run";
     if std::fs::write(&path, png).is_err() {
         return false;
     }
-    let status = std::process::Command::new(lumen_common::host::program("osascript"))
+    let status = lumen_common::proc::command(lumen_common::host::program("osascript"))
         .arg("-e")
         .arg(SCRIPT)
         .arg(&path)
@@ -732,7 +732,7 @@ fn platform_copy(png: &[u8]) -> bool {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
     let feed = |program: &str, args: &[&str]| -> Option<bool> {
-        let Ok(mut child) = Command::new(lumen_common::host::program(program))
+        let Ok(mut child) = lumen_common::proc::command(lumen_common::host::program(program))
             .args(args)
             .stdin(Stdio::piped())
             .stdout(Stdio::null())
@@ -770,7 +770,7 @@ $img.Dispose()";
     if std::fs::write(&path, png).is_err() {
         return false;
     }
-    let status = std::process::Command::new(lumen_common::host::program("powershell"))
+    let status = lumen_common::proc::command(lumen_common::host::program("powershell"))
         .args(["-NoProfile", "-NonInteractive", "-STA", "-Command", SCRIPT])
         .env("LUMEN_CLIP_IMG", &path)
         .stdin(std::process::Stdio::null())

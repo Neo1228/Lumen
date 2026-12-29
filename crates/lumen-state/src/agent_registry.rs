@@ -71,7 +71,7 @@ impl Default for RegistryState {
 
 fn load(url: &str, path_var: Option<String>) -> Found {
     let path_var = path_var.map_or_else(
-        || std::env::var_os("PATH").unwrap_or_default(),
+        || lumen_common::proc::login_env::var_os("PATH").unwrap_or_default(),
         std::ffi::OsString::from,
     );
     let find =

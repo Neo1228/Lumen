@@ -15,7 +15,6 @@ mod subagents;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use lumen_common::ToolStatus;
@@ -86,7 +85,7 @@ pub(crate) fn send_acp(
     if let Err(why) = super::pinned::verify(&agent.label, &agent.command, request) {
         return fail(emit, ProviderError::Other(why));
     }
-    let mut cmd = Command::new(lumen_common::host::program(&agent.command));
+    let mut cmd = lumen_common::proc::command(lumen_common::host::program(&agent.command));
     cmd.args(launch_args(agent, request))
         .current_dir(&request.cwd);
     for (key, value) in agent.quirks.env {
@@ -231,7 +230,7 @@ fn env_set(agent: &AcpAgent, name: &str) -> bool {
         .env
         .iter()
         .any(|(key, value)| key == name && !value.trim().is_empty())
-        || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
+        || lumen_common::proc::login_env::var(name).is_ok_and(|value| !value.trim().is_empty())
 }
 
 /// What the agent said it supports in `initialize`.

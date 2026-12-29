@@ -10,7 +10,7 @@
 #![cfg(unix)]
 
 use std::path::Path;
-use std::process::{Command, Output, Stdio};
+use std::process::{Output, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
@@ -50,7 +50,7 @@ fn run_live(
     data: &Path,
     args: &[&str],
 ) -> Output {
-    let mut command = Command::new(cli_bin());
+    let mut command = lumen_common::proc::command(cli_bin());
     command
         .arg("orchestrate")
         .args(args)
@@ -232,7 +232,7 @@ fn acceptance_criteria_come_from_a_file_and_an_agent_of_the_run_cannot_approve_t
     )
     .expect("criteria");
     let run = |args: &[&str], role: &str| {
-        let mut command = Command::new(cli_bin());
+        let mut command = lumen_common::proc::command(cli_bin());
         command
             .arg("orchestrate")
             .args(args)

@@ -746,7 +746,7 @@ fn a_selection_is_painted_over_code_blocks_bubbles_and_chips() {
                 "{needle}: the selection is under what covers it"
             );
         }
-        let Some(out) = std::env::var_os("LUMEN_CROPS_DIR") else {
+        let Some(out) = lumen_common::proc::login_env::var_os("LUMEN_CROPS_DIR") else {
             continue;
         };
         let scaled = scene.scaled_for_render(2.0);

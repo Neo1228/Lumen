@@ -86,7 +86,7 @@ fn live_x11_desktop() {
 fn live_x11_hotkey() {
     let kill = kill_file();
     watch_kill_chord("cmd+shift+.", &kill).expect("hotkey");
-    let pressed = std::process::Command::new("xdotool")
+    let pressed = lumen_common::proc::command("xdotool")
         .args(["key", "ctrl+shift+period"])
         .status()
         .expect("xdotool");

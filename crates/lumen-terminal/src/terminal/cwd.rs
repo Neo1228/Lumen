@@ -134,7 +134,7 @@ pub(super) fn percent_decode(text: &str) -> String {
 /// worker that asked for the shell's directory.
 #[cfg(all(unix, not(target_os = "linux")))]
 fn lsof_cwd(pid: u32) -> Option<PathBuf> {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
 
     use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
@@ -143,7 +143,7 @@ fn lsof_cwd(pid: u32) -> Option<PathBuf> {
     const LSOF_MAX_BYTES: usize = 64 * 1024;
     const LSOF_GRACE: Duration = Duration::from_millis(100);
 
-    let mut command = Command::new("lsof");
+    let mut command = proc::command("lsof");
     command
         .args(["-a", "-d", "cwd", "-Fn", "-p", &pid.to_string()])
         .stdin(Stdio::null())

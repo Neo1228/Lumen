@@ -52,7 +52,7 @@ pub const IMPORTED_VARS: &[&str] = &[
 ];
 
 /// How long one login-shell question may take.
-const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
+pub(super) const SHELL_TIMEOUT: Duration = Duration::from_secs(5);
 /// Environment dump kept from the shell.
 const SHELL_BYTES: usize = 256 * 1024;
 /// Delimits the dump from whatever the shell's startup files print.
@@ -131,6 +131,11 @@ pub fn probe_shell_env(shell: &Path, timeout: Duration) -> Option<BTreeMap<Strin
     // A fixed script: nothing from the caller reaches the shell.
     let script = format!("printf %s {MARK}; /usr/bin/env -0; printf %s {MARK}");
     ["-ilc", "-lc"].into_iter().find_map(|flags| {
+        // Not `login_env::command`: the overlay waits for this very answer.
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "the login-shell probe feeds the overlay"
+        )]
         let mut command = Command::new(shell);
         command
             .arg(flags)
@@ -168,7 +173,7 @@ pub fn shell_environment() -> Option<&'static BTreeMap<String, String>> {
         if cfg!(windows) || cfg!(any(test, feature = "test-support")) {
             return None;
         }
-        let shell = std::env::var_os("SHELL").filter(|shell| !shell.is_empty())?;
+        let shell = super::login_env::var_os("SHELL").filter(|shell| !shell.is_empty())?;
         probe_shell_env(Path::new(&shell), SHELL_TIMEOUT)
     });
     CACHE.as_ref()

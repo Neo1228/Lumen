@@ -60,7 +60,11 @@ impl ShakeMode {
     }
 
     pub(crate) fn current() -> Self {
-        Self::parse(std::env::var("LUMEN_SHAKE").ok().as_deref())
+        Self::parse(
+            lumen_common::proc::login_env::var("LUMEN_SHAKE")
+                .ok()
+                .as_deref(),
+        )
     }
 }
 

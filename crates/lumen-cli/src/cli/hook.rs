@@ -53,12 +53,14 @@ pub(super) fn run_hook(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
             let _ = std::io::stdin()
                 .take(MAX_PAYLOAD)
                 .read_to_string(&mut payload);
-            let set = |name| std::env::var_os(name).is_some_and(|value| !value.is_empty());
+            let set = |name| {
+                lumen_common::proc::login_env::var_os(name).is_some_and(|value| !value.is_empty())
+            };
             let caller = Caller {
                 in_pane: set("LUMEN_PANE_KEY"),
                 chat_gated: set(lumen_provider::CHAT_GATED_ENV),
             };
-            let project = std::env::var_os("CLAUDE_PROJECT_DIR")
+            let project = lumen_common::proc::login_env::var_os("CLAUDE_PROJECT_DIR")
                 .filter(|value| !value.is_empty())
                 .map(PathBuf::from);
             let limits = Limits {

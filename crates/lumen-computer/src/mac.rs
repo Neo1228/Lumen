@@ -593,7 +593,7 @@ mod live {
     #[test]
     #[ignore = "needs a receiving process"]
     fn live_keyboard_to_one_process() {
-        let pid: i32 = std::env::var("LUMEN_LIVE_PID")
+        let pid: i32 = lumen_common::proc::login_env::var("LUMEN_LIVE_PID")
             .expect("LUMEN_LIVE_PID")
             .parse()
             .expect("pid");

@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use lumen_common::ToolStatus;
@@ -50,7 +49,7 @@ pub(crate) fn send_codex_app_server(
     if let Err(why) = super::pinned::verify("Codex", executable, request) {
         return fail(emit, ProviderError::Other(why));
     }
-    let mut cmd = Command::new(executable);
+    let mut cmd = lumen_common::proc::command(executable);
     cmd.arg("app-server").current_dir(&request.cwd);
     let wire = match Wire::spawn(cmd) {
         Ok(wire) => wire,

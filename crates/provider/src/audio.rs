@@ -61,7 +61,7 @@ pub(crate) fn resolve_target(
     }
     lumen_common::admin_policy::current().check_base_url(&endpoint)?;
     let (chat_base, custom_base) = crate::config::openai_base();
-    let env_base = std::env::var(OPENAI_BASE_ENV).unwrap_or_default();
+    let env_base = lumen_common::proc::login_env::var(OPENAI_BASE_ENV).unwrap_or_default();
     let openai = [OPENAI_DEFAULT_BASE, env_base.trim()];
     let keys = if openai.iter().any(|base| same_origin(&endpoint, base)) {
         crate::config::openai_keys()
@@ -121,7 +121,7 @@ fn default_endpoint(
 ) -> Result<String, String> {
     match provider {
         "openai" => {
-            let base = std::env::var(OPENAI_BASE_ENV)
+            let base = lumen_common::proc::login_env::var(OPENAI_BASE_ENV)
                 .ok()
                 .map(|value| value.trim().trim_end_matches('/').to_owned())
                 .filter(|value| !value.is_empty())

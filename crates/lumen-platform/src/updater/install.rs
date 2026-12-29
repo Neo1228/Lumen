@@ -164,7 +164,7 @@ pub fn current_os_version(target: Target) -> Option<String> {
     if target.os != Os::Macos || !cfg!(target_os = "macos") {
         return None;
     }
-    let output = Command::new("/usr/bin/sw_vers")
+    let output = lumen_common::proc::command("/usr/bin/sw_vers")
         .arg("-productVersion")
         .output()
         .ok()?;
@@ -297,7 +297,7 @@ pub fn rollback_version(data_dir: &Path) -> Option<String> {
 pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
     let mut command;
     if target.os == Os::Windows {
-        command = Command::new(lumen_common::host::program("powershell.exe"));
+        command = lumen_common::proc::command(lumen_common::host::program("powershell.exe"));
         command
             .args([
                 "-NoProfile",
@@ -325,7 +325,7 @@ pub fn helper_command(plan: &Plan, target: Target, pid: u32) -> Command {
             command.arg(argument);
         }
     } else {
-        command = Command::new("/bin/sh");
+        command = lumen_common::proc::command("/bin/sh");
         command
             .arg(&plan.helper)
             .arg(pid.to_string())

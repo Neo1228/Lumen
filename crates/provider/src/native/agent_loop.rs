@@ -43,7 +43,11 @@ pub(super) fn bounded_tool_result(text: &str) -> String {
 
 /// `LUMEN_NATIVE_MAX_TURNS` (1..=200) or the default.
 pub(crate) fn max_turns() -> usize {
-    parse_max_turns(std::env::var("LUMEN_NATIVE_MAX_TURNS").ok().as_deref())
+    parse_max_turns(
+        lumen_common::proc::login_env::var("LUMEN_NATIVE_MAX_TURNS")
+            .ok()
+            .as_deref(),
+    )
 }
 
 pub(crate) fn parse_max_turns(raw: Option<&str>) -> usize {

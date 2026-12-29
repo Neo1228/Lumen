@@ -11,7 +11,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex};
@@ -190,7 +190,7 @@ pub(super) struct PipeSession {
 
 impl PipeSession {
     fn spawn(spec: &PipeSpec, cap: usize) -> Result<Arc<Self>, String> {
-        let mut command = Command::new(&spec.program);
+        let mut command = lumen_core::proc::command(&spec.program);
         command
             .args(&spec.args)
             .current_dir(&spec.cwd)

@@ -6,7 +6,7 @@
 
 use std::io::Read;
 use std::net::TcpListener;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
 use crate::PortView;
 use crate::State;
@@ -394,7 +394,7 @@ impl State {
         args.extend(host.ssh_options());
         args.extend(["--".to_owned(), host.host.clone()]);
         crate::admin::check_ssh(&program, &args).map_err(ForwardError::Failed)?;
-        let mut child = Command::new(&program)
+        let mut child = lumen_common::proc::command(&program)
             .args(&args)
             .envs(env)
             .stdin(Stdio::null())

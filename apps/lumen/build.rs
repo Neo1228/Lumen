@@ -1,5 +1,10 @@
 //! Compiles the Windows icon and version resource so `lumen.exe` carries the app
 //! icon and metadata in Explorer. Other targets have nothing to embed.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads Cargo's variables and runs the resource compiler; the app's \
+              login-shell overlay does not exist here"
+)]
 
 fn main() {
     println!("cargo:rerun-if-env-changed=RC");

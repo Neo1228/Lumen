@@ -10,7 +10,6 @@ mod changes;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -106,7 +105,7 @@ pub(crate) fn send_claude_stream(
         None => None,
     };
     loop {
-        let mut cmd = Command::new(executable);
+        let mut cmd = lumen_common::proc::command(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
         // The workspace's gates are applied through the hook protocol: the CLI's own gate hook

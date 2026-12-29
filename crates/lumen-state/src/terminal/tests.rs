@@ -584,7 +584,7 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
         .and_then(TerminalSession::process_id)
         .expect("shell pid");
     let alive = |pid: u32| {
-        std::process::Command::new("kill")
+        lumen_common::proc::command("kill")
             .args(["-0", &pid.to_string()])
             .stderr(std::process::Stdio::null())
             .status()

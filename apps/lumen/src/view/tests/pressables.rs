@@ -78,7 +78,7 @@ fn shard(index: usize) {
     for (name, _) in crate::state::scenes().iter().skip(index).step_by(SHARDS) {
         sweep(name, &mut findings);
     }
-    if let Some(report) = std::env::var_os("LUMEN_PRESSABLE_REPORT") {
+    if let Some(report) = lumen_common::proc::login_env::var_os("LUMEN_PRESSABLE_REPORT") {
         let lines: Vec<String> = findings
             .iter()
             .map(|(identity, detail)| format!("{identity}\t{detail}"))

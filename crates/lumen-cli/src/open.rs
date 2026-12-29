@@ -12,7 +12,7 @@ use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use lumen_companion::cli_queue::{self, CliRequest};
 
@@ -180,7 +180,7 @@ pub fn new_window_args(workspace: Option<&Path>) -> Vec<OsString> {
 pub fn spawn_new_window(workspace: Option<&Path>) -> Result<u32, String> {
     let exe = std::env::current_exe()
         .map_err(|err| format!("could not find the Lumen executable: {err}"))?;
-    let child = Command::new(exe)
+    let child = lumen_common::proc::command(exe)
         .args(new_window_args(workspace))
         .stdin(Stdio::null())
         .stdout(Stdio::null())

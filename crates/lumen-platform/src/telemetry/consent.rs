@@ -52,7 +52,7 @@ pub struct Env {
 }
 
 fn truthy(name: &str) -> bool {
-    std::env::var(name).is_ok_and(|value| {
+    lumen_common::proc::login_env::var(name).is_ok_and(|value| {
         let value = value.trim().to_ascii_lowercase();
         !value.is_empty() && value != "0" && value != "false"
     })

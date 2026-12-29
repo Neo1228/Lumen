@@ -3,7 +3,6 @@
 //! the idle limit. Unmerged branches are kept.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use crate::model::{Bot, BotScope};
 use crate::store::BotStore;
@@ -30,7 +29,7 @@ pub struct SweepReport {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = Command::new("git")
+    let output = lumen_common::proc::command("git")
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -43,7 +42,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn git_ok(dir: &Path, args: &[&str]) -> bool {
-    Command::new("git")
+    lumen_common::proc::command("git")
         .arg("-C")
         .arg(dir)
         .args(args)

@@ -83,7 +83,7 @@ pub fn is_detached_head(label: &str) -> bool {
 
 fn machine_name() -> String {
     #[cfg(target_os = "macos")]
-    if let Ok(out) = std::process::Command::new("scutil")
+    if let Ok(out) = lumen_common::proc::command("scutil")
         .args(["--get", "ComputerName"])
         .output()
     {
@@ -92,14 +92,14 @@ fn machine_name() -> String {
             return name;
         }
     }
-    if let Ok(out) = std::process::Command::new("hostname").output() {
+    if let Ok(out) = lumen_common::proc::command("hostname").output() {
         let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
         let name = name.strip_suffix(".local").unwrap_or(&name).to_owned();
         if !name.is_empty() {
             return name;
         }
     }
-    std::env::var(lumen_core::env::HOSTNAME)
+    lumen_common::proc::login_env::var(lumen_core::env::HOSTNAME)
         .ok()
         .filter(|name| !name.trim().is_empty())
         .unwrap_or_else(|| "this computer".to_owned())

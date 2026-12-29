@@ -33,5 +33,10 @@ impl PendingResize {
 /// Whether `LUMEN_WINDOW_DEBUG` is set; read from the environment once.
 pub(super) fn window_debug() -> bool {
     static DEBUG: OnceLock<bool> = OnceLock::new();
-    *DEBUG.get_or_init(|| std::env::var_os("LUMEN_WINDOW_DEBUG").is_some())
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a framework switch, not a login variable"
+    )]
+    let read = || std::env::var_os("LUMEN_WINDOW_DEBUG").is_some();
+    *DEBUG.get_or_init(read)
 }

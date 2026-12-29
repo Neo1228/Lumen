@@ -85,7 +85,7 @@ fn stopping_an_adapter_that_ignores_disconnect_kills_it_off_the_ui_thread() {
     state.handle_command("/dap stop");
     assert!(state.dap.session.is_none() && state.dap.child.is_none());
     state.join_dap_shutdowns();
-    let alive = std::process::Command::new("kill")
+    let alive = lumen_common::proc::command("kill")
         .args(["-0", &pid.to_string()])
         .output()
         .map(|out| out.status.success())

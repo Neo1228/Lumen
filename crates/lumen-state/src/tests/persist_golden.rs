@@ -139,7 +139,7 @@ fn store_json_matches_the_golden_file_byte_for_byte() {
     state.save();
     let written = fs::read_to_string(dir.join("data").join("sessions.json")).unwrap_or_default();
     let written = normalised(&written, &dir);
-    if std::env::var_os("LUMEN_RECORD_GOLDEN").is_some() {
+    if lumen_common::proc::login_env::var_os("LUMEN_RECORD_GOLDEN").is_some() {
         let target = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/src/tests/golden/store_v4.json"
@@ -214,7 +214,7 @@ fn stamped_message_matches_the_timestamp_golden_byte_for_byte() {
     state.save();
     let written = fs::read_to_string(dir.join("data").join("sessions.json")).unwrap_or_default();
     let written = normalised(&written, &dir);
-    if std::env::var_os("LUMEN_RECORD_GOLDEN").is_some() {
+    if lumen_common::proc::login_env::var_os("LUMEN_RECORD_GOLDEN").is_some() {
         let target = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/src/tests/golden/store_v4_timestamp.json"

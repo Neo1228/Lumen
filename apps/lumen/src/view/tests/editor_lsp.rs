@@ -16,7 +16,7 @@ fn serving(name: &str, text: &str) -> Option<(TempDir, Runtime<State>)> {
 
 /// [`serving`] with extra stub-server flags (`--no-decor`, ...).
 fn serving_with(name: &str, text: &str, args: &[&str]) -> Option<(TempDir, Runtime<State>)> {
-    let python = std::process::Command::new("python3")
+    let python = lumen_common::proc::command("python3")
         .arg("--version")
         .output();
     assert!(

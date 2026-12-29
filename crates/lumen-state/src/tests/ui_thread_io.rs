@@ -16,7 +16,7 @@ const PARKED_HOOK: &str = if cfg!(windows) {
 /// A workspace with its own git directory so `git push` fails here and never reaches an
 /// enclosing repository (the temp root may sit inside one).
 fn isolate_git(state: &State) {
-    let status = std::process::Command::new("git")
+    let status = lumen_common::proc::command("git")
         .args(["init", "-q"])
         .current_dir(&state.cwd)
         .status();

@@ -92,7 +92,7 @@ fn the_engine_matches_recorded_vim_behaviour() {
             ));
         }
     }
-    if let Ok(path) = std::env::var("LUMEN_VIM_FAIL_DUMP") {
+    if let Ok(path) = lumen_core::proc::login_env::var("LUMEN_VIM_FAIL_DUMP") {
         let _ = std::fs::write(path, failures.join("\n"));
     }
     let shown: Vec<&String> = failures.iter().take(40).collect();

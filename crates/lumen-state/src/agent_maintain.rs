@@ -128,7 +128,10 @@ impl State {
         if let Some(shell) = self.agent_launch.maintain.shell_override.as_deref() {
             return Shell::for_platform(Platform::current(), Some(shell));
         }
-        Shell::for_platform(Platform::current(), std::env::var("SHELL").ok().as_deref())
+        Shell::for_platform(
+            Platform::current(),
+            lumen_common::proc::login_env::var("SHELL").ok().as_deref(),
+        )
     }
 
     /// The plan for `kind` on agent `id`, or `None` when the catalog offers none.

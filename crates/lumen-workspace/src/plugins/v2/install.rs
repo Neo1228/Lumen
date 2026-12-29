@@ -16,7 +16,7 @@ use crate::plugins::discover::installed_content_hash;
 use lumen_core::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -218,7 +218,7 @@ pub fn clone_args(url: &str, reference: Option<&str>, dest: &Path) -> Vec<String
 }
 
 fn git(args: &[String], cwd: Option<&Path>) -> Res<String> {
-    let mut command = Command::new("git");
+    let mut command = lumen_common::proc::command("git");
     command
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")

@@ -6,7 +6,7 @@ use lumen_core::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
 use serde_json::{Value, json};
 use std::io::Write as _;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 const MAX_ARGS: usize = 64;
@@ -66,7 +66,7 @@ pub(super) fn run(ctx: &HostContext, params: &Value) -> HostResult {
     } else {
         PathBuf::from(&program)
     };
-    let mut command = Command::new(exe);
+    let mut command = lumen_common::proc::command(exe);
     command
         .args(&args)
         .current_dir(&cwd)
@@ -79,7 +79,7 @@ pub(super) fn run(ctx: &HostContext, params: &Value) -> HostResult {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     for name in PASS_ENV {
-        if let Some(value) = std::env::var_os(name) {
+        if let Some(value) = lumen_common::proc::login_env::var_os(name) {
             command.env(name, value);
         }
     }

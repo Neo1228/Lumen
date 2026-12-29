@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -240,7 +240,7 @@ impl Terminals {
         let level = command_sandbox::level();
         // An ACP terminal has no way to ask for the network, so it stays closed when offline.
         let mut cmd = if level == Level::Off {
-            let mut cmd = Command::new(program);
+            let mut cmd = lumen_common::proc::command(program);
             cmd.args(args);
             cmd
         } else {

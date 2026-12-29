@@ -7,7 +7,7 @@
 //! lists run without a shell; a [`Runner`] stands in for the system in tests.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const ROOT_KEY: &str = r"HKCU\Software\Classes\lumen";
 
@@ -46,7 +46,7 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&mut self, program: &str, args: &[String]) -> Result<Output, String> {
-        let output = Command::new(lumen_common::host::program(program))
+        let output = lumen_common::proc::command(lumen_common::host::program(program))
             .args(args)
             .stdin(Stdio::null())
             .stderr(Stdio::null())

@@ -2,7 +2,7 @@
 
 use crate::error::CliError;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
@@ -16,7 +16,7 @@ const PIPE_GRACE: Duration = Duration::from_millis(250);
 
 /// Run `git -C <cwd> <args>` with a deadline and an output cap; stdout on success.
 pub(super) fn run_git(cwd: &Path, args: &[&str]) -> Result<String, CliError> {
-    let mut command = Command::new("git");
+    let mut command = proc::command("git");
     command
         .arg("-C")
         .arg(cwd)

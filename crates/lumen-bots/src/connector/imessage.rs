@@ -9,7 +9,7 @@
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -189,7 +189,7 @@ struct IMessagePoster {
 
 /// Run the send helper with a deadline; its stderr (bounded) explains a failure.
 fn run_sender(program: &Path, chat: &str, text: &str) -> Result<(), ConnectorError> {
-    let mut command = Command::new(lumen_common::host::program(program));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(program));
     command
         .arg("-e")
         .arg(SEND_SCRIPT)

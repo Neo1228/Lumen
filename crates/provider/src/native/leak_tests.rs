@@ -35,7 +35,7 @@ fn bounded_shell_kills_background_jobs_and_leaves_no_readers() {
     }
     assert!(!pid.is_empty(), "background pid file was not written");
     let alive = || {
-        std::process::Command::new("kill")
+        lumen_common::proc::command("kill")
             .args(["-0", &pid])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

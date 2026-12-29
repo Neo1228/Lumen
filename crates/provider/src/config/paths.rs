@@ -1,4 +1,3 @@
-use std::env;
 use std::path::PathBuf;
 
 pub(crate) fn home_dir() -> Option<PathBuf> {
@@ -84,6 +83,6 @@ pub(crate) fn omp_agent_dir() -> Option<PathBuf> {
 
 /// Search PATH manually for an executable without invoking a shell.
 pub(crate) fn find_on_path(name: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(name, &env::var_os("PATH")?)
+    lumen_common::proc::find_on_path(name, &lumen_common::proc::login_env::var_os("PATH")?)
         .filter(|path| lumen_common::host::allows(path))
 }

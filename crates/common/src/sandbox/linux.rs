@@ -3,7 +3,7 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::{Policy, Support};
 
@@ -26,7 +26,7 @@ pub(super) fn probe() -> Support {
     let Some(bwrap) = BWRAP.into_iter().find(|path| Path::new(path).is_file()) else {
         return Support::Unavailable("bubblewrap (bwrap) is not installed");
     };
-    let works = Command::new(bwrap)
+    let works = crate::proc::command(bwrap)
         .args([
             "--unshare-user",
             "--unshare-pid",

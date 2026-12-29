@@ -62,12 +62,12 @@ fn os_open_launch(args: &[String]) -> bool {
     #[cfg(target_os = "macos")]
     {
         let _ = args;
-        std::env::var_os("__CFBundleIdentifier").is_some()
+        lumen_core::proc::login_env::var_os("__CFBundleIdentifier").is_some()
     }
     #[cfg(any(target_os = "linux", target_os = "freebsd"))]
     {
         let _ = args;
-        std::env::var_os("GIO_LAUNCHED_DESKTOP_FILE").is_some()
+        lumen_core::proc::login_env::var_os("GIO_LAUNCHED_DESKTOP_FILE").is_some()
     }
     #[cfg(target_os = "windows")]
     {
@@ -101,13 +101,13 @@ fn relaunch_without_console(args: &[String]) {
     let desktop = args
         .iter()
         .all(|arg| !arg.starts_with('-') || arg == "--new-window");
-    if !desktop || std::env::var_os(MARKER).is_some() {
+    if !desktop || lumen_core::proc::login_env::var_os(MARKER).is_some() {
         return;
     }
     let Ok(exe) = std::env::current_exe() else {
         return;
     };
-    let spawned = std::process::Command::new(exe)
+    let spawned = lumen_core::proc::command(exe)
         .args(args)
         .env(MARKER, "1")
         .creation_flags(CREATE_NO_WINDOW)
@@ -116,43 +116,6 @@ fn relaunch_without_console(args: &[String]) {
     if spawned.is_ok() {
         std::process::exit(0);
     }
-}
-
-/// A Dock, Finder or launcher start gets a stub `PATH` and none of the shell's exports, so agent
-/// CLIs, `gh` and provider keys look missing. Ask the login shell once and replace this process
-/// with one that has its environment: every lookup and every child then sees what a terminal
-/// does. A start from a terminal (stdin is one) already has it.
-#[cfg(unix)]
-fn adopt_login_environment() {
-    use std::io::IsTerminal;
-    use std::os::unix::process::CommandExt;
-    const MARKER: &str = "LUMEN_LOGIN_ENVIRONMENT";
-    if std::env::var_os(MARKER).is_some() || std::io::stdin().is_terminal() {
-        return;
-    }
-    let home = lumen_core::proc::home_dir();
-    let changes = lumen_core::proc::launch_environment(
-        lumen_core::proc::shell_environment(),
-        |name| std::env::var_os(name),
-        &lumen_core::proc::common_install_dirs(home.as_deref())
-            .into_iter()
-            .filter(|dir| dir.is_dir())
-            .collect::<Vec<_>>(),
-    );
-    if changes.is_empty() {
-        return;
-    }
-    let Ok(exe) = std::env::current_exe() else {
-        return;
-    };
-    // `exec` keeps the process id, so the launcher still tracks this app. It only returns on
-    // failure, and then the app runs on with the environment it was given.
-    let err = std::process::Command::new(exe)
-        .args(std::env::args_os().skip(1))
-        .envs(changes)
-        .env(MARKER, "1")
-        .exec();
-    eprintln!("lumen: could not start with the login shell environment: {err}");
 }
 
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
@@ -194,10 +157,12 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
-    // Before any thread, lock or window exists.
-    #[cfg(unix)]
+    // A Dock, Finder or launcher start gets a stub `PATH` and none of the shell's exports, so
+    // agent CLIs, `gh` and provider keys would look missing. The login shell is asked on a
+    // worker while the window opens; every child and variable read sees its answer (see
+    // `lumen_common::proc::login_env`). From the main thread, before any other thread exists.
     if !headless {
-        adopt_login_environment();
+        lumen_core::proc::login_env::begin();
     }
     if !headless {
         // Windows installs leave `lumen://` unregistered; packaged desktop launches claim it.
@@ -269,6 +234,7 @@ fn main() {
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
     lumen_core::jobs::set_completion_waker(lumen_framework::wake);
+    lumen_core::proc::login_env::on_ready(lumen_framework::wake);
     lumen_framework::run(app_spec());
 }
 

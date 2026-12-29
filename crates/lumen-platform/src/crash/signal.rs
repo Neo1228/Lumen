@@ -433,7 +433,7 @@ mod windows {
     use super::*;
 
     pub(super) fn find(since: u64) -> Option<OsCrash> {
-        let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
+        let local = lumen_common::proc::login_env::var_os("LOCALAPPDATA").map(PathBuf::from)?;
         let dir = local.join("Microsoft/Windows/WER/ReportArchive");
         let entries = std::fs::read_dir(&dir).ok()?;
         let mut candidates: Vec<PathBuf> = Vec::new();

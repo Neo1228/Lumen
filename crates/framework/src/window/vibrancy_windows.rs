@@ -63,6 +63,10 @@ fn read_build() -> Option<u32> {
     /// `CREATE_NO_WINDOW`: no console flash for a GUI process.
     const NO_WINDOW: u32 = 0x0800_0000;
     let run = |program: &str, args: &[&str]| {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a Windows system tool; desktop apps there already have the user's environment"
+        )]
         let output = Command::new(program)
             .args(args)
             .creation_flags(NO_WINDOW)

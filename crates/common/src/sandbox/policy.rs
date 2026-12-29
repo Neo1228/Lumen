@@ -143,7 +143,7 @@ impl Policy {
 fn hidden(home: &Path, data_dir: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = HOME_SECRETS.iter().map(|rel| home.join(rel)).collect();
     for name in SECRET_VARS {
-        if let Some(value) = std::env::var_os(name) {
+        if let Some(value) = crate::proc::login_env::var_os(name) {
             found.extend(
                 std::env::split_paths(&value)
                     .filter(|path| path.is_absolute() && crate::host::allows(path)),

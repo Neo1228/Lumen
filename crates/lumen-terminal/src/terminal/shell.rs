@@ -11,7 +11,6 @@
 //! windows still get the user's profile and `PATH`.
 
 use std::path::Path;
-use std::process::Command;
 
 /// The program to run and whether to pass `-l`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +45,7 @@ pub fn resolve_shell(
 /// The shell for a new terminal on this machine.
 pub fn default_shell() -> ShellChoice {
     if cfg!(windows) {
-        let program = std::env::var("COMSPEC")
+        let program = lumen_core::proc::login_env::var("COMSPEC")
             .ok()
             .filter(|value| !value.trim().is_empty())
             .unwrap_or_else(|| "powershell.exe".to_owned());
@@ -55,7 +54,7 @@ pub fn default_shell() -> ShellChoice {
             login: false,
         };
     }
-    let env_shell = std::env::var("SHELL").ok();
+    let env_shell = lumen_core::proc::login_env::var("SHELL").ok();
     let account = account_shell();
     resolve_shell(
         env_shell.as_deref(),
@@ -66,12 +65,12 @@ pub fn default_shell() -> ShellChoice {
 }
 
 fn user_name() -> Option<String> {
-    std::env::var("USER")
+    lumen_core::proc::login_env::var("USER")
         .ok()
-        .or_else(|| std::env::var("LOGNAME").ok())
+        .or_else(|| lumen_core::proc::login_env::var("LOGNAME").ok())
         .filter(|name| !name.trim().is_empty())
         .or_else(|| {
-            let out = Command::new("id").arg("-un").output().ok()?;
+            let out = lumen_core::proc::command("id").arg("-un").output().ok()?;
             let name = String::from_utf8_lossy(&out.stdout).trim().to_owned();
             (!name.is_empty()).then_some(name)
         })
@@ -80,7 +79,7 @@ fn user_name() -> Option<String> {
 #[cfg(target_os = "macos")]
 fn account_shell() -> Option<String> {
     let user = user_name()?;
-    let out = Command::new("dscl")
+    let out = lumen_core::proc::command("dscl")
         .args([".", "-read", &format!("/Users/{user}"), "UserShell"])
         .output()
         .ok()?;

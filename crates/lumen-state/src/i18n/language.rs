@@ -707,7 +707,7 @@ pub(crate) fn seed_os_language(data_dir: &std::path::Path) {
 
 fn env_language(keys: &[&str]) -> Option<Language> {
     for key in keys {
-        if let Ok(value) = std::env::var(key) {
+        if let Ok(value) = lumen_common::proc::login_env::var(key) {
             // `C` and `POSIX` carry no language and must not hide later sources.
             if let Some(language) = value.split(':').find_map(Language::from_tag) {
                 return Some(language);
@@ -732,7 +732,7 @@ pub(crate) fn first_supported_quoted_tag(text: &str) -> Option<Language> {
 
 #[cfg(target_os = "macos")]
 fn os_language() -> Option<Language> {
-    let output = std::process::Command::new(lumen_common::host::program("defaults"))
+    let output = lumen_common::proc::command(lumen_common::host::program("defaults"))
         .args(["read", "-g", "AppleLanguages"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -751,7 +751,7 @@ fn os_language() -> Option<Language> {
 
 #[cfg(windows)]
 fn os_language() -> Option<Language> {
-    let output = std::process::Command::new(lumen_common::host::program("powershell"))
+    let output = lumen_common::proc::command(lumen_common::host::program("powershell"))
         .args(["-NoProfile", "-Command", "(Get-UICulture).Name"])
         .stdin(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())

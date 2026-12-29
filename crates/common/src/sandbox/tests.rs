@@ -130,7 +130,6 @@ fn the_profile_denies_by_default_and_opens_the_network_only_when_granted() {
 /// Real enforcement: the commands run under the sandbox of this machine.
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 mod enforced {
-    use std::process::Command;
 
     use super::*;
 
@@ -153,7 +152,7 @@ mod enforced {
     fn run(policy: &Policy, script: &str) -> (bool, String) {
         let args: Vec<OsString> = vec!["-c".into(), script.into()];
         let confined = confine("/bin/sh".as_ref(), &args, policy).expect("confine");
-        let out = Command::new(confined.program)
+        let out = crate::proc::command(confined.program)
             .args(confined.args)
             .current_dir(&policy.workspace)
             .env("HOME", &policy.tmpdir)
@@ -282,7 +281,7 @@ mod enforced {
         }
         let fx = fixture();
         let git = |args: &[&str]| {
-            Command::new("git")
+            crate::proc::command("git")
                 .args(args)
                 .current_dir(&fx.workspace)
                 .env("GIT_CONFIG_GLOBAL", "/dev/null")

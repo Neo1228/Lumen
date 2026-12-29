@@ -3,7 +3,7 @@ title: 첫 실행과 온보딩
 description: 첫 실행 설정, 모델 제공자 연결, 워크스페이스 선택, 승인 정책, 첫 프롬프트
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/first-run.mdx
 translationOf: docs/getting-started/first-run.md
-sourceSha256: 328a1a37d97c
+sourceSha256: 06c6d5e7f43f
 sidebar:
   order: 2
 ---
@@ -25,6 +25,8 @@ Lumen은 처음 실행하면 데이터 디렉터리를 준비하고 3단계 온�
 카드 위의 진행 막대는 버튼입니다. 원하는 막대를 누르면 그 단계로 바로 이동하고, **뒤로**는 이전 단계로 돌아갑니다. 기본 버튼에는 `↵` 키 표시가 있습니다. `Enter`는 모든 단계에서 다음으로 넘어가며, 폴더 단계에서는 폴더를 엽니다. 나중에 명령 팔레트(`Cmd/Ctrl+K`)의 **온보딩 표시**로 온보딩을 다시 열 수 있습니다.
 
 ## 모델 제공자 연결
+
+Dock, Finder, Linux 런처로 실행한 앱은 셸의 환경 변수를 받지 못합니다. 그래서 Lumen은 시작할 때 로그인 셸에 환경을 한 번 물어봅니다. 덕분에 터미널에서처럼 `PATH`의 CLI(`gh`, `glab`, `node` 포함)를 찾고, 내보낸 제공자 키를 씁니다. 창은 셸의 응답을 기다리지 않고 바로 열립니다. 에이전트, 터미널 등 Lumen이 실행하는 프로그램은 응답을 기다렸다가 시작하고, 응답이 오면 제공자 목록을 다시 읽습니다. 10초(5초씩 두 번) 안에 답하지 않는 셸은 포기하고 상태 표시줄에 알립니다. 이때는 셸 시작 파일(`.zprofile`, `.zshrc`, `.bash_profile`)에 오래 기다리는 명령이 있는지 확인하세요.
 
 Lumen은 미리 정해 둔 모델이 없습니다. `PATH`에 있는 Claude Code와 Codex CLI(각각 로그인 여부 포함), API 키가 있는 제공자, 실행 중인 Ollama 서버를 보여 줍니다. 저장한 선택은 그대로 유지됩니다. 저장한 선택이 없으면 사용 가능한 첫 항목을 씁니다(Claude Code, Codex, 그다음 나머지 순서). 아무것도 연결되지 않았으면 입력창과 모델 선택기에 **제공자 연결**이 나타납니다.
 

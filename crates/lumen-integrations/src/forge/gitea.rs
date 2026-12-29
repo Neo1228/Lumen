@@ -61,11 +61,11 @@ impl GiteaClient {
         {
             return Some(Self::new(&cred.account.base_url, owner, repo, Some(&cred)));
         }
-        let url = std::env::var("LUMEN_GITEA_URL").ok()?;
+        let url = lumen_common::proc::login_env::var("LUMEN_GITEA_URL").ok()?;
         if crate::accounts::host_of(&url) != host.to_ascii_lowercase() {
             return None;
         }
-        let token = std::env::var("LUMEN_GITEA_TOKEN")
+        let token = lumen_common::proc::login_env::var("LUMEN_GITEA_TOKEN")
             .ok()
             .filter(|t| !t.trim().is_empty());
         let cred = token.map(|secret| Credential {

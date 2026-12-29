@@ -21,7 +21,7 @@ pub fn system_path() -> PathBuf {
     let dir = {
         // The environment belongs to the user, so the standard location wins when it exists.
         let standard = PathBuf::from(r"C:\ProgramData\Lumen");
-        match std::env::var_os("ProgramData") {
+        match crate::proc::login_env::var_os("ProgramData") {
             Some(data) if !standard.join(FILE_NAME).exists() => PathBuf::from(data).join("Lumen"),
             _ => standard,
         }
@@ -188,7 +188,7 @@ fn trust(path: &Path) -> Trust {
         [int]$_.FileSystemRights+'|'+$_.AccessControlType+'|'+[int]$_.PropagationFlags}";
     let shell = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe";
     for step in [Some(path), path.parent()].into_iter().flatten() {
-        let output = std::process::Command::new(shell)
+        let output = crate::proc::command(shell)
             .args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
             .env("LUMEN_ACL_PATH", step)
             .env_remove("PSModulePath")

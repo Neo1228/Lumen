@@ -2,7 +2,6 @@
 //! dialog against real repositories in temporary directories.
 
 use std::path::Path;
-use std::process::Command;
 
 use super::{Dir, git, open_panel, seeded, settle, wait_until, write};
 use crate::State;
@@ -96,7 +95,7 @@ fn history_pages_in_more_commits() {
             }
         ));
     }
-    let mut child = Command::new("git")
+    let mut child = lumen_common::proc::command("git")
         .args(["fast-import", "--quiet", "--force"])
         .current_dir(&repo.0)
         .stdin(std::process::Stdio::piped())
@@ -419,7 +418,7 @@ fn a_conflicting_merge_can_be_aborted_from_the_panel() {
     commit_file(&repo.0, "a.txt", "other\n", "other edit");
     git(&repo.0, &["checkout", "-q", "main"]);
     commit_file(&repo.0, "a.txt", "main\n", "main edit");
-    let merged = Command::new("git")
+    let merged = lumen_common::proc::command("git")
         .args(["merge", "other"])
         .current_dir(&repo.0)
         .output()

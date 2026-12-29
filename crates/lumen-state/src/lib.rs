@@ -704,6 +704,9 @@ pub struct State {
     /// Set once a named scene was applied: what the host would answer (toolchain probes, the
     /// shell's window title) is replaced by fixed values, so a scene renders the same anywhere.
     pub(crate) scene_fixed: bool,
+    /// The login shell's answer this window last read keys and logins after
+    /// (`lumen_common::proc::login_env::generation`).
+    pub(crate) login_env_seen: u64,
     /// Smooth scroll of the code viewer to a jumped symbol.
     pub(crate) viewer_glide: Option<ScrollGlide>,
     /// Workspace the reveal action brought into view: path, when, serial.
@@ -1064,6 +1067,8 @@ impl State {
         reason = "one initialiser per field; a split would only move the list"
     )]
     fn blank(data_dir: PathBuf) -> Self {
+        // Read before the registry: an answer that arrives while it is built is looked at again.
+        let login_env_seen = lumen_core::proc::login_env::generation();
         let providers = Arc::new(ProviderRegistry::discover_in(&data_dir));
         let bots = bots_ui::BotsUi::new(&data_dir);
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
@@ -1135,6 +1140,7 @@ impl State {
             scene_snap_scrolls: false,
             scene_failure: None,
             scene_fixed: false,
+            login_env_seen,
             viewer_glide: None,
             workspace_reveal: None,
             workspace_reveal_serial: 0,
@@ -1289,7 +1295,7 @@ impl State {
     /// First run (no stored sessions): one empty session, or the seeded data when asked for.
     fn seed_first_run(&mut self, seed_data: bool) {
         let sample_data = seed_data
-            || std::env::var("LUMEN_SEED_DATA")
+            || lumen_common::proc::login_env::var("LUMEN_SEED_DATA")
                 .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
         if sample_data {
             self.sample_data = true;

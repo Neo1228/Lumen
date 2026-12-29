@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
@@ -132,7 +132,7 @@ pub fn render(
     };
     let plan = render_plan(&program, work_dir, sequence);
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = Command::new(&plan.program)
+    let mut child = lumen_core::proc::command(&plan.program)
         .args(&plan.args)
         .args(offline_args(work_dir)?)
         .stdin(Stdio::null())
@@ -195,7 +195,7 @@ pub fn render_png(
         plan.args.extend(offline_args(work_dir)?);
     }
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = Command::new(&plan.program)
+    let mut child = lumen_core::proc::command(&plan.program)
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

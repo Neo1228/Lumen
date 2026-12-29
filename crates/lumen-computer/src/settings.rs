@@ -120,12 +120,15 @@ pub fn kill_switch_path(data_dir: &Path) -> PathBuf {
 /// True while the kill switch blocks computer use.
 #[must_use]
 pub fn kill_switch_engaged(data_dir: &Path) -> bool {
-    if std::env::var(KILL_SWITCH_ENV).ok().is_some_and(|value| {
-        matches!(
-            value.trim().to_ascii_lowercase().as_str(),
-            "1" | "true" | "on" | "yes"
-        )
-    }) {
+    if lumen_common::proc::login_env::var(KILL_SWITCH_ENV)
+        .ok()
+        .is_some_and(|value| {
+            matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "on" | "yes"
+            )
+        })
+    {
         return true;
     }
     kill_switch_path(data_dir).exists()

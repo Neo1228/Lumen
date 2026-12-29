@@ -93,7 +93,7 @@ pub(crate) struct ViewerExt {
 }
 
 fn launch_default(command: &PlayerCommand) -> Result<(), String> {
-    let mut child = std::process::Command::new(&command.program)
+    let mut child = lumen_common::proc::command(&command.program)
         .args(&command.args)
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -127,7 +127,7 @@ impl ViewerExt {
         if let Some(dirs) = &self.search_dirs {
             return dirs.clone();
         }
-        let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        let mut dirs: Vec<PathBuf> = lumen_common::proc::login_env::var_os("PATH")
             .map(|path| std::env::split_paths(&path).collect())
             .unwrap_or_default();
         for extra in ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] {

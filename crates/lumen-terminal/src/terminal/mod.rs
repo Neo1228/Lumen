@@ -375,7 +375,14 @@ fn local_parts(
     let pair = native_pty_system()
         .openpty(pty_size(rows, cols))
         .map_err(|err| format!("openpty failed: {err}"))?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the one PTY builder; it gets the login shell's variables below"
+    )]
     let mut cmd = CommandBuilder::new(lumen_core::host::program(program));
+    for (name, value) in lumen_core::proc::login_env::overlay_vars() {
+        cmd.env(name, value);
+    }
     cmd.args(args);
     cmd.cwd(cwd);
     if let Some(home) = lumen_core::host::child_home() {

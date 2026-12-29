@@ -255,7 +255,7 @@ fn bundled_zone(name: &str) -> Option<Result<Zone, String>> {
 /// offset (`-08:00`) on Windows with daylight saving turned off.
 pub fn local_zone_name() -> Option<String> {
     static NAME: std::sync::LazyLock<Option<String>> = std::sync::LazyLock::new(|| {
-        std::env::var(lumen_core::env::TZ)
+        lumen_common::proc::login_env::var(lumen_core::env::TZ)
             .ok()
             .map(|value| value.trim_start_matches(':').to_owned())
             .filter(|name| Zone::load(name).is_ok())
@@ -299,7 +299,7 @@ fn system_zone_name() -> Option<String> {
 fn windows_zone_id() -> Option<String> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let output = std::process::Command::new("tzutil")
+    let output = lumen_common::proc::command("tzutil")
         .arg("/g")
         .creation_flags(CREATE_NO_WINDOW)
         .output()
@@ -358,7 +358,9 @@ fn windows_zone_name(id: &str, now: i64) -> Option<String> {
 
 fn search_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
-    if let Some(dir) = std::env::var_os(lumen_core::env::TZDIR).filter(|dir| !dir.is_empty()) {
+    if let Some(dir) =
+        lumen_common::proc::login_env::var_os(lumen_core::env::TZDIR).filter(|dir| !dir.is_empty())
+    {
         dirs.push(PathBuf::from(dir));
     }
     dirs.extend(SEARCH_DIRS.iter().map(PathBuf::from));
@@ -411,7 +413,7 @@ impl LocalZone {
     /// off the UI thread.
     #[must_use]
     pub fn system() -> Option<Self> {
-        match std::env::var(lumen_core::env::TZ) {
+        match lumen_common::proc::login_env::var(lumen_core::env::TZ) {
             Ok(value) => Self::from_tz(&value),
             Err(_) => system_zone(),
         }
@@ -483,7 +485,7 @@ fn system_zone() -> Option<LocalZone> {
 fn registry_zone() -> Option<LocalZone> {
     use std::os::windows::process::CommandExt as _;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let output = std::process::Command::new("reg")
+    let output = lumen_common::proc::command("reg")
         .args([
             "query",
             r"HKLM\SYSTEM\CurrentControlSet\Control\TimeZoneInformation",

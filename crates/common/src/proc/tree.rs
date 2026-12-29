@@ -51,7 +51,7 @@ fn snapshot() -> Option<Vec<Proc>> {
     } else {
         "pid=,ppid=,pgid="
     };
-    let output = Command::new("ps")
+    let output = crate::proc::login_env::system_command("ps")
         .args(["-A", "-o", columns])
         .stdin(Stdio::null())
         .stderr(Stdio::null())
@@ -107,7 +107,7 @@ fn sigkill(targets: &[i32]) {
         return;
     }
     let _ = quiet(
-        Command::new("kill")
+        crate::proc::login_env::system_command("kill")
             .args(["-KILL", "--"])
             .args(targets.iter().map(i32::to_string)),
     );
@@ -157,7 +157,12 @@ pub fn kill_process_tree(root_pid: u32, _foreground: Option<i32>) {
     if root_pid == 0 {
         return;
     }
-    let _ = quiet(Command::new("taskkill").args(["/PID", &root_pid.to_string(), "/T", "/F"]));
+    let _ = quiet(crate::proc::login_env::system_command("taskkill").args([
+        "/PID",
+        &root_pid.to_string(),
+        "/T",
+        "/F",
+    ]));
 }
 
 #[cfg(test)]
@@ -170,7 +175,7 @@ mod tests {
         if pid == 0 || i32::try_from(pid).is_err() {
             return false;
         }
-        quiet(Command::new("kill").args(["-0", &pid.to_string()]))
+        quiet(crate::proc::command("kill").args(["-0", &pid.to_string()]))
             .is_ok_and(|status| status.success())
     }
     use std::time::{Duration, Instant};
@@ -248,7 +253,7 @@ mod tests {
 
     #[test]
     fn kill_groups_refuses_reserved_ids_and_kills_a_real_group() {
-        let mut command = Command::new("sleep");
+        let mut command = crate::proc::command("sleep");
         command.arg("997");
         let Ok(mut child) = crate::proc::spawn_group(&mut command) else {
             return;
@@ -268,7 +273,7 @@ mod tests {
     /// Run `script` in its own process group and wait until `min` processes
     /// belong to its tree; returns the shell and those pids.
     fn spawn_tree(script: &str, min: usize) -> Option<(std::process::Child, Vec<i32>)> {
-        let mut command = Command::new("/bin/sh");
+        let mut command = crate::proc::command("/bin/sh");
         command.args(["-c", script]);
         let shell = crate::proc::spawn_group(&mut command).ok()?;
         let shell_pid = i32::try_from(shell.id()).ok()?;

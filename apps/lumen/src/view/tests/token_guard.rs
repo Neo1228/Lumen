@@ -244,13 +244,13 @@ fn render_baseline(counts: &BTreeMap<(String, &'static str), usize>) -> String {
 #[test]
 fn token_guard_ratchet_never_rises() {
     let counts = measure();
-    if std::env::var_os("UPDATE_TOKEN_RATCHET").is_some() {
+    if lumen_common::proc::login_env::var_os("UPDATE_TOKEN_RATCHET").is_some() {
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/view/tests/token_ratchet.txt");
         fs::write(target, render_baseline(&counts)).expect("write token ratchet baseline");
         return;
     }
     let baseline = parse_baseline(BASELINE);
-    let strict = std::env::var_os("TOKEN_RATCHET_STRICT").is_some();
+    let strict = lumen_common::proc::login_env::var_os("TOKEN_RATCHET_STRICT").is_some();
     let mut failures = Vec::new();
     for ((path, rule), count) in &counts {
         let allowed = baseline

@@ -2,7 +2,6 @@
 //! real terminal. Every wait ticks the state until the condition holds (no fixed sleeps).
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use lumen_input::KeyInput;
@@ -78,7 +77,7 @@ fn commit_and_merge(root: &Path, dest: &Path, name: &str) {
     assert!(std::fs::write(dest.join(format!("{name}.txt")), "done\n").is_ok());
     git(dest, &["add", "."]);
     git(dest, &["commit", "-q", "-m", name]);
-    let head = Command::new("git")
+    let head = lumen_common::proc::command("git")
         .arg("-C")
         .arg(dest)
         .args(["rev-parse", "HEAD"])

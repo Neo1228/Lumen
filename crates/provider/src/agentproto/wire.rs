@@ -462,7 +462,7 @@ mod tests {
 
     #[test]
     fn a_crash_report_does_not_wait_for_a_stderr_a_descendant_holds_open() {
-        let mut cmd = Command::new("/bin/sh");
+        let mut cmd = lumen_common::proc::command("/bin/sh");
         // The descendant leaves the group's shell but keeps the pipe for a while.
         cmd.args([
             "-c",

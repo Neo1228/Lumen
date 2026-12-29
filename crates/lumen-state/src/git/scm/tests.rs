@@ -5,7 +5,6 @@
 use lumen_core::testutil::{git, init_repo};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use super::{InspectorTab, ScmArea, ScmField, ScmLoad};
@@ -644,7 +643,7 @@ fn conflicted_repo() -> (Dir, Dir, State) {
     write(&repo.0, "a.txt", "ours\n");
     git(&repo.0, &["add", "a.txt"]);
     git(&repo.0, &["commit", "-q", "-m", "ours"]);
-    let output = Command::new("git")
+    let output = lumen_common::proc::command("git")
         .args(["merge", "-q", "side"])
         .current_dir(&repo.0)
         .env("GIT_TERMINAL_PROMPT", "0")
@@ -717,7 +716,7 @@ fn deletion_conflict() -> (Dir, Dir, State) {
     git(&repo.0, &["checkout", "-q", "main"]);
     write(&repo.0, "a.txt", "changed\n");
     git(&repo.0, &["commit", "-q", "-am", "change"]);
-    let merged = Command::new("git")
+    let merged = lumen_common::proc::command("git")
         .args(["merge", "-q", "side"])
         .current_dir(&repo.0)
         .output()

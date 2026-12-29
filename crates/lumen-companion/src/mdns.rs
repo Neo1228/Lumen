@@ -10,7 +10,7 @@
 //! tests use a fake executable and never touch the network.
 
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 
 /// DNS-SD service type advertised by Lumen.
 pub const SERVICE_TYPE: &str = "_lumen._tcp";
@@ -135,8 +135,12 @@ fn clean_name(name: &str) -> String {
 /// Locate an installed publisher tool; `None` when neither tool is on this machine.
 #[must_use]
 pub fn find_tool() -> Option<(MdnsTool, PathBuf)> {
-    if let Some(override_path) = std::env::var_os(TOOL_ENV).map(PathBuf::from) {
-        let tool = match std::env::var(TOOL_KIND_ENV).ok().as_deref() {
+    if let Some(override_path) = lumen_common::proc::login_env::var_os(TOOL_ENV).map(PathBuf::from)
+    {
+        let tool = match lumen_common::proc::login_env::var(TOOL_KIND_ENV)
+            .ok()
+            .as_deref()
+        {
             Some("avahi") => MdnsTool::AvahiPublish,
             Some("dns-sd") => MdnsTool::DnsSd,
             _ => {
@@ -164,7 +168,7 @@ pub fn find_tool() -> Option<(MdnsTool, PathBuf)> {
 }
 
 fn which(program: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
+    lumen_common::proc::find_on_path(program, &lumen_common::proc::login_env::var_os("PATH")?)
         .filter(|path| lumen_common::host::allows(path))
 }
 
@@ -192,7 +196,7 @@ impl Advertiser {
         tool: MdnsTool,
         record: ServiceRecord,
     ) -> Result<Self, String> {
-        let child = Command::new(lumen_common::host::program(program))
+        let child = lumen_common::proc::command(lumen_common::host::program(program))
             .args(record.args(tool))
             .stdin(Stdio::null())
             .stdout(Stdio::null())

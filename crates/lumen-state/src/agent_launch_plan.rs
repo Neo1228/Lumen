@@ -152,7 +152,7 @@ impl State {
         let mut env: Vec<(String, String)> = TRUST_ENV
             .iter()
             .filter_map(|name| {
-                std::env::var(name)
+                lumen_common::proc::login_env::var(name)
                     .ok()
                     .map(|value| ((*name).to_owned(), value))
             })

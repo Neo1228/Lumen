@@ -7,7 +7,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -944,7 +944,7 @@ fn rev(path: &Path, reference: &str) -> Option<String> {
 
 /// One bounded git child; stdout on success, else git's reason.
 fn git(path: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut command = Command::new("git");
+    let mut command = proc::command("git");
     command
         .arg("-C")
         .arg(lumen_common::paths::simplified(path))

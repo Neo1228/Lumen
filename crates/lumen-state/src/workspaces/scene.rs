@@ -16,10 +16,10 @@ const SCENE_NOW: u64 = 1_797_781_320;
 impl State {
     /// `LUMEN_SCENE_LANG=ko` / `LUMEN_SCENE_THEME=light` pick the language and theme for captures.
     fn scene_theme_lang(&mut self) {
-        if std::env::var("LUMEN_SCENE_LANG").unwrap_or_default() == "ko" {
+        if lumen_common::proc::login_env::var("LUMEN_SCENE_LANG").unwrap_or_default() == "ko" {
             self.set_language(crate::Lang::Ko);
         }
-        if std::env::var("LUMEN_SCENE_THEME").unwrap_or_default() == "light" {
+        if lumen_common::proc::login_env::var("LUMEN_SCENE_THEME").unwrap_or_default() == "light" {
             self.set_theme(false);
         }
     }
@@ -418,7 +418,9 @@ index 2f1c9a0..b7e4d21 100644\n\
         self.scene_workspaces();
         self.new_session();
         self.open_new_tab_menu(696.0, 66.0);
-        if std::env::var("LUMEN_SCENE_NEWTAB_SUBMENU").unwrap_or_default() == "1" {
+        if lumen_common::proc::login_env::var("LUMEN_SCENE_NEWTAB_SUBMENU").unwrap_or_default()
+            == "1"
+        {
             self.handle_key(KeyInput::Right);
         }
     }

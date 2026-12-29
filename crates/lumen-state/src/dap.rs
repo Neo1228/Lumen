@@ -1,7 +1,7 @@
 //! Debug-adapter session commands and polling.
 
 use std::io::{Read, Write};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{self, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -175,7 +175,7 @@ impl State {
         let args: Vec<String> = parts[2..].iter().map(|arg| (*arg).to_owned()).collect();
         self.stop_dap();
         self.dap.log.clear();
-        let mut command = Command::new(adapter);
+        let mut command = lumen_common::proc::command(adapter);
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

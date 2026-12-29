@@ -60,7 +60,7 @@ pub fn transport_problem(url: &str, what: &str) -> Option<String> {
 /// Is the opt-in for plain `http://` set in the environment?
 #[must_use]
 pub fn insecure_allowed() -> bool {
-    std::env::var(ALLOW_INSECURE_ENV)
+    crate::proc::login_env::var(ALLOW_INSECURE_ENV)
         .is_ok_and(|value| matches!(value.trim(), "1" | "true" | "yes"))
 }
 

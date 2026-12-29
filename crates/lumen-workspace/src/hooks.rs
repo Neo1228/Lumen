@@ -224,7 +224,7 @@ pub fn run_commands(
 /// runner, payload on stdin, env `LUMEN_EVENT="notify"`; returns None if
 /// unset. Bounded 3s/4 KiB.
 pub fn run_notify_command(cwd: &Path, payload: &str) -> Option<HookOutcome> {
-    let command = std::env::var(NOTIFY_CMD_ENV).ok()?;
+    let command = lumen_common::proc::login_env::var(NOTIFY_CMD_ENV).ok()?;
     if command.trim().is_empty() {
         return None;
     }
@@ -365,7 +365,7 @@ fn confined_shell(
     policy.seal(&sandbox::secret_root(), None);
     let args: Vec<OsString> = shell.get_args().map(OsStr::to_owned).collect();
     let confined = sandbox::confine(shell.get_program(), &args, &policy)?;
-    let mut command = Command::new(confined.program);
+    let mut command = lumen_common::proc::command(confined.program);
     command.args(confined.args);
     for (name, value) in shell.get_envs() {
         match value {
@@ -643,7 +643,7 @@ fn looks_secret(name: &str) -> bool {
 /// A hook is workspace-supplied code: it does not inherit Lumen's API keys and tokens. `PATH`, `HOME`,
 /// locale and the rest stay, so ordinary tools keep working.
 fn scrub_secrets(command: &mut Command) {
-    for (name, _) in std::env::vars_os() {
+    for (name, _) in lumen_common::proc::login_env::vars_os() {
         if name.to_str().is_some_and(looks_secret) {
             command.env_remove(&name);
         }
@@ -879,7 +879,9 @@ mod tests {
             .filter(|(_, value)| value.is_none())
             .map(|(name, _)| name.to_string_lossy().into_owned())
             .collect();
-        for name in std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()) {
+        for name in
+            lumen_common::proc::login_env::vars_os().filter_map(|(name, _)| name.into_string().ok())
+        {
             assert_eq!(removed.contains(&name), looks_secret(&name), "{name}");
         }
         command.env_clear();
@@ -1057,7 +1059,7 @@ mod tests {
             .to_owned();
         assert!(!pid.is_empty(), "background pid missing");
         let alive = || {
-            Command::new("kill")
+            lumen_common::proc::command("kill")
                 .args(["-0", &pid])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
