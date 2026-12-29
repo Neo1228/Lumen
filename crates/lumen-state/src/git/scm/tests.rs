@@ -7,10 +7,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use super::{InspectorTab, ScmArea, ScmField, ScmLoad};
+use super::{InspectorTab, ScmField, ScmLoad};
 use crate::State;
-use crate::git::diff::{DiffLoad, DiffSource};
 use crate::git::scm::ScmConfirm;
+use lumen_git::diff::{DiffLoad, DiffSource};
+use lumen_git::scm::ScmArea;
 use lumen_input::KeyInput;
 
 struct Dir(PathBuf);
@@ -755,7 +756,7 @@ mod scope_tests;
 fn porcelain_submodule_field_is_kept_per_path() {
     let out = "1 .M SC.U 160000 160000 160000 aaaa bbbb vendor/lib\u{0}\
                1 .M N... 100644 100644 100644 aaaa bbbb plain.txt\u{0}";
-    let snapshot = super::read::parse_status(out);
+    let snapshot = lumen_git::scm::parse_status(out);
     assert_eq!(snapshot.submodules.len(), 1);
     let state = snapshot.submodules["vendor/lib"];
     assert!(state.commit_changed && !state.modified && state.untracked);
@@ -805,9 +806,9 @@ fn a_change_under_an_unlisted_folder_reads_the_tree_marks_again() {
     });
     state.files.tree.explorer.git_rest = None;
     let root = lumen_common::paths::canonicalize(&repo.0).expect("root");
-    state.apply_watch_events(&[crate::files::watcher::WatchEvent {
+    state.apply_watch_events(&[lumen_workspace::watch::WatchEvent {
         path: root.join("a/b/c.rs"),
-        kind: crate::files::watcher::WatchKind::Changed,
+        kind: lumen_workspace::watch::WatchKind::Changed,
     }]);
     assert!(
         state.files.tree.explorer.git_job.is_some() || state.files.tree.explorer.git_due.is_some()
@@ -831,7 +832,7 @@ fn a_late_look_at_a_finished_read_does_not_stretch_the_refresh_gap() {
 }
 
 /// A repository whose `main` is level with a tracking ref, watched as the app watches it.
-fn watched_refs() -> (Dir, Dir, State, crate::files::watcher::PollWatcher) {
+fn watched_refs() -> (Dir, Dir, State, lumen_workspace::watch::PollWatcher) {
     let (repo, data, mut state) = seeded();
     write(&repo.0, "a.txt", "second\n");
     git(&repo.0, &["commit", "-q", "-am", "second"]);
@@ -843,7 +844,7 @@ fn watched_refs() -> (Dir, Dir, State, crate::files::watcher::PollWatcher) {
     git(&repo.0, &["branch", "-q", "--set-upstream-to=origin/main"]);
     state.layout.inspector_open = true;
     open_panel(&mut state);
-    let mut watcher = crate::files::watcher::PollWatcher::new(repo.0.clone());
+    let mut watcher = lumen_workspace::watch::PollWatcher::new(repo.0.clone());
     let _ = watcher.scan_now();
     (repo, data, state, watcher)
 }

@@ -58,7 +58,12 @@ pub(super) fn sub_title(kp: &str, sub: SettingsSub) -> El {
 }
 
 /// The rows of `sub`, grouped by markers (an untitled marker draws a card with no heading).
-pub(super) fn sub_rows(state: &State, sub: SettingsSub, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn sub_rows(
+    state: &State,
+    sub: SettingsSub,
+    cols: SettingsCols,
+    kp: &str,
+) -> Vec<El> {
     match sub {
         SettingsSub::WorkspaceFolder => folder_rows(state, cols, kp),
         SettingsSub::Worktrees => worktree_rows(state, cols, kp),

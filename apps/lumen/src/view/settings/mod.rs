@@ -5,9 +5,9 @@
 pub(super) mod about;
 pub(super) mod accounts;
 pub(super) mod agent;
-mod agent_cli;
+pub(super) mod agent_cli;
 pub(super) mod artifacts;
-mod bots;
+pub(super) mod bots;
 mod bots_access;
 mod bots_controls;
 mod bots_home;
@@ -18,7 +18,7 @@ pub(super) mod extensions;
 pub(super) mod fields;
 pub(super) mod general;
 pub(super) mod general_sub;
-pub(super) mod git_extra;
+pub(super) mod git_behavior;
 pub(super) mod glyphs;
 pub(super) mod how_to;
 pub(super) mod i18n;
@@ -33,14 +33,15 @@ mod platform_rows;
 mod plugin_detail;
 pub(super) mod quick;
 pub(super) mod remote;
+pub(super) mod remote_panel;
 pub(super) mod repo;
 pub(super) mod rows;
 pub(super) mod select;
 pub(super) mod sharing;
 pub(super) mod shortcuts;
-pub(super) mod shortcuts_pane;
 pub(super) mod skills;
 pub(super) mod status_pill;
+pub(super) mod surface_tiles;
 pub(super) mod system;
 pub(super) mod tasks;
 mod terminal_themes;
@@ -49,6 +50,7 @@ pub(super) mod usage;
 use crate::state::{FieldBox, ScrollRegion, SettingsField, SettingsPane};
 use crate::view::field::{key_rect, key_rects};
 use crate::view::page::{page_column, scrollable_page_thumb};
+use crate::view::panes;
 use crate::view::prelude::*;
 use crate::view::settings::metrics::PAGE_TITLE_H_PX;
 use crate::view::settings::nav::{
@@ -195,67 +197,6 @@ fn pane_view(
         ))
 }
 
-/// The rows of `pane`, group markers included.
-fn pane_rows(state: &State, pane: SettingsPane, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let content_w = cols.content_w;
-    match pane {
-        SettingsPane::General => match state.settings_ui().sub() {
-            Some(sub) => general_sub::sub_rows(state, sub, cols, kp),
-            None => general::general_rows(state, cols, kp),
-        },
-        SettingsPane::Appearance => general::appearance_rows(state, cols, kp),
-        SettingsPane::Agent => {
-            let mut rows = agent_cli::agent_cli_rows(state, cols, kp);
-            rows.extend(agent::agent_rows(state, cols, kp));
-            rows.extend(extensions::automations_rows(state, cols, kp));
-            rows
-        }
-        SettingsPane::Voice => agent::dictation_rows(state, cols, kp),
-        SettingsPane::Orchestration => orchestration::orchestration_rows(state, cols, kp),
-        SettingsPane::Accounts => accounts::accounts_rows(state, cols, kp),
-        SettingsPane::Mcp => mcp::mcp_rows(state, cols, kp),
-        SettingsPane::Plugins => extensions::plugins_rows(state, content_w, kp),
-        SettingsPane::Editor => agent::editor_rows(state, cols, kp),
-        SettingsPane::Terminal => {
-            let mut rows = agent::terminal_rows(state, cols, kp);
-            rows.extend(quick::quick_rows(state, cols, kp));
-            rows
-        }
-        SettingsPane::Git => repo::git_rows(state, cols, kp),
-        SettingsPane::Projects => extensions::projects_rows(state, content_w, kp),
-        SettingsPane::Repository => repo::repository_rows(state, cols, kp),
-        SettingsPane::Notifications => general::notifications_rows(state, cols, kp),
-        SettingsPane::Shortcuts => rows::anchor_first_row(
-            state,
-            kp,
-            "shortcuts",
-            shortcuts::shortcuts_rows(state, content_w, kp),
-        ),
-        SettingsPane::Mobile => mobile::mobile_rows(state, cols, kp),
-        SettingsPane::Privacy => system::privacy_rows(state, cols, kp),
-        SettingsPane::Advanced => {
-            let mut rows = system::advanced_rows(state, cols, kp);
-            rows.extend(experimental::experimental_rows(state, cols, kp));
-            rows
-        }
-        SettingsPane::About => about::about_rows(state, cols, kp),
-        SettingsPane::Sharing => sharing::sharing_rows(state, cols, kp),
-        SettingsPane::Usage => usage::usage_rows(state, cols, kp),
-        SettingsPane::Bots => bots::bots_rows(state, cols, kp),
-        SettingsPane::Integrations => {
-            let mut rows = integrations::integrations_rows(state, cols, kp);
-            rows.extend(tasks::tasks_rows(state, cols, kp));
-            rows
-        }
-        SettingsPane::Browser => {
-            let mut rows = browser::browser_rows(state, cols, kp);
-            rows.extend(browser::computer_use_rows(state, cols, kp));
-            rows
-        }
-        SettingsPane::Remote => remote::remote_rows(state, cols, kp),
-    }
-}
-
 /// Vertical position of the element keyed `key` in a column of fixed-height children.
 fn anchor_y(children: &[El], mut y: f32, key: &str) -> Option<f32> {
     use lumen_framework::Position;
@@ -379,7 +320,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         page = page.child(blank(16.0));
     }
     page = page
-        .children(pane_rows(state, pane, cols, key_prefix))
+        .children((panes::settings_view(pane).rows)(state, cols, key_prefix))
         .child(spacer());
     let page = settings_group_cards(page, outer_w, key_prefix);
     // A pending search result or deep link: find its row and scroll there this frame.

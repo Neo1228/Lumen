@@ -36,7 +36,7 @@ use crate::secrets::{SERVICE, SecretStore, account};
 use kind::ConnectorSpec;
 
 pub use imessage::canonical_address;
-pub use kind::ConnectorKind;
+pub use kind::{ConnectorForm, ConnectorKind, SetupAction, SetupKind};
 pub use net::{ConnectorError, validate_endpoint, validate_socket_url};
 pub use split::{Streamer, split_message};
 

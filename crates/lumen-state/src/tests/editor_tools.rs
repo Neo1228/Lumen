@@ -174,8 +174,8 @@ fn opening_another_file_while_editor_dirty_is_blocked() {
 
 #[test]
 fn incremental_viewer_rows_always_equal_a_full_rebuild() {
-    use crate::editor::editor_plain_lines;
-    use crate::editor::metrics::sync_plain_lines;
+    use lumen_editor::metrics::editor_plain_lines;
+    use lumen_editor::metrics::sync_plain_lines;
     let mut text = String::new();
     let mut rows = editor_plain_lines(&text);
     // Deterministic pseudo-random edits: insert, delete a span, split and join lines.

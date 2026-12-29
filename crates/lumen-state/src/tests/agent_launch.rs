@@ -1,6 +1,10 @@
 //! External agent catalog: detection wiring, launch settings, command building, failure cards,
 //! session resume and catalog keyboard handling.
 
+use super::support::fresh_state;
+use super::support::*;
+use crate::State;
+use crate::*;
 use std::fs;
 #[cfg(unix)]
 use std::path::Path;
@@ -8,9 +12,6 @@ use std::path::Path;
 use std::path::PathBuf;
 #[cfg(unix)]
 use std::time::Duration;
-
-use super::support::*;
-use crate::*;
 
 #[cfg(unix)]
 fn installed(path: &Path, version: &str) -> AgentCliStatus {
@@ -388,7 +389,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
     let workspace = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     let slug_dir = home
         .join(".claude/projects")
-        .join(agent_launch_sessions::claude_project_slug(&workspace));
+        .join(lumen_agent_history::workspace_sessions::claude_project_slug(&workspace));
     fs::create_dir_all(&slug_dir).expect("claude project dir");
     fs::write(
         slug_dir.join("sess-h1.jsonl"),
@@ -545,4 +546,24 @@ fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
     wait_for(&mut state, |_| {
         fs::read_to_string(&out).is_ok_and(|text| text.contains(id))
     });
+}
+
+#[test]
+fn an_agent_preset_is_saved_from_the_editor_and_survives_a_restart() {
+    let (mut state, dir) = fresh_state("agent-preset");
+    state.quick_editor_new();
+    state.quick_editor_toggle_agent();
+    state.quick_editor_set(QuickEditorField::Command, "Review the diff");
+    state.quick_editor_next_model();
+    state.quick_editor_next_permission();
+    state.quick_editor_submit();
+    let saved = State::new_with_data_dir(dir.join("data"))
+        .quick_commands()
+        .last()
+        .cloned()
+        .expect("preset");
+    assert!(saved.is_agent_prompt());
+    assert_eq!(saved.command, "Review the diff");
+    assert!(!saved.model.is_empty());
+    assert_eq!(saved.permission, Some(AgentPermission::Ask));
 }

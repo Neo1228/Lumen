@@ -1,6 +1,8 @@
 //! The Source Control tab and the diff viewer in a rendered tree: every control is keyed, pressable
 //! and reaches the state. Scenes carry fixed data, so no test reads a repository.
 
+mod history;
+
 use super::*;
 use crate::state::{ScmArea, ScmMenu};
 

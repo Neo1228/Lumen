@@ -224,7 +224,7 @@ pub(super) fn who_can_ask_rows(
             tr("settings_a.bots_ui.no_chats_desc"),
         ));
     }
-    if kind != ConnectorKind::IMessage {
+    if kind.form().shared_access {
         rows.push(settings_action_row(
             cols,
             "settings_a.bots_ui.add_chat",

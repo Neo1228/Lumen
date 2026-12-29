@@ -44,7 +44,7 @@ pub(in crate::view) fn bots_section(state: &State, width: f32, height: f32) -> V
         // The promo waits for a first project, so the fresh home keeps one primary action.
         if state.bots_empty_dismissed()
             || !state.bots_enabled()
-            || crate::view::sidebar_home_parts::landing::no_project(state)
+            || crate::view::chat::landing::no_project(state)
         {
             return Vec::new();
         }

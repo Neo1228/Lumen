@@ -71,19 +71,16 @@ scripts/ci/ui_thread_guard.sh || fail "ui_thread_guard: new blocking call in cra
 step "forbidden names, links and ownership lint"
 scripts/check_docs.sh
 
-step "fit allow-list has no new entries (root list empty; archived entries unchanged)"
-root_list="$ROOT/apps/lumen/src/view/tests/fit_allow.txt"
-if [ -f "$root_list" ] && grep -Ev '^[[:space:]]*(#|$)' "$root_list" >/dev/null; then
-  fail "root fit allow-list has entries: ${root_list#"$ROOT"/}"
+step "fit allow-list has no new entries"
+allow_dir=apps/lumen/src/view/tests
+allow_entries() { grep -Ev '^[[:space:]]*(#|$)' | sort -u || true; }
+# HEAD may still hold the entries in several files.
+committed=$({ git ls-tree -r --name-only HEAD -- "$allow_dir" | grep -E 'fit_allow(\.txt|\.d/)' |
+  while IFS= read -r f; do git show "HEAD:$f"; echo; done; } | allow_entries)
+added=$(comm -23 <(allow_entries <"$allow_dir/fit_allow.txt") <(printf '%s\n' "$committed"))
+if [ -n "$added" ]; then
+  fail "new fit allow-list entries in $allow_dir/fit_allow.txt: $added"
 fi
-for list in "$ROOT"/apps/lumen/src/view/tests/fit_allow.d/*.txt "$ROOT"/apps/lumen/fit_allow.d/*.txt; do
-  [ -f "$list" ] || continue
-  if ! git cat-file -e "HEAD:${list#"$ROOT"/}" 2>/dev/null || ! git diff --quiet HEAD -- "$list"; then
-    if grep -Ev '^[[:space:]]*(#|$)' "$list" >/dev/null; then
-      fail "new or modified fit allow-list entries: ${list#"$ROOT"/}"
-    fi
-  fi
-done
 
 step "pixel/structure baselines present and well-formed"
 for baseline in tests/pixel-gate-baseline.txt tests/pixel-gate-structure-baseline.txt; do

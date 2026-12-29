@@ -15,10 +15,6 @@
 
 // Wired ahead of the code that moves here; drop a line once the crate uses it.
 use lumen_agent_status as _;
-use lumen_dictation as _;
-use lumen_git as _;
-use lumen_keymap as _;
-use lumen_store as _;
 
 pub mod a11y_i18n_parts;
 mod accounts;
@@ -31,15 +27,13 @@ mod agent_hibernate;
 mod agent_history;
 mod agent_keys;
 mod agent_launch;
-mod agent_launch_detect;
 mod agent_launch_plan;
-mod agent_launch_sessions;
 mod agent_maintain;
 mod agent_registry;
 mod agent_scenes;
 mod agent_session_list;
 pub use agent_session_list::{AGENT_SESSION_PAD_Y, AGENT_SESSION_ROW_H};
-pub mod agent_status;
+mod agent_status;
 mod agent_surface;
 mod agents;
 mod app_menu;
@@ -59,7 +53,6 @@ pub mod attention_list;
 mod authorship;
 mod automation;
 mod automations_ui;
-mod bots_host;
 mod bots_ui;
 mod browser;
 mod chat;
@@ -84,7 +77,6 @@ pub use lumen_common::sandbox::Level as CommandSandboxLevel;
 mod common;
 mod composer_field;
 mod connections;
-mod content_pins;
 mod context_info;
 mod crash;
 mod dap;
@@ -95,11 +87,12 @@ mod dictation;
 mod dock;
 mod draft;
 mod drag;
-pub mod editor_import;
 mod model_catalog;
-mod os_ui;
 pub mod profile_backup;
 pub mod safe_mode;
+pub use self::settings::{
+    QuickEditor, QuickEditorError, QuickEditorField, build_quick_command, quick_matches,
+};
 pub use settings::{EditorPreview, PreviewLine};
 mod user_input_cards;
 pub use drag::WorkspaceDropZone;
@@ -112,7 +105,6 @@ mod errors;
 mod evidence;
 mod extents;
 mod file_jobs;
-mod file_trash;
 mod files;
 pub mod fixup_parts;
 mod forge;
@@ -134,7 +126,6 @@ mod keymap;
 mod layout;
 mod lsp;
 mod mcp_extras;
-mod menu_nav;
 mod menus;
 mod model;
 mod model_routing;
@@ -149,6 +140,7 @@ mod owner_state;
 mod pages;
 mod palette;
 mod palette_sources;
+mod pane_kinds;
 mod pane_prefs;
 mod panes;
 mod perf_notices;
@@ -157,7 +149,6 @@ mod pet;
 #[cfg(test)]
 mod picker_tests;
 pub mod pixel_parts;
-pub mod platform_cli_parts;
 mod plugin_actions;
 mod plugin_catalog;
 mod plugin_host;
@@ -243,16 +234,8 @@ pub use self::agent_change::AgentChange;
 pub use self::agent_launch::{
     AGENT_CATALOG_FILE, AgentCli, AgentFailure, AgentField, QUICK_FAILURE_WINDOW,
 };
-pub use self::agent_launch_detect::{AGENT_CLIS, AgentCliSpec, AgentCliStatus, agent_spec};
-pub use self::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 pub use self::agent_maintain::AgentCommandPrompt;
 pub use self::agent_registry::{RegistryRow, RegistryStatus};
-pub use self::agent_status::{
-    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
-    ConfigStyle, DotState, HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate,
-    InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin,
-    StatusPayload, StatusTransition, SubagentRow,
-};
 pub use self::agent_surface::{AgentSurface, chat_provider_for};
 pub use self::agents::AgentRole;
 pub use self::agents::AgentRun;
@@ -264,6 +247,7 @@ pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, TemplatesUi};
+pub use self::browser::suggest::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
 pub use self::errors::{ErrorAction, split_error_detail};
 pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
@@ -274,12 +258,27 @@ pub use self::plugin_host::{
     PluginStatusItem, Surface as PluginSurface, SurfaceView as PluginSurfaceView,
     UreqNet as PluginNet,
 };
+pub use self::remote_hosts::ssh_dialog::{SshField, SshForm, SshFormError, parse_ssh_port};
 pub use self::sidebar_plan::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
 };
 pub use self::starter_tasks::Starter;
 pub use self::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
+pub use self::workspaces::port_forward::{
+    ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,
+    safe_local_port,
+};
+pub use lumen_agent_history::workspace_sessions::{AgentSessionEntry, discover_agent_sessions};
+pub use lumen_agent_status::{
+    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusRow, AgentStatusState,
+    AgentStatusStore, ConfigStyle, DotState, GATE_EVERYWHERE, GATED_AGENTS,
+    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, InstallState, InstallStatus,
+    InstallerSpec, MANAGED_AGENTS, ProgramStatusFacet, StatusOrigin, StatusPayload,
+    StatusTransition, SubagentRow, agent_hooks_dir, install_all, remove_all, status_all, user_home,
+};
+pub use lumen_agents::cli_status::AgentCliStatus;
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
+pub use lumen_agents::{AGENTS as AGENT_CLIS, AgentSpec as AgentCliSpec, spec as agent_spec};
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
     Decider as OrchestrationDecider, GateSpec as OrchestrationGate,
@@ -308,15 +307,14 @@ pub mod bots {
     pub use lumen_bots::templates::{Category, TEMPLATES, Template};
     pub use lumen_bots::{AccessRequest, BotEvent, EventKind};
 }
-pub use self::authorship::{AuthorFilter, LineAuthor};
 pub use self::automations_ui::{
     AUTOMATION_ZONES, AutomationField, AutomationPreset, AutomationRunRow, AutomationTab,
 };
 pub use self::browser::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi,
-    FrozenTab, LinkAsk, PickMode,
+    BrowserBookmark, BrowserLogTab, BrowserMenuAction, BrowserOverlay, BrowserUi, FrozenTab,
+    LinkAsk, PickMode,
 };
-pub use self::browser::{BrowserChrome, DESIGN_NOTE_KEY, DesignPick};
+pub use self::browser::{BrowserChrome, DESIGN_NOTE_KEY};
 pub use self::browser::{
     download_text as browser_download_text, status_text as browser_status_text,
 };
@@ -343,52 +341,36 @@ pub use self::crash::{CrashReport, install_panic_hook};
 pub use self::dashboard::{
     CardApproval, DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardCard, DashboardLane,
 };
-pub use self::dictation::{
-    DictationBackends, DictationEngine, DictationLanguage, DictationPhase, Recorder, RecorderKind,
-};
+pub use self::dictation::{DictationEngine, DictationLanguage, DictationPhase};
 pub use self::editor::CellEditView;
 pub use self::editor::{
-    BarAction, BarField, BarKind, BarView, BpMark, BpRow, BpSpec, COMPLETION_ROWS, Category,
-    CompletionRow, CompletionView, ConsoleLine, DebugView, EDITOR_BAR_ERROR_H, EDITOR_BAR_H,
-    EDITOR_FOOTER_H, EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks,
-    EditorStatusPicker, EditorTabInfo, Frame, FunctionBp, HoverPopup, InlayHintSpan, LineSpan,
-    LspMenuRow, LspMenuView, MENU_ROWS, MdBlock, MdLine, MdLineKind, MdSpan, MdStyle,
-    PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction, Phase, ProblemRow, PromptChoice, Section,
-    SemanticClass, SemanticSpan, SignaturePopup, SplitView, Squiggle, SymbolPicker, SymbolRow,
-    ThreadRow, VarRow, WatchRow, layout_markdown,
+    BarAction, BarField, BarKind, BarView, BpRow, COMPLETION_ROWS, Category, CompletionRow,
+    CompletionView, ConsoleLine, DebugView, EDITOR_BAR_ERROR_H, EDITOR_BAR_H, EDITOR_FOOTER_H,
+    EditPrompt, EditorBar, EditorDecor, EditorFooter, EditorMarks, EditorStatusPicker,
+    EditorTabInfo, Frame, HoverPopup, InlayHintSpan, LineSpan, LspMenuRow, LspMenuView, MENU_ROWS,
+    MdBlock, MdLine, MdLineKind, MdSpan, MdStyle, PROBLEM_ROW_H, PROBLEM_ROWS, PendingAction,
+    Phase, ProblemRow, PromptChoice, Section, SemanticClass, SemanticSpan, SignaturePopup,
+    SplitView, Squiggle, SymbolPicker, SymbolRow, ThreadRow, VarRow, WatchRow, layout_markdown,
 };
 pub use self::extents::ScrollRegion;
-pub use self::files::{FileInlineView, FileTreeEntry, GitMark, InlineMode, OpenInApp, SelectMode};
+pub use self::files::{FileInlineView, FileTreeEntry, InlineMode, OpenInApp, SelectMode};
 pub use self::forge_pages::{
-    AutoMerge, CheckLog, ChecksPanel, MergeButton, MergeDecision, MergeTone, PrDiff, PrDraft,
-    PrDraftTarget, PrEditField, PrEditScope, PrEditor, PrFileView, PrFilesState, PrLifecycle,
-    PrLoad, PrPage, PrTab, ProjectCellEdit, ProjectInputFocus, ProjectsPage, QueryState, ReactSpot,
-    ReviewKind, TaskKindFilter, TaskQuery, TaskRepo, TaskSourceFilter, TaskStateFilter, TasksPage,
-    merge_decision, parse_task_query, review_kind,
+    CheckLog, ChecksPanel, PrDiff, PrDraft, PrDraftTarget, PrEditField, PrEditScope, PrEditor,
+    PrFileView, PrFilesState, PrLifecycle, PrLoad, PrPage, PrTab, ProjectCellEdit,
+    ProjectInputFocus, ProjectsPage, ReactSpot, TaskKindFilter, TaskRepo, TaskSourceFilter,
+    TaskStateFilter, TasksPage,
 };
 pub use self::git::{
-    BottomPiece, BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm,
-    FailureKind, GraphRow, HistoryLoad, LANE_COLORS, OperationKind, OperationStep, PrDialog,
-    PrField, Recovery, RecoveryAction, RefKind, ScmDepth, ScmView, StashEntry, TopPiece,
-};
-pub use self::git::{
-    BranchCompare, CONFLICT_HEAD_H, CONFLICT_LINE_H, ChangeScope, CompareText, ConflictBlock,
-    ConflictChoice, ConflictLoad, ConflictRow, ConflictView, DRAFT_H, DiffFile, DiffLayout,
-    DiffLine, DiffLoad, DiffRow, DiffSource, DiffView, DraftAnchor, FOLD_H, HUNK_H, ImageDiff,
-    InspectorTab, LINE_H, LineKind, NOTE_H, NoteSide, NoticeKind, PrimaryKind, QUOTE_LINE_H, ROW_H,
-    ReviewNote, ReviewNotes, SECTION_H, ScmAction, ScmArea, ScmBusy, ScmConfirm, ScmEntry,
-    ScmField, ScmKind, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow, ScmSnapshot,
+    ChangeScope, InspectorTab, NoticeKind, PrimaryKind, ROW_H, ReviewNotes, SECTION_H, ScmAction,
+    ScmBusy, ScmConfirm, ScmField, ScmLoad, ScmMenu, ScmMenuItem, ScmNotice, ScmPrimary, ScmRow,
     ScmState, ScopeFiles,
 };
+pub use self::git::{OperationKind, OperationStep, ScmDepth};
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::history_cli::CliSessionRow;
 pub use self::image_lightbox::LightboxView;
 pub use self::kanban::{Board, CardDragView};
-pub use self::keymap::{
-    ACTIONS as KEYMAP_ACTIONS, Category as ShortcutCategory, KEYBINDINGS_FILE, Keymap,
-    Scope as ShortcutScope, ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN,
-};
-pub use self::menu_nav::MenuCursor;
+pub use self::keymap::{ShortcutConflict, ShortcutGroup, ShortcutRow, ZOOM_MAX, ZOOM_MIN};
 pub use self::menus::{
     EditorMenuAction, MenuAction, MenuEntry, Pick, RowOp, RowTarget, ScmCommitOp, ScmRowOp,
 };
@@ -405,8 +387,37 @@ pub use self::notify::{
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::panes::PeekView;
 pub use connections::{Connection, ConnectionStatus, ProviderFix};
+pub use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
 pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
+pub use lumen_editor::debug::store::{BpMark, BpSpec, FunctionBp};
+pub use lumen_git::authorship::{AuthorFilter, LineAuthor};
+pub use lumen_git::conflict::{
+    CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictBlock, ConflictChoice, ConflictLoad, ConflictRow,
+    ConflictView,
+};
+pub use lumen_git::diff::{
+    CompareText, DRAFT_H, DiffFile, DiffLayout, DiffLine, DiffLoad, DiffRow, DiffSource, DiffView,
+    DraftAnchor, FOLD_H, HUNK_H, ImageDiff, LINE_H, LineKind, NOTE_H, QUOTE_LINE_H,
+};
+pub use lumen_git::notes::{NoteSide, ReviewNote};
+pub use lumen_git::scm::graph::{BottomPiece, GraphRow, LANE_COLORS, TopPiece};
+pub use lumen_git::scm::history::{
+    BranchEdit, BranchInfo, CommitDetail, CommitRef, CommitRow, DepthConfirm, FailureKind,
+    HistoryLoad, PrDialog, PrField, Recovery, RecoveryAction, RefKind, ScmView, StashEntry,
+};
+pub use lumen_git::scm::{BranchCompare, ScmArea, ScmEntry, ScmKind, ScmSnapshot};
+pub use lumen_git::status::GitMark;
 pub use lumen_i18n::Language;
+pub use lumen_integrations::browser::ops::{BrowserClearKind, DesignPick};
+pub use lumen_integrations::forge::merge_state::{
+    AutoMerge, MergeButton, MergeDecision, MergeTone, ReviewKind, merge_decision, review_kind,
+};
+pub use lumen_integrations::forge::query::{QueryState, TaskQuery, parse_task_query};
+pub use lumen_keymap::menu_nav::MenuCursor;
+pub use lumen_keymap::table::{
+    ACTIONS as KEYMAP_ACTIONS, Category as ShortcutCategory, Scope as ShortcutScope,
+};
+pub use lumen_keymap::{KEYBINDINGS_FILE, Keymap};
 /// Lower-crate error or reason text in the UI language, for a field a view shows directly.
 /// The stored text stays English.
 #[must_use]
@@ -421,17 +432,14 @@ pub use self::orchestration::{
     orchestration_agent_for, orchestration_next_agent,
 };
 pub use self::os::shift_prefix;
-pub use self::os_ui::{
-    machine_name_hint_id, privacy_card_ids, settings_page, sound_volume_supported, unread_badge_id,
-};
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
     OverlayDialogs, ShortcutsSheet, TrustChange, TrustGate, TrustItem, TrustKind, TrustState,
     UpdateDialog, WORKSPACE_COLORS, WorkspaceDetails,
 };
-pub use self::pages::PageKind;
 pub use self::palette::PaletteCommand;
 pub use self::palette_sources::JumpFilter;
+pub use self::pane_kinds::PageKind;
 pub use self::pane_prefs::{
     AgentPermission, BRANCH_TEMPLATES, PanePrefs, supports_permission, valid_branch_template,
 };
@@ -448,7 +456,7 @@ pub use self::remote_hosts::{
     RemoteSetup, RemoteSidebarRow, RemoteStatus, RemoteTab, RemoteWorkspace, RemoteWorktree,
     TurnEnd, TurnHooks, askpass_helper, install_script,
 };
-pub use self::scenes::{SCENE_OWNERS, SceneBuilder, base_scene_count, owner_scenes, scenes};
+pub use self::scenes::{SCENE_GROUPS, SceneBuilder, group_scenes, scenes};
 pub use self::selection::{SelectableLine, TextPos};
 pub use self::settings::{
     ARTIFACT_LIMIT_CHOICES, ARTIFACT_PREVIEW_CHOICES, DEFAULT_REMOTE_PORT, FETCH_MINUTES_CHOICES,
@@ -465,10 +473,9 @@ pub use self::settings::{
     SettingsEntry, SettingsField, SettingsGroup, SettingsHit, SettingsMatch, SettingsPane,
     SettingsUi, TERMINAL_FONT_DEFAULT, TERMINAL_FONT_MAX, TERMINAL_FONT_MIN,
     TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
-    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalScheme, TerminalSchemeColors,
-    ThemeFile, ToolProbe, WorkspaceMcpTrust, parse_alacritty_toml, parse_alacritty_yaml,
-    parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf, parse_terminal_scheme,
-    quote_word, search_settings, settings_row_shown, split_words, tailnet_diagnosis_text,
+    TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily, TerminalSchemeColors, ThemeFile, ToolProbe,
+    WorkspaceMcpTrust, quote_word, search_settings, settings_row_shown, split_words,
+    tailnet_diagnosis_text,
 };
 pub use self::settings::{
     AUTO_SAVE_PAUSE, HiddenWorktree, MenuBarMode, SettingsSub, TabOrder, TabSwitcherItem,
@@ -481,10 +488,7 @@ pub use self::settings::{
 pub use self::sharing::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED};
 pub use self::sidebar_plan::SidebarPlan;
 pub use self::skill_review::{ReviewLine, ReviewLineKind, SkillReview};
-pub use self::skills::{
-    ContentReview, InstalledSkill, LoadMode, SkillEntry, SkillFilter, SkillFreshness, SkillKind,
-    SkillScope, SkillTab,
-};
+pub use self::skills::{InstalledSkill, SkillFilter, SkillTab};
 pub use self::slash_popup::{SlashSuggestion, SlashSuggestionKind};
 pub use self::stats::{DayStat, ModelStat, SessionStat, StatsRange, StatsSnapshot, UsageEntry};
 pub use self::terminal::{
@@ -506,22 +510,21 @@ pub use self::workspace_info::is_detached_head;
 pub use self::workspace_search::{
     ActiveMatch, ReplaceCheckpoint, ReplacedFile, SearchField, SearchPhase, SearchRow,
 };
+pub use self::workspaces::linked_branch_name;
 pub use self::workspaces::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, AgentMark, AgentMarkState,
     AlsoProject, BOARD_VISIBLE_ROWS, BoardRowView, BoardView, CLEANUP_IDLE_DAYS, CLEANUP_ROWS,
     CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView, CleanupView,
-    CreateField, EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, LinkKind, LinkRefKind,
-    LinkTab, LinkedItem, MAX_QUICK_COMMANDS, NavOverlay, NewTabAction, NewTabRow, NewTabRowKind,
-    NewTabSubRow, NewWorkspaceView, PortView, QuickAction, QuickCommand, QuickField,
-    QuickManageView, QuickScope, RowOverlap, SetupAction, SetupGuideView, SetupMilestone,
-    SetupStepView, SidebarSection, SortBy, SourceTab, TabAction, TaskAction, TaskConfirmView,
-    TaskGroupView, TaskMemberView, TaskNote, TaskRowView, ViewFilter, WORKSPACE_CARD_AGENT_H,
-    WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
-    WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceAgent, WorkspaceGroupView,
-    WorkspaceLine, WorkspaceLink, WorkspaceListView, WorkspacePr, WorkspaceRowView,
+    CreateField, EvidenceTag, EvidenceTone, FieldView, GroupBy, HiddenKind, MAX_QUICK_COMMANDS,
+    NavOverlay, NewTabAction, NewTabRow, NewTabRowKind, NewTabSubRow, NewWorkspaceView, PortView,
+    QuickAction, QuickCommand, QuickField, QuickManageView, QuickScope, RowOverlap, SetupAction,
+    SetupGuideView, SetupMilestone, SetupStepView, SidebarSection, SortBy, SourceTab, TabAction,
+    TaskAction, TaskConfirmView, TaskGroupView, TaskMemberView, TaskNote, TaskRowView, ViewFilter,
+    WORKSPACE_CARD_AGENT_H, WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H,
+    WORKSPACE_GROUP_H, WORKSPACE_HEADER_H, WORKSPACE_NOTE_H, WORKSPACE_ROW_H, WorkspaceAgent,
+    WorkspaceGroupView, WorkspaceLine, WorkspaceListView, WorkspacePr, WorkspaceRowView,
     WorkspaceSection, card_height, fetch_linked_item, hidden_kind_for, looks_like_git_url,
-    parse_clone_progress, parse_reference, repo_name_from_url, row_height, row_two_line,
-    set_hidden_kind,
+    parse_clone_progress, repo_name_from_url, row_height, row_two_line, set_hidden_kind,
 };
 pub use editor::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub use lumen_agents::failure::{
@@ -535,6 +538,11 @@ pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
 pub use lumen_i18n::{DesktopOs, localize_keys};
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
+pub use lumen_integrations::links::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
+pub use lumen_integrations::links::{LinkKind, LinkedItem};
+pub use lumen_platform::os_ui::{
+    machine_name_hint_id, privacy_card_ids, settings_page, sound_volume_supported, unread_badge_id,
+};
 pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_share::ImportPreview as SkillImportPreview;
 pub use lumen_share::content_scan::{FileFinding, FindingKind};
@@ -545,6 +553,9 @@ pub use lumen_terminal::daemon::{
     shutdown as stop_terminal_daemon, status as terminal_daemon_status,
 };
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
+pub use lumen_workspace::skills::{
+    ContentReview, LoadMode, SkillEntry, SkillFreshness, SkillKind, SkillScope,
+};
 pub use lumen_workspace::{open_in, worktree_sources};
 
 #[cfg(test)]
@@ -569,8 +580,8 @@ use crate::sample::seed_sample_data;
 use crate::types::FocusArea;
 #[cfg(test)]
 use crate::types::{ContextMenuState, ViewerState};
-use crate::util::tilde_display;
 use lumen_common::host::home_dir;
+use lumen_common::paths::tilde_display;
 
 pub const DEFAULT_SIZE: (f32, f32) = (1568.0, 1005.0);
 

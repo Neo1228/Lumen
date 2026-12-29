@@ -21,6 +21,7 @@ pub mod scanners;
 pub mod transcript;
 pub mod usage;
 pub mod util;
+pub mod workspace_sessions;
 
 pub use index::{
     SearchHit, SearchIndex, build_index, index_path, load_index, refresh_index, save_index,

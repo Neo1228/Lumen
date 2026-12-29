@@ -6,6 +6,7 @@ pub(super) mod code_block;
 pub(super) mod estimate;
 pub(super) mod find_bar;
 pub(super) mod inline;
+pub(super) mod landing;
 pub(super) mod layout;
 pub(super) mod mermaid_block;
 pub(super) mod messages;
@@ -556,9 +557,9 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
     let empty = session.messages.is_empty()
         && state.pending_approvals().is_empty()
         && state.agents().is_empty();
-    let landing = empty && crate::view::sidebar_home_parts::landing::wanted(state);
+    let landing = empty && landing::wanted(state);
     if landing {
-        items.push(crate::view::sidebar_home_parts::landing::no_project_landing(state, chat_w));
+        items.push(landing::no_project_landing(state, chat_w));
     }
     let first_steps = state.starter_tasks();
     if empty && !landing && !first_steps.is_empty() {

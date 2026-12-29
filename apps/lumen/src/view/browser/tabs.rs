@@ -1,0 +1,152 @@
+//! The browser tab strip.
+
+use super::*;
+
+pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
+    let ui = state.browser();
+    let mut tabs = col()
+        .key("browser.tabs")
+        .role("group")
+        .label(tr("browser.open_pages"))
+        .size(Size::Fixed(TABS_W), Size::Fixed(body_h))
+        .fill(t().sidebar)
+        .clip()
+        .gap(0.0);
+    let header = row()
+        .key("browser.tabs.header")
+        .size(Size::Fixed(TABS_W), Size::Fixed(32.0))
+        .padding(edges(12.0, 0.0, 8.0, 0.0))
+        .gap(6.0)
+        .align(Align::Center)
+        .child(
+            El::text(
+                tr_args("browser.pages_count", &[("n", Arg::Usize(ui.tabs.len()))]),
+                FS_CAPTION,
+                muted(),
+            )
+            .medium()
+            .fit_content()
+            .height(Size::Fixed(16.0)),
+        )
+        .child(spacer())
+        .child(browser_lib_button(
+            state,
+            "browser.tabs.history",
+            AppIcon::History,
+            &tr("browser.menu.history"),
+            ui.overlay == BrowserOverlay::History,
+        ))
+        .child(browser_lib_button(
+            state,
+            "browser.tabs.bookmarks",
+            AppIcon::Star,
+            &tr("browser.menu.bookmarks"),
+            ui.overlay == BrowserOverlay::Bookmarks,
+        ))
+        .child(browser_lib_button(
+            state,
+            "browser.tabs.downloads",
+            AppIcon::ArrowDown,
+            &tr("browser.menu.downloads"),
+            ui.overlay == BrowserOverlay::Downloads,
+        ));
+    tabs = tabs.child(header);
+    if ui.tabs.is_empty() {
+        return tabs.child(
+            row()
+                .size(Size::Fixed(TABS_W), Size::Fixed(40.0))
+                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .align(Align::Center)
+                .child(
+                    El::text(tr("browser.no_open_pages"), FS_SMALL, dim())
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                ),
+        );
+    }
+    let row_h = 44.0_f32;
+    let max_rows = (((body_h - 32.0 - 8.0) / row_h).floor() as usize).max(1);
+    let start = ui.tabs.len().saturating_sub(max_rows);
+    for (offset, target) in ui.tabs.iter().skip(start).enumerate() {
+        let index = start + offset;
+        let active = ui.active_tab.as_deref() == Some(target.id.as_str());
+        let key = format!("browser.tab.{index}");
+        let hovered = is_hovered(state, &key);
+        let title = if target.title.trim().is_empty() {
+            target.url.as_str()
+        } else {
+            target.title.as_str()
+        };
+        let new_tab = tr("browser.new_tab");
+        let title = if title.trim().is_empty() {
+            new_tab.as_str()
+        } else {
+            title
+        };
+        let title = fit_text(title, FS_SMALL, TABS_W - 24.0 - 48.0, active);
+        let url = fit_middle(&target.url, FS_TINY, TABS_W - 24.0);
+        let id = target.id.clone();
+        let close_id = target.id.clone();
+        let close_key = format!("browser.tab.close.{index}");
+        let close_hovered = is_hovered(state, &close_key);
+        let letter = ui.favicon_letter_for(&target.title, &target.url);
+        tabs = tabs.child(
+            crate::view::widgets::press::Pressable::new(
+                key,
+                tr_args("browser.switch_page", &[("title", Arg::Str(&title))]),
+            )
+            .rest(if active {
+                fg_u8(ALPHA_HOVER)
+            } else if hovered {
+                fg_u8(ALPHA_ROW_HOVER)
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                col()
+                    .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
+                    .justify(Justify::Center)
+                    .padding(edges(12.0, 2.0, 12.0, 2.0))
+                    .gap(1.0)
+                    .child(
+                        row()
+                            .size(Size::Grow(1.0), Size::Fixed(24.0))
+                            .gap(5.0)
+                            .align(Align::Center)
+                            .child(favicon_tile(&letter, 14.0))
+                            .child(
+                                El::text(
+                                    title,
+                                    FS_SMALL,
+                                    if active { fg_text() } else { fg_body() },
+                                )
+                                .medium()
+                                .size(Size::Grow(1.0), Size::Fixed(16.0)),
+                            )
+                            .child(crate::view::widgets::controls::icon_button(
+                                state,
+                                IconButtonSpec::new(
+                                    &close_key,
+                                    &tr("terminal_browser.tab.close"),
+                                    icons::svg(AppIcon::Close),
+                                )
+                                .icon_size(ICON_XS)
+                                .ink(muted())
+                                .fill(if close_hovered {
+                                    fg_u8(ALPHA_HOVER)
+                                } else {
+                                    Color::TRANSPARENT
+                                })
+                                .radius(RADIUS_SM),
+                                move |s: &mut State| s.browser_close_tab(&close_id),
+                            )),
+                    )
+                    .child(
+                        El::text(url, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)),
+                    ),
+                move |s: &mut State| s.browser_select_tab(&id),
+            ),
+        );
+    }
+    tabs
+}

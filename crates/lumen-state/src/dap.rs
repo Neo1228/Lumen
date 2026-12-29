@@ -9,9 +9,9 @@ use std::time::{Duration, Instant};
 use lumen_editor::dap::{DapEvent, DapSession, encode_message, try_parse_message};
 
 use crate::State;
-use crate::os::find_program;
 use crate::status::StatusMessage;
 use crate::util::shorten;
+use lumen_platform::process::find_program;
 
 /// Unparsed debug-adapter bytes kept before the buffer is dropped.
 const DAP_BUFFER_CAP: usize = 4 * 1024 * 1024;

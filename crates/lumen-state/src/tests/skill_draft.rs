@@ -1,16 +1,18 @@
 //! "Save as skill" through real turns of a fake model: the draft is redacted, opens unsaved and
 //! becomes a pinned skill only when the user saves it.
 
-use std::fs;
-use std::sync::{Arc, Mutex, PoisonError};
-
-use lumen_common::ToolStatus;
-use lumen_common::testutil::TestDir;
-use lumen_provider::{ChatEvent, ToolActivity};
-
 use super::support::*;
 use crate::State;
-use crate::content_pins::{self, Snapshot};
+use lumen_common::ToolStatus;
+use lumen_common::testutil::TestDir;
+use lumen_provider::ChatEvent;
+use lumen_provider::ToolActivity;
+use lumen_workspace::content_pins;
+use lumen_workspace::content_pins::Snapshot;
+use std::fs;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::PoisonError;
 
 const SECRET: &str = "AKIAABCDEFGHIJKLMNOP";
 const DRAFT: &str = "---\nname: other\ndescription: Retry uploads\n---\n\n## When to use\n\n\
@@ -188,4 +190,28 @@ fn a_chat_without_an_answer_is_not_drafted() {
     state.handle_command("/save-skill");
     assert!(state.code.editor.is_none());
     assert!(!state.ws.cwd.join(".lumen/skills/new-chat").exists());
+}
+
+#[test]
+fn removing_a_skill_moves_its_folder_to_the_trash() {
+    let (mut state, dir) = fresh_state("depth-skill");
+    state.ws.cwd = dir.to_path_buf();
+    state.files.trash_dir = Some(dir.join("trash"));
+    let folder = dir.join(".lumen/skills/notes-helper");
+    fs::create_dir_all(&folder).expect("folder");
+    let file = folder.join("SKILL.md");
+    fs::write(&file, "---\nname: notes-helper\n---\nbody\n").expect("skill");
+    state.refresh_skills();
+    let path = state
+        .skills_all()
+        .into_iter()
+        .find(|entry| entry.name == "notes-helper" && entry.path.starts_with(&state.ws.cwd))
+        .map(|entry| entry.path.to_string_lossy().into_owned())
+        .expect("listed");
+    state.skills_remove_press(&path);
+    assert!(file.exists(), "the first press only arms the button");
+    state.skills_remove_press(&path);
+    assert!(!folder.exists(), "{}", state.status());
+    assert!(dir.join("trash/notes-helper/SKILL.md").exists());
+    let _ = fs::remove_dir_all(&dir);
 }

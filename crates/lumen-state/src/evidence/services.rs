@@ -39,7 +39,7 @@ fn compose(data_dir: &Path, system: &str, cwd: &Path) -> String {
     crate::chat_context::compose_system_prompt(
         system,
         cwd,
-        &crate::content_pins::ContentPins::new(data_dir),
+        &lumen_workspace::content_pins::ContentPins::new(data_dir),
     )
 }
 

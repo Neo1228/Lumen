@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use super::deep_links::DeepLinkState;
 use crate::crash::CrashReport;
 use crate::keymap;
 use crate::onboarding::OnboardingState;
@@ -30,6 +31,8 @@ pub(crate) struct AppShell {
     pub(crate) safe_mode: bool,
     /// The banner offers "Restart normally" (the first window only).
     pub(crate) restart_offered: bool,
+    /// What deep links left for their pages.
+    pub(crate) deep_links: DeepLinkState,
     /// Keymap, shortcut recording, closed-tab stack and UI zoom.
     pub(crate) keys: keymap::KeyState,
 }
@@ -46,6 +49,7 @@ impl AppShell {
             crash_report: None,
             safe_mode: lumen_common::safe_mode::active(),
             restart_offered: crate::safe_mode::first_window(),
+            deep_links: DeepLinkState::default(),
             keys: keymap::KeyState::load(data_dir),
         }
     }

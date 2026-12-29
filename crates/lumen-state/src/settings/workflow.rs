@@ -374,7 +374,7 @@ impl State {
             self.forge.tasks.source = TaskSourceFilter::GitHub;
         }
         let tab = self.forge.tasks.tab_kind();
-        self.forge.tasks.query = crate::forge_pages::preset_query(tab).to_owned();
+        self.forge.tasks.query = lumen_integrations::forge::query::preset_query(tab).to_owned();
         if state == TaskStateFilter::All {
             self.forge.tasks.query = self.forge.tasks.query.replace("is:open", "is:any");
         }

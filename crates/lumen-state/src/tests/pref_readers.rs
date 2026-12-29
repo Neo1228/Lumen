@@ -9,8 +9,8 @@ use crate::FeatureFlag;
 /// The preference structs, as (file under `crates/lumen-state/src`, struct name).
 const PREF_STRUCTS: [(&str, &str); 3] = [
     ("settings/workflow.rs", "WorkflowPrefs"),
-    ("settings/prefs.rs", "Prefs"),
-    ("pane_prefs.rs", "PanePrefs"),
+    ("settings/prefs/model.rs", "Prefs"),
+    ("pane_prefs/model.rs", "PanePrefs"),
 ];
 
 /// Preferences whose effect is inside the settings views themselves, so no other reader exists.

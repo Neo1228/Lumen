@@ -6,8 +6,8 @@ use std::fs;
 
 use super::apply::*;
 use super::model::*;
-use super::ops::screenshot_stamp;
 use crate::State;
+use lumen_integrations::browser::ops::screenshot_stamp;
 
 #[test]
 fn addresses_are_normalised_safely() {

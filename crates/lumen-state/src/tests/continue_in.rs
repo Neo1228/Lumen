@@ -69,7 +69,7 @@ fn a_chat_continues_in_a_terminal_and_back_by_the_same_session_id() {
     let workspace = lumen_common::paths::canonicalize(dir.join("workspace")).expect("workspace");
     let project = home
         .join(".claude/projects")
-        .join(agent_launch_sessions::claude_project_slug(&workspace));
+        .join(lumen_agent_history::workspace_sessions::claude_project_slug(&workspace));
     fs::create_dir_all(&project).expect("claude project dir");
     fs::write(
         project.join("sess-42.jsonl"),

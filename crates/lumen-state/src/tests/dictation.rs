@@ -8,9 +8,9 @@ use std::sync::mpsc;
 use std::time::Duration;
 
 use super::support::*;
-use crate::dictation::native;
 use crate::tabs::TERMINAL_TAB;
 use crate::*;
+use lumen_dictation::native;
 use std::sync::Arc;
 
 fn write_script(path: &Path, body: &str) {
@@ -227,7 +227,7 @@ fn quitting_while_recording_leaves_no_recorder_or_clip() {
 }
 
 fn hold_chord(text: &str) -> lumen_input::HoldChord {
-    dictation::hold_key::parse(text).expect("hold chord parses")
+    lumen_keymap::hold_key::parse(text).expect("hold chord parses")
 }
 
 fn recorder_script_with_wav(dir: &Path, sidecar: &Path, wav: &[u8]) -> PathBuf {
@@ -276,7 +276,7 @@ fn silence_after_speech_auto_stops_when_enabled() {
         (phase.sin() * 0.25 * 32_767.0) as i16
     }));
     pcm.extend(std::iter::repeat_n(0_i16, 16_000 * 1_600 / 1000));
-    let wav = dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
+    let wav = lumen_dictation::wav::encode_pcm16_wav(16_000, 1, &pcm);
     let sidecar = dir.join("wav.path");
     let recorder = recorder_script_with_wav(&bin, &sidecar, &wav);
     let whisper = whisper_script(&bin, &dir.join("whisper.args"), "auto stopped");

@@ -25,7 +25,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, deliver, hold_position,
     set_status, sleep_unless_stopped,
 };
-use super::{ConnectorKind, ConnectorSpec};
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 const DEFAULT_PROGRAM: &str = "/usr/bin/osascript";
 const POLL: Duration = Duration::from_secs(2);
@@ -375,6 +375,16 @@ pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
     // The Messages app signs in for the bot; nothing to store.
     message_limit: 4000,
     secret_fields: &[],
+    form: ConnectorForm {
+        chats: false,
+        people_hint: "Your own iMessage address: a phone number with country code, or an email. \
+                      Only your conversation with yourself is read.",
+        people_placeholder: "me@mail.test, +15550100000",
+        apply_hint: "Saving restarts this connector. Lumen needs Full Disk Access to read \
+                     Messages and Automation permission to send.",
+        shared_access: false,
+        ..ConnectorForm::BOT
+    },
     spawn,
 };
 

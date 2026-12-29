@@ -21,7 +21,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
     set_status, sleep_unless_stopped,
 };
-use super::{ConnectorKind, ConnectorSpec};
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 /// Open-platform host of Lark (international).
 pub(crate) const LARK_BASE: &str = "https://open.larksuite.com";
@@ -436,6 +436,13 @@ pub(super) const LARK: ConnectorSpec = ConnectorSpec {
     title: "Lark",
     message_limit: MESSAGE_LIMIT,
     secret_fields: SECRET_FIELDS,
+    form: ConnectorForm {
+        secret_hints: &[Some(
+            "From Credentials & Basic Info in the developer console. Turn on the bot and the \
+             event \"Receive messages\" with the long connection.",
+        )],
+        ..ConnectorForm::BOT
+    },
     spawn,
 };
 

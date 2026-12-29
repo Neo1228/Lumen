@@ -1,5 +1,7 @@
 //! Settings sidebar, panes, search, narrow layout, fields and translation.
 
+mod locks;
+
 use super::*;
 use crate::state::{SETTINGS_ENTRIES, SettingsField, SettingsPane, settings_row_shown};
 use crate::view::settings::i18n::ko;

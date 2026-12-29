@@ -5,7 +5,6 @@ use std::borrow::Cow;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 
 use lumen_core::textutil::truncate_with;
 use lumen_input::KeyInput;
@@ -138,25 +137,7 @@ pub(crate) fn open_folder(path: &Path) -> bool {
         command.arg(path);
         command
     };
-    spawn_reaped(command).is_some()
-}
-
-/// Spawn a short-lived launcher process and reap it off the UI thread (a dropped `Child`
-/// stays a zombie on Unix until the editor exits).
-pub(crate) fn spawn_reaped(mut command: Command) -> Option<u32> {
-    let mut child = command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .ok()?;
-    let pid = child.id();
-    let _ = std::thread::Builder::new()
-        .name("reap-launcher".to_owned())
-        .spawn(move || {
-            let _ = child.wait();
-        });
-    Some(pid)
+    lumen_platform::process::spawn_reaped(command).is_some()
 }
 
 impl State {
@@ -328,29 +309,5 @@ mod tests {
         assert!(report.message.chars().count() <= MESSAGE_MAX + 1);
         assert!(report.message.chars().count() >= MESSAGE_MAX);
         let _ = fs::remove_dir_all(&dir);
-    }
-
-    /// A dropped `Child` stays a zombie after it exits; `spawn_reaped` must collect it.
-    #[cfg(unix)]
-    #[test]
-    fn launcher_children_are_reaped_not_left_zombies() {
-        let pid = spawn_reaped(lumen_common::proc::command("true")).expect("spawn true");
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        loop {
-            let output = lumen_common::proc::command("ps")
-                .args(["-o", "stat=", "-p", &pid.to_string()])
-                .output();
-            let stat = output
-                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
-                .unwrap_or_default();
-            if stat.is_empty() {
-                break;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "child {pid} was not reaped: {stat}"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
     }
 }

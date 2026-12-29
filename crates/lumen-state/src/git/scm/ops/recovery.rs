@@ -2,8 +2,9 @@
 //! of them handing the failure to the active agent.
 
 use crate::State;
-use crate::git::scm::depth::{FailureKind, Recovery, RecoveryAction};
-use crate::git::scm::{ScmArea, ScmBusy};
+use crate::git::scm::ScmBusy;
+use lumen_git::scm::ScmArea;
+use lumen_git::scm::history::{FailureKind, Recovery, RecoveryAction};
 
 /// Output bytes handed to the agent.
 const MAX_OUTPUT: usize = 4000;

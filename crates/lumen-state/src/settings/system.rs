@@ -118,12 +118,13 @@ fn probe_environment(cwd: &Path, shell: &str) -> Vec<ToolProbe> {
             .map(|(name, purpose, _)| ToolProbe {
                 name,
                 purpose,
-                path: crate::os::find_program(name).map(|path| path.display().to_string()),
+                path: lumen_platform::process::find_program(name)
+                    .map(|path| path.display().to_string()),
                 version: String::new(),
             })
             .collect();
     }
-    match lumen_provider::run_user_shell_bounded(cwd, &doctor_script(shell), DOCTOR_TIMEOUT) {
+    match lumen_common::proc::run_user_shell_bounded(cwd, &doctor_script(shell), DOCTOR_TIMEOUT) {
         Ok((_, stdout, _)) => parse_doctor(&stdout),
         Err(_) => Vec::new(),
     }
@@ -526,7 +527,7 @@ impl State {
         let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
         if cfg!(target_os = "macos")
             && !self.host.headless
-            && !crate::os_ui::open_settings_page(url)
+            && !lumen_platform::os_ui::open_settings_page(url)
         {
             self.status =
                 StatusMessage::error(lumen_i18n::tr("settings_a.notify.open_system_failed"));
@@ -736,8 +737,9 @@ impl State {
     /// Open the system settings page for `pane` (see [`crate::settings_page`]). Systems without
     /// one do nothing; the panes hide the button there.
     pub fn open_os_privacy_pane(&mut self, pane: &str) {
-        if let Some(url) = crate::os_ui::settings_page(lumen_i18n::DesktopOs::current(), pane)
-            && !crate::os_ui::open_settings_page(url)
+        if let Some(url) =
+            lumen_platform::os_ui::settings_page(lumen_i18n::DesktopOs::current(), pane)
+            && !lumen_platform::os_ui::open_settings_page(url)
         {
             self.settings_note(lumen_i18n::tr(
                 "state.settings.open_privacy_settings_failed",

@@ -7,9 +7,9 @@ use lumen_editor::editor::{DISK_CHANGED, SaveReceipt};
 
 use super::*;
 use crate::State;
-use crate::authorship::SaveTrace;
 use crate::files::path_label;
 use crate::status::StatusMessage;
+use lumen_git::authorship::SaveTrace;
 
 /// Buffers at least this big save off the UI thread; smaller ones write in place (a few
 /// microseconds) so a save is finished when the call returns.

@@ -6,10 +6,6 @@
 #![warn(unused_qualifications, rust_2018_idioms)]
 #![warn(clippy::print_stdout)]
 
-// Wired ahead of the code that moves here; drop a line once the crate uses it.
-use lumen_i18n as _;
-use lumen_input as _;
-
 pub mod accounts;
 pub mod browser;
 mod codec;
@@ -19,6 +15,7 @@ pub use error::IntegrationsError;
 pub mod forge;
 mod http;
 pub mod keepawake;
+pub mod links;
 pub mod oauth;
 pub mod rest;
 #[cfg(test)]

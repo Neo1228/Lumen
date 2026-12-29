@@ -7,12 +7,12 @@ use serde_json::{Value, json};
 use lumen_editor::lsp::{Kind, ServerCaps, position_to_offset};
 
 use super::super::*;
-use super::helpers::jump_status;
 use super::model::HoverPopup;
 use crate::State;
 use crate::editor::NavPoint;
 use crate::status::StatusMessage;
 use lumen_common::paths::same_file;
+use lumen_editor::intel::jump_status;
 
 /// Jump positions kept for Navigate Back.
 const NAV_HISTORY_MAX: usize = 100;

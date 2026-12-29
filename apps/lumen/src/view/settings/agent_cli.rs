@@ -1,7 +1,7 @@
 //! Agents block of the Chat & agent pane: which CLI new agents start as, the permission each one
 //! launches with, folder trust and chat resume. Each row drives `lumen_state::PanePrefs`.
 
-use crate::view::settings_a_parts::surface_tiles::surface_tiles_row;
+use crate::view::settings::surface_tiles::surface_tiles_row;
 use lumen_state::{AGENT_CLIS, AgentPermission, supports_permission};
 
 use crate::view::prelude::*;
@@ -122,7 +122,7 @@ fn apply_agent_choice(state: &mut State, (index, choice): (usize, AgentChoice)) 
     }
 }
 
-pub(super) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let installed: Vec<(usize, &lumen_state::AgentCli)> = state
         .agent_clis()

@@ -1,5 +1,6 @@
 //! `/browser` slash command parsing and design-annotation commands.
 
+use lumen_integrations::browser::ops::{BrowserClearKind, BrowserOp};
 use std::path::PathBuf;
 
 use lumen_integrations::browser::{
@@ -8,13 +9,13 @@ use lumen_integrations::browser::{
 };
 
 use super::model::{
-    ANNOTATIONS_SHOWN, BROWSER_USAGE, BrowserClearKind, BrowserLogTab, BrowserOp,
-    DEFAULT_SCREENSHOT_FILE, HISTORY_SHOWN, parse_design_args,
+    ANNOTATIONS_SHOWN, BROWSER_USAGE, BrowserLogTab, DEFAULT_SCREENSHOT_FILE, HISTORY_SHOWN,
+    parse_design_args,
 };
-use super::ops::capture_design;
 use crate::State;
 use crate::common;
 use crate::status::StatusMessage;
+use lumen_integrations::browser::ops::capture_design;
 
 impl State {
     #[allow(

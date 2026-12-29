@@ -7,10 +7,10 @@ use lumen_integrations::forge::{
     ProjectTable, ProjectViewSummary, Reaction, ReviewThread, TaskKind, TrackerMove,
 };
 
-use crate::git::{DiffLayout, DiffView};
+use lumen_git::diff::{DiffLayout, DiffView};
 
 use super::edit::{AiPrPending, PrEditor, ReactSpot};
-use super::query::{QueryState, TaskQuery, parse_task_query};
+use lumen_integrations::forge::query::{QueryState, TaskQuery, parse_task_query};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TaskSourceFilter {

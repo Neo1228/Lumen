@@ -12,8 +12,8 @@ use lumen_provider::list_mcp_prompts;
 use crate::State;
 use crate::chat_context::load_custom_commands;
 use crate::plugins::plugin_mcp_servers;
-use crate::skills::SkillScope;
 use crate::slash::SLASH_COMMANDS;
+use lumen_workspace::skills::SkillScope;
 
 /// The built-in commands people reach for, most used first: they lead the list and say what
 /// they do.

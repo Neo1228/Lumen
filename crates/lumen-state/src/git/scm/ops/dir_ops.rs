@@ -3,7 +3,8 @@
 
 use super::{Effect, paths_step};
 use crate::State;
-use crate::git::scm::{ScmArea, ScmBusy, ScmConfirm};
+use crate::git::scm::{ScmBusy, ScmConfirm};
+use lumen_git::scm::ScmArea;
 
 fn in_dir(path: &str, dir: &str) -> bool {
     path.strip_prefix(dir)

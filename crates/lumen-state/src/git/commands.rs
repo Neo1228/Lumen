@@ -3,6 +3,7 @@
 use super::*;
 use crate::State;
 use crate::util::keyword_arg;
+use lumen_common::proc::shell_word;
 
 const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
 

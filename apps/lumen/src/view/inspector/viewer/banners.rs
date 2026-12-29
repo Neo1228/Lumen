@@ -1,0 +1,295 @@
+//! The unsaved-change and on-disk conflict banners above the editor.
+
+use super::*;
+
+/// Height of the unsaved/conflict banner above the editor.
+pub(super) const PROMPT_H: f32 = 68.0;
+
+/// The unsaved/conflict banner (when open) above the editor/viewer body.
+pub(in crate::view) fn viewer_prompt_and_body(state: &State, width: f32, body_h: f32) -> El {
+    if let Some(prompt) = state.edit_prompt()
+        && state.inspector().viewer.is_some()
+    {
+        if matches!(prompt, EditPrompt::Conflict) {
+            let (banner_h, banner) = conflict_prompt_banner(state, width);
+            let crumbs = viewer_breadcrumb_row(state, width);
+            let crumb_h = if crumbs.is_some() { BREADCRUMB_H } else { 0.0 };
+            let mut outer = col()
+                .size(Size::Grow(1.0), Size::Fixed(body_h))
+                .child(banner);
+            if let Some(crumbs) = crumbs {
+                outer = outer.child(crumbs);
+            }
+            return outer.child(viewer_body_inner(
+                state,
+                width,
+                (body_h - banner_h - crumb_h).max(40.0),
+            ));
+        }
+        let crumbs = viewer_breadcrumb_row(state, width);
+        let crumb_h = if crumbs.is_some() { BREADCRUMB_H } else { 0.0 };
+        let mut outer = col()
+            .size(Size::Grow(1.0), Size::Fixed(body_h))
+            .child(edit_prompt_banner(state, prompt, width))
+            .child(hairline(divider(), 1.0));
+        if let Some(crumbs) = crumbs {
+            outer = outer.child(crumbs);
+        }
+        return outer.child(viewer_body_inner(
+            state,
+            width,
+            (body_h - PROMPT_H - 1.0 - crumb_h).max(40.0),
+        ));
+    }
+    viewer_body_inner(state, width, body_h)
+}
+
+/// The external-change conflict banner: one row with the warning on the left (wrapping when
+/// narrow) and the outline/ghost actions on the right, on an amber-tinted strip. Returns its
+/// total height (row plus its bottom border) and the element.
+pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
+    let message = tr("inspector.viewer.conflict_message");
+    let actions: Vec<(String, &str, PromptChoice)> = vec![
+        (
+            tr("inspector.viewer.compare"),
+            "prompt.compare",
+            PromptChoice::Compare,
+        ),
+        (
+            tr("inspector.viewer.reload_from_disk"),
+            "prompt.reload",
+            PromptChoice::Reload,
+        ),
+        (
+            tr("inspector.viewer.overwrite"),
+            "prompt.overwrite",
+            PromptChoice::Overwrite,
+        ),
+        (
+            tr("inspector.viewer.keep_my_edits"),
+            "prompt.cancel",
+            PromptChoice::Cancel,
+        ),
+    ];
+    // Reference `Button size="xs"`: 12px medium label, 8px side padding, 1px border, 24px tall.
+    let widths: Vec<f32> = actions
+        .iter()
+        .map(|(label, _, _)| (text_width_px(label, FS_SMALL, true) + 18.0).ceil())
+        .collect();
+    let actions_w: f32 = widths.iter().sum::<f32>() + 4.0 * 3.0;
+    let inner_w = (width - 32.0).max(80.0);
+    let text_budget = (inner_w - 14.0 - 8.0 - 12.0 - actions_w).max(60.0);
+    let lines = wrap_to_width(&message, FS_SMALL, text_budget, true);
+    let line_count = lines.len().max(1) as f32;
+    let text_h = (line_count * 16.0).max(24.0);
+    let row_h = (text_h + 16.0).max(40.0);
+    let total_h = row_h + 1.0;
+    let amber = crate::view::brand::SEARCH_AMBER;
+    let bg = over(amber.alpha(26), t().editor_surface);
+    let border = over(amber.alpha(51), bg);
+    let icon_color = crate::view::brand::FIND_ICON_AMBER.get();
+    let (outline_fill, outline_border) = if t().dark {
+        (
+            crate::view::brand::FIND_OUTLINE_FILL_DARK,
+            crate::view::brand::FIND_OUTLINE_BORDER_DARK,
+        )
+    } else {
+        (t().background, t().input)
+    };
+    let mut text_col = col()
+        .size(Size::Fixed(text_budget), Size::Fixed(text_h))
+        .gap(0.0)
+        .justify(Justify::Center);
+    for line in lines {
+        text_col = text_col.child(
+            El::text(line, FS_SMALL, fg_text())
+                .medium()
+                .size(Size::Fixed(text_budget), Size::Fixed(16.0)),
+        );
+    }
+    let mut actions_row = row()
+        .size(Size::Fixed(actions_w), Size::Fixed(24.0))
+        .gap(4.0)
+        .align(Align::Center);
+    for ((label, key, choice), w) in actions.into_iter().zip(widths) {
+        let hovered = is_hovered(state, key);
+        let ghost = choice == PromptChoice::Cancel;
+        let mut btn = crate::view::widgets::press::Pressable::new(key, &label)
+            .frame(row())
+            .size(Size::Fixed(w), Size::Fixed(24.0))
+            .radius(RADIUS_SM)
+            .center();
+        if ghost {
+            btn = btn.fill(if hovered {
+                fg_u8(ALPHA_HOVER)
+            } else {
+                Color::TRANSPARENT
+            });
+        } else {
+            btn = btn
+                .fill(if hovered {
+                    over(t().foreground.alpha(12), outline_fill)
+                } else {
+                    outline_fill
+                })
+                .border(outline_border, 1.0);
+        }
+        actions_row = actions_row.child(
+            btn.on_press(move |s: &mut State| s.resolve_edit_prompt(choice))
+                .child(
+                    El::text(label, FS_SMALL, fg_text())
+                        .medium()
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                ),
+        );
+    }
+    let left = row()
+        .size(
+            Size::Fixed((14.0 + 8.0 + text_budget).min(inner_w)),
+            Size::Fixed(row_h - 16.0),
+        )
+        .gap(8.0)
+        .align(Align::Center)
+        .child(
+            El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, icon_color)
+                .size(Size::Fixed(14.0), Size::Fixed(14.0)),
+        )
+        .child(text_col);
+    let banner = col()
+        .key("editor.prompt")
+        .role("group")
+        .label(tr("inspector.viewer.unsaved_changes"))
+        .size(Size::Grow(1.0), Size::Fixed(total_h))
+        .gap(0.0)
+        .child(
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(row_h))
+                .fill(bg)
+                .padding(Edges::xy(16.0, 8.0))
+                .gap(12.0)
+                .align(Align::Center)
+                .child(left)
+                .child(actions_row),
+        )
+        .child(hairline(border, 1.0));
+    (total_h, banner)
+}
+
+/// The pending action named in the unsaved-changes banner, in the interface language.
+pub(super) fn pending_action_label(action: &PendingAction) -> String {
+    if crate::view::i18n::lang() == lumen_i18n::Language::En {
+        return action.label();
+    }
+    match action {
+        PendingAction::Open(path) => tr_args(
+            "inspector.viewer.action.open_path",
+            &[("path", Arg::Str(path))],
+        ),
+        PendingAction::CloseViewer => tr("inspector.viewer.action.back"),
+        PendingAction::LeaveEdit => tr("inspector.viewer.action.leave"),
+        PendingAction::CloseTab(_) => tr("inspector.viewer.action.close"),
+    }
+}
+
+/// Banner with explicit choices when unsaved edits block an action or the file changed on disk.
+pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32) -> El {
+    let file = state
+        .inspector()
+        .editor
+        .map(|editor| {
+            let name = editor.path.rsplit('/').next().unwrap_or(&editor.path);
+            shorten(name, 28)
+        })
+        .unwrap_or_default();
+    let (message, buttons): (String, Vec<(String, &str, PromptChoice)>) = match prompt {
+        EditPrompt::Unsaved(action) => (
+            tr_args(
+                "inspector.viewer.unsaved_changes_in",
+                &[
+                    ("file", Arg::Str(&file)),
+                    ("action", Arg::Str(&pending_action_label(action))),
+                ],
+            ),
+            vec![
+                (
+                    tr("inspector.viewer.save"),
+                    "prompt.save",
+                    PromptChoice::Save,
+                ),
+                (
+                    tr("inspector.viewer.discard"),
+                    "prompt.discard",
+                    PromptChoice::Discard,
+                ),
+                (
+                    tr("inspector.viewer.cancel"),
+                    "prompt.cancel",
+                    PromptChoice::Cancel,
+                ),
+            ],
+        ),
+        EditPrompt::Conflict => (
+            tr("inspector.viewer.conflict_message"),
+            vec![
+                (
+                    tr("inspector.viewer.compare"),
+                    "prompt.compare",
+                    PromptChoice::Compare,
+                ),
+                (
+                    tr("inspector.viewer.reload_from_disk"),
+                    "prompt.reload",
+                    PromptChoice::Reload,
+                ),
+                (
+                    tr("inspector.viewer.overwrite"),
+                    "prompt.overwrite",
+                    PromptChoice::Overwrite,
+                ),
+                (
+                    tr("inspector.viewer.keep_my_edits"),
+                    "prompt.cancel",
+                    PromptChoice::Cancel,
+                ),
+            ],
+        ),
+    };
+    let mut buttons_row = row()
+        .size(Size::Grow(1.0), Size::Fixed(26.0))
+        .gap(6.0)
+        .align(Align::Center);
+    for (label, key, choice) in buttons {
+        let w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(54.0);
+        buttons_row = buttons_row.child(
+            small_button(state, &label, key, w)
+                .border(fg_u8(ALPHA_GHOST), 1.0)
+                .on_press(move |s: &mut State| s.resolve_edit_prompt(choice)),
+        );
+    }
+    col()
+        .key("editor.prompt")
+        .role("group")
+        .label(tr("inspector.viewer.unsaved_changes"))
+        .size(Size::Grow(1.0), Size::Fixed(PROMPT_H))
+        .fill(crate::theme_tokens::mix_alpha(
+            if matches!(prompt, EditPrompt::Conflict) {
+                t().warning_text
+            } else {
+                t().callout_note
+            },
+            12.0,
+            255,
+        ))
+        .padding(Edges::xy(10.0, 8.0))
+        .gap(6.0)
+        .child(
+            El::text(
+                fit_text(&message, FS_SMALL, (width - 20.0).max(80.0), false),
+                FS_SMALL,
+                fg_text(),
+            )
+            .size(Size::Grow(1.0), Size::Fixed(16.0)),
+        )
+        .child(buttons_row)
+}

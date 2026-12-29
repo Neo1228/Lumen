@@ -1,10 +1,11 @@
 //! AI commit message: the staged diff goes to the active agent as a prompt and the reply fills
 //! the commit box when the turn ends.
 
-use super::{NoticeKind, ScmArea, ScmNotice};
+use super::{NoticeKind, ScmNotice};
 use crate::State;
 use crate::chat_compact::SummaryOutcome;
 use crate::status::StatusMessage;
+use lumen_git::scm::ScmArea;
 use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;

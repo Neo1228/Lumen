@@ -10,8 +10,8 @@ use lumen_core::tabs::TabKind;
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::git::{DiffSource, DiffView};
 use crate::types::{CenterTab, FocusArea};
+use lumen_git::diff::{DiffSource, DiffView};
 
 /// A file pane that is not the live buffer, as the view paints it.
 #[derive(Clone, Copy, Debug)]

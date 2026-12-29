@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use crate::state::{AGENT_SESSION_PAD_Y as PAD_Y, AGENT_SESSION_ROW_H as ROW_H};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::terminal_browser_parts::dialog_kit::FIELD_BLOCK_H;
+use crate::view::shell::dialog_kit::FIELD_BLOCK_H;
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_SMALL, FS_TINY, RADIUS_MD, edges, fg_text, muted, wash,
@@ -14,7 +14,7 @@ use crate::view::widgets::{ScrollThumb, fixed_label, is_hovered, scroll_thumb, t
 
 const PAD_X: f32 = 10.0;
 
-pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) -> El {
+pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height: f32) -> El {
     let inner_w = (width - PAD_X * 2.0).max(80.0);
     let mut body = col()
         .key("inspector.sessions")
@@ -28,7 +28,7 @@ pub(super) fn inspector_sessions_body(state: &State, width: f32, height: f32) ->
     if state.agent_sessions().is_empty() {
         return body.child(note(&tr("agents.no_sessions"), inner_w));
     }
-    let search = crate::view::terminal_browser_parts::dialog_kit::field(
+    let search = crate::view::shell::dialog_kit::field(
         state,
         "inspector.sessions.search",
         &tr("agents.search_sessions"),

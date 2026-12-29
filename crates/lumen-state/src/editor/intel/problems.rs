@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use lumen_core::textfield::boundary;
 use lumen_editor::lsp::position_to_offset;
 
-use super::helpers::line_col_of;
 use super::model::ProblemRow;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_editor::intel::line_col_of;
 
 impl State {
     // ---- problems ------------------------------------------------------------------------------

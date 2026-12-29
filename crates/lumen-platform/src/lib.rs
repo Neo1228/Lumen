@@ -13,6 +13,7 @@
 use lumen_i18n as _;
 
 pub mod crash;
+pub mod desktop_notify;
 pub mod emulator;
 mod error;
 pub mod http;
@@ -21,6 +22,7 @@ pub mod logging;
 pub mod mcp;
 #[cfg(target_os = "macos")]
 pub mod notifier;
+pub mod os_ui;
 pub mod process;
 mod sound;
 pub mod telemetry;

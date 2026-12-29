@@ -3,8 +3,8 @@
 use crate::State;
 use crate::palette::PaletteCommand;
 
-use super::table::{ACTIONS, Category, Kind, Scope};
-use super::{KEYBINDINGS_FILE, Keymap};
+use lumen_keymap::table::{ACTIONS, Category, Kind, Scope};
+use lumen_keymap::{KEYBINDINGS_FILE, Keymap};
 
 /// One action row of the Shortcuts pane.
 #[derive(Clone, Debug, PartialEq, Eq)]

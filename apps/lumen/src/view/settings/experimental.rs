@@ -14,7 +14,7 @@ const APPEARANCE_FLAGS: [FeatureFlag; 3] = [
     FeatureFlag::MultiWindow,
 ];
 
-pub(super) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn experimental_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = vec![settings_group_marker("a11y_i18n.settings.experimental")];
     rows.push(flag_row(state, cols, kp, FeatureFlag::Pet));
     rows

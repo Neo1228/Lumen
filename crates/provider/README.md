@@ -11,7 +11,7 @@ Multi-provider LLM transport for Lumen: OpenAI-compatible SSE (OpenGateway), Ant
 - MCP resources and prompts: `list_mcp_resources`, `read_mcp_resource`, `list_mcp_prompts`, `get_mcp_prompt`, `map_prompt_arguments`
 - Config: `DataDirEnv`, `lumen_data_dir`, `lumen_data_dir_for`, `config_problems`
 - MCP: `McpConfig`, `parse_mcp_config`, `load_mcp_config_from_paths`, workspace trust helpers, resources and prompts
-- `run_shell_bounded`, `run_user_shell_bounded`, `ProviderError`
+- `run_shell_bounded`, `ProviderError`
 
 Providers read keys from `ANTHROPIC_API_KEY`/`ANTHROPIC_API_KEYS`, `GEMINI_API_KEY`/`GEMINI_API_KEYS`, `LUMEN_PROVIDER_CONFIG` sections `anthropic` and `gemini`, and `~/.omp/agent/.env`. Built-in tools include `web_fetch` (strict SSRF policy) and `todo` (`.lumen/todos.json`).
 

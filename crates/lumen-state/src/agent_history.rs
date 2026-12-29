@@ -422,10 +422,11 @@ impl State {
         }
         // Claude and Codex chats resume the listed session itself on the next turn.
         let bound = match meta.source {
-            Source::Claude => Some("claude-cli"),
-            Source::Codex => Some("codex-cli"),
+            Source::Claude => lumen_agents::spec("claude"),
+            Source::Codex => lumen_agents::spec("codex"),
             _ => None,
-        };
+        }
+        .and_then(|spec| spec.chat_provider);
         let chat = self
             .active_session()
             .map(|session| (session.id.clone(), session.messages.len()));

@@ -97,6 +97,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   STATUS["lumen-agent-status"]
+  AGENTS["lumen-agents"]
   GIT["lumen-git"]
   STORE["lumen-store"]
   KEYMAP["lumen-keymap"]
@@ -110,6 +111,7 @@ flowchart LR
   STATUS --> COMMON
   STATUS --> CORE
   STATUS --> I18N
+  STATUS --> AGENTS
   GIT --> COMMON
   GIT --> CORE
   GIT --> EDIT
@@ -255,9 +257,9 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-framework` | `crates/framework` | winit/wgpu window host, input/keys/pointer/wheel/IME, AccessKit bridge, headless CLI (`--snap`, `--tree`, `--script`, `--a11y`), public facade | `app`, `window`, `accessibility`, `headless`, `options` |
 | `lumen-core` | `crates/lumen-core` | Pure Lumen model and utilities: sessions/merge/fingerprint, markdown, text field, dock and tabs, layout constants, path constants, file utils, jobs, editor and terminal preference values | `session`, `prefs`, `markdown`, `textfield`, `tabs`, `dock`, `fsutil`, `paths`, `jobs`, `branch` |
 | `lumen-terminal` | `crates/lumen-terminal` | PTY session (`portable-pty`) and screen model (`alacritty_terminal`), terminal snapshot store | `terminal`, `terminal_store` |
-| `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing, line-to-line lexical state | `editor`, `code_scan`, `vim`, `lsp`, `dap`, `diagnostics` |
+| `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing, line-to-line lexical state, line metrics, debug launch files and breakpoints, editor settings import | `editor`, `code_scan`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
-| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Bitbucket/Azure DevOps/Gitea/Linear/Jira integrations (account book, REST clients, OAuth device and PKCE flows, ADF), Chrome DevTools Protocol browser client, keep-awake | `forge`, `accounts`, `connect`, `oauth`, `rest`, `browser`, `keepawake`, `http` |
+| `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Bitbucket/Azure DevOps/Gitea/Linear/Jira integrations (account book, REST clients, OAuth device and PKCE flows, ADF), Chrome DevTools Protocol browser client, issue/PR linking, keep-awake | `forge`, `accounts`, `connect`, `oauth`, `rest`, `browser`, `keepawake`, `http` |
 | `lumen-share` | `crates/lumen-share` | Local-first sharing: redacted `.lumenshare` bundles, file export, companion links, GitHub secret gists, SigV4 S3 upload, trusted skill import with provenance | `bundle`, `redact`, `sigv4`, `destinations`, `skills`, `store` |
 | `lumen-computer` | `crates/lumen-computer` | Desktop computer use through helper processes: screenshots, pointer and keyboard input, coordinate scaling, blocked shortcuts, permission onboarding and policy switches (no `unsafe`, no FFI) | `action`, `backend`, `policy`, `settings` |
 | `lumen-bots` | `crates/lumen-bots` | Bots: records, home folders, memory and model tidy, items board, group rooms, PR watch, webhook inbox, workspace cleanup, templates (English and Korean skills), Telegram/Slack/Discord connectors, schedules and hermetic fake servers (`test-support`) | `connector`, `manager`, `host`, `templates`, `items`, `rooms`, `prwatch`, `webhooks`, `cleanup`, `mcp`, `fakes` |
@@ -265,11 +267,11 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools, the approval policy (mode, high-risk calls, saved rules) | `registry`, `approval_risk`, `approval_rules`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
-| `lumen-agent-status` | `crates/lumen-agent-status` | Agent status: hook installation and reception, payload normalisation, status store (filled by the separation pass) | `lib.rs` |
-| `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship (filled by the separation pass) | `lib.rs` |
-| `lumen-store` | `crates/lumen-store` | On-disk session store: schema, journal, backup, removal, checkpoints, window registry (filled by the separation pass) | `lib.rs` |
-| `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys (filled by the separation pass) | `lib.rs` |
-| `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, worker (filled by the separation pass) | `lib.rs` |
+| `lumen-agent-status` | `crates/lumen-agent-status` | Agent status: hook installation and reception, payload normalisation, status store; one `AgentHooks` row per agent | `agents`, `install`, `store`, `normalize`, `hook_server`, `scripts` |
+| `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship | `lib.rs` |
+| `lumen-store` | `crates/lumen-store` | Session-store IO: streamed snapshot encoding and purge scrubbing; record types stay with their owners | `stream`, `scrub` |
+| `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys, hold-to-talk shortcuts | `table`, `hold_key`, `menu_nav` |
+| `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, recorder detection, transcription worker | `worker`, `native`, `detect` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |

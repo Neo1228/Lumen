@@ -1,8 +1,13 @@
 //! Golden state-machine, precedence, quiet-gate and State-glue tests for external agent status.
 
-use super::*;
+use lumen_agent_status::{
+    AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, AgentStatusStore,
+    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, StatusOrigin, StatusTransition,
+    normalize_hook,
+};
+
 use crate::State;
-use lumen_terminal::terminal::{
+use lumen_core::program_status::{
     BlockedKind, ProgramState, ProgramStatusEvent, ProgramStatusReport, ReportedState,
 };
 use serde_json::json;

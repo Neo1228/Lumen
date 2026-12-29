@@ -5,16 +5,17 @@ use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
 
-use super::super::git_status::read_git_status;
-use super::fs_ops::{work_create, work_move};
 use super::model::{
-    FILE_DRAG_SLOP, FileDrag, FileFilter, FileOp, FilePress, HISTORY_MAX, InlineEdit,
-    drop_dir_from_key, inline_field, join_rel, new_field, parent_of,
+    FILE_DRAG_SLOP, FileDrag, FileFilter, FilePress, HISTORY_MAX, InlineEdit, drop_dir_from_key,
+    inline_field, join_rel, new_field, parent_of,
 };
 use super::view::{FileInlineView, InlineMode, SelectMode};
 use crate::State;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use lumen_git::status::read_git_status;
+use lumen_workspace::file_ops::FileOp;
+use lumen_workspace::file_ops::{work_create, work_move};
 
 /// A git status read rests this many times its own duration before an observed change reads
 /// again.

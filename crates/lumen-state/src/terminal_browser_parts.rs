@@ -6,30 +6,15 @@
 //! `lumen_state::terminal_browser_parts::Item`.
 //! New `State` fields go into `Ext`, reached as `state.parts.terminal_browser`.
 
-mod browser_extras;
-mod ports_dialogs;
-mod quick_editor;
-mod ssh_dialog;
-
-pub use self::browser_extras::{AddressSuggestion, MAX_SUGGESTIONS, suggest};
-pub use self::ports_dialogs::{
-    ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,
-    safe_local_port,
-};
-pub use self::quick_editor::{
-    QuickEditor, QuickEditorError, QuickEditorField, build_quick_command, quick_matches,
-};
-pub use self::ssh_dialog::{SshField, SshForm, SshFormError, parse_ssh_port};
-
 /// Fields this owner adds to `State`.
 #[derive(Debug, Default)]
 pub(crate) struct Ext {
-    pub(crate) ports: ports_dialogs::PortsExt,
+    pub(crate) ports: crate::workspaces::port_forward::PortsExt,
     /// Key of the focused element, for fields that draw a focus ring.
     focus: Option<String>,
-    pub(crate) ssh_form: Option<SshForm>,
-    pub(crate) quick: quick_editor::QuickExt,
-    pub(crate) browser: browser_extras::BrowserExt,
+    pub(crate) ssh_form: Option<crate::remote_hosts::ssh_dialog::SshForm>,
+    pub(crate) quick: crate::settings::quick_commands::QuickExt,
+    pub(crate) browser: crate::browser::suggest::BrowserExt,
 }
 
 impl Ext {

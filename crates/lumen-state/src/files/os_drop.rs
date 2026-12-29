@@ -5,9 +5,9 @@ use std::path::{Path, PathBuf};
 use crate::State;
 use crate::status::StatusMessage;
 
-use super::clipboard_files::{self, host_platform};
 use super::explorer::drop_dir_from_key;
-use super::import;
+use lumen_workspace::clipboard_files::{self, host_platform};
+use lumen_workspace::import;
 
 impl State {
     /// Resolve the explorer folder under the drop pointer, if the drop is over the file tree.

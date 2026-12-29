@@ -6,10 +6,10 @@ use std::time::Duration;
 use std::time::Instant;
 
 use crate::file_jobs;
-use crate::file_trash;
 use crate::files::FileTreeState;
 use crate::files::GrepJob;
 use crate::workspace_search;
+use lumen_workspace::file_trash;
 
 /// How long a first `/rm` without a trash stays armed.
 const DELETE_CONFIRM_WINDOW: Duration = Duration::from_secs(10);

@@ -36,3 +36,6 @@ jiff-tzdb = "1.0"
 jiff-tzdb = "1.0"
 lumen-core = { workspace = true, features = ["test-support"] }
 lumen-common = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

@@ -224,14 +224,14 @@ impl State {
     }
 
     fn pane_state(&self, key: &str) -> PaneState {
-        use crate::agent_status::AgentStatusState;
+        use lumen_agent_status::AgentStatusState;
         let row = self
             .fleet
             .agent_status
             .store
             .rows()
             .find(|row| row.pane_key == key && !row.stale);
-        match row.and_then(crate::agent_status::AgentStatusRow::state) {
+        match row.and_then(lumen_agent_status::AgentStatusRow::state) {
             Some(AgentStatusState::Done) => PaneState::Idle,
             Some(_) => PaneState::Busy,
             None => PaneState::Unknown,
@@ -649,7 +649,7 @@ mod tests {
     fn hook(state: &mut State, event: &str) {
         let body = serde_json::json!({"hook_event_name": event, "cwd": "/work/app"});
         let now = crate::agent_status::real_now_ms();
-        let update = crate::agent_status::normalize_hook("claude", &body, "pane:0", now);
+        let update = lumen_agent_status::normalize_hook("claude", &body, "pane:0", now);
         state
             .fleet
             .agent_status

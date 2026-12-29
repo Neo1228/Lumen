@@ -23,8 +23,8 @@ use lumen_agents::sleep::{
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::agent_launch_sessions::discover_agent_sessions;
 use crate::status::StatusMessage;
+use lumen_agent_history::workspace_sessions::discover_agent_sessions;
 use lumen_common::host::home_dir;
 
 /// How often the planner looks at the background tabs.
@@ -239,7 +239,8 @@ impl State {
                     0,
                 ),
             };
-            let scannable = matches!(agent.agent, "claude" | "codex");
+            let scannable =
+                lumen_agents::spec(agent.agent).is_some_and(|spec| spec.has_transcripts);
             let snapshot = TabSnapshot {
                 tab: agent.id,
                 agent: agent.agent.to_owned(),
@@ -305,7 +306,7 @@ impl State {
     /// What the status feed knows about the tab whose status key is `pane_key`: its state, when
     /// that state began on the planner's clock, live children and the conversation id.
     fn feed_facts(&self, pane_key: &str, now_ms: u64, skew: Duration) -> Option<FeedFacts> {
-        use crate::agent_status::StatusOrigin;
+        use lumen_agent_status::StatusOrigin;
         let row = self.fleet.agent_status.store.row(pane_key).filter(|row| {
             matches!(row.origin, StatusOrigin::Hook | StatusOrigin::Osc) && !row.stale
         })?;
@@ -316,7 +317,7 @@ impl State {
             .payload
             .subagents
             .iter()
-            .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
+            .filter(|child| child.state != lumen_agent_status::AgentStatusState::Done)
             .count()
             + row.payload.background_tasks;
         Some(FeedFacts {
@@ -490,8 +491,8 @@ struct FeedFacts {
     session: Option<SessionRef>,
 }
 
-fn feed_state(state: Option<crate::agent_status::AgentStatusState>) -> AgentState {
-    use crate::agent_status::AgentStatusState as S;
+fn feed_state(state: Option<lumen_agent_status::AgentStatusState>) -> AgentState {
+    use lumen_agent_status::AgentStatusState as S;
     match state {
         Some(S::Done) => AgentState::Done,
         Some(S::Blocked) => AgentState::Blocked,

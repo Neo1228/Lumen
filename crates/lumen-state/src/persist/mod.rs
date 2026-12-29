@@ -6,8 +6,10 @@
 //! - `log`: checkpoint + delta recovery log records.
 //! - this file: `State`'s load/save/sync behaviour.
 
+mod drafts;
+mod sync;
+
 pub(crate) mod cold;
-mod companion;
 #[cfg(test)]
 mod companion_tests;
 #[cfg(test)]
@@ -16,9 +18,7 @@ mod journal;
 mod log;
 mod read;
 mod save;
-mod scrub;
 mod store;
-mod stream;
 mod writer;
 mod ws_state;
 
@@ -286,212 +286,6 @@ impl State {
         loaded
     }
 
-    /// Fingerprint of the on-disk store used to notice writes by other processes.
-    pub(super) fn store_stamp(&self) -> StoreStamp {
-        fn stamp(path: &Path) -> Option<(SystemTime, u64)> {
-            let meta = fs::metadata(path).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        }
-        StoreStamp {
-            store: stamp(&self.store.path),
-            log: stamp(&self.store.log_path),
-        }
-    }
-
-    /// Fill the session cache and digest from a freshly loaded store so an unchanged save does
-    /// no work and the next changed save can append a patch.
-    fn seed_store_cache(&mut self) {
-        let list = {
-            let mut cache = self.store.sessions_cache.borrow_mut();
-            cache.seed(&self.chats.sessions);
-            cache.list_fingerprint().unwrap_or(0)
-        };
-        let rest = serde_json::to_string(&self.store_view::<&[Session]>(&[]));
-        if let Ok(rest) = rest {
-            self.store
-                .saved_digest
-                .set(journal::snapshot_digest(&rest, list));
-        }
-        let snapshot_bytes = fs::metadata(&self.store.path).map_or(0, |meta| meta.len());
-        self.store.snapshot_bytes.set(snapshot_bytes);
-        let ready = snapshot_bytes > 0
-            && journal::read_header(&self.store.log_path)
-                .is_some_and(|header| header.base == self.store.saved_digest.get());
-        self.store.journal_ready.set(ready);
-        self.store.log_checkpoint_due.set(!ready);
-        self.store.journal_delta_bytes.set(if ready {
-            fs::metadata(&self.store.log_path).map_or(0, |meta| meta.len())
-        } else {
-            0
-        });
-    }
-
-    /// Record the in-memory sessions as matching the store on disk.
-    pub(super) fn mark_sessions_synced(&mut self, stamp: StoreStamp) {
-        let cache = self.store.sessions_cache.borrow();
-        let mut synced = HashMap::with_capacity(self.chats.sessions.len());
-        for session in &self.chats.sessions {
-            // A cold session's messages are not in memory: it counts as synced at the
-            // fingerprint it had when it left.
-            let fingerprint = cache
-                .untouched_spilled_fingerprint(session)
-                .or_else(|| cache.fingerprint(&session.id))
-                .unwrap_or_else(|| session_fingerprint(session));
-            synced.insert(session.id.clone(), fingerprint);
-        }
-        drop(cache);
-        self.store.session_sync.synced = synced;
-        self.store.session_sync.stamp = stamp;
-    }
-
-    /// Merge sessions written to `sessions.json` by another Lumen process into memory, reading the
-    /// store here. Returns true when the in-memory sessions changed. Cheap when nothing was written.
-    /// `save` uses this form: it must merge before it overwrites. The desktop poll reads on a worker
-    /// instead ([`State::poll_external_sessions`]).
-    pub(super) fn ingest_external_sessions(&mut self) -> bool {
-        let stamp = self.store_stamp();
-        if stamp == self.store.session_sync.stamp {
-            return false;
-        }
-        // Stamp first, read second: a write landing in between is seen on the next call.
-        self.store.session_sync.stamp = stamp;
-        let Some(persisted) = read_persisted(&self.store.path) else {
-            return false;
-        };
-        self.merge_external_sessions(persisted)
-    }
-
-    fn merge_external_sessions(&mut self, persisted: Persisted) -> bool {
-        if persisted.sessions.is_empty() {
-            // A store without sessions is a reset or a damaged write, never a deletion of all.
-            return false;
-        }
-        let active_id = self.active_session().map(|session| session.id.clone());
-        let disk_fps: HashMap<String, u64> = persisted
-            .sessions
-            .iter()
-            .map(|session| (session.id.clone(), session_fingerprint(session)))
-            .collect();
-        // The merge compares whole transcripts. Keep an untouched cold transcript out of memory
-        // when the disk copy is still the one it left at; only a spilled session the merge has to
-        // look at (changed on disk, deleted there, or touched locally) is loaded back.
-        let mut removed_cold = false;
-        let spilled = self.store.sessions_cache.borrow().spilled_ids();
-        for id in spilled {
-            let Some(index) = self
-                .chats
-                .sessions
-                .iter()
-                .position(|session| session.id == id)
-            else {
-                self.drop_cold_entry(&id);
-                continue;
-            };
-            let spill_fp = {
-                let cache = self.store.sessions_cache.borrow();
-                cache.untouched_spilled_fingerprint(&self.chats.sessions[index])
-            };
-            let synced_fp = self.store.session_sync.synced.get(&id).copied();
-            let unchanged = spill_fp
-                .filter(|spill_fp| synced_fp == Some(*spill_fp))
-                .is_some_and(|spill_fp| disk_fps.get(&id) == Some(&spill_fp));
-            if unchanged {
-                continue;
-            }
-            match spill_fp {
-                Some(spill_fp) if synced_fp == Some(spill_fp) && !disk_fps.contains_key(&id) => {
-                    self.chats.sessions.retain(|session| session.id != id);
-                    self.drop_cold_entry(&id);
-                    removed_cold = true;
-                }
-                _ => {
-                    self.hydrate_session(&id);
-                }
-            }
-        }
-        let changed = merge_sessions(
-            &mut self.chats.sessions,
-            persisted.sessions,
-            &mut self.store.session_sync.synced,
-        ) || removed_cold;
-        for (id, fingerprint) in disk_fps {
-            self.store.session_sync.synced.insert(id, fingerprint);
-        }
-        self.chats.raise_serial(persisted.counter);
-        if !changed {
-            return false;
-        }
-        let left = active_id.clone().unwrap_or_default();
-        if let Some(active_id) = active_id
-            && let Some(index) = self.chats.sessions.iter().position(|s| s.id == active_id)
-        {
-            self.chats.active = index;
-        }
-        self.chats.active = self
-            .chats
-            .active
-            .min(self.chats.sessions.len().saturating_sub(1));
-        self.follow_draft(&left);
-        self.sync_open_tabs();
-        true
-    }
-
-    /// Desktop poll for sessions appended by `lumen ask`, `lumen remote` or another window. A
-    /// changed store is read and parsed on a worker and merged here when it lands; true when the
-    /// merge changed the sessions.
-    pub(super) fn poll_external_sessions(&mut self) -> bool {
-        let changed = self.finish_external_read();
-        if self
-            .store
-            .session_sync
-            .last_poll
-            .is_some_and(|at| self.store.clock.since(at) < EXTERNAL_SESSION_POLL)
-        {
-            return changed;
-        }
-        self.store.session_sync.last_poll = Some(self.store.clock.now());
-        self.start_external_read();
-        changed
-    }
-
-    fn start_external_read(&mut self) {
-        if self.store.session_sync.read.is_some() {
-            return;
-        }
-        let stamp = self.store_stamp();
-        if stamp == self.store.session_sync.stamp {
-            return;
-        }
-        let reader = self.store.session_sync.reader;
-        let path = self.store.path.clone();
-        self.store.session_sync.read = Some(ExternalRead {
-            job: Job::spawn(move || reader(&path)),
-            stamp,
-            base: self.store.session_sync.stamp,
-        });
-    }
-
-    fn finish_external_read(&mut self) -> bool {
-        let Some(read) = self.store.session_sync.read.as_ref() else {
-            return false;
-        };
-        let persisted = match read.job.poll() {
-            JobPoll::Pending => return false,
-            JobPoll::Done(persisted) => persisted,
-            JobPoll::Lost => None,
-        };
-        let Some(read) = self.store.session_sync.read.take() else {
-            return false;
-        };
-        if self.store.session_sync.stamp != read.base {
-            // A save (or a synchronous ingest) merged this store, or a newer one, while the worker
-            // read: this result is stale and the next poll looks again.
-            return false;
-        }
-        self.store.session_sync.stamp = read.stamp;
-        persisted.is_some_and(|persisted| self.merge_external_sessions(persisted))
-    }
-
     fn load_log_fallback(&mut self, corrupt: bool) -> bool {
         let rotated = PathBuf::from(format!("{}.1", self.store.log_path.display()));
         let paths = [self.store.log_path.clone(), rotated];
@@ -683,200 +477,6 @@ impl State {
         self.chats.assign_missing_ids();
         true
     }
-
-    /// The sidecar's content: the composer's draft and the drafts of the other sessions.
-    fn draft_record(&self) -> serde_json::Value {
-        let mut record = serde_json::json!({
-            "draft": self.composer.draft, "cursor": self.composer.cursor, "session": self.draft_key(),
-        });
-        // Newest first, within half of what is read back.
-        let mut budget = MAX_DRAFT_BYTES as usize / 2;
-        let parked: Vec<serde_json::Value> = self
-            .composer
-            .parked_drafts
-            .iter()
-            .rev()
-            .filter(|d| !d.text.is_empty())
-            .map_while(|d| {
-                budget = budget.checked_sub(d.text.len())?;
-                Some(serde_json::json!({
-                    "session": d.session, "draft": d.text, "cursor": d.cursor,
-                }))
-            })
-            .collect();
-        if !parked.is_empty() {
-            record["drafts"] = parked.into();
-        }
-        record
-    }
-
-    /// Persist the unsent draft in its own tiny file so typing never rewrites the transcript.
-    pub(super) fn save_draft(&self) {
-        // A write the idle autosave started must land first, or it could replace this newer one.
-        self.finish_draft_write_blocking();
-        let Some(parent) = self.store.path.parent() else {
-            return;
-        };
-        let record = self.draft_record();
-        let text = record.to_string();
-        let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
-        if digest == self.store.saved_draft_digest.get() {
-            return;
-        }
-        if ensure_private_dir(parent).is_err() {
-            self.store.save_stats.draft_failed.set(true);
-            return;
-        }
-        let target = parent.join(DRAFT_FILE);
-        let written = write_private(&target, &text).is_ok();
-        self.store.save_stats.draft_failed.set(!written);
-        if written {
-            self.store.saved_draft_digest.set(digest);
-            self.store
-                .save_stats
-                .draft_writes
-                .set(self.store.save_stats.draft_writes.get() + 1);
-        }
-    }
-
-    /// The idle autosave: the same write as [`State::save_draft`], on a worker (it ends in an
-    /// fsync, which can stall the UI thread for as long as the disk likes). One write at a time;
-    /// a draft that changes meanwhile is written by the next autosave. False when it is still
-    /// waiting for the write in flight.
-    pub(super) fn save_draft_in_background(&mut self) -> bool {
-        self.start_draft_write(None)
-    }
-
-    /// [`State::save_draft_in_background`]; `done` closes once the write is on disk (or failed,
-    /// or there was nothing to write), which is what a store write queued behind it waits for.
-    pub(super) fn start_draft_write(&mut self, done: Option<std::sync::mpsc::Sender<()>>) -> bool {
-        if self.store.draft_write.borrow().is_some() {
-            return false;
-        }
-        let Some(parent) = self.store.path.parent() else {
-            return true;
-        };
-        let text = self.draft_record().to_string();
-        let digest = lumen_core::textutil::fnv1a64(text.as_bytes());
-        if digest == self.store.saved_draft_digest.get() {
-            return true;
-        }
-        let parent = parent.to_path_buf();
-        let job = Job::spawn(move || {
-            let written = ensure_private_dir(&parent).is_ok()
-                && write_private(&parent.join(DRAFT_FILE), &text).is_ok();
-            drop(done);
-            written
-        });
-        *self.store.draft_write.borrow_mut() = Some((job, digest));
-        true
-    }
-
-    /// Record a finished background draft write.
-    pub(crate) fn poll_draft_write(&self) {
-        let state = match self.store.draft_write.borrow().as_ref() {
-            Some((job, digest)) => match job.poll() {
-                JobPoll::Pending => return,
-                JobPoll::Done(written) => Some((written, *digest)),
-                JobPoll::Lost => None,
-            },
-            None => return,
-        };
-        self.store.draft_write.borrow_mut().take();
-        self.store
-            .save_stats
-            .draft_failed
-            .set(!matches!(state, Some((true, _))));
-        if let Some((true, digest)) = state {
-            self.store.saved_draft_digest.set(digest);
-            let writes = &self.store.save_stats.draft_writes;
-            writes.set(writes.get() + 1);
-        }
-    }
-
-    /// Wait (bounded) for the background draft write, then record it.
-    pub(super) fn finish_draft_write_blocking(&self) {
-        let deadline = Instant::now() + Duration::from_secs(5);
-        loop {
-            let state = match self.store.draft_write.borrow().as_ref() {
-                None => return,
-                Some((job, digest)) => match job.poll() {
-                    JobPoll::Pending => None,
-                    JobPoll::Done(written) => Some((written, *digest)),
-                    JobPoll::Lost => Some((false, *digest)),
-                },
-            };
-            match state {
-                Some((written, digest)) => {
-                    self.store.draft_write.borrow_mut().take();
-                    if written {
-                        self.store.saved_draft_digest.set(digest);
-                        let writes = &self.store.save_stats.draft_writes;
-                        writes.set(writes.get() + 1);
-                    }
-                    return;
-                }
-                None if Instant::now() >= deadline => {
-                    self.store.draft_write.borrow_mut().take();
-                    return;
-                }
-                None => std::thread::sleep(Duration::from_millis(1)),
-            }
-        }
-    }
-
-    pub(super) fn load_draft_sidecar(&mut self) {
-        let Some(parent) = self.store.path.parent() else {
-            return;
-        };
-        let Ok(text) = read_capped_at(&parent.join(DRAFT_FILE), MAX_DRAFT_BYTES) else {
-            return;
-        };
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(&text) else {
-            return;
-        };
-        let record = |value: &serde_json::Value| {
-            let draft = value.get("draft")?.as_str()?.to_owned();
-            let cursor = value
-                .get("cursor")
-                .and_then(serde_json::Value::as_u64)
-                .map_or(0, |cursor| cursor as usize);
-            let session = value
-                .get("session")
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned);
-            Some((session, draft, cursor))
-        };
-        let Some(top) = record(&value) else {
-            return;
-        };
-        // A sidecar written before drafts were per session names none: it is the active one's.
-        let active = self.draft_key();
-        let others = value
-            .get("drafts")
-            .and_then(serde_json::Value::as_array)
-            .into_iter()
-            .flatten()
-            .rev()
-            .filter_map(record);
-        for (session, draft, cursor) in others.chain([top]) {
-            let session = session.unwrap_or_else(|| active.clone());
-            if session == active {
-                self.composer.cursor = clamp_boundary(&draft, cursor);
-                self.composer.draft = draft;
-            } else {
-                self.park_draft(crate::draft::ParkedDraft {
-                    session,
-                    text: draft,
-                    cursor,
-                    images: Vec::new(),
-                });
-            }
-        }
-        self.store
-            .saved_draft_digest
-            .set(lumen_core::textutil::fnv1a64(text.as_bytes()));
-    }
 }
 
 impl Drop for State {
@@ -918,7 +518,7 @@ pub(crate) struct PersistState {
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
     /// This window's share of the phone snapshot.
-    companion: Arc<companion::CompanionShare>,
+    companion: Arc<lumen_companion::snapshot_share::CompanionShare>,
     /// Size of the last snapshot (`sessions.json`) and delta bytes appended since it.
     pub(crate) snapshot_bytes: Cell<u64>,
     pub(crate) journal_delta_bytes: Cell<u64>,
@@ -968,7 +568,9 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
-            companion: Arc::new(companion::CompanionShare::new(data_dir)),
+            companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
+                data_dir,
+            )),
             path,
             log_path,
             saved_digest: Cell::new(0),

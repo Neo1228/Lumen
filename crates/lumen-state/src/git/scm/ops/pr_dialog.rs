@@ -10,11 +10,12 @@ use lumen_integrations::forge::{ForgeKind, PrCreate, forge_for_cwd};
 
 use crate::State;
 use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
-use crate::git::scm::ScmArea;
-use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
-use crate::git::scm::read::git_text;
+use crate::git::scm::history::DepthRead;
 use crate::status::StatusMessage;
 use lumen_common::proc::shell_word;
+use lumen_git::scm::ScmArea;
+use lumen_git::scm::git_text;
+use lumen_git::scm::history::{PrDialog, PrField};
 use lumen_i18n::tr;
 
 /// Files named in a generated description before it says "and N more".
@@ -216,7 +217,7 @@ pub(crate) fn create_request(
             forge.pr_create_with(root, &new).map(|item| item.url)
         }
         (CreateRoute::Cli(command), _) => {
-            crate::git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
+            lumen_git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
         }
         // A REST route is only picked for a detected forge.
         (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed").to_owned()),

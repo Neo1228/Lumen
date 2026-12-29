@@ -1,0 +1,206 @@
+//! The worker thread loop and frame pacing.
+
+use super::*;
+
+/// Paces screencast acknowledgements and remembers when something last happened.
+#[derive(Default)]
+pub(super) struct FramePacer {
+    /// Frame session id still to acknowledge.
+    pub(super) pending: Option<i64>,
+    pub(super) acked: Option<Instant>,
+    pub(super) active: Option<Instant>,
+}
+
+impl FramePacer {
+    /// The acknowledgement to send now, if one is due.
+    pub(super) fn due(&mut self, now: Instant) -> Option<i64> {
+        if self
+            .acked
+            .is_some_and(|at| now.duration_since(at) < FRAME_INTERVAL)
+        {
+            return None;
+        }
+        let id = self.pending.take()?;
+        self.acked = Some(now);
+        Some(id)
+    }
+
+    /// How long one socket read may block.
+    pub(super) fn read_slice(&self, now: Instant) -> Duration {
+        if self.pending.is_some() {
+            let waited = self
+                .acked
+                .map_or(FRAME_INTERVAL, |at| now.duration_since(at));
+            FRAME_INTERVAL
+                .saturating_sub(waited)
+                .clamp(Duration::from_millis(1), READ_SLICE)
+        } else if self
+            .active
+            .is_some_and(|at| now.duration_since(at) < ACTIVE_WINDOW)
+        {
+            READ_SLICE
+        } else {
+            IDLE_READ_SLICE
+        }
+    }
+}
+
+pub(super) fn worker_loop(
+    endpoint: &Endpoint,
+    initial_viewport: (f32, f32),
+    shared: Arc<LiveShared>,
+    commands: Receiver<LiveCommand>,
+    stopped: Arc<AtomicBool>,
+) {
+    let mut viewport = initial_viewport;
+    let mut pending_navigate: Option<String> = None;
+    // Identity and zoom outlive one connection: the next session starts with them.
+    let mut ua_mode = UserAgentMode::default();
+    let mut zoom_percent: u16 = 100;
+    let mut attempts: u32 = 0;
+    let mut backoff = RECONNECT_MIN;
+    while !stopped.load(Ordering::Relaxed) {
+        match connect_endpoint(endpoint, attempts > 0) {
+            Ok(mut connection) => {
+                let status = match &connection.recover_reason {
+                    Some(reason) => BrowserStatus::Recovered {
+                        port: connection.port,
+                        reason: reason.clone(),
+                    },
+                    None => BrowserStatus::Connected {
+                        port: connection.port,
+                    },
+                };
+                let port = connection.port;
+                let fell_back = connection.fell_back;
+                let tabs = std::mem::take(&mut connection.tabs);
+                let active_tab = connection.active_tab.take();
+                let direct = connection.direct;
+                let profile = match endpoint {
+                    Endpoint::Launch {
+                        workspace,
+                        data_dir,
+                        ..
+                    } => Some(crate::browser::launch::profile_dir(workspace, data_dir)),
+                    Endpoint::Direct { .. } => None,
+                };
+                shared.update(|snapshot| {
+                    snapshot.status = status.clone();
+                    snapshot.fell_back = fell_back;
+                    snapshot.tabs = tabs;
+                    snapshot.active_tab = active_tab;
+                    snapshot.reconnect_count = attempts;
+                    snapshot.loading = false;
+                    snapshot.notice = None;
+                    snapshot.preedit.clear();
+                    snapshot.prompt = None;
+                    snapshot.load_failure = None;
+                    snapshot.device = None;
+                });
+                let mut session = Session {
+                    stream: connection.stream,
+                    next_id: 1,
+                    pending: HashMap::new(),
+                    log: EventLog::default(),
+                    shared: Arc::clone(&shared),
+                    stopped: Arc::clone(&stopped),
+                    port,
+                    direct,
+                    profile,
+                    buttons_held: 0,
+                    press_clicks: 1,
+                    viewport,
+                    device: None,
+                    original_ua: None,
+                    ua_mode: ua_mode.clone(),
+                    ua_overridden: false,
+                    zoom: zoom_factor(zoom_percent),
+                    tab_seq: 0,
+                    probe_seq: 0,
+                    main_frame: None,
+                    agent_cursor_seq: 0,
+                    frames: FramePacer::default(),
+                    prompts: PromptQueue::default(),
+                    document_error: None,
+                };
+                let bootstrap = session
+                    .bootstrap()
+                    .and_then(|()| {
+                        if let Some(url) = pending_navigate.take() {
+                            session.command(LiveCommand::Navigate(url))?;
+                        }
+                        Ok(())
+                    })
+                    .and_then(|()| session.run(&commands));
+                ua_mode = session.ua_mode.clone();
+                zoom_percent = session.zoom_percent();
+                let reason = match bootstrap {
+                    Ok(()) => None,
+                    Err(err) => Some(err.to_string()),
+                };
+                if stopped.load(Ordering::Relaxed) {
+                    break;
+                }
+                attempts = attempts.saturating_add(1);
+                let reason = reason.unwrap_or_else(|| "connection closed".to_owned());
+                shared.update(|snapshot| {
+                    snapshot.status = BrowserStatus::Disconnected {
+                        port: Some(port),
+                        reason: reason.clone(),
+                    };
+                    snapshot.loading = false;
+                    snapshot.progress = 0.0;
+                    snapshot.notice =
+                        Some(format!("Browser disconnected ({reason}); reconnecting"));
+                });
+            }
+            Err(err) => {
+                attempts = attempts.saturating_add(1);
+                let reason = err.to_string();
+                shared.update(|snapshot| {
+                    snapshot.status = match &endpoint {
+                        Endpoint::Launch { previous_port, .. } => match previous_port {
+                            Some(port) => BrowserStatus::Disconnected {
+                                port: Some(*port),
+                                reason: reason.clone(),
+                            },
+                            None => BrowserStatus::Unavailable {
+                                reason: reason.clone(),
+                            },
+                        },
+                        Endpoint::Direct { port, .. } => BrowserStatus::Disconnected {
+                            port: Some(*port),
+                            reason: reason.clone(),
+                        },
+                    };
+                    snapshot.loading = false;
+                    snapshot.progress = 0.0;
+                    snapshot.notice = Some(format!("Browser unavailable ({reason}); retrying"));
+                });
+            }
+        }
+        // Wait out the backoff while still accepting resize/shutdown commands.
+        let deadline = Instant::now() + backoff;
+        while Instant::now() < deadline && !stopped.load(Ordering::Relaxed) {
+            let slice = deadline
+                .saturating_duration_since(Instant::now())
+                .min(Duration::from_millis(20));
+            std::thread::sleep(slice);
+            loop {
+                match commands.try_recv() {
+                    Ok(LiveCommand::Shutdown) => return,
+                    Ok(LiveCommand::Resize { width, height }) => {
+                        viewport = (width.max(80.0), height.max(80.0));
+                    }
+                    Ok(LiveCommand::Navigate(url)) => pending_navigate = Some(url),
+                    Ok(LiveCommand::SetUserAgent(mode)) => ua_mode = mode,
+                    Ok(LiveCommand::SetZoom(percent)) => zoom_percent = percent,
+                    Ok(_) => {}
+                    Err(TryRecvError::Empty) => break,
+                    Err(TryRecvError::Disconnected) => return,
+                }
+            }
+        }
+        backoff = (backoff * 2).min(RECONNECT_MAX);
+    }
+}

@@ -2,13 +2,14 @@
 
 use std::path::{Component, Path, PathBuf};
 
-use super::fs_ops::{
-    DeleteOutcome, redo_in, undo_in, viewer_matches_trashed, work_delete, work_move_batch,
-};
-use super::model::{FileOp, join_rel, parent_of};
+use super::model::{join_rel, parent_of};
 use super::view::OpenInApp;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_workspace::file_ops::FileOp;
+use lumen_workspace::file_ops::{
+    DeleteOutcome, redo_in, undo_in, viewer_matches_trashed, work_delete, work_move_batch,
+};
 
 /// Resolve a relative workspace path for an external app, refusing absolute paths and traversal.
 fn workspace_path(cwd: &Path, path: &str) -> Option<PathBuf> {
@@ -109,7 +110,7 @@ impl State {
                 // Undo cannot take files back out of the Recycle Bin, so do not offer it there.
                 let recycled = items
                     .iter()
-                    .any(|item| item.in_trash == crate::os_ui::recycle_bin());
+                    .any(|item| item.in_trash == lumen_workspace::file_trash::recycle_bin());
                 self.push_file_op(FileOp::Trashed { items });
                 self.files
                     .tree
@@ -340,7 +341,7 @@ impl State {
         };
         let mut command = lumen_common::proc::command(lumen_common::host::program(app.program()));
         command.args(app.launch_args(&abs));
-        self.status = if crate::crash::spawn_reaped(command).is_some() {
+        self.status = if lumen_platform::process::spawn_reaped(command).is_some() {
             StatusMessage::success(lumen_i18n::tr_args(
                 "state.msg.opened_path_in_arg0",
                 &[

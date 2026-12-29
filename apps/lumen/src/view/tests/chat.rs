@@ -1,3 +1,7 @@
+mod attachments;
+
+mod popovers;
+
 use super::*;
 
 #[test]

@@ -29,7 +29,6 @@ mod serve;
 mod serve_tests;
 mod session;
 mod spec;
-mod spec_more;
 #[cfg(test)]
 mod surface_tests;
 mod task;

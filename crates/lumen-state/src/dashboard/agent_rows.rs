@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use lumen_core::tabs::TabKind;
 use lumen_core::timeutil::now_secs;
 
-use crate::agent_status::{AgentStatusRow, DotState};
 use crate::agents::RunState;
 use crate::terminal::FLOATING_GROUP;
 use crate::util::shorten;
 use crate::workspaces::cleanup::age_label;
 use crate::workspaces::{AgentMark, AgentMarkState};
 use crate::{PRIMARY_GROUP, State, StatusMessage};
+use lumen_agent_status::{AgentStatusRow, DotState};
 
 /// Rows a card lists before it folds the rest into "+N more".
 pub const DASHBOARD_AGENT_ROWS_SHOWN: usize = 3;
@@ -62,12 +62,12 @@ pub struct DashboardAgentRow {
 /// The display name of a provider id an agent reported as its type.
 fn provider_brand(id: &str) -> String {
     match id {
-        "anthropic" => "Anthropic".to_owned(),
-        "openai" => "OpenAI".to_owned(),
         "google" => "Google".to_owned(),
-        "opengateway" => "OpenGateway".to_owned(),
         "openrouter" => "OpenRouter".to_owned(),
-        other => other.to_owned(),
+        other => {
+            let label = lumen_provider::provider_traits(other).label;
+            if label.is_empty() { other } else { label }.to_owned()
+        }
     }
 }
 
@@ -141,7 +141,7 @@ impl State {
             children: payload
                 .subagents
                 .iter()
-                .filter(|child| child.state != crate::agent_status::AgentStatusState::Done)
+                .filter(|child| child.state != lumen_agent_status::AgentStatusState::Done)
                 .count()
                 + payload.background_tasks,
             count: 1,

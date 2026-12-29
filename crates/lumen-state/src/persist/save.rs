@@ -15,11 +15,11 @@ use crate::model::Session;
 use crate::types::FocusArea;
 
 use self::store::{PERSIST_VERSION, Store};
-use self::stream::{Blob, MainPayload, Splice};
-use super::companion::{self, CompanionShare};
 use super::writer::{self, SaveStatus};
 use super::*;
 use crate::status::{StatusKind, StatusMessage};
+use lumen_companion::snapshot_share::{self, CompanionShare};
+use lumen_store::stream::{Blob, MainPayload, Splice};
 
 /// Snapshot sizes at or below this keep rewriting `sessions.json` on every save (small and cheap).
 const SMALL_COMPACT_BYTES: u64 = 512 * 1024;
@@ -683,7 +683,7 @@ impl State {
             })).collect::<Vec<_>>(),
             "approvals": approvals,
         });
-        let (json, left_out) = companion::render(companion).ok()?;
+        let (json, left_out) = snapshot_share::render(companion).ok()?;
         for item in pending.iter().filter(|item| left_out.contains(&item.id)) {
             self.keep_whole_diff_for_phones(item);
         }

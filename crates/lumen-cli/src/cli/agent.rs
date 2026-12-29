@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::invalid_argument;
 use crate::error::CliError;
-use lumen_state::agent_status::{
+use lumen_state::{
     AgentStatusStore, InstallStatus, agent_hooks_dir, install_all, remove_all, status_all,
     user_home,
 };

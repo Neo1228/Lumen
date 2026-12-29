@@ -5,5 +5,12 @@
 #![warn(unused_qualifications, rust_2018_idioms, unreachable_pub)]
 #![warn(missing_debug_implementations, redundant_imports)]
 
-// Wired ahead of the code that moves here; drop a line once the crate uses it.
-use lumen_editor as _;
+pub mod authorship;
+pub mod conflict;
+pub mod diff;
+mod error;
+pub mod notes;
+pub mod scm;
+pub mod status;
+
+pub use error::{GitError, git_command, run_shell_in};

@@ -11,7 +11,6 @@ pub(crate) struct OwnerStates {
     pub(crate) editor_files: crate::editor_files_parts::Ext,
     pub(crate) git: crate::git_parts::Ext,
     pub(crate) terminal_browser: crate::terminal_browser_parts::Ext,
-    pub(crate) platform_cli: crate::platform_cli_parts::Ext,
     pub(crate) a11y_i18n: crate::a11y_i18n_parts::Ext,
     pub(crate) pixel: crate::pixel_parts::Ext,
     pub(crate) motion: crate::motion_parts::Ext,

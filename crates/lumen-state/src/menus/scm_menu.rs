@@ -3,8 +3,8 @@
 //! (view, stage, unstage, discard) and add the path actions every file row offers.
 
 use crate::State;
-use crate::git::{ScmArea, ScmEntry, ScmKind};
 use crate::status::StatusMessage;
+use lumen_git::scm::{ScmArea, ScmEntry, ScmKind};
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 

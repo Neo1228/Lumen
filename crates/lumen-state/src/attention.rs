@@ -57,7 +57,7 @@ impl State {
         for row in self.fleet.agent_status.store.rows() {
             if !row
                 .state()
-                .is_some_and(crate::agent_status::AgentStatusState::needs_you)
+                .is_some_and(lumen_agent_status::AgentStatusState::needs_you)
             {
                 continue;
             }

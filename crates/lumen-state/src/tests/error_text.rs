@@ -54,8 +54,8 @@ fn no_sink_field_takes_a_raw_error() {
             // Typed errors keep their variant; the view or an accessor renders them.
             let typed = line.contains("quick_symbol_error")
                 || path.ends_with("ssh_dialog.rs")
-                || path.ends_with("ports_dialogs.rs")
-                || path.ends_with("quick_editor.rs");
+                || (line.contains("open.error = Some(")
+                    && (path.ends_with("port_forward.rs") || path.ends_with("quick_commands.rs")));
             let direct = ["err", "error", "reason"].iter().any(|name| {
                 [
                     format!("error = Some({name})"),

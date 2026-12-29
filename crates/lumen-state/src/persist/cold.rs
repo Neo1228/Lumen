@@ -26,11 +26,12 @@ use lumen_core::session::{Msg, RoleKind, Session, ToolNote, session_fingerprint}
 use lumen_core::textutil::fnv1a64;
 use lumen_core::timeutil::now_secs;
 
-use super::store::{JsonText, Spill};
+use super::store::Spill;
 use super::{Persisted, read_persisted};
 use crate::State;
 use crate::status::StatusMessage;
 use crate::util::shorten;
+use lumen_store::stream::JsonText;
 
 /// Sessions shorter than this stay in memory whatever their age.
 pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;

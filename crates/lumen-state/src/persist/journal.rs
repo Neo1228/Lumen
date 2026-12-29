@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 use super::log::{Delta, apply_delta};
 use super::read::split_store;
 use super::store::{PERSIST_VERSION, Persisted, per_session};
-use super::stream::{Blob, RecordPayload};
+use lumen_store::stream::{Blob, RecordPayload};
 
 /// The journal header line: schema marker and snapshot digest it extends.
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]

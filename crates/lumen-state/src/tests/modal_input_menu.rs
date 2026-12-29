@@ -7,8 +7,8 @@ use std::rc::Rc;
 use lumen_input::KeyInput;
 
 use super::support::*;
-use crate::git::ScmArea;
 use crate::*;
+use lumen_git::scm::ScmArea;
 
 fn keyboard_menu(state: &mut State, key: &str) {
     state.handle_keyboard_context(40.0, 40.0, Some(key.to_owned()), false);

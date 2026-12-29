@@ -18,10 +18,17 @@ use crate::{
     anthropic, claude, codex, config, gemini, native, ollama, openai_compat, tokens::remote,
 };
 
-const OPENGATEWAY: &str = "opengateway";
-const NATIVE: &str = "lumen-native";
+/// Provider ids, for code that treats one provider apart.
+pub const OPENGATEWAY_ID: &str = "opengateway";
+pub const NATIVE_ID: &str = "lumen-native";
+pub const CLAUDE_CLI_ID: &str = claude::PROVIDER_ID;
+pub const CODEX_CLI_ID: &str = codex::PROVIDER_ID;
+pub const OLLAMA_ID: &str = ollama::PROVIDER_ID;
+pub const ANTHROPIC_ID: &str = anthropic::PROVIDER_ID;
+pub const GEMINI_ID: &str = gemini::PROVIDER_ID;
+pub const OPENAI_ID: &str = openai_compat::PROVIDER_ID;
 /// Prefix of the ids of the installed ACP agents. A row id ending in `-` matches by prefix.
-const ACP_PREFIX: &str = "acp-";
+pub const ACP_PREFIX: &str = "acp-";
 
 /// Where a provider's requests go, for the administrator's base-URL rule.
 #[derive(Clone, Copy)]
@@ -196,9 +203,9 @@ const GATEWAY_EFFORTS: &[Effort] = &[
 /// Every provider, in the order their models are listed.
 pub(crate) static PROVIDERS: &[Provider] = &[
     Provider {
-        id: OPENGATEWAY,
+        id: OPENGATEWAY_ID,
         label: "OpenGateway",
-        profile: Some((OPENGATEWAY, "OpenGateway")),
+        profile: Some((OPENGATEWAY_ID, "OpenGateway")),
         efforts: GATEWAY_EFFORTS,
         endpoint: Endpoint::Gateway,
         privacy: Some((0, |registry, out| {
@@ -212,9 +219,9 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         ..BASE
     },
     Provider {
-        id: NATIVE,
+        id: NATIVE_ID,
         label: "Lumen",
-        profile: Some((OPENGATEWAY, "OpenGateway")),
+        profile: Some((OPENGATEWAY_ID, "OpenGateway")),
         // Mirrors the gateway's ids.
         typed_models: false,
         efforts: GATEWAY_EFFORTS,
@@ -223,7 +230,7 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         models: |_, _, listed| {
             let gateway: Vec<ModelSpec> = listed
                 .iter()
-                .filter(|spec| spec.provider == OPENGATEWAY)
+                .filter(|spec| spec.provider == OPENGATEWAY_ID)
                 .cloned()
                 .collect();
             native::native_models(&gateway)
@@ -448,7 +455,7 @@ fn gateway_models(has_key: bool) -> Vec<ModelSpec> {
     config::opengateway_models()
         .into_iter()
         .map(|(id, label)| ModelSpec {
-            provider: OPENGATEWAY.to_string(),
+            provider: OPENGATEWAY_ID.to_string(),
             provider_label: "OpenGateway".to_string(),
             id,
             label,

@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use lumen_common::secrets::SecretStore;
 
-use crate::agent_status::{self as hooks, InstallState};
+use lumen_agent_status::{self as hooks, InstallState};
 
 /// What kind of thing an [`Entry`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

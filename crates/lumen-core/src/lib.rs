@@ -29,6 +29,7 @@ pub mod markdown;
 pub mod natural;
 pub mod paths;
 pub mod prefs;
+pub mod program_status;
 pub mod qr;
 pub mod session;
 pub mod shake;

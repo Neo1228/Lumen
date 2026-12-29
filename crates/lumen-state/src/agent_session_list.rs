@@ -168,7 +168,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_launch_sessions::AgentSessionEntry;
+    use lumen_agent_history::workspace_sessions::AgentSessionEntry;
 
     fn listed(count: usize) -> State {
         let dir = std::env::temp_dir().join(format!("lumen-session-list-{}", std::process::id()));

@@ -3,8 +3,8 @@
 //!
 //! English is the source language and lives in the frozen catalog (`catalog.rs`). Every other
 //! language is a sparse overlay in its own module (`lang_<code>.rs`) that falls back to English
-//! per message. **New messages are not added to those frozen files**: each owner adds them, with
-//! all ten translations, to its own `crates/lumen-i18n/src/parts/<owner>.rs` (see the `parts`
+//! per message. **New messages are not added to those frozen files**: they go, with all ten
+//! translations, into the part of the area that shows them, `parts/<area>.rs` (see the `parts`
 //! module and `docs/development/i18n.md`). The `language` module carries the
 //! data-driven language facts (code, native name, plural rule, date/number format, direction,
 //! coverage).

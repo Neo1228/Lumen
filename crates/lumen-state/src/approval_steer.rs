@@ -63,7 +63,7 @@ impl State {
         let Some((session, run)) = self.chat.turn.turn(turn) else {
             return;
         };
-        if !run.provider.starts_with("acp-") {
+        if !lumen_provider::provider_traits(&run.provider).acp_agent {
             return;
         }
         let session = session.to_owned();

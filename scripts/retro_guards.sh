@@ -35,7 +35,7 @@ def production(text):
     return text[: cut.start()] if cut else text
 
 # 1. Every preference has a reader that is not a settings view.
-PREFS = "crates/lumen-state/src/settings/prefs.rs"
+PREFS = "crates/lumen-state/src/settings/prefs/model.rs"
 body = re.search(r"pub struct Prefs \{(.*?)\n\}", sources[PREFS], re.S)
 fields = re.findall(r"^\s*pub (\w+):", body.group(1), re.M) if body else []
 if len(fields) < 50:
@@ -43,7 +43,7 @@ if len(fields) < 50:
 
 def has_no_effect_path(path):
     return (is_test(path) or "/view/settings" in path or "crates/lumen-i18n/" in path
-            or "crates/lumen-state/src/i18n/" in path or path.endswith("/scenes.rs"))
+            or "crates/lumen-state/src/i18n/" in path or path.endswith("/scenes.rs") or "/lumen-state/src/scenes/" in path)
 
 readers = [production(t) for p, t in sources.items() if not has_no_effect_path(p)]
 for field in fields:

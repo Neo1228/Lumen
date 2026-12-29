@@ -21,7 +21,7 @@ const WORKSPACE_ROWS: usize = 40;
 /// Most tailnet devices listed.
 const TAILNET_ROWS: usize = 50;
 
-pub(super) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn remote_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let hosts = state.remote_hosts();
     let mut rows = vec![settings_group_marker_desc(
         "Saved hosts",
@@ -450,7 +450,7 @@ fn forward_row(
 
 /// A question `ssh` asks (passphrase, password, new host key), answered in the window.
 fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
-    use crate::view::terminal_browser_parts::dialog_kit::{
+    use crate::view::shell::dialog_kit::{
         FIELD_BLOCK_H, PAD, button, field, footer, frame, panel_height, stacked,
     };
     use crate::view::theme::{FS_SMALL, fg_text, muted};
@@ -526,9 +526,9 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     if let Some(dialog) = askpass_overlay(state, width, height) {
         return Some(dialog);
     }
-    if let Some(dialog) = crate::view::terminal_browser_parts::remote_panel::remote_panel_overlay(
-        state, width, height,
-    ) {
+    if let Some(dialog) =
+        crate::view::settings::remote_panel::remote_panel_overlay(state, width, height)
+    {
         return Some(dialog);
     }
     if !state.pane_prefs().remote_dialog_open {

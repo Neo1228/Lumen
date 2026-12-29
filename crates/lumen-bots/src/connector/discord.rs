@@ -22,7 +22,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver_missed,
     set_status, sleep_unless_stopped,
 };
-use super::{ConnectorKind, ConnectorSpec};
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 const DEFAULT_BASE: &str = "https://discord.com/api/v10";
 const SOCKET_DOMAINS: [&str; 2] = ["discord.gg", "discord.com"];
@@ -166,6 +166,10 @@ pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
     title: "Discord",
     message_limit: 2000,
     secret_fields: &[("bot_token", "Bot token")],
+    form: ConnectorForm {
+        rooms: true,
+        ..ConnectorForm::BOT
+    },
     spawn,
 };
 

@@ -745,7 +745,7 @@ impl ProviderRegistry {
         native_mode: bool,
     ) -> Result<(), ProviderError> {
         if self.opengateway_keys.is_empty() {
-            return Err(ProviderError::MissingKey("opengateway".to_string()));
+            return Err(ProviderError::MissingKey(table::OPENGATEWAY_ID.to_string()));
         }
         let base_ms = self.retry_base_ms;
         let mut plan = RetryPlan::new(
@@ -857,7 +857,7 @@ impl ProviderRegistry {
 
         match last_err {
             Some(err) => Err(err),
-            None => Err(ProviderError::MissingKey("opengateway".to_string())),
+            None => Err(ProviderError::MissingKey(table::OPENGATEWAY_ID.to_string())),
         }
     }
 }

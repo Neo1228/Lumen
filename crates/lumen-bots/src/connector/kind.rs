@@ -33,7 +33,67 @@ pub(super) struct ConnectorSpec {
     pub(super) message_limit: usize,
     /// Secret fields the connector needs (name, label).
     pub(super) secret_fields: &'static [(&'static str, &'static str)],
+    pub(super) form: ConnectorForm,
     pub(super) spawn: Spawn,
+}
+
+/// What the settings form of a connector shows. Strings are source text; the view translates
+/// them.
+#[derive(Debug)]
+pub struct ConnectorForm {
+    /// Help under each unsaved secret field, parallel to the secret fields. `None` (or a
+    /// missing entry) takes the generic "stored apart from the bot" text.
+    pub secret_hints: &'static [Option<&'static str>],
+    /// Show the "Allowed chats" row.
+    pub chats: bool,
+    /// Help under "Allowed people".
+    pub people_hint: &'static str,
+    /// Example input of "Allowed people".
+    pub people_placeholder: &'static str,
+    /// Help under the "Save and connect" row.
+    pub apply_hint: &'static str,
+    /// A one-click setup step offered above the access rows.
+    pub setup: Option<SetupAction>,
+    /// Show the code that pairs the owner's private chat.
+    pub pairing_code: bool,
+    /// The bot can join group rooms on this service.
+    pub rooms: bool,
+    /// Other people can be let in, so the access page offers adding chats.
+    pub shared_access: bool,
+}
+
+/// A one-click setup step of a connector.
+#[derive(Debug)]
+pub struct SetupAction {
+    pub kind: SetupKind,
+    /// Row title and button label.
+    pub title: &'static str,
+    pub hint: &'static str,
+    /// Element key of the button.
+    pub key: &'static str,
+}
+
+/// Which setup step a [`SetupAction`] runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SetupKind {
+    /// Create the Slack app from a configuration token.
+    SlackApp,
+}
+
+impl ConnectorForm {
+    /// The form of a chat service that people message with a bot account; each connector
+    /// overrides what differs.
+    pub(super) const BOT: Self = Self {
+        secret_hints: &[],
+        chats: true,
+        people_hint: "User ids, separated by commas. Nobody else gets an answer.",
+        people_placeholder: "42, 77",
+        apply_hint: "Saving restarts this connector.",
+        setup: None,
+        pairing_code: false,
+        rooms: false,
+        shared_access: true,
+    };
 }
 
 macro_rules! connectors {
@@ -100,6 +160,12 @@ impl ConnectorKind {
         self.spec().secret_fields
     }
 
+    /// What the settings form of this connector shows.
+    #[must_use]
+    pub const fn form(self) -> &'static ConnectorForm {
+        &self.spec().form
+    }
+
     /// The kind named `text`, any case.
     #[must_use]
     pub fn parse(text: &str) -> Option<Self> {
@@ -131,6 +197,15 @@ mod tests {
             for (name, label) in kind.secret_fields() {
                 assert!(!label.is_empty() && fields.insert(name), "{slug} {name}");
             }
+            let form = kind.form();
+            assert!(
+                form.secret_hints.len() <= kind.secret_fields().len(),
+                "{slug}"
+            );
+            assert!(
+                !form.people_hint.is_empty() && !form.apply_hint.is_empty(),
+                "{slug}"
+            );
         }
     }
 }

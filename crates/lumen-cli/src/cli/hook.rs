@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::invalid_argument;
 use crate::error::CliError;
-use lumen_state::agent_status::{GATE_EVERYWHERE, GATED_AGENTS, agent_hooks_dir};
+use lumen_state::{GATE_EVERYWHERE, GATED_AGENTS, agent_hooks_dir};
 use lumen_workspace::hook_gate::Verdict;
 use lumen_workspace::tool_pipeline::{GateSet, Pipeline, ToolCall};
 

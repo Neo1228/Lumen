@@ -6,8 +6,8 @@ use lumen_core::tabs::TabKind;
 
 use crate::State;
 use crate::input::layers::TEXT_MENU;
-use crate::menu_nav::{MenuLevels, MenuNav, MenuOutcome, NavConfig, NavItem, NavKey};
 use crate::types::{ContextMenuState, FocusArea, PickerKind};
+use lumen_keymap::menu_nav::{MenuLevels, MenuNav, MenuOutcome, NavConfig, NavItem, NavKey};
 
 use super::MenuEntry;
 

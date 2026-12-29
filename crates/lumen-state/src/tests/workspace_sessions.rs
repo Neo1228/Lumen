@@ -1,13 +1,15 @@
 //! Per-workspace session snapshots: tabs, editor buffers and inspector tab survive switching
 //! workspaces and a restart.
 
-use std::fs;
-
-use lumen_core::tabs::TabKind;
-
 use super::support::*;
+use crate::approvals::Owner;
+use crate::approvals::PendingApproval;
 use crate::git::InspectorTab;
+use crate::workspaces::AgentMarkState;
 use crate::*;
+use lumen_core::session::Msg;
+use lumen_core::tabs::TabKind;
+use std::fs;
 
 fn has_editor(state: &State, path: &str) -> bool {
     state
@@ -155,4 +157,77 @@ fn workspace_snapshots_survive_a_restart() {
     assert!(has_editor(&state, "a.txt"));
     assert!(!has_editor(&state, "b.txt"));
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_stopped_agent_screen_keeps_its_agent_and_offers_resume() {
+    let (mut state, _dir) = fresh_state("agent-restore");
+    state.show_restored(lumen_terminal::terminal_store::TerminalSnapshot {
+        tab_id: "main".into(),
+        cwd: state.ws.cwd.display().to_string(),
+        rows: 24,
+        cols: 80,
+        scrollback: Vec::new(),
+        cursor: (0, 0),
+        source: "restored-stopped".into(),
+        pid: None,
+        daemon_socket: String::new(),
+        updated_unix: 0,
+        remote: None,
+        agent: Some(lumen_terminal::terminal_store::RestoredAgent {
+            id: "claude".into(),
+            session: Some("abc".into()),
+            pane_key: "pane:primary:a1".into(),
+        }),
+    });
+    assert_eq!(state.terminal_resume_agent(), Some("Claude"));
+}
+
+#[test]
+fn a_session_row_says_waiting_or_failed_and_nothing_when_idle() {
+    let (mut state, _dir) = fresh_state("row-state");
+    let index = state.active_index();
+    assert_eq!(state.session_state(index), None);
+    let mut failed = Msg::assistant("no");
+    failed.error = true;
+    state.chats.sessions[index].messages.push(failed);
+    assert_eq!(state.session_state(index), Some(AgentMarkState::Failed));
+    state
+        .fleet
+        .bind_chat(7, state.chats.sessions[index].id.clone());
+    if let Ok(mut inner) = state.chat.approval.gate.inner.lock() {
+        inner.pending.push(Arc::new(PendingApproval {
+            id: 1,
+            tool: "Bash".into(),
+            detail: "ls".into(),
+            preview: None,
+            owner: Owner::Agent(7),
+        }));
+    }
+    assert_eq!(state.session_state(index), Some(AgentMarkState::Waiting));
+}
+
+#[test]
+fn the_sessions_search_matches_title_and_last_message() {
+    let (mut state, _dir) = fresh_state("session-search");
+    let entry = |id: &str, title: &str, preview: &str| AgentSessionEntry {
+        agent: "claude",
+        id: id.to_owned(),
+        title: title.to_owned(),
+        updated: 1,
+        tokens: 0,
+        model: String::new(),
+        preview: preview.to_owned(),
+    };
+    state.set_agent_sessions_for_scene(vec![
+        entry("a", "Fix totals", "rounding is right now"),
+        entry("b", "Fix totals", "the cart page renders"),
+    ]);
+    state.set_agent_session_query("CART");
+    let shown: Vec<&str> = state
+        .agent_sessions_shown()
+        .iter()
+        .map(|entry| entry.id.as_str())
+        .collect();
+    assert_eq!(shown, ["b"]);
 }

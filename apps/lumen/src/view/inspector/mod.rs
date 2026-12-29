@@ -1,6 +1,6 @@
 //! The right-hand inspector: file explorer, file viewer and editor, Markdown preview, debug panel.
 
-mod agent_sessions;
+pub(super) mod agent_sessions;
 pub(super) mod debug;
 pub(super) mod diff;
 mod diff_author;
@@ -35,11 +35,11 @@ pub(super) mod viewer_pdf;
 pub(super) mod viewer_table;
 pub(super) mod viewer_tabs;
 
-use crate::view::inspector::files::{
-    inspector_files_body, inspector_files_header, inspector_path_row,
-};
+use crate::state::InspectorTab;
+use crate::view::inspector::files::inspector_files_header;
 use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
+use crate::view::panes::inspector_view;
 use crate::view::prelude::*;
 use crate::view::theme::{FS_TINY, edges, muted};
 use crate::view::theme::{divider_strong, inspector_surface, over};
@@ -98,63 +98,24 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
                 width,
                 (height - 75.0).max(80.0),
             ));
-    } else if state.inspector_tab() == crate::state::InspectorTab::Plugins
-        && !state.plugin_dock_panels().is_empty()
-    {
-        panel = panel
-            .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(crate::view::plugin_page::plugin_dock_body(
-                state,
-                width,
-                (height - 36.0).max(80.0),
-            ));
-    } else if state.inspector_tab() == crate::state::InspectorTab::Agents {
-        panel = panel
-            .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(agent_sessions::inspector_sessions_body(
-                state,
-                width,
-                (height - 36.0).max(80.0),
-            ));
-    } else if state.inspector_tab() == crate::state::InspectorTab::Notes {
-        panel = panel
-            .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(notes::inspector_notes_body(
-                state,
-                width,
-                (height - 36.0).max(80.0),
-            ));
-    } else if state.inspector_tab() == crate::state::InspectorTab::SourceControl {
-        panel = panel
-            .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(source_control::inspector_source_control(
-                state,
-                width,
-                (height - 36.0).max(80.0),
-            ));
-    } else if state.inspector_tab() == crate::state::InspectorTab::Search {
-        panel = panel
-            .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(search::inspector_search_body(
-                state,
-                width,
-                (height - 36.0).max(80.0),
-            ));
     } else {
+        let mut tab = state.inspector_tab();
+        // The plugins tab leaves with its last panel; show the files instead.
+        if tab == InspectorTab::Plugins && !tab.available(state) {
+            tab = InspectorTab::Files;
+        }
+        let view = inspector_view(tab);
         panel = panel
             .child(inspector_files_header(state, width))
-            .child(hairline(divider_strong(), 1.0))
-            .child(inspector_path_row(state, width))
-            .child(inspector_files_body(
-                state,
-                width,
-                (height - 64.0).max(80.0),
-            ));
+            .child(hairline(divider_strong(), 1.0));
+        if let Some(subheader) = view.subheader {
+            panel = panel.child(subheader(state, width));
+        }
+        panel = panel.child((view.body)(
+            state,
+            width,
+            (height - view.header_h).max(80.0),
+        ));
     }
     // main.css:2426 `[data-shell-card] [data-right-sidebar-open] > :first-child { border-left: 1px
     // solid var(--worktree-sidebar-section-divider) }` (`--sidebar-seam-border` is `none`): a

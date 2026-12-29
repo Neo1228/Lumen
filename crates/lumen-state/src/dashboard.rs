@@ -118,7 +118,7 @@ impl State {
         self.palette.close();
         self.chats.searching = false;
         self.close_context_menu();
-        self.route_to_page(crate::pages::PageKind::Dashboard);
+        self.route_to_page(crate::PageKind::Dashboard);
         self.set_focus(FocusArea::Chat);
         self.save();
     }

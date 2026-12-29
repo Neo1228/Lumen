@@ -130,7 +130,7 @@ enum RmOutcome {
     /// Nothing was removed and something is wrong.
     Failed(String),
     /// The path is in the Trash now.
-    Trashed(crate::file_trash::Trashed),
+    Trashed(lumen_workspace::file_trash::Trashed),
     /// There is no Trash for this path: deleting needs a second `/rm`.
     NoTrash(PathBuf),
 }
@@ -178,22 +178,24 @@ fn remove_in(cwd: &Path, trash: Option<&Path>, target: &str, recursive: bool) ->
         ));
     }
     let trashed = match trash {
-        Some(trash) => crate::file_trash::move_to_trash(&path, trash),
-        None => Err(crate::file_trash::TrashError::Unavailable),
+        Some(trash) => lumen_workspace::file_trash::move_to_trash(&path, trash),
+        None => Err(lumen_workspace::file_trash::TrashError::Unavailable),
     };
     match trashed {
         Ok(done) => RmOutcome::Trashed(done),
-        Err(crate::file_trash::TrashError::Failed(err)) => RmOutcome::Failed(lumen_i18n::tr_args(
-            "state.msg.could_not_delete_target_err",
-            &[
-                (
-                    "target",
-                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
-                ),
-                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
-            ],
-        )),
-        Err(crate::file_trash::TrashError::Unavailable) => RmOutcome::NoTrash(path),
+        Err(lumen_workspace::file_trash::TrashError::Failed(err)) => {
+            RmOutcome::Failed(lumen_i18n::tr_args(
+                "state.msg.could_not_delete_target_err",
+                &[
+                    (
+                        "target",
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
+                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
+                ],
+            ))
+        }
+        Err(lumen_workspace::file_trash::TrashError::Unavailable) => RmOutcome::NoTrash(path),
     }
 }
 
@@ -359,7 +361,7 @@ impl State {
                     self.close_viewer();
                 }
                 // Name the place the file really went: only that one decides how it comes back.
-                let recycled = done.in_trash == crate::os_ui::recycle_bin();
+                let recycled = done.in_trash == lumen_workspace::file_trash::recycle_bin();
                 self.files.moved_to_trash(done);
                 self.finish_file_op(
                     Ok(()),
@@ -427,7 +429,7 @@ impl State {
         self.spawn_task(
             label,
             move || {
-                let result = crate::file_trash::restore(&trashed);
+                let result = lumen_workspace::file_trash::restore(&trashed);
                 (result, trashed)
             },
             |s, (result, trashed)| match result {
@@ -552,5 +554,5 @@ pub(crate) fn reveal_in_file_manager(path: &Path) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::crash::spawn_reaped(command).is_some()
+    lumen_platform::process::spawn_reaped(command).is_some()
 }

@@ -116,8 +116,7 @@ impl State {
 impl State {
     /// Whether the chat's model is an agent with its own slash commands.
     fn agent_backend(&self) -> bool {
-        matches!(self.models.provider.as_str(), "claude-cli" | "codex-cli")
-            || self.models.provider.starts_with("acp-")
+        lumen_provider::provider_traits(&self.models.provider).external_agent
     }
 
     /// Whether the agent is known to run `command` (with its slash).
@@ -133,7 +132,7 @@ impl State {
             return true;
         }
         // Claude Code reads the workspace's command files itself.
-        self.models.provider == "claude-cli"
+        lumen_provider::provider_traits(&self.models.provider).reads_project_commands
             && crate::chat_context::load_custom_commands(&self.ws.cwd)
                 .iter()
                 .any(|known| known.name.eq_ignore_ascii_case(name))

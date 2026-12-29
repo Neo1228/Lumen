@@ -234,7 +234,7 @@ impl State {
         let Some(slot) = &request.agent_session else {
             return;
         };
-        if !request.provider.starts_with("acp-") {
+        if !lumen_provider::provider_traits(&request.provider).acp_agent {
             return;
         }
         let Some(link) = self.daemon_link(session, false) else {

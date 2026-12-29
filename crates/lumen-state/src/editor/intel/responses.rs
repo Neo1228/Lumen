@@ -13,10 +13,11 @@ use lumen_editor::lsp::results::{
 };
 
 use super::super::*;
-use super::helpers::line_col_of;
-use super::model::{INDEXING_GIVE_UP, PROBE_TOKEN, Readiness, is_word_char};
+use super::model::{INDEXING_GIVE_UP, PROBE_TOKEN, Readiness};
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_editor::intel::is_word_char;
+use lumen_editor::intel::line_col_of;
 
 impl State {
     // ---- responses -----------------------------------------------------------------------------

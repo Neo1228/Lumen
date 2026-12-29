@@ -31,7 +31,7 @@ impl State {
         };
         let now = lumen_core::timeutil::now_secs();
         let canonical = url.trim().to_ascii_lowercase();
-        let ext = &mut self.parts.platform_cli;
+        let ext = &mut self.app.deep_links;
         ext.recent_links
             .retain(|(_, at)| now.saturating_sub(*at) < 30);
         if ext
@@ -45,14 +45,14 @@ impl State {
         ext.recent_links.push((canonical, now));
         match link {
             DeepLink::SkillShare { id } => {
-                self.parts.platform_cli.pending_skill_share = Some(id);
+                self.app.deep_links.pending_skill_share = Some(id);
                 self.open_skills_page();
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
                 ));
             }
             DeepLink::BotShare { id } => {
-                self.parts.platform_cli.pending_bot_share = Some(id);
+                self.app.deep_links.pending_bot_share = Some(id);
                 self.bots_open(None);
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
@@ -60,7 +60,7 @@ impl State {
             }
             DeepLink::Bot { id, item, .. } => self.open_bot_link(&id, item),
             DeepLink::BotAccessRequest { token } => {
-                self.parts.platform_cli.pending_access_request = Some(token);
+                self.app.deep_links.pending_access_request = Some(token);
                 self.bots_open(None);
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.review_the_access_request_in_bots",
@@ -68,7 +68,7 @@ impl State {
             }
             DeepLink::ConnectorLink { source, token } => {
                 let name = source.name().to_owned();
-                let pending = &mut self.parts.platform_cli.pending_connector_tokens;
+                let pending = &mut self.app.deep_links.pending_connector_tokens;
                 pending.retain(|(service, _)| *service != name);
                 pending.push((name, token));
                 self.show_settings_pane(SettingsPane::Integrations);
@@ -112,19 +112,19 @@ impl State {
 
     /// Take the latest pending skill share id (from a deep link).
     pub fn consume_skill_share(&mut self) -> Option<String> {
-        self.parts.platform_cli.pending_skill_share.take()
+        self.app.deep_links.pending_skill_share.take()
     }
 
     /// Take the latest pending bot share id (from a deep link).
     pub fn consume_bot_share(&mut self) -> Option<String> {
-        self.parts.platform_cli.pending_bot_share.take()
+        self.app.deep_links.pending_bot_share.take()
     }
 
     /// The pending connector token for `source`, if a connector link asked to connect.
     #[must_use]
     pub fn pending_connector_token(&self, source: &str) -> Option<&str> {
-        self.parts
-            .platform_cli
+        self.app
+            .deep_links
             .pending_connector_tokens
             .iter()
             .find(|(service, _)| service == source)
@@ -133,7 +133,7 @@ impl State {
 
     /// Take the pending access-request token.
     pub fn consume_access_request(&mut self) -> Option<String> {
-        self.parts.platform_cli.pending_access_request.take()
+        self.app.deep_links.pending_access_request.take()
     }
 
     /// `lumen://bot/<id>[?botItem=<n>]`: the bot's page, with item `n` of its board selected.

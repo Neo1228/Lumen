@@ -1,0 +1,482 @@
+//! The create and edit dialog and the delete confirmation.
+
+use super::*;
+
+/// Overlay layer for the editor dialog and the delete confirmation.
+pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
+    if state.automation_delete_target().is_some() {
+        return Some(delete_dialog(state, width, height));
+    }
+    if state.automation_editor_open() {
+        return Some(editor_dialog(state, width, height));
+    }
+    None
+}
+
+pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
+    let Some(draft) = state.automation_editor() else {
+        return row().size(Size::Fixed(width), Size::Fixed(height));
+    };
+    let is_edit = draft.id.is_some();
+    let dialog_w = (1040.0_f32).min(width - 48.0).max(360.0);
+    let dialog_h = (760.0_f32).min(height - 40.0).max(320.0);
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let pad = 20.0;
+    let header_h = 44.0;
+    let footer_h = 52.0;
+    let body_h = dialog_h - header_h - footer_h - 2.0;
+    // Two columns need room for both; otherwise the schedule follows the other fields and the
+    // whole body scrolls between header and footer.
+    let single = dialog_w < 720.0 || body_h < 560.0;
+    let sidebar_w = if single { 0.0 } else { 320.0 };
+    let main_w = dialog_w - sidebar_w - if single { 2.0 } else { 3.0 };
+
+    let title = if is_edit {
+        tr("automations.editor.title_edit")
+    } else {
+        tr("automations.editor.title_new")
+    };
+    let header = row()
+        .size(Size::Fixed(dialog_w), Size::Fixed(header_h))
+        .padding(edges(20.0, 0.0, 12.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(fixed_label_semibold(&title, FS_XL, fg_text(), 24.0))
+        .child(spacer())
+        .child(crate::view::widgets::controls::dialog_close(
+            state,
+            "automations.editor.close",
+            &tr("automations.editor.close"),
+            |s: &mut State| s.automation_editor_close(),
+        ));
+
+    let mut main_blocks: Vec<(El, f32)> = Vec::new();
+    let mut main_y = 0.0_f32;
+    let main_inner = main_w - pad * 2.0;
+
+    // Name
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.name",
+            "automation.field.name",
+            &tr("automations.editor.name"),
+            &tr("automations.editor.name_placeholder"),
+            main_inner,
+            &draft.name,
+            draft.field == AutomationField::Name,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+    main_y += 62.0;
+
+    // Prompt: taller editor area.
+    let prompt_field_h = 112.0;
+    let prompt_body = state
+        .automation_editor_field(AutomationField::Prompt)
+        .map_or_else(
+            || row().size(Size::Fixed(main_inner - 20.0), Size::Fixed(18.0)),
+            |field| {
+                let focused = draft.field == AutomationField::Prompt;
+                let mut display = field.clone();
+                if !focused {
+                    let fitted =
+                        fit_text(field.text(), FS_BODY, (main_inner - 26.0).max(20.0), false);
+                    if fitted != field.text() {
+                        display.set_text(&fitted);
+                    }
+                }
+                single_line_body(
+                    state,
+                    "automation.field.prompt",
+                    &display,
+                    focused,
+                    &tr("automations.editor.prompt_placeholder"),
+                    main_inner - 20.0,
+                    FieldLook {
+                        font: FS_BODY,
+                        color: if display.is_empty() { dim() } else { fg_text() },
+                        placeholder_color: dim(),
+                        height: 18.0,
+                    },
+                    None,
+                )
+            },
+        );
+    let prompt_card = col()
+        .key("automations.editor.prompt_card")
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h))
+        .fill(t().background)
+        .border(
+            if draft.field == AutomationField::Prompt {
+                t().ring
+            } else {
+                t().input
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .child(prompt_body)
+        // The press target lies over the card's first line and takes no room above the text.
+        .child(
+            crate::view::widgets::press::Pressable::new(
+                "automation.field.prompt",
+                tr("automations.editor.prompt"),
+            )
+            .build(
+                row()
+                    .role("text")
+                    .size(Size::Fixed(main_inner - 20.0), Size::Fixed(24.0))
+                    .absolute(10.0, 7.0),
+                |_s: &mut State| {},
+            ),
+        );
+    let prompt_label = tr("automations.editor.prompt");
+    let prompt_block = col()
+        .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(
+            &prompt_label,
+            FS_SMALL,
+            fg_text(),
+            17.0,
+        ))
+        .child(prompt_card);
+    main_blocks.push((prompt_block, prompt_field_h + 26.0));
+    main_y += prompt_field_h + 26.0;
+    let _ = main_y;
+
+    // Workspace
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.workspace",
+            "automation.field.workspace",
+            &tr("automations.editor.workspace"),
+            &tr("automations.editor.workspace_placeholder"),
+            main_inner,
+            &draft.workspace,
+            draft.field == AutomationField::Workspace,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+
+    // Agent
+    main_blocks.push((agent_block(state, main_inner), 74.0));
+
+    // Precheck
+    main_blocks.push((
+        field_block(
+            state,
+            "automations.editor.precheck",
+            "automation.field.precheck",
+            &tr("automations.editor.precheck"),
+            &tr("automations.editor.precheck_placeholder"),
+            main_inner,
+            &draft.precheck,
+            draft.field == AutomationField::Precheck,
+            false,
+            54.0,
+            34.0,
+        ),
+        62.0,
+    ));
+    main_blocks.push(wrapped_text(
+        &tr("automations.editor.precheck_hint"),
+        FS_SMALL,
+        muted(),
+        main_inner,
+        17.0,
+    ));
+    if let Some(error) = draft.error.as_deref() {
+        main_blocks.push((
+            fixed_label(
+                &fit_text(error, FS_SMALL, main_inner, false),
+                FS_SMALL,
+                red(),
+                17.0,
+            ),
+            17.0,
+        ));
+    }
+    let mut blocks: Vec<El> = main_blocks.into_iter().map(|(el, _)| el).collect();
+    if single {
+        blocks.append(&mut editor_sidebar(state, main_w, body_h).children);
+    }
+    let main_col = col()
+        .key("automations.editor.main")
+        .size(Size::Fixed(main_w), Size::Fixed(body_h))
+        .padding(edges(20.0, 16.0, 20.0, 16.0))
+        .gap(10.0)
+        .children(blocks);
+    let (main_col, _, offset) = if single {
+        scroll_body(state, "automations.editor", main_col, main_w, body_h)
+    } else {
+        (main_col, body_h, 0.0)
+    };
+    let mut body = row()
+        .key("automations.editor.body")
+        .size(Size::Fixed(dialog_w), Size::Fixed(body_h))
+        .align(Align::Start)
+        .child(main_col);
+    if !single {
+        body = body
+            .child(
+                row()
+                    .size(Size::Fixed(1.0), Size::Fixed(body_h))
+                    .fill(divider()),
+            )
+            .child(editor_sidebar(state, sidebar_w, body_h));
+    }
+
+    let cancel = tr("automations.editor.cancel");
+    let save = tr("automations.editor.save");
+    let cancel_w = button_width(&cancel, 76.0, dialog_w / 3.0);
+    let save_w = button_width(&save, 108.0, dialog_w / 2.0);
+    // Padding, the spacer's two gaps and the gap between the buttons.
+    let note_w = (dialog_w - 36.0 - cancel_w - save_w - 32.0).max(80.0);
+    let (note, _) = wrapped_text(
+        &tr("automations.editor.footer_note"),
+        FS_SMALL,
+        muted(),
+        note_w,
+        17.0,
+    );
+    let footer = row()
+        .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
+        .padding(edges(20.0, 0.0, 16.0, 0.0))
+        .align(Align::Center)
+        .gap(8.0)
+        .child(note)
+        .child(spacer())
+        .child(
+            outline_button(state, &cancel, "automations.editor.cancel", cancel_w)
+                .on_press(|s: &mut State| s.automation_editor_close()),
+        )
+        .child(
+            primary_button(state, &save, "automations.editor.save", None, save_w)
+                .on_press(|s: &mut State| s.automation_editor_save()),
+        );
+
+    let panel = dialog_surface("automations.editor")
+        .role("dialog")
+        .label(title)
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .child(header)
+        .child(hairline(divider(), 1.0))
+        .child(body)
+        .child(hairline(divider(), 1.0))
+        .child(footer);
+    report_editor_fields(state, left, top - offset, header_h, pad, main_w);
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "automations.editor.scrim",
+            &tr("automations.editor.cancel"),
+            width,
+            height,
+            crate::view::theme::SCRIM_ALPHA,
+            |s: &mut State| s.automation_editor_close(),
+        ),
+        panel,
+    )
+}
+
+/// Agent picker: a list of Lumen chat and the installed agent CLIs.
+pub(super) fn agent_block(state: &State, width: f32) -> El {
+    let label = state.automation_editor_agent_label();
+    let title = tr("chat_agents.automations.agent");
+    let aria = tr_args(
+        "chat_agents.automations.agent_aria",
+        &[("agent", Arg::Str(&label))],
+    );
+    col()
+        .size(Size::Fixed(width), Size::Fixed(51.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
+        .child(
+            row()
+                .key("automations.editor.agent")
+                .size(Size::Fixed(width), Size::Fixed(30.0))
+                .align(Align::Center)
+                .child(crate::view::settings::select::menu_button(
+                    state,
+                    "automations.editor.agent.value",
+                    &aria,
+                    &label,
+                    width,
+                )),
+        )
+}
+
+#[allow(clippy::too_many_arguments, reason = "editor field geometry")]
+pub(super) fn field_block(
+    state: &State,
+    key: &str,
+    field_key: &str,
+    label: &str,
+    placeholder: &str,
+    width: f32,
+    field: &lumen_core::textfield::TextField,
+    focused: bool,
+    _multiline: bool,
+    _block_h: f32,
+    field_h: f32,
+) -> El {
+    let Some(value) = state.field_by_key(field_key) else {
+        return row().size(Size::Fixed(width), Size::Fixed(54.0));
+    };
+    let _ = field;
+    let body = single_line_body(
+        state,
+        field_key,
+        value,
+        focused,
+        placeholder,
+        width - 20.0,
+        FieldLook {
+            font: FS_BODY,
+            color: if value.is_empty() { dim() } else { fg_text() },
+            placeholder_color: dim(),
+            height: 18.0,
+        },
+        None,
+    );
+    let _ = field_h;
+    col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(54.0))
+        .gap(4.0)
+        .child(fixed_label_semibold(label, FS_SMALL, fg_text(), 17.0))
+        .child(
+            crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
+                .rest(t().background)
+                .build(
+                    row()
+                        .role("text")
+                        .size(Size::Fixed(width), Size::Fixed(34.0))
+                        .border(if focused { t().ring } else { t().input }, 1.0)
+                        .radius(RADIUS_MD)
+                        .padding(edges(10.0, 0.0, 10.0, 0.0))
+                        .align(Align::Center)
+                        .child(body),
+                    |_s: &mut State| {},
+                ),
+        )
+}
+
+/// Report absolute text origins for the editor's main fields so pointer clicks place the caret.
+pub(super) fn report_editor_fields(
+    state: &State,
+    left: f32,
+    top: f32,
+    header_h: f32,
+    pad: f32,
+    main_w: f32,
+) {
+    let x = left + pad + 11.0;
+    let width = main_w - pad * 2.0 - 20.0;
+    let base = top + header_h + 1.0 + 16.0;
+    let boxed = |y: f32| crate::state::FieldBox {
+        x,
+        y,
+        w: width,
+        h: 18.0,
+        font: FS_BODY,
+    };
+    state.report_field_box("automation.field.name", boxed(base + 29.0));
+    let prompt_y = base + 54.0 + 10.0 + 17.0 + 4.0 + 10.0 + 18.0 + 4.0;
+    state.report_field_box("automation.field.prompt", boxed(prompt_y));
+    let workspace_y = base + 54.0 + 10.0 + 134.0 + 10.0 + 29.0;
+    state.report_field_box("automation.field.workspace", boxed(workspace_y));
+    let precheck_y = workspace_y + 54.0 + 10.0 + 21.0;
+    state.report_field_box("automation.field.precheck", boxed(precheck_y));
+}
+
+pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
+    let target = state.automation_delete_target().unwrap_or_default();
+    let name = state.automation_name(target);
+    let dialog_w = 420.0_f32.min(width - 48.0);
+    let inner = dialog_w - 2.0 * DIALOG_PAD - 2.0;
+    // The sentence says what is lost, so it wraps instead of ending in an ellipsis.
+    let detail = wrap_to_width(
+        &tr_args("automations.delete.detail", &[("name", Arg::Str(&name))]),
+        FS_SMALL,
+        inner,
+        false,
+    );
+    let detail_h = DETAIL_LINE_H * detail.len() as f32;
+    let dialog_h =
+        2.0 + 2.0 * DIALOG_PAD + DIALOG_TITLE_LINE + detail_h + FOOTER_H + 2.0 * DIALOG_GAP;
+    let left = ((width - dialog_w) / 2.0).round().max(0.0);
+    let top = ((height - dialog_h) / 2.0).round().max(0.0);
+    let panel = dialog_surface("automation.delete.dialog")
+        .role("dialog")
+        .label(tr("automations.delete.title"))
+        .size(Size::Fixed(dialog_w), Size::Fixed(dialog_h))
+        .absolute(left, top)
+        .padding(Edges::all(DIALOG_PAD))
+        .gap(DIALOG_GAP)
+        .child(fixed_label_semibold(
+            &tr("automations.delete.title"),
+            DIALOG_TITLE_PX,
+            fg_text(),
+            DIALOG_TITLE_LINE,
+        ))
+        .child(
+            col()
+                .size(Size::Fixed(inner), Size::Fixed(detail_h))
+                .children(
+                    detail
+                        .iter()
+                        .map(|line| fixed_label(line, FS_SMALL, muted(), DETAIL_LINE_H))
+                        .collect::<Vec<_>>(),
+                ),
+        )
+        .child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(FOOTER_H))
+                .gap(8.0)
+                .justify(Justify::End)
+                .align(Align::Center)
+                .child(footer_button(
+                    state,
+                    "automation.delete.cancel",
+                    &tr("automations.delete.cancel"),
+                    ButtonVariant::Outline,
+                    true,
+                    |s: &mut State| s.automation_cancel_delete(),
+                ))
+                .child(footer_button(
+                    state,
+                    "automation.delete.confirm",
+                    &tr("automations.delete.confirm"),
+                    ButtonVariant::Danger,
+                    true,
+                    |s: &mut State| s.automation_confirm_delete(),
+                )),
+        );
+    modal_overlay(
+        width,
+        height,
+        scrim(
+            "automation.delete.scrim",
+            &tr("automations.delete.cancel"),
+            width,
+            height,
+            120,
+            |s: &mut State| s.automation_cancel_delete(),
+        ),
+        panel,
+    )
+}

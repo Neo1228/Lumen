@@ -8,7 +8,6 @@
 
 mod actions;
 mod drag_assist;
-mod fs_ops;
 mod keys;
 mod model;
 mod selection;

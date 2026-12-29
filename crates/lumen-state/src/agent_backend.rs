@@ -15,13 +15,7 @@ use crate::status::StatusMessage;
 
 /// Providers that run the built-in agent loop, whose subagents can be stopped one at a time.
 fn runs_native_loop(provider: &str) -> bool {
-    provider == "lumen-native" || provider == "openai"
-}
-
-/// Providers that run an external agent CLI behind a structured protocol.
-#[must_use]
-pub(crate) fn is_external_agent(provider: &str) -> bool {
-    provider == "claude-cli" || provider == "codex-cli" || provider.starts_with("acp-")
+    lumen_provider::provider_traits(provider).native_loop
 }
 
 const STORE_FILE: &str = "agent_sessions.json";
@@ -733,7 +727,8 @@ impl State {
         history_before: usize,
         history_after: usize,
     ) -> Option<Arc<AgentSession>> {
-        if !is_external_agent(provider) && !runs_native_loop(provider) {
+        if !lumen_provider::provider_traits(provider).external_agent && !runs_native_loop(provider)
+        {
             return None;
         }
         let dir = self.host.data_dir.clone();

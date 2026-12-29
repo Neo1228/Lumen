@@ -1,0 +1,813 @@
+//! Terminal colour-scheme import: iTerm2 (.itermcolors), Alacritty (TOML or YAML), Warp, Ghostty
+//! and Kitty syntax, parsed into one [`TerminalScheme`].
+
+/// Parse `#rgb`, `#rgba`, `#rrggbb` or `#rrggbbaa` (the leading `#` is optional) into RGBA.
+pub fn parse_hex_rgba(text: &str) -> Option<(u8, u8, u8, u8)> {
+    let trimmed = text.trim();
+    let hex = trimmed
+        .strip_prefix('#')
+        .or_else(|| trimmed.strip_prefix("0x"))
+        .or_else(|| trimmed.strip_prefix("0X"))
+        .unwrap_or(trimmed);
+    if !(hex.len() == 3 || hex.len() == 4 || hex.len() == 6 || hex.len() == 8)
+        || !hex.bytes().all(|b| b.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    let digit = |at: usize| u8::from_str_radix(&hex[at..at + 1], 16).ok();
+    let pair = |at: usize| u8::from_str_radix(&hex[at..at + 2], 16).ok();
+    match hex.len() {
+        3 | 4 => {
+            let (r, g, b) = (digit(0)?, digit(1)?, digit(2)?);
+            let a = if hex.len() == 4 { digit(3)? } else { 0xf };
+            Some((r * 17, g * 17, b * 17, a * 17))
+        }
+        _ => {
+            let (r, g, b) = (pair(0)?, pair(2)?, pair(4)?);
+            let a = if hex.len() == 8 { pair(6)? } else { 0xff };
+            Some((r, g, b, a))
+        }
+    }
+}
+
+/// Colours of one terminal colour scheme.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TerminalScheme {
+    pub name: String,
+    pub foreground: (u8, u8, u8),
+    pub background: (u8, u8, u8),
+    pub ansi: [(u8, u8, u8); 16],
+}
+
+impl TerminalScheme {
+    fn complete(mut self) -> Result<Self, String> {
+        if self.ansi.iter().all(|c| *c == (0, 0, 0)) {
+            return Err(lumen_i18n::tr(
+                "korean.msg.colour_scheme_has_no_ansi_colours",
+            ));
+        }
+        // A missing slot stays black; every real scheme defines (almost) all sixteen.
+        if self.foreground == (0, 0, 0) {
+            self.foreground = (0xdd, 0xdd, 0xdd);
+        }
+        Ok(self)
+    }
+}
+
+/// Trim a scheme file name into a theme name.
+#[must_use]
+pub fn normalize_scheme_name(name: &str) -> String {
+    let name = name.trim().trim_end_matches(".itermcolors");
+    if name.is_empty() {
+        "Imported".to_owned()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Detect the scheme format from its text and file-name hint and parse it.
+pub fn parse_terminal_scheme(text: &str, name: Option<&str>) -> Result<TerminalScheme, String> {
+    let name = normalize_scheme_name(name.unwrap_or("Imported"));
+    let lower_hint = name.to_ascii_lowercase();
+    let trimmed = text.trim_start();
+    if lower_hint.ends_with(".itermcolors")
+        || trimmed.starts_with("<?xml")
+        || trimmed.contains("<plist")
+    {
+        return parse_itermcolors(text, &name);
+    }
+    if trimmed.contains("[colors.primary]") || trimmed.contains("[colors.normal]") {
+        return parse_alacritty_toml(text, &name);
+    }
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("terminal_colors:"))
+    {
+        return parse_warp_yaml(text, &name);
+    }
+    if looks_like_yaml(text) {
+        return parse_alacritty_yaml(text, &name);
+    }
+    if text.lines().any(|line| {
+        let t = line.trim();
+        t.starts_with("palette") || t.starts_with("background =") || t.starts_with("foreground =")
+    }) {
+        return parse_ghostty_conf(text, &name);
+    }
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("color0 "))
+    {
+        return parse_kitty_conf(text, &name);
+    }
+    parse_conf(text, &name)
+}
+
+fn looks_like_yaml(text: &str) -> bool {
+    text.lines().any(|line| line.trim_end() == "colors:")
+        || text.lines().any(|line| line.trim() == "primary:")
+        || text
+            .lines()
+            .any(|line| line.trim_start().starts_with("background:") && !line.contains('='))
+}
+
+fn parse_color_value(value: &str) -> Option<(u8, u8, u8)> {
+    let value = value.trim().trim_matches(|ch| ch == '"' || ch == '\'');
+    let token = value.split_whitespace().next().unwrap_or(value);
+    let token = token.trim_matches(|ch| ch == '"' || ch == '\'');
+    let (r, g, b, _) = parse_hex_rgba(token)?;
+    Some((r, g, b))
+}
+
+/// Parse an iTerm2 `.itermcolors` XML plist with the small plist reader below.
+pub fn parse_itermcolors(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let root = PlistParser::new(text).parse()?;
+    let dict = root
+        .as_dict()
+        .ok_or(lumen_i18n::tr("korean.msg.expected_a_plist_dict"))?;
+    let color = |key: &str| -> Option<(u8, u8, u8)> {
+        let entry = dict.iter().find(|(k, _)| k == key)?;
+        let fields = entry.1.as_dict()?;
+        let component = |name: &str| -> f32 {
+            fields
+                .iter()
+                .find(|(k, _)| k == name)
+                .and_then(|(_, value)| value.as_f32())
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0)
+        };
+        Some((
+            (component("Red Component") * 255.0).round() as u8,
+            (component("Green Component") * 255.0).round() as u8,
+            (component("Blue Component") * 255.0).round() as u8,
+        ))
+    };
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let mut found = 0;
+    for (slot, cell) in ansi.iter_mut().enumerate() {
+        if let Some(c) = color(&format!("Ansi {slot} Color")) {
+            *cell = c;
+            found += 1;
+        }
+    }
+    if found == 0 {
+        return Err(lumen_i18n::tr("korean.msg.no_ansi_colour_entries_found"));
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: color("Foreground Color")
+            .ok_or(lumen_i18n::tr("korean.msg.missing_foreground_color"))?,
+        background: color("Background Color")
+            .ok_or(lumen_i18n::tr("korean.msg.missing_background_color"))?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Minimal XML plist reader: enough for dictionaries, arrays, strings, numbers and booleans.
+struct PlistParser<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum PlistValue {
+    String(String),
+    Real(f64),
+    Int(i64),
+    Bool(bool),
+    Dict(Vec<(String, PlistValue)>),
+    Array(Vec<PlistValue>),
+    Other,
+}
+
+impl PlistValue {
+    fn as_dict(&self) -> Option<&[(String, PlistValue)]> {
+        match self {
+            Self::Dict(entries) => Some(entries),
+            _ => None,
+        }
+    }
+
+    fn as_f32(&self) -> Option<f32> {
+        match self {
+            Self::Real(value) => Some(*value as f32),
+            Self::Int(value) => Some(*value as f32),
+            Self::String(value) => value.trim().parse().ok(),
+            _ => None,
+        }
+    }
+}
+
+impl<'a> PlistParser<'a> {
+    fn new(text: &'a str) -> Self {
+        Self { text, at: 0 }
+    }
+
+    fn parse(mut self) -> Result<PlistValue, String> {
+        self.skip_before("<plist")?;
+        let start = self.text[self.at..]
+            .find('>')
+            .ok_or(lumen_i18n::tr("korean.msg.unterminated_plist_tag"))?;
+        self.at += start + 1;
+        self.skip_ws_and_comments();
+        let value = self.value()?;
+        Ok(value)
+    }
+
+    fn skip_ws_and_comments(&mut self) {
+        loop {
+            let rest = &self.text[self.at..];
+            let trimmed = rest.trim_start();
+            self.at += rest.len() - trimmed.len();
+            if self.text[self.at..].starts_with("<!--")
+                && let Some(end) = self.text[self.at..].find("-->")
+            {
+                self.at += end + 3;
+                continue;
+            }
+            break;
+        }
+    }
+
+    fn skip_before(&mut self, needle: &str) -> Result<(), String> {
+        let found = self
+            .text
+            .find(needle)
+            .ok_or(lumen_i18n::tr("korean.msg.not_a_plist_file"))?;
+        self.at = found;
+        Ok(())
+    }
+
+    fn tag(&mut self) -> Option<(String, bool)> {
+        self.skip_ws_and_comments();
+        let rest = &self.text[self.at..];
+        if !rest.starts_with('<') {
+            return None;
+        }
+        let end = rest.find('>')?;
+        let raw = rest[1..end].trim();
+        self.at += end + 1;
+        if let Some(name) = raw.strip_prefix('/') {
+            return Some((format!("/{}", name.trim()), true));
+        }
+        let closing = raw.ends_with('/');
+        let name = raw.trim_end_matches('/').split_whitespace().next()?;
+        Some((name.to_owned(), closing))
+    }
+
+    fn text_until_close(&mut self, tag: &str) -> Result<String, String> {
+        let close = format!("</{tag}>");
+        let rest = &self.text[self.at..];
+        let end = rest
+            .find(&close)
+            .ok_or_else(|| format!("missing </{tag}>"))?;
+        let raw = rest[..end].trim();
+        self.at += end + close.len();
+        // Unescape the few entities plist strings use.
+        let text = raw
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&");
+        Ok(text)
+    }
+
+    fn value(&mut self) -> Result<PlistValue, String> {
+        let (tag, self_closing) = self
+            .tag()
+            .ok_or(lumen_i18n::tr("korean.msg.expected_a_plist_value"))?;
+        match tag.as_str() {
+            "dict" => {
+                let mut entries = Vec::new();
+                if !self_closing {
+                    loop {
+                        self.skip_ws_and_comments();
+                        if self.text[self.at..].starts_with("</dict>") {
+                            self.at += "</dict>".len();
+                            break;
+                        }
+                        let (key_tag, key_close) = self
+                            .tag()
+                            .ok_or(lumen_i18n::tr("korean.msg.unterminated_dict"))?;
+                        if key_tag == "/dict" {
+                            break;
+                        }
+                        if key_tag != "key" {
+                            return Err(format!("expected <key>, got <{key_tag}>"));
+                        }
+                        let key = if key_close {
+                            String::new()
+                        } else {
+                            self.text_until_close("key")?
+                        };
+                        let value = self.value()?;
+                        entries.push((key, value));
+                    }
+                }
+                Ok(PlistValue::Dict(entries))
+            }
+            "array" => {
+                let mut items = Vec::new();
+                if !self_closing {
+                    loop {
+                        self.skip_ws_and_comments();
+                        if self.text[self.at..].starts_with("</array>") {
+                            self.at += "</array>".len();
+                            break;
+                        }
+                        if self.text[self.at..].starts_with("</") {
+                            let (name, _) = self
+                                .tag()
+                                .ok_or(lumen_i18n::tr("korean.msg.unterminated_array"))?;
+                            if name == "/array" {
+                                break;
+                            }
+                            return Err(format!("unexpected </{name}> in array"));
+                        }
+                        items.push(self.value()?);
+                    }
+                }
+                Ok(PlistValue::Array(items))
+            }
+            "string" => {
+                if self_closing {
+                    Ok(PlistValue::String(String::new()))
+                } else {
+                    Ok(PlistValue::String(self.text_until_close("string")?))
+                }
+            }
+            "real" => {
+                if self_closing {
+                    return Ok(PlistValue::Real(0.0));
+                }
+                let text = self.text_until_close("real")?;
+                text.trim()
+                    .parse()
+                    .map(PlistValue::Real)
+                    .map_err(|_err| format!("invalid real: {text}"))
+            }
+            "integer" => {
+                if self_closing {
+                    return Ok(PlistValue::Int(0));
+                }
+                let text = self.text_until_close("integer")?;
+                text.trim()
+                    .parse()
+                    .map(PlistValue::Int)
+                    .map_err(|_err| format!("invalid integer: {text}"))
+            }
+            "true" => Ok(PlistValue::Bool(true)),
+            "false" => Ok(PlistValue::Bool(false)),
+            "data" | "date" => {
+                if !self_closing {
+                    let _ = self.text_until_close(&tag);
+                }
+                Ok(PlistValue::Other)
+            }
+            other => Err(format!("unexpected plist tag <{other}>")),
+        }
+    }
+}
+
+/// Parse an Alacritty TOML colour section (`[colors.primary]`, `[colors.normal]`, `[colors.bright]`).
+pub fn parse_alacritty_toml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut section = String::new();
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let names = [
+        ("black", 0usize),
+        ("red", 1),
+        ("green", 2),
+        ("yellow", 3),
+        ("blue", 4),
+        ("magenta", 5),
+        ("cyan", 6),
+        ("white", 7),
+    ];
+    for raw_line in text.lines() {
+        let line = strip_inline_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            section = line
+                .trim_matches(|c| c == '[' || c == ']')
+                .trim()
+                .to_owned();
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        let key = key.trim();
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match (section.as_str(), key) {
+            ("colors.primary", "foreground") => fg = Some(color),
+            ("colors.primary", "background") => bg = Some(color),
+            ("colors.normal", _) | ("colors.bright", _) => {
+                if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
+                    let offset = if section == "colors.bright" { 8 } else { 0 };
+                    ansi[slot + offset] = color;
+                }
+            }
+            ("colors", "foreground") => fg = Some(color),
+            ("colors", "background") => bg = Some(color),
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing colors.primary.foreground")?,
+        background: bg.ok_or("missing colors.primary.background")?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Parse an Alacritty YAML colour section.
+pub fn parse_alacritty_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut section = String::new();
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let names = [
+        ("black", 0usize),
+        ("red", 1),
+        ("green", 2),
+        ("yellow", 3),
+        ("blue", 4),
+        ("magenta", 5),
+        ("cyan", 6),
+        ("white", 7),
+    ];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let indent = line.len() - line.trim_start().len();
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if value.is_empty() {
+            // Section header; nested `colors:` is level 0, children level > 0.
+            section = if key == "colors" {
+                String::new()
+            } else if indent > 0 {
+                key.to_owned()
+            } else {
+                String::new()
+            };
+            continue;
+        }
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match (section.as_str(), key) {
+            ("primary", "foreground") => fg = Some(color),
+            ("primary", "background") => bg = Some(color),
+            ("normal", _) | ("bright", _) => {
+                if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
+                    let offset = if section == "bright" { 8 } else { 0 };
+                    ansi[slot + offset] = color;
+                }
+            }
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing colors.primary.foreground")?,
+        background: bg.ok_or("missing colors.primary.background")?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Parse a Warp theme YAML: top-level `background`/`foreground` plus `terminal_colors:`
+/// with `normal:` and `bright:` swatch maps.
+pub fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut section = String::new();
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    let names = [
+        ("black", 0usize),
+        ("red", 1),
+        ("green", 2),
+        ("yellow", 3),
+        ("blue", 4),
+        ("magenta", 5),
+        ("cyan", 6),
+        ("white", 7),
+    ];
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once(':') else {
+            continue;
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if value.is_empty() {
+            section = key.to_owned();
+            continue;
+        }
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match (section.as_str(), key) {
+            (_, "background") => bg = Some(color),
+            (_, "foreground") => fg = Some(color),
+            ("normal", _) | ("bright", _) => {
+                if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
+                    let offset = if section == "bright" { 8 } else { 0 };
+                    ansi[slot + offset] = color;
+                }
+            }
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing foreground")?,
+        background: bg.ok_or("missing background")?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Parse a Ghostty colour config: `background = #...`, `foreground = #...`, `palette = N=#...`.
+pub fn parse_ghostty_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if let Some(rest) = trimmed.strip_prefix("palette") {
+            let rest = rest.trim_start();
+            let rest = rest.strip_prefix('=').unwrap_or(rest).trim();
+            let Some((slot, color)) = rest.split_once('=') else {
+                continue;
+            };
+            if let Ok(index) = slot.trim().parse::<usize>()
+                && index < 16
+                && let Some(color) = parse_color_value(color)
+            {
+                ansi[index] = color;
+            }
+            continue;
+        }
+        let Some((key, value)) = trimmed.split_once('=') else {
+            continue;
+        };
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match key.trim() {
+            "background" => bg = Some(color),
+            "foreground" => fg = Some(color),
+            _ => {}
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing foreground")?,
+        background: bg.ok_or("missing background")?,
+        ansi,
+    }
+    .complete()
+}
+
+/// Remove a `#` comment that is outside quoted strings.
+fn strip_inline_comment(line: &str) -> &str {
+    let mut quote: Option<char> = None;
+    for (at, ch) in line.char_indices() {
+        match ch {
+            '"' | '\'' => {
+                if quote == Some(ch) {
+                    quote = None;
+                } else if quote.is_none() {
+                    quote = Some(ch);
+                }
+            }
+            '#' if quote.is_none() => return &line[..at],
+            _ => {}
+        }
+    }
+    line
+}
+
+/// Parse a Kitty colour config: `background #...`, `foreground #...`, `color0 #...`..`color15`.
+pub fn parse_kitty_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    let mut fg = None;
+    let mut bg = None;
+    let mut ansi = [(0u8, 0u8, 0u8); 16];
+    for raw in text.lines() {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        let mut parts = trimmed.split_whitespace();
+        let Some(key) = parts.next() else {
+            continue;
+        };
+        let Some(value) = parts.next() else {
+            continue;
+        };
+        let Some(color) = parse_color_value(value) else {
+            continue;
+        };
+        match key {
+            "background" => bg = Some(color),
+            "foreground" => fg = Some(color),
+            _ => {
+                if let Some(index) = key
+                    .strip_prefix("color")
+                    .and_then(|n| n.parse::<usize>().ok())
+                    && index < 16
+                {
+                    ansi[index] = color;
+                }
+            }
+        }
+    }
+    TerminalScheme {
+        name: name.to_owned(),
+        foreground: fg.ok_or("missing foreground")?,
+        background: bg.ok_or("missing background")?,
+        ansi,
+    }
+    .complete()
+}
+
+fn parse_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
+    if text
+        .lines()
+        .any(|line| line.trim_start().starts_with("palette"))
+        || text.lines().any(|line| line.contains(" = "))
+    {
+        return parse_ghostty_conf(text, name);
+    }
+    parse_kitty_conf(text, name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ITERM: &str = r##"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Background Color</key>
+  <dict>
+    <key>Red Component</key><real>0.1</real>
+    <key>Green Component</key><real>0.2</real>
+    <key>Blue Component</key><real>0.3</real>
+  </dict>
+  <key>Foreground Color</key>
+  <dict>
+    <key>Red Component</key><real>0.9</real>
+    <key>Green Component</key><real>0.8</real>
+    <key>Blue Component</key><real>0.7</real>
+  </dict>
+  <key>Ansi 0 Color</key>
+  <dict>
+    <key>Red Component</key><real>0.05</real>
+    <key>Green Component</key><real>0.05</real>
+    <key>Blue Component</key><real>0.05</real>
+  </dict>
+  <key>Ansi 1 Color</key>
+  <dict>
+    <key>Red Component</key><real>1.0</real>
+    <key>Green Component</key><real>0.0</real>
+    <key>Blue Component</key><real>0.0</real>
+  </dict>
+  <key>Ansi 15 Color</key>
+  <dict>
+    <key>Red Component</key><real>1.0</real>
+    <key>Green Component</key><real>1.0</real>
+    <key>Blue Component</key><real>1.0</real>
+  </dict>
+</dict>
+</plist>
+"##;
+
+    const ALACRITTY_TOML: &str = r##"
+[colors.primary]
+background = "#101820"
+foreground = "#f0efe7"
+
+[colors.normal]
+black = "#000000"
+red = "#ff0000"
+green = "#00ff00"
+yellow = "#ffff00"
+blue = "#0000ff"
+magenta = "#ff00ff"
+cyan = "#00ffff"
+white = "#ffffff"
+
+[colors.bright]
+black = "#555555"
+red = "#ff5555"
+green = "#55ff55"
+yellow = "#ffff55"
+blue = "#5555ff"
+magenta = "#ff55ff"
+cyan = "#55ffff"
+white = "#ffffff"
+"##;
+
+    const ALACRITTY_YAML: &str = r##"
+colors:
+  primary:
+    background: '0x101820'
+    foreground: '#f0efe7'
+  normal:
+    black: '#000000'
+    red: '#ff0000'
+    green: '#00ff00'
+    yellow: '#ffff00'
+    blue: '#0000ff'
+    magenta: '#ff00ff'
+    cyan: '#00ffff'
+    white: '#ffffff'
+  bright:
+    black: '#555555'
+    red: '#ff5555'
+    green: '#55ff55'
+    yellow: '#ffff55'
+    blue: '#5555ff'
+    magenta: '#ff55ff'
+    cyan: '#55ffff'
+    white: '#ffffff'
+"##;
+
+    const GHOSTTY: &str = r##"
+background = #1e1e2e
+foreground = #cdd6f4
+palette = 0=#45475a
+palette = 1=#f38ba8
+palette = 15=#bac2de
+"##;
+
+    const KITTY: &str = r##"
+background #1d2021
+foreground #ebdbb2
+color0 #282828
+color1 #cc241d
+color15 #fbf1c7
+"##;
+
+    #[test]
+    fn iterm_plist_parser_reads_colours() {
+        let scheme = parse_itermcolors(ITERM, "Ocean").unwrap();
+        assert_eq!(scheme.background, (26, 51, 77));
+        assert_eq!(scheme.foreground, (230, 204, 179));
+        assert_eq!(scheme.ansi[0], (13, 13, 13));
+        assert_eq!(scheme.ansi[1], (255, 0, 0));
+        assert_eq!(scheme.ansi[15], (255, 255, 255));
+    }
+
+    #[test]
+    fn alacritty_toml_and_yaml_and_ghostty_and_kitty_parse() {
+        let toml = parse_alacritty_toml(ALACRITTY_TOML, "Toml").unwrap();
+        assert_eq!(toml.background, (0x10, 0x18, 0x20));
+        assert_eq!(toml.foreground, (0xf0, 0xef, 0xe7));
+        assert_eq!(toml.ansi[1], (255, 0, 0));
+        assert_eq!(toml.ansi[12], (0x55, 0x55, 0xff));
+        assert_eq!(toml.ansi[15], (255, 255, 255));
+
+        let yaml = parse_alacritty_yaml(ALACRITTY_YAML, "Yaml").unwrap();
+        assert_eq!(yaml.background, toml.background);
+        assert_eq!(yaml.foreground, toml.foreground);
+        assert_eq!(yaml.ansi[12], toml.ansi[12]);
+        assert_eq!(yaml.ansi[15], toml.ansi[15]);
+
+        let ghostty = parse_ghostty_conf(GHOSTTY, "Ghost").unwrap();
+        assert_eq!(ghostty.background, (0x1e, 0x1e, 0x2e));
+        assert_eq!(ghostty.foreground, (0xcd, 0xd6, 0xf4));
+        assert_eq!(ghostty.ansi[1], (0xf3, 0x8b, 0xa8));
+        assert_eq!(ghostty.ansi[15], (0xba, 0xc2, 0xde));
+
+        let kitty = parse_kitty_conf(KITTY, "Kitty").unwrap();
+        assert_eq!(kitty.background, (0x1d, 0x20, 0x21));
+        assert_eq!(kitty.foreground, (0xeb, 0xdb, 0xb2));
+        assert_eq!(kitty.ansi[1], (0xcc, 0x24, 0x1d));
+        assert_eq!(kitty.ansi[15], (0xfb, 0xf1, 0xc7));
+    }
+}

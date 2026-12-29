@@ -10,7 +10,7 @@ use lumen_provider::FileChange;
 
 use super::{AuthorFilter, LineAuthor, Tracker};
 use crate::State;
-use crate::git::{DiffLoad, DiffRow, DiffSource, LineKind};
+use lumen_git::diff::{DiffLoad, DiffRow, DiffSource, LineKind};
 
 use LineAuthor::{Agent, Human, Unknown};
 
@@ -18,16 +18,19 @@ use LineAuthor::{Agent, Human, Unknown};
 fn marked_files_have_the_line_hashes_of_their_text() {
     use lumen_common::text_encoding::{Encoding, encode};
     let text = "one\r\ntwo 😀\n";
-    let plain = super::line_hashes(text.as_bytes());
+    let plain = lumen_git::authorship::line_hashes(text.as_bytes());
     assert!(plain.is_some());
     for encoding in [Encoding::Utf16Le, Encoding::Utf16Be, Encoding::Utf8Bom] {
         assert_eq!(
-            super::line_hashes(&encode(text, encoding)),
+            lumen_git::authorship::line_hashes(&encode(text, encoding)),
             plain,
             "{encoding:?}"
         );
     }
-    assert_eq!(super::line_hashes(&encode("a\0", Encoding::Utf16Le)), None);
+    assert_eq!(
+        lumen_git::authorship::line_hashes(&encode("a\0", Encoding::Utf16Le)),
+        None
+    );
 }
 
 struct Fixture {
@@ -380,5 +383,8 @@ fn storage_holds_no_file_contents_and_stays_bounded() {
         .collect();
     assert_eq!(stored.len(), 1);
     assert!(!stored[0].contains("secret sentence"));
-    assert_eq!(stored[0].matches("\"by\"").count(), super::MAX_VERSIONS);
+    assert_eq!(
+        stored[0].matches("\"by\"").count(),
+        lumen_git::authorship::MAX_VERSIONS
+    );
 }

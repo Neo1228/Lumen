@@ -18,8 +18,11 @@ workspace = true
 lumen-input.workspace = true
 lumen-core.workspace = true
 lumen-i18n.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 
 [features]

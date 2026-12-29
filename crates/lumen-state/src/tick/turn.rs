@@ -608,7 +608,7 @@ impl State {
         // and reports their sum, and an agent adds a context of its own: neither says what this
         // chat's prompt measures.
         let one_request = self.msg_at(slot).is_some_and(|msg| msg.tools.is_empty())
-            && !crate::agent_backend::is_external_agent(&provider);
+            && !lumen_provider::provider_traits(&provider).external_agent;
         if routed.is_none() && one_request && self.session_on_screen(id) {
             self.record_token_calibration(input_tokens);
         }

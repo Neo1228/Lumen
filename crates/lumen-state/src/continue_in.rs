@@ -12,7 +12,12 @@ use crate::types::CenterTab;
 use lumen_common::host::home_dir;
 
 /// The agents whose conversations a chat and a terminal can share, with the chat's provider.
-const SHARED_AGENTS: [(&str, &str); 2] = [("claude", "claude-cli"), ("codex", "codex-cli")];
+fn shared_agents() -> impl Iterator<Item = (&'static str, &'static str)> {
+    lumen_agents::AGENTS
+        .iter()
+        .filter(|spec| spec.has_transcripts)
+        .filter_map(|spec| Some((spec.id, spec.chat_provider?)))
+}
 
 /// `text` fenced as code in `lang`, with a fence longer than any backtick run inside it.
 fn fenced(lang: &str, text: &str) -> String {
@@ -42,15 +47,14 @@ impl State {
             return;
         }
         let dir = self.host.data_dir.clone();
-        let found = SHARED_AGENTS
-            .iter()
+        let found = shared_agents()
             .filter_map(|(agent, provider)| {
                 let (session, updated) = self
                     .chat
                     .approval
                     .agent_sessions
                     .remembered(&dir, &id, provider)?;
-                Some((updated, *agent, session))
+                Some((updated, agent, session))
             })
             .max();
         let Some((_, agent, session)) = found else {
@@ -75,7 +79,7 @@ impl State {
             running.cwd.clone(),
             running.launched,
         );
-        let Some((_, provider)) = SHARED_AGENTS.iter().find(|(name, _)| *name == agent) else {
+        let Some((_, provider)) = shared_agents().find(|(name, _)| *name == agent) else {
             self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "sidebar_home.continue.unsupported",
                 &[("name", lumen_i18n::Arg::Str(agent))],
@@ -93,7 +97,6 @@ impl State {
         else {
             return;
         };
-        let provider = *provider;
         self.spawn_task(
             lumen_i18n::tr("sidebar_home.continue.reading"),
             move || {

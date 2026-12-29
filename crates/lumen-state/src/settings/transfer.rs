@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use super::{GeneralFile, Prefs, SettingsField, SettingsUi};
 use crate::State;
 use crate::data_removal::{self, Inventory};
-use crate::editor_import::{self, EditorPlan, EditorSource, Locations, Setting};
 use crate::profile_backup::{self, AppFlags, ApplyError, ImportPlan, ProfileError};
 use crate::status::StatusMessage;
+use lumen_editor::editor_import::{self, EditorPlan, EditorSource, Locations, Setting};
 use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Previews and lists the settings panes keep between frames.
@@ -203,7 +203,7 @@ impl State {
         self.fleet.agent_launch.prefs = crate::pane_prefs::PanePrefs::load(&dir);
         self.sync_agent_tools();
         self.reload_catalog();
-        self.app.keys.map = crate::keymap::Keymap::load(&dir);
+        self.app.keys.map = lumen_keymap::Keymap::load(&dir);
         lumen_i18n::set_current(self.lang());
         // Providers come from provider.json and acp_agents.json.
         self.accounts_reload();
@@ -243,7 +243,7 @@ impl State {
             .iter()
             .map(|setting| PreviewLine {
                 name: match setting {
-                    Setting::Shortcut { action, .. } => crate::keymap::action(action)
+                    Setting::Shortcut { action, .. } => lumen_keymap::table::action(action)
                         .map_or_else(|| (*action).to_owned(), |def| tr(def.title)),
                     _ => setting.label_id().map(tr).unwrap_or_default(),
                 },
@@ -303,7 +303,7 @@ impl State {
 
     /// Add bindings to `keybindings.json`, keeping the other ones.
     fn add_shortcuts(&mut self, shortcuts: &[(&str, String)]) -> Result<(), String> {
-        let path = self.host.data_dir.join(crate::keymap::KEYBINDINGS_FILE);
+        let path = self.host.data_dir.join(lumen_keymap::KEYBINDINGS_FILE);
         let mut document: serde_json::Value = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|e| e.to_string())?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => serde_json::json!({}),
@@ -328,7 +328,7 @@ impl State {
         }
         let text = serde_json::to_string_pretty(&document).map_err(|e| e.to_string())?;
         lumen_core::fsutil::write_private(&path, text).map_err(|e| e.to_string())?;
-        self.app.keys.map = crate::keymap::Keymap::load(&self.host.data_dir);
+        self.app.keys.map = lumen_keymap::Keymap::load(&self.host.data_dir);
         Ok(())
     }
 

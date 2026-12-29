@@ -3,7 +3,7 @@
 
 use super::{Effect, ScmBusy, paths_step};
 use crate::State;
-use crate::git::ScmArea;
+use lumen_git::scm::ScmArea;
 use lumen_i18n::{Arg, display_arg, tr_args};
 
 impl State {

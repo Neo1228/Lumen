@@ -9,7 +9,9 @@ use crate::composer_field::TextTarget;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, FocusArea, PickerKind};
 
-use super::{Resolved, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
+use lumen_keymap::Resolved;
+
+use super::{ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
 
 /// Closed tabs remembered for `Mod+Shift+T`.
 const CLOSED_TABS_MAX: usize = 20;
@@ -73,24 +75,24 @@ impl State {
 
     /// Whether an action scoped to one surface can fire with the current focus.
     /// SetPanesC43: browser, editor and settings actions do not steal chords elsewhere.
-    fn keymap_scope_active(&self, scope: super::Scope) -> bool {
+    fn keymap_scope_active(&self, scope: lumen_keymap::table::Scope) -> bool {
         match scope {
-            super::Scope::Global => true,
-            super::Scope::Editor => self.focus() == FocusArea::Viewer,
-            super::Scope::Browser => self.browser_has_focus(),
-            super::Scope::Settings => self.center_tab() == CenterTab::Settings,
-            super::Scope::Explorer => {
+            lumen_keymap::table::Scope::Global => true,
+            lumen_keymap::table::Scope::Editor => self.focus() == FocusArea::Viewer,
+            lumen_keymap::table::Scope::Browser => self.browser_has_focus(),
+            lumen_keymap::table::Scope::Settings => self.center_tab() == CenterTab::Settings,
+            lumen_keymap::table::Scope::Explorer => {
                 self.focus() == FocusArea::Files
                     && self.layout.inspector_open
                     && !self.files_text_input_active()
             }
-            super::Scope::Diff => self.diff_has_focus() && self.scm.diff.is_some(),
-            super::Scope::Bots => {
+            lumen_keymap::table::Scope::Diff => self.diff_has_focus() && self.scm.diff.is_some(),
+            lumen_keymap::table::Scope::Bots => {
                 self.center_tab() == CenterTab::Settings
                     && self.app.settings_ui.pane() == crate::SettingsPane::Bots
             }
-            super::Scope::Tabs => self.focus() != FocusArea::Viewer,
-            super::Scope::Approval => {
+            lumen_keymap::table::Scope::Tabs => self.focus() != FocusArea::Viewer,
+            lumen_keymap::table::Scope::Approval => {
                 self.focus() == FocusArea::Chat
                     && self.center_tab() == CenterTab::Chat
                     && self.composer.draft.is_empty()
@@ -246,7 +248,7 @@ impl State {
             "browser.find" => self.browser_find_open(),
             "settings.search" => self.settings_focus_field(crate::SettingsField::Search),
             other => {
-                if let Some(run) = super::parts::runner(other) {
+                if let Some(run) = added_runner(other) {
                     run(self);
                 } else {
                     self.run_surface_action(other);
@@ -543,7 +545,9 @@ impl State {
 
     /// Wait for a chord to bind to `slot` of `action` (`slot == chord count` adds one).
     pub fn start_shortcut_recording(&mut self, action: &str, slot: usize) {
-        if super::action(action).is_none_or(|def| def.kind == super::Kind::Fixed) {
+        if lumen_keymap::table::action(action)
+            .is_none_or(|def| def.kind == lumen_keymap::table::Kind::Fixed)
+        {
             return;
         }
         self.app.keys.recording = Some((action.to_owned(), slot));
@@ -580,15 +584,15 @@ impl State {
             return false;
         };
         // The hold row records a press-and-release combination, not a chord.
-        if super::table::is_hold_action(&action) {
+        if lumen_keymap::table::is_hold_action(&action) {
             return true;
         }
         let chord = lumen_input::chord::normalize(chord);
         self.app.keys.clear_issue();
         if let Some(other) = self.app.keys.map.conflicting_def(&action, chord)
-            && other.kind == super::Kind::Bindable
-            && !super::table::is_hold_action(other.id)
-            && !super::table::is_hold_action(&action)
+            && other.kind == lumen_keymap::table::Kind::Bindable
+            && !lumen_keymap::table::is_hold_action(other.id)
+            && !lumen_keymap::table::is_hold_action(&action)
         {
             self.app.keys.conflict = Some(super::PendingConflict {
                 action,
@@ -653,7 +657,7 @@ impl State {
         let Some((action, slot)) = self.app.keys.recording.clone() else {
             return false;
         };
-        if !super::table::is_hold_action(&action) {
+        if !lumen_keymap::table::is_hold_action(&action) {
             return false;
         }
         match self.app.keys.map.bind_hold(&action, slot, chord) {
@@ -708,7 +712,7 @@ impl State {
 
     /// Re-read `keybindings.json` (after the user edited it by hand).
     pub fn reload_shortcuts(&mut self) {
-        self.app.keys.map = super::Keymap::load(&self.host.data_dir);
+        self.app.keys.map = lumen_keymap::Keymap::load(&self.host.data_dir);
         self.app.keys.recording = None;
         self.app.keys.clear_issue();
         self.status = StatusMessage::info(lumen_i18n::tr("state.msg.shortcuts_reloaded"));
@@ -782,4 +786,27 @@ impl State {
 /// Two tabs share a type: every session tab is one type, the rest compare equal. SetPanesC43.
 fn same_tab_type(a: &TabKind, b: &TabKind) -> bool {
     matches!((a, b), (TabKind::Session(_), TabKind::Session(_))) || a == b
+}
+
+/// The runner of the table rows in `table::app::ADDED`.
+fn added_runner(id: &str) -> Option<fn(&mut State)> {
+    Some(match id {
+        "sidebar_home.workspaceMenu" => |state: &mut State| state.open_active_workspace_menu(),
+        "approval.approve" => |state: &mut State| state.decide_pending_approval(true),
+        "approval.deny" => |state: &mut State| state.decide_pending_approval(false),
+        "attention.next" => |state: &mut State| state.next_waiting_agent(),
+        _ => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::added_runner;
+
+    #[test]
+    fn every_added_row_has_a_runner() {
+        for def in lumen_keymap::table::app::ADDED {
+            assert!(added_runner(def.id).is_some(), "{} has no runner", def.id);
+        }
+    }
 }

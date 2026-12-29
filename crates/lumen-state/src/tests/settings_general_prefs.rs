@@ -1,12 +1,11 @@
 //! State tests: the General pane's tab order, auto save and confirmations.
 
-use std::fs;
-use std::time::Duration;
-
 use super::support::*;
 use crate::*;
 use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
+use std::fs;
+use std::time::Duration;
 
 #[test]
 fn auto_save_writes_after_the_buffer_rests() {
@@ -141,4 +140,29 @@ fn line_ending_preference_rewrites_tidy_text_on_save() {
     let saved = fs::read_to_string(workspace.join("note.txt")).unwrap_or_default();
     assert!(saved.contains("\r\n"), "{saved:?}");
     assert!(!saved.replace("\r\n", "").contains('\n'), "{saved:?}");
+}
+
+#[test]
+fn retired_settings_move_to_the_ones_that_replaced_them() {
+    let (mut state, dir) = fresh_state("depth-retired");
+    let data = state.host.data_dir.clone();
+    state.app.settings_ui.workflow.worktree_location = "data".to_owned();
+    state
+        .app
+        .settings_ui
+        .general_file
+        .adopt_worktree_location(&mut state.app.settings_ui.workflow, &data);
+    assert_eq!(
+        state.workspace_dir(),
+        data.join("worktrees").to_string_lossy()
+    );
+    assert!(!state.app.settings_ui.workflow.worktrees_in_data_dir());
+    state.app.settings_ui.prefs.voice_model_location = 1;
+    state.app.settings_ui.prefs.adopt_voice_location();
+    assert_eq!(
+        state.app.settings_ui.prefs.dictation_engine,
+        DictationEngine::Endpoint
+    );
+    assert_eq!(state.app.settings_ui.prefs.voice_model_location, 0);
+    let _ = fs::remove_dir_all(&dir);
 }

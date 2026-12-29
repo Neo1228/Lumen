@@ -13,7 +13,7 @@
 //! * single-line and wrapped line-height ratios outside 1.3–1.7,
 //! * font sizes outside the type scale.
 //!
-//! `fit_allow.txt` / `fit_allow.d/<owner>.txt` hold the reviewed allow-list; a new unallowed finding
+//! `fit_allow.txt` holds the reviewed allow-list; a new unallowed finding
 //! identity fails the shard test.
 //! Stacked drop-shadow layers (translucent black, rounded, borderless) sit outside their panel on
 //! fractional offsets by design, so the grid and card-bounds checks skip them.
@@ -22,7 +22,6 @@ use super::*;
 use crate::state::Lang;
 use lumen_framework::{FontWeight, HitTarget, Rect};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
 
 /// Font sizes accepted by the interface type scale.
 const TYPE_SCALE: &[f32] = &[
@@ -928,19 +927,10 @@ fn sweep_scene(scene_name: &str) -> Vec<(Finding, String)> {
     out
 }
 
-/// Reviewed findings, one identity per line: `fit_allow.txt` plus `fit_allow.d/<owner>.txt`.
+/// Reviewed findings, one identity per line (`fit_allow.txt`).
 fn load_allow() -> BTreeSet<String> {
-    let base = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/view/tests");
-    let mut text = std::fs::read_to_string(base.join("fit_allow.txt")).unwrap_or_default();
-    for entry in std::fs::read_dir(base.join("fit_allow.d"))
-        .into_iter()
-        .flatten()
-        .flatten()
-    {
-        text.push('\n');
-        text.push_str(&std::fs::read_to_string(entry.path()).unwrap_or_default());
-    }
-    text.lines()
+    include_str!("fit_allow.txt")
+        .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
         .map(str::to_owned)
@@ -965,7 +955,7 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
         return;
     }
     let report = format!(
-        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.d/<owner>.txt:\n{}",
+        "{} new fit-audit finding(s); fix them or add reviewed entries to fit_allow.txt:\n{}",
         unexpected.len(),
         unexpected
             .iter()

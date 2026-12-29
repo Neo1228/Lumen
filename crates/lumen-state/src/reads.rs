@@ -121,7 +121,7 @@ pub struct InputView<'a> {
     /// arrow key is pressed.
     pub context_menu_index: Option<usize>,
     /// Active row of every open menu level (root first), for submenu highlights.
-    pub context_menu_cursor: crate::menu_nav::MenuCursor<'a>,
+    pub context_menu_cursor: lumen_keymap::menu_nav::MenuCursor<'a>,
     pub searching: bool,
     pub search: &'a str,
     /// Composing IME text for the sidebar search field.

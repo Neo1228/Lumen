@@ -13,16 +13,8 @@
 //! store feeds workspace card dots, notifications, the status-bar attention pill and the
 //! dashboard through their existing state.
 
-mod hook_server;
-mod install;
-mod model;
-mod normalize;
-mod presence;
-mod scripts;
-mod store;
 #[cfg(test)]
 mod tests;
-mod title;
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -30,31 +22,14 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use lumen_core::jobs::{Job, JobPoll};
 
+use lumen_agent_status::{
+    AgentStatusRow, AgentStatusStore, DotState, ForegroundProcess, HookIngress, HookServer,
+    InstallStatus, StatusTransition, agent_from_argv, agent_hooks_dir, endpoint_path,
+    foreground_process, install_all, normalize_hook, remove_all, status_all, user_home,
+};
+
 use crate::State;
 use crate::notify::ToastKind;
-
-pub use self::hook_server::{
-    HookEndpoint, HookServer, MAX_HOOK_BODY_BYTES, MAX_HOOK_HEAD_BYTES, tokens_match,
-};
-pub use self::install::{
-    ConfigStyle, GATED_AGENTS, InstallState, InstallStatus, InstallerSpec, MANAGED_AGENTS, install,
-    install_all, installer_spec, remove, remove_all, status, status_all, user_home,
-};
-pub use self::model::{
-    AGENT_AUTH_BLOCK_QUIET_MS, AGENT_DONE_QUIET_MS, AgentOutcome, AgentStatusState, DotState,
-    HOOK_SILENCE_BEFORE_PROGRAM_STATUS_FALLBACK_MS, HookUpdate, ProgramStatusFacet,
-    STATUS_HOOK_PROTOCOL_VERSION, StatusNotice, StatusOrigin, StatusPayload, StatusTransition,
-    SubagentRow,
-};
-pub use self::normalize::normalize_hook;
-pub use self::presence::{ForegroundProcess, agent_from_argv, foreground_process};
-pub use self::scripts::{
-    AGENT_HOOKS_DIR, ENDPOINT_FILE, GATE_EVERYWHERE, HookIngress, SCRIPTS_DIR, SPOOL_DIR,
-    agent_hooks_dir, endpoint_path, hook_command, posix_script, script_path, spool_dir,
-    windows_script, write_endpoint_file, write_hook_script,
-};
-pub use self::store::{AgentPhase, AgentStatusRow, AgentStatusStore, app_agent_type};
-pub use self::title::{TitleStatus, classify_title};
 
 pub(crate) fn real_now_ms() -> u64 {
     SystemTime::now()
@@ -64,7 +39,7 @@ pub(crate) fn real_now_ms() -> u64 {
 }
 
 /// Status state owned by [`State`].
-pub struct AgentStatusTracker {
+pub(crate) struct AgentStatusTracker {
     pub store: AgentStatusStore,
     pub server: Option<HookServer>,
     pub install_statuses: Vec<InstallStatus>,
@@ -92,7 +67,7 @@ impl std::fmt::Debug for AgentStatusTracker {
 }
 
 impl AgentStatusTracker {
-    pub fn new(data_dir: &Path) -> Self {
+    pub(crate) fn new(data_dir: &Path) -> Self {
         let mut store = AgentStatusStore::new();
         let last = agent_hooks_dir(data_dir).join("last-status.json");
         for row in AgentStatusStore::load_from(&last) {
@@ -112,26 +87,22 @@ impl AgentStatusTracker {
     }
 
     /// Environment variables for a terminal pane, empty while hooks are off.
-    pub fn hook_env(&self, pane_key: &str) -> Vec<(String, String)> {
+    pub(crate) fn hook_env(&self, pane_key: &str) -> Vec<(String, String)> {
         self.server
             .as_ref()
             .map(|server| server.pty_env(pane_key))
             .unwrap_or_default()
     }
 
-    pub fn port(&self) -> Option<u16> {
-        self.server.as_ref().map(HookServer::port)
-    }
-
     /// Remember the directory a terminal pane lives in.
-    pub fn note_pane_workspace(&mut self, pane_key: &str, workspace: &Path) {
+    pub(crate) fn note_pane_workspace(&mut self, pane_key: &str, workspace: &Path) {
         self.pane_workspaces.insert(
             pane_key.to_owned(),
             workspace.to_string_lossy().into_owned(),
         );
     }
 
-    pub fn pane_workspace(&self, pane_key: &str) -> Option<&str> {
+    pub(crate) fn pane_workspace(&self, pane_key: &str) -> Option<&str> {
         self.pane_workspaces.get(pane_key).map(String::as_str)
     }
 }
@@ -280,7 +251,7 @@ impl State {
         }
         if let Some(home) = user_home() {
             if self.app.settings_ui.prefs.agent_status_hooks {
-                install::refresh_gates(&home, &self.host.data_dir);
+                lumen_agent_status::refresh_gates(&home, &self.host.data_dir);
             }
             self.fleet.agent_status.install_statuses = status_all(&home, &self.host.data_dir);
         }

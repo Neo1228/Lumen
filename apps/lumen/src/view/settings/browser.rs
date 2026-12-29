@@ -156,7 +156,7 @@ fn as_refs<'a>(owned: &'a [(&'a str, String, bool, u8)]) -> Vec<(&'a str, &'a st
 }
 
 /// Computer Use pane: agent desktop control, permission helper rows and the kill switch.
-pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let mut rows = vec![settings_group_marker("a11y_i18n.settings.computer_use")];
     let current_os = lumen_computer::TargetOs::current();
@@ -297,7 +297,7 @@ pub(super) fn computer_use_rows(state: &State, cols: SettingsCols, kp: &str) -> 
     rows
 }
 
-pub(super) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols

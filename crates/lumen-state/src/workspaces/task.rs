@@ -322,7 +322,7 @@ impl State {
                 TaskMemberView {
                     label: member.label.clone(),
                     branch: member.branch.clone(),
-                    path: crate::util::tilde_display(&member.path, home.as_deref()),
+                    path: lumen_common::paths::tilde_display(&member.path, home.as_deref()),
                     summary,
                     failed,
                     ready: member.ready() && status.is_none_or(|status| status.exists),

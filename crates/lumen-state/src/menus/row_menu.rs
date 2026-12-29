@@ -12,8 +12,9 @@ use crate::cli_accounts::CliKind;
 use crate::history::HistoryRange;
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::pane_prefs::AgentPermission;
-use crate::skills::{SkillFilter, SkillKind, SkillScope};
+use crate::skills::SkillFilter;
 use lumen_i18n::{Arg, tr, tr_args, tr_source};
+use lumen_workspace::skills::{SkillKind, SkillScope};
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 

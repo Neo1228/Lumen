@@ -9,8 +9,8 @@ use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use super::support::*;
-use crate::git::DiffSource;
 use crate::*;
+use lumen_git::diff::DiffSource;
 
 fn editor(path: &str) -> TabKind {
     TabKind::Editor(path.to_owned())

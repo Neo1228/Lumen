@@ -37,14 +37,11 @@ impl AgentSurface {
 #[must_use]
 pub fn chat_provider_for(agent: &str) -> Option<String> {
     let id = lumen_agents::canonical_id(agent);
-    Some(match id {
-        "claude" => "claude-cli".to_owned(),
-        "codex" => "codex-cli".to_owned(),
-        "qwen-code" => "acp-qwen".to_owned(),
-        "aug" => "acp-auggie".to_owned(),
-        "mimo-code" => "acp-mimo".to_owned(),
-        other => format!("acp-{other}"),
-    })
+    Some(
+        lumen_agents::spec(id)
+            .and_then(|spec| spec.chat_provider)
+            .map_or_else(|| format!("acp-{id}"), str::to_owned),
+    )
 }
 
 impl State {

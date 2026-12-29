@@ -14,7 +14,7 @@ const METHODS: [(MergeMethod, &str, &str); 3] = [
     (MergeMethod::Rebase, "Rebase", "rebase"),
 ];
 
-pub(super) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn tasks_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols

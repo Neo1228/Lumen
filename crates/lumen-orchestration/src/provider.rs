@@ -84,11 +84,11 @@ pub(crate) fn installed_host() -> Option<Arc<dyn ProviderHost>> {
 /// their CLIs) and `--model <id>` among the arguments (also `-m <id>` for Codex) picks the
 /// model. Every other argument belongs to the command form and is not used.
 pub(crate) fn provider_of(agent: &AgentConfig) -> (String, String) {
-    let provider = match agent.program.trim() {
-        "claude" => "claude-cli",
-        "codex" => "codex-cli",
-        other => other,
-    };
+    let program = agent.program.trim();
+    let provider = lumen_agents::spec(program)
+        .filter(|spec| spec.has_transcripts)
+        .and_then(|spec| spec.chat_provider)
+        .unwrap_or(program);
     let model = agent
         .args
         .windows(2)

@@ -12,11 +12,11 @@ use lumen_provider::{ChatMessage, ChatRequest, HarnessMode, Role};
 
 use crate::State;
 use crate::chat_compact::{SummaryOutcome, summarize_routed};
-use crate::content_pins::{self, Snapshot};
 use crate::evidence::{EvidenceItem, ledger_path, read_records};
 use crate::model::{Msg, RoleKind};
 use crate::session::shareable_text;
 use crate::status::StatusMessage;
+use lumen_workspace::content_pins::{self, Snapshot};
 
 /// Most characters of transcript and ledger the model reads; the middle of a longer one is left
 /// out.

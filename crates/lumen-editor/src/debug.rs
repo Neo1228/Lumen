@@ -16,6 +16,10 @@ use lumen_core::jobs::join_within;
 use lumen_core::proc;
 use serde_json::{Value, json};
 
+pub mod config;
+pub mod shell_line;
+pub mod store;
+
 use crate::dap::{encode_message, try_parse_message};
 
 const MAX_PENDING: usize = 128;

@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use lumen_input::KeyInput;
 use lumen_platform::emulator::{Backend, Device, Emulators, Live, Target};
 
+use crate::PageKind;
 use crate::State;
-use crate::pages::PageKind;
 
 /// Time between the starts of two captures.
 const FRAME_EVERY: Duration = Duration::from_millis(500);

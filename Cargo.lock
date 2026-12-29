@@ -2745,9 +2745,14 @@ dependencies = [
 name = "lumen-agent-status"
 version = "0.1.0"
 dependencies = [
+ "lumen-agents",
  "lumen-common",
  "lumen-core",
  "lumen-i18n",
+ "rand",
+ "serde",
+ "serde_json",
+ "toml_edit",
 ]
 
 [[package]]
@@ -2917,6 +2922,8 @@ dependencies = [
  "lumen-core",
  "lumen-editor",
  "lumen-i18n",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2947,9 +2954,12 @@ dependencies = [
 name = "lumen-keymap"
 version = "0.1.0"
 dependencies = [
+ "lumen-common",
  "lumen-core",
  "lumen-i18n",
  "lumen-input",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -3049,7 +3059,6 @@ dependencies = [
 name = "lumen-state"
 version = "0.1.0"
 dependencies = [
- "cpal",
  "lumen-agent-history",
  "lumen-agent-status",
  "lumen-agents",
@@ -3087,6 +3096,8 @@ dependencies = [
  "lumen-common",
  "lumen-core",
  "lumen-i18n",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

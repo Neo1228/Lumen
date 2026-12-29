@@ -94,3 +94,20 @@ mod tests {
 pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b || canonicalize(a).is_ok_and(|a| canonicalize(b).is_ok_and(|b| a == b))
 }
+
+/// `path` with a leading `home` replaced by `~`. Matches whole path components, so
+/// `/Users/ann2` is not shown as `~2` for the home `/Users/ann`.
+#[must_use]
+pub fn tilde_display(path: &Path, home: Option<&Path>) -> String {
+    if let Some(home) = home
+        && !home.as_os_str().is_empty()
+        && let Ok(rest) = path.strip_prefix(home)
+    {
+        return if rest.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", rest.to_string_lossy().replace('\\', "/"))
+        };
+    }
+    path.to_string_lossy().into_owned()
+}

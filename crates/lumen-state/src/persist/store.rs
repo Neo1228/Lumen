@@ -13,8 +13,8 @@ use lumen_core::session::{
 use lumen_core::tabs::TabModel;
 use serde::{Deserialize, Serialize};
 
-use super::stream::Blob;
 use crate::types::{InboxEntry, WorkspaceMeta};
+use lumen_store::stream::{Blob, JsonText};
 
 /// Schema version written to `sessions.json` and the append-only log.
 ///
@@ -208,25 +208,6 @@ pub(crate) struct Spill {
     /// Last non-empty message, shortened (the quick-open row of the session).
     pub(super) preview: String,
     pub(super) summary: Box<super::cold::ColdSummary>,
-}
-
-/// A session's compact JSON text, already produced (and validated) by `serde_json`. Holding the
-/// text directly skips `RawValue::from_string`'s second full JSON scan over a multi-MiB transcript.
-#[derive(Debug)]
-pub(crate) struct JsonText(Box<str>);
-
-impl JsonText {
-    pub(super) fn new(text: String) -> Self {
-        Self(text.into_boxed_str())
-    }
-
-    pub(super) fn as_str(&self) -> &str {
-        &self.0
-    }
-
-    pub(super) fn byte_len(&self) -> usize {
-        self.0.len()
-    }
 }
 
 /// One save's change list: the list fingerprint and the sessions that changed.

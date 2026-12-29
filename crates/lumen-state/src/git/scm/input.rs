@@ -379,8 +379,10 @@ impl State {
             ScmField::Filter => {
                 if self.scm.depth.pr.is_some() {
                     let next = match self.scm.depth.pr.as_ref().map(|d| d.active) {
-                        Some(super::PrField::Title) => super::PrField::Body,
-                        _ => super::PrField::Title,
+                        Some(lumen_git::scm::history::PrField::Title) => {
+                            lumen_git::scm::history::PrField::Body
+                        }
+                        _ => lumen_git::scm::history::PrField::Title,
                     };
                     self.scm_pr_focus(next);
                 } else if self.scm.depth.branch_edit.is_some() {

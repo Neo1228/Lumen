@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::attach::WorkspaceLink;
 use super::list::{GroupBy, SortBy, ViewFilter};
+use lumen_integrations::links::attach::WorkspaceLink;
 
 const FILE: &str = "workspace-nav.json";
 /// A file bigger than this is not ours; it is ignored instead of read whole.

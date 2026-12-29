@@ -20,6 +20,7 @@
 
 pub mod admin;
 pub mod catalog;
+pub mod cli_status;
 pub mod detect;
 pub mod failure;
 mod jsonc;
@@ -36,6 +37,6 @@ pub mod trust;
 
 pub use catalog::{AGENTS, canonical_id, index_of, spec};
 pub use spec::{
-    AgentSpec, InstallCommand, KeyQuirks, Platform, PromptInjection, ReadySignal, ReleaseSource,
-    ResumeSpec, TrustKind, UpdateHint,
+    AgentSpec, ForkStyle, InstallCommand, KeyQuirks, Platform, PromptInjection, ReadySignal,
+    ReleaseSource, ResumeSpec, TrustKind, UpdateHint,
 };

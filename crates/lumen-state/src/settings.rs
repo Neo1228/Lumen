@@ -12,9 +12,10 @@ mod mcp_auth;
 mod mobile;
 mod nav;
 mod prefs;
+pub(crate) mod quick_commands;
 mod repo;
 mod scene_pass;
-mod search_parts;
+mod search_entries;
 mod secrets_status;
 mod select;
 mod ssh_import;
@@ -24,6 +25,7 @@ mod transfer;
 mod window_chrome;
 mod workflow;
 
+pub use crate::pane_kinds::SettingsPane;
 pub use experimental::{
     DEFAULT_REMOTE_PORT, FeatureFlag, MAX_REMOTE_HOSTS, RemoteHost, valid_host,
 };
@@ -43,9 +45,8 @@ pub(crate) use mcp_auth::install_token_source;
 pub(crate) use mobile::is_loopback_url;
 pub use mobile::{MobileUi, tailnet_diagnosis_text};
 pub use nav::{
-    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SETTINGS_ENTRIES, SettingsEntry, SettingsField,
-    SettingsGroup, SettingsHit, SettingsMatch, SettingsPane, SettingsUi, search_settings,
-    settings_row_shown,
+    Confirm, SEARCH_RESULT_LIMIT, SETTINGS_ALIASES, SettingsField, SettingsGroup, SettingsHit,
+    SettingsMatch, SettingsUi, search_settings, settings_row_shown,
 };
 pub use prefs::{
     AUTO_SAVE_DELAY_DEFAULT, AUTO_SAVE_DELAY_MAX, AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_STEP,
@@ -56,16 +57,16 @@ pub use prefs::{
     TERMINAL_LINE_HEIGHT_DEFAULT, TERMINAL_LINE_HEIGHT_MAX, TERMINAL_LINE_HEIGHT_MIN,
     TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
 };
+pub use quick_commands::{
+    QuickEditor, QuickEditorError, QuickEditorField, build_quick_command, quick_matches,
+};
+pub use search_entries::{SETTINGS_ENTRIES, SettingsEntry};
 #[cfg(test)]
 pub(crate) use system::parse_doctor;
 pub use system::{
     DoctorState, GitFacts, PrivacySecrets, PrivacyUi, RepoEnvRow, SavedApproval, ToolProbe,
 };
-pub use themes::{
-    LoadedTheme, TerminalScheme, TerminalSchemeColors, ThemeFile, parse_alacritty_toml,
-    parse_alacritty_yaml, parse_ghostty_conf, parse_hex_rgba, parse_itermcolors, parse_kitty_conf,
-    parse_terminal_scheme,
-};
+pub use themes::{LoadedTheme, TerminalSchemeColors, ThemeFile};
 pub use transfer::{EditorPreview, PreviewLine};
 pub use window_chrome::MenuBarMode;
 pub use workflow::{

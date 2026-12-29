@@ -9,25 +9,21 @@ use lumen_core::dock::PRIMARY_GROUP;
 use crate::State;
 use crate::types::FocusArea;
 
-mod clipboard_files;
-mod import;
 mod os_drop;
-pub(crate) mod watcher;
 
 mod explorer;
-mod git_status;
 mod open;
 mod search;
 mod tree;
 
 pub use self::explorer::{FileInlineView, InlineMode, OpenInApp, SelectMode};
-pub use self::git_status::GitMark;
 #[cfg(test)]
 pub(crate) use self::open::read_file_job;
 #[cfg(not(test))]
 pub(crate) use self::open::read_file_job;
 pub(super) use self::search::GrepJob;
 pub(super) use self::tree::is_ignored_entry;
+pub(crate) use lumen_git::status::GitMark;
 
 /// Largest file the workspace text search reads.
 const SEARCH_FILE_MAX_BYTES: u64 = 512 * 1024;
@@ -237,7 +233,7 @@ pub(crate) struct FileTreeState {
     /// Folders whose listing has another page to load.
     pub(crate) dir_more: HashSet<String>,
     /// Stat-polling workspace watcher (live tree updates for external changes).
-    pub(crate) watcher: Option<watcher::WatchThread>,
+    pub(crate) watcher: Option<lumen_workspace::watch::WatchThread>,
     pub(crate) scan_tx: Option<mpsc::Sender<ScanResult>>,
     pub(crate) scan_rx: Option<mpsc::Receiver<ScanResult>>,
     pub(crate) scan_request_tx: Option<mpsc::Sender<tree::ScanRequest>>,

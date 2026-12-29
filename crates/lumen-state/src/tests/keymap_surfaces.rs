@@ -2,9 +2,9 @@
 //! sidebar and workspace actions, editor navigation, explorer operations and bot items.
 
 use super::support::*;
-use crate::keymap::Scope;
 use crate::*;
 use lumen_input::chord::parse;
+use lumen_keymap::table::Scope;
 
 fn press(state: &mut State, action: &str) -> bool {
     let chord = state.app.keys.map.chords(action)[0];

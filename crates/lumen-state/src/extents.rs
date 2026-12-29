@@ -197,7 +197,7 @@ impl State {
         let offset = (self.layout.extents.menu_scroll.get() - delta).clamp(0.0, content_h - view_h);
         self.layout.extents.menu_scroll.set(offset);
         // The keyboard's row no longer holds the view where it was.
-        self.frame.menu.levels = crate::menu_nav::MenuLevels::default();
+        self.frame.menu.levels = lumen_keymap::menu_nav::MenuLevels::default();
         true
     }
 

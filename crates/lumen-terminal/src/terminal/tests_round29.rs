@@ -1,5 +1,7 @@
 //! Round 29: OSC 7501 program status read from the terminal stream and the probe reply.
 
+use lumen_core::program_status::{ProgramState, ProgramStatusReport, ReportedState};
+
 use super::*;
 
 fn emu(rows: u16, cols: u16, input: &str) -> Emulator {

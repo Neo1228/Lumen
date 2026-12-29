@@ -6,9 +6,9 @@ use lumen_core::jobs::Job;
 use lumen_core::textfield::{Lines, TextField};
 use lumen_input::KeyInput;
 
-use super::super::git_status::GitRead;
 use super::view::InlineMode;
-use crate::file_trash::Trashed;
+use lumen_git::status::GitRead;
+use lumen_workspace::file_ops::FileOp;
 
 /// Longest history of reversible file operations.
 pub(super) const HISTORY_MAX: usize = 50;
@@ -16,78 +16,6 @@ pub(super) const HISTORY_MAX: usize = 50;
 pub(super) const TYPEAHEAD_WINDOW: Duration = Duration::from_secs(1);
 /// Pointer travel before a pressed explorer row becomes a drag.
 pub(super) const FILE_DRAG_SLOP: f32 = 6.0;
-
-/// A reversible file-tree operation kept on the undo stack.
-#[derive(Clone, Debug)]
-pub(crate) enum FileOp {
-    /// Newly created empty file(s) or folder(s), workspace-relative.
-    Created { paths: Vec<String>, is_dir: bool },
-    /// Renames and moves: `(from, to)` workspace-relative pairs.
-    Renamed { pairs: Vec<(String, String)> },
-    /// Paths moved to the Trash.
-    Trashed { items: Vec<Trashed> },
-}
-
-impl FileOp {
-    pub(super) fn describe(&self) -> String {
-        match self {
-            Self::Created { paths, is_dir } => {
-                let what = if *is_dir {
-                    lumen_i18n::tr("state.msg.folder")
-                } else {
-                    lumen_i18n::tr("state.msg.file")
-                };
-                match paths.first() {
-                    Some(path) => lumen_i18n::tr_args(
-                        "state.msg.creating_path",
-                        &[(
-                            "path",
-                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
-                        )],
-                    ),
-                    None => lumen_i18n::tr_args(
-                        "state.msg.creating_what",
-                        &[(
-                            "what",
-                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
-                        )],
-                    ),
-                }
-            }
-            Self::Renamed { pairs } => match pairs.first() {
-                Some((from, to)) => lumen_i18n::tr_args(
-                    "state.msg.moving_from_to_to",
-                    &[
-                        (
-                            "from",
-                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
-                        ),
-                        ("to", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&to))),
-                    ],
-                ),
-                None => lumen_i18n::tr("state.msg.moving_files"),
-            },
-            Self::Trashed { items } => match items.len() {
-                1 => lumen_i18n::tr_args(
-                    "state.msg.deleting_path",
-                    &[(
-                        "path",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
-                            &(items
-                                .first()
-                                .map(|item| item.original.display().to_string())
-                                .unwrap_or_default()),
-                        )),
-                    )],
-                ),
-                n => lumen_i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.deleting_count_items",
-                    &[("count", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&n)))],
-                ),
-            },
-        }
-    }
-}
 
 /// An open inline input.
 #[derive(Clone, Debug)]

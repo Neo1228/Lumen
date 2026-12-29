@@ -114,7 +114,7 @@ pub(super) fn run(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
         )));
     }
     let data_dir = data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf);
-    let home = lumen_state::agent_status::user_home()
+    let home = lumen_state::user_home()
         .ok_or_else(|| CliError::coded("io", "no home folder".to_owned()))?;
     let yes = args.iter().any(|arg| arg == "--yes");
     // A running window would write its stores back. Hold the lock until removal is done.

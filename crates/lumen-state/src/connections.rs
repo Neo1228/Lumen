@@ -50,22 +50,17 @@ impl ProviderFix {
 
 /// Providers that become usable once a key is entered, with the name their row shows. The
 /// gateway's agent mode shares the gateway key, so it has no row of its own.
-const KEY_PROVIDERS: [(&str, &str); 3] = [
-    ("anthropic", "Anthropic API"),
-    ("openai", "OpenAI"),
-    ("gemini", "Gemini API"),
-];
+const KEY_PROVIDERS: [&str; 3] = ["anthropic", "openai", "gemini"];
 
 fn takes_key(provider: &str) -> bool {
-    matches!(provider, FIXTURE_PROVIDER | "opengateway-agent")
-        || KEY_PROVIDERS.iter().any(|(id, _)| *id == provider)
+    provider == FIXTURE_PROVIDER || KEY_PROVIDERS.contains(&provider)
 }
 
 /// The CLI behind a chat provider id.
 fn cli_kind(provider: &str) -> Option<CliKind> {
     CLIS.iter()
-        .find(|(_, id, _)| *id == provider)
-        .map(|(kind, ..)| *kind)
+        .find(|(_, id)| *id == provider)
+        .map(|(kind, _)| *kind)
 }
 
 /// Where `provider` stands. `usable` says the registry has an available model for it,
@@ -113,9 +108,13 @@ pub struct Connection {
     pub selected: bool,
 }
 
-const CLIS: [(CliKind, &str, &str); 2] = [
-    (CliKind::Claude, "claude-cli", "Claude Code"),
-    (CliKind::Codex, "codex-cli", "Codex CLI"),
+fn label_of(provider: &str) -> &'static str {
+    lumen_provider::provider_traits(provider).label
+}
+
+const CLIS: [(CliKind, &str); 2] = [
+    (CliKind::Claude, "claude-cli"),
+    (CliKind::Codex, "codex-cli"),
 ];
 
 /// The login folder the CLI uses without a managed account.
@@ -165,7 +164,7 @@ impl State {
         let models = self.models.providers.models();
         let mut out: Vec<Connection> = CLIS
             .iter()
-            .map(|&(_, provider, label)| (provider, label))
+            .map(|&(_, provider)| (provider, label_of(provider)))
             .chain([(FIXTURE_PROVIDER, "OpenGateway")])
             .filter_map(|(provider, label)| {
                 Some(row(provider, label, self.provider_status(provider)?))
@@ -180,7 +179,10 @@ impl State {
                 ));
             }
         }
-        for (provider, label) in KEY_PROVIDERS {
+        for provider in KEY_PROVIDERS {
+            let label = lumen_provider::provider_traits(provider)
+                .key_label
+                .unwrap_or_default();
             if out.iter().all(|known| known.provider != provider) {
                 out.push(row(provider, label, ConnectionStatus::KeyNeeded));
             }
@@ -424,7 +426,6 @@ mod tests {
             // Before the login probe nothing is claimed about the login.
             ("codex-cli", true, None, None),
             ("opengateway", false, None, Some(ProviderFix::AddKey)),
-            ("opengateway-agent", false, None, Some(ProviderFix::AddKey)),
             ("anthropic", false, None, Some(ProviderFix::AddKey)),
             ("openai", false, None, Some(ProviderFix::AddKey)),
             ("gemini", false, None, Some(ProviderFix::AddKey)),

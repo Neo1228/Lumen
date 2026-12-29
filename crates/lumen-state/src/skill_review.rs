@@ -1,4 +1,4 @@
-//! What the user sees and decides about pinned content ([`crate::content_pins`]): each skill's,
+//! What the user sees and decides about pinned content ([`lumen_workspace::content_pins`]): each skill's,
 //! command's and instruction file's load mode, token cost and static warnings on the Skills page,
 //! the difference behind a held item, its approval, and the note a turn leaves when something is
 //! held back.
@@ -10,10 +10,10 @@ use lumen_share::content_scan::{self, FileFinding};
 
 use crate::State;
 use crate::chat_context::{self, InstructionFile};
-use crate::content_pins::{self, ContentPins, FileSnap, Snapshot, Verdict};
 use crate::model::Msg;
-use crate::skills::{ContentReview, LoadMode, SkillEntry, SkillKind, SkillScope};
 use crate::status::StatusMessage;
+use lumen_workspace::content_pins::{self, ContentPins, FileSnap, Snapshot, Verdict};
+use lumen_workspace::skills::{ContentReview, LoadMode, SkillEntry, SkillKind, SkillScope};
 
 /// Most difference lines kept for one review.
 const REVIEW_LINES: usize = 2000;
@@ -78,7 +78,7 @@ fn difference(approved: &[FileSnap], now: &[FileSnap]) -> (Vec<ReviewLine>, usiz
         let text = |file: Option<FileSnap>| file.map_or(Some(String::new()), |file| file.text);
         let patch = text(find(approved, &name))
             .zip(text(find(now, &name)))
-            .map(|(old, new)| crate::git::unified_diff(&name, &old, &new, 3));
+            .map(|(old, new)| lumen_git::diff::unified_diff(&name, &old, &new, 3));
         match patch {
             Some(patch) if !patch.is_empty() => {
                 lines.push(ReviewLine {
@@ -157,7 +157,7 @@ impl State {
                 display: file.display,
                 path: file.path,
                 enabled: true,
-                freshness: crate::skills::SkillFreshness::Local,
+                freshness: lumen_workspace::skills::SkillFreshness::Local,
                 review: ContentReview::default(),
             })
             .collect()

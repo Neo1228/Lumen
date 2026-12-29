@@ -758,7 +758,7 @@ impl State {
         self.chats.searching = false;
         self.close_context_menu();
         self.history_refresh();
-        self.route_to_page(crate::pages::PageKind::History);
+        self.route_to_page(crate::PageKind::History);
         self.set_focus(FocusArea::Chat);
         self.save();
     }

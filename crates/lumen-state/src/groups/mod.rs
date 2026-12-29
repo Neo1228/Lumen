@@ -20,6 +20,7 @@ mod chat_runtime;
 mod chats;
 mod code;
 mod composer;
+mod deep_links;
 mod ext;
 mod files;
 mod fleet;

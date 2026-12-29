@@ -4,6 +4,15 @@
 //! Every field is `'static` data so the whole catalog is a `const` table (see [`crate::catalog`]).
 
 /// Operating system a launch decision is made for.
+/// How an agent's resume command line turns into a fork.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ForkStyle {
+    /// Append this flag.
+    Flag(&'static str),
+    /// Replace the `resume` subcommand with this one.
+    Subcommand(&'static str),
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Platform {
     Macos,
@@ -249,6 +258,16 @@ pub struct AgentSpec {
     pub icon: &'static str,
     /// Domain whose favicon stands in for the mark where a glyph is not drawn.
     pub favicon: Option<&'static str>,
+    /// The chat provider that runs this agent when it is not reached as `acp-<id>`.
+    pub chat_provider: Option<&'static str>,
+    /// Arguments that make the program answer one prompt and exit.
+    pub headless_args: &'static [&'static str],
+    /// The flag that adds another folder to the agent's workspace.
+    pub add_dir_flag: Option<&'static str>,
+    /// The CLI writes session transcripts Lumen reads to resume, hibernate and continue.
+    pub has_transcripts: bool,
+    /// How a resumed session is forked instead of continued; `None` when it cannot be.
+    pub fork: Option<ForkStyle>,
 }
 
 impl AgentSpec {

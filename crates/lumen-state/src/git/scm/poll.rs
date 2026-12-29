@@ -7,9 +7,10 @@ use std::time::{Duration, Instant};
 
 use lumen_core::jobs::{Job, JobPoll};
 
-use super::read::{ScmReadError, ScmReadRequest, list_refs, read_repository};
 use super::{EVENT_GAP, REFRESH_EVERY, REFRESH_FALLBACK, RefreshJob, RefsJob, ScmLoad, ScmState};
 use crate::State;
+use lumen_git::scm::list_refs;
+use lumen_git::scm::{ScmReadError, ScmReadRequest, read_repository};
 
 /// Longest the idle fallback waits, however slow the repository reads.
 const MAX_IDLE_GAP: Duration = Duration::from_secs(5 * 60);
@@ -195,7 +196,7 @@ impl State {
         changed
     }
 
-    fn scm_apply_read(&mut self, result: Result<super::read::ScmRead, ScmReadError>) -> bool {
+    fn scm_apply_read(&mut self, result: Result<lumen_git::scm::ScmRead, ScmReadError>) -> bool {
         self.scm.cwd = self.ws.cwd.clone();
         match result {
             Err(ScmReadError::NotRepo) => {

@@ -6,9 +6,9 @@ use std::fs;
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
 use super::support::*;
-use crate::keymap::table::{ACTIONS, Kind, defs_overlap};
-use crate::keymap::{KEYBINDINGS_FILE, Keymap};
 use lumen_input::chord::{normalize, parse, to_text};
+use lumen_keymap::table::{ACTIONS, Kind, defs_overlap};
+use lumen_keymap::{KEYBINDINGS_FILE, Keymap};
 
 fn mods(shift: bool, alt: bool, cmd: bool) -> ChordMods {
     ChordMods { shift, alt, cmd }

@@ -72,7 +72,7 @@ fn link_row(
     settings_action_row(cols, &title, &detail, controls)
 }
 
-pub(super) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn sharing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
     let card_w = cols.content_w - 2.0 * 21.0 - 2.0;
     let selected = usize::from(prefs.share_destination.min(3));

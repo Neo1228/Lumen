@@ -19,8 +19,8 @@ fn budget(cols: SettingsCols) -> f32 {
     (cols.content_w - 32.0).max(120.0)
 }
 
-pub(super) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    super::git_extra::git_workflow_rows(state, cols, kp)
+pub(in crate::view) fn git_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    super::git_behavior::git_workflow_rows(state, cols, kp)
 }
 
 /// Repository facts shown at the top of the Repository pane.
@@ -345,7 +345,7 @@ fn group_has_rows(state: &State, root: &str) -> bool {
         .any(|group| group.root == root && !group.rows.is_empty())
 }
 
-pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let git = state.settings_ui().git();
     let include = match git.include_entries() {
         Some(n) => tr_args(
@@ -788,6 +788,6 @@ pub(super) fn repository_rows(state: &State, cols: SettingsCols, kp: &str) -> Ve
     ]);
     rows.extend(approval_rows(state, cols, kp));
     rows.extend(env_rows(state, cols, kp));
-    rows.extend(super::git_extra::repository_git_rows(state, cols, kp));
+    rows.extend(super::git_behavior::repository_git_rows(state, cols, kp));
     rows
 }

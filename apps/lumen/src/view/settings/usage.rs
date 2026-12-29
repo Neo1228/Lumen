@@ -256,7 +256,7 @@ fn limit_select(
 }
 
 /// Usage analytics, session history sources, provider limits and recent sessions.
-pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.agent_history_prefs();
     let usage = state.agent_history_usage();
     let sessions = state.agent_history_sessions();

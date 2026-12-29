@@ -4,7 +4,7 @@
 use serde_json::{Value, json};
 
 use super::State;
-use super::shell_line::Dialect;
+use lumen_editor::debug::shell_line::Dialect;
 
 /// The shell line for a `runInTerminal` request: change to the working folder, set the
 /// environment and run the program, in the terminal shell's own syntax.

@@ -65,7 +65,7 @@ pub(crate) use fs_tools::ToolOutcome;
 pub(crate) use patch::multi_file_preview;
 pub(crate) use patch::{Side, apply_diff_text, apply_selected_hunks, sides_preview};
 pub use patch::{line_counts, text_diff_preview};
-pub use shell::{run_shell_bounded, run_user_shell_bounded};
+pub use shell::run_shell_bounded;
 pub(crate) use tool_json::parse_tool_arguments;
 pub use tool_server::serve_agent_tools;
 pub(crate) use user_input::{

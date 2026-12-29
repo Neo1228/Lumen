@@ -422,7 +422,8 @@ impl State {
                 // A new install: an approval left by a skill removed from its folder does not
                 // apply. A replaced skill keeps its approval and is reviewed as a change.
                 for record in records.iter().filter(|record| !kept.contains(&record.name)) {
-                    let key = crate::content_pins::skill_key(Path::new(&record.install_path));
+                    let key =
+                        lumen_workspace::content_pins::skill_key(Path::new(&record.install_path));
                     let _ = self.content_pins().forget(&key);
                 }
                 let names = records

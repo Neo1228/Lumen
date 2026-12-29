@@ -3,9 +3,9 @@ use std::fs;
 
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
-use super::super::git_status::{GitMark, GitRead};
 use super::view::{OpenInApp, SelectMode};
 use crate::State;
+use lumen_git::status::{GitMark, GitRead};
 
 fn scratch(tag: &str) -> (State, lumen_common::testutil::TestDir) {
     let root = lumen_common::testutil::TestDir::with_prefix("lumen-explorer", tag);

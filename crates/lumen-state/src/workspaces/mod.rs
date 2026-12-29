@@ -5,8 +5,9 @@
 //! runs on workers and lands in [`State::poll_nav`], called from `tick`. Nothing scans until the
 //! desktop app turns it on ([`State::desktop`]), so headless runs and tests stay quiet.
 
+use lumen_integrations::links::LinkedItem;
+
 mod add_repo;
-pub(crate) mod attach;
 mod blame;
 mod board;
 pub(crate) mod cleanup;
@@ -16,9 +17,11 @@ mod lineage;
 pub(crate) use lineage::is_project_root;
 mod auto_archive;
 mod link;
+pub use self::link::linked_branch_name;
 mod list;
 mod menu;
 mod new_tab;
+pub(crate) mod port_forward;
 mod ports;
 mod pr;
 mod prefs;
@@ -41,7 +44,6 @@ pub use self::add_repo::{
     ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, looks_like_git_url,
     parse_clone_progress, repo_name_from_url,
 };
-pub use self::attach::{LinkRefKind, LinkTab, WorkspaceLink, parse_reference};
 pub use self::board::{BOARD_VISIBLE_ROWS, BoardRowView, BoardView};
 pub use self::cleanup::{
     CLEANUP_IDLE_DAYS, CLEANUP_ROWS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult,
@@ -51,7 +53,6 @@ pub use self::create::{
     AlsoProject, CreateField, FieldView, NewWorkspaceView, SourceTab, WorkspaceAgent,
 };
 pub use self::dialog::NavOverlay;
-pub use self::link::{LinkKind, LinkedItem};
 pub use self::list::{
     AgentMark, AgentMarkState, GroupBy, RowOverlap, SortBy, ViewFilter, WORKSPACE_CARD_AGENT_H,
     WORKSPACE_CARD_GAP, WORKSPACE_CARD_REVIEW_H, WORKSPACE_CARD_SINGLE_H, WORKSPACE_GROUP_H,
@@ -77,7 +78,7 @@ pub use self::task::{
 ///
 /// Returns a short message for the caller.
 pub fn fetch_linked_item(root: &Path, raw: &str) -> Result<LinkedItem, String> {
-    link::fetch_link(root, raw)
+    lumen_integrations::links::fetch_link(root, raw)
 }
 use crate::State;
 

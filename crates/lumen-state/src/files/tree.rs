@@ -5,10 +5,10 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use super::watcher::{HOT_BUDGET, WatchEvent, WatchKind, WatchThread};
 use super::*;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_workspace::watch::{HOT_BUDGET, WatchEvent, WatchKind, WatchThread};
 
 /// Entries returned by one directory scan page; larger folders load more on demand.
 pub(crate) const FILE_PAGE_SIZE: usize = 500;

@@ -118,7 +118,11 @@ impl State {
     }
 
     /// Edit Details: the reviews and tasks attached to a worktree. An empty list clears them.
-    pub fn set_workspace_links(&mut self, path: &str, links: Vec<super::attach::WorkspaceLink>) {
+    pub fn set_workspace_links(
+        &mut self,
+        path: &str,
+        links: Vec<lumen_integrations::links::attach::WorkspaceLink>,
+    ) {
         let prefs = &mut self.ws.nav.list.prefs;
         if links.is_empty() {
             prefs.links.remove(path);
@@ -129,7 +133,10 @@ impl State {
     }
 
     /// Reviews and tasks attached to the worktree at `path`.
-    pub fn workspace_links(&self, path: &str) -> Vec<super::attach::WorkspaceLink> {
+    pub fn workspace_links(
+        &self,
+        path: &str,
+    ) -> Vec<lumen_integrations::links::attach::WorkspaceLink> {
         self.ws
             .nav
             .list

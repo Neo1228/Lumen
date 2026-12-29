@@ -4,9 +4,9 @@
 
 use lumen_integrations::browser::PageProbe;
 
-use super::input::primary_shortcut;
 use crate::State;
 use crate::menus::{MenuAction, MenuEntry};
+use lumen_integrations::browser::input::primary_shortcut;
 
 /// Context key of the page menu.
 pub(crate) const PAGE_MENU_KEY: &str = "browser.page";

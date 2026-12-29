@@ -1,7 +1,8 @@
 //! Design Mode: an element picked on the page, the note typed about it, and the message
 //! (text plus element screenshot) that goes into the composer draft.
 
-use lumen_integrations::browser::{BrowserProfile, add_annotation};
+use lumen_integrations::browser::add_annotation;
+use lumen_integrations::browser::ops::DesignPick;
 use lumen_provider::{ImageAttachment, MAX_IMAGE_BYTES, MAX_IMAGES_PER_MESSAGE, base64_encode};
 
 use crate::State;
@@ -13,20 +14,6 @@ pub const DESIGN_NOTE_KEY: &str = "browser.design.note";
 /// Most markup and style characters put into the draft; the saved annotation keeps all of it.
 const DRAFT_HTML_CHARS: usize = 2000;
 const DRAFT_CSS_CHARS: usize = 1500;
-
-/// The element a Design Mode press picked, waiting for the note.
-#[derive(Clone, Debug, Default)]
-pub struct DesignPick {
-    pub url: String,
-    pub selector: String,
-    pub html: String,
-    pub css: String,
-    /// PNG of the element alone; `None` when the page could not be captured.
-    pub shot: Option<Vec<u8>>,
-    pub note: String,
-}
-
-pub(super) type Design = Result<(BrowserProfile, DesignPick), String>;
 
 /// Markdown fence longer than any backtick run inside `body`.
 fn fenced(language: &str, body: &str, max_chars: usize) -> String {

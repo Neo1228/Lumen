@@ -5,11 +5,11 @@ use lumen_input::KeyInput;
 use lumen_integrations::forge::{ForgeTask, TaskKind};
 
 use super::model::{TaskKindFilter, TaskStateFilter};
-use super::query::{QueryState, TaskQuery, preset_query};
 use crate::State;
 use crate::status::StatusMessage;
 use crate::types::CenterTab;
 use crate::workspaces::NavOverlay;
+use lumen_integrations::forge::query::{QueryState, TaskQuery, preset_query};
 
 /// Longest search text kept, in characters.
 const MAX_QUERY_CHARS: usize = 200;

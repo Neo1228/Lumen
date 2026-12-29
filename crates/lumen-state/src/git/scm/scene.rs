@@ -1,12 +1,11 @@
 //! Deterministic Source Control scenes for the headless renderer: a repository, a diff and its
 //! notes made of fixed data, so a capture never depends on the state of the checkout it runs in.
 
-use super::{
-    BranchCompare, InspectorTab, ScmArea, ScmEntry, ScmKind, ScmLoad, ScmMenu, ScmSnapshot,
-};
+use super::{InspectorTab, ScmLoad, ScmMenu};
 use crate::State;
-use crate::git::diff::{DiffLayout, DiffLoad, DiffSource, DiffView, DraftAnchor, parse_diff};
-use crate::git::notes::{NoteSide, ReviewNote};
+use lumen_git::diff::{DiffLayout, DiffLoad, DiffSource, DiffView, DraftAnchor, parse_diff};
+use lumen_git::notes::{NoteSide, ReviewNote};
+use lumen_git::scm::{BranchCompare, ScmArea, ScmEntry, ScmKind, ScmSnapshot};
 
 const DIFF: &str = "diff --git a/crates/provider/src/retry.rs b/crates/provider/src/retry.rs
 index 3f2a1c4..9b7d0e2 100644
@@ -418,8 +417,8 @@ impl State {
         const CONFLICTED: &str = "top line before the conflict\n<<<<<<< HEAD\nlet cap = Duration::from_secs(30);\nlet retries = 3;\n||||||| merged common ancestors\nlet cap = Duration::from_secs(60);\nlet retries = 2;\n=======\nlet cap = Duration::from_secs(45);\nlet retries = 5;\nlet jitter = true;\n>>>>>>> feature/retry-backoff\ntail line after the conflict\n";
         self.scene_scm_base();
         self.scm.diff = None;
-        let mut view = crate::git::conflict::ConflictView::new("crates/provider/src/retry.rs");
-        view.install(crate::git::conflict::parse_conflict_markers(CONFLICTED));
+        let mut view = lumen_git::conflict::ConflictView::new("crates/provider/src/retry.rs");
+        view.install(lumen_git::conflict::parse_conflict_markers(CONFLICTED));
         view.load = crate::ConflictLoad::Ready;
         self.scm.conflict = Some(view);
         self.show_diff_centre();
@@ -429,16 +428,17 @@ impl State {
 /// Depth-view scenes: history with its graph, the commit page, stashes, branches, bulk selection,
 /// recovery after a failed push, an unfinished rebase and the pull-request dialog.
 mod depth_scenes {
-    use super::super::depth::{
+    use super::super::ops::OperationKind;
+    use super::super::{ChangeScope, ScopeFiles};
+    use super::entry;
+    use crate::State;
+    use lumen_git::scm::graph::{GraphInput, layout};
+    use lumen_git::scm::history::{
         BranchInfo, CommitDetail, CommitRef, CommitRow, HistoryLoad, PrDialog, PrField, Recovery,
         RefKind, ScmView, StashEntry,
     };
-    use super::super::graph::{GraphInput, layout};
-    use super::super::ops::OperationKind;
-    use super::super::{ChangeScope, ScopeFiles};
-    use super::{ScmArea, ScmKind, entry};
-    use crate::State;
-    use crate::git::scm::depth::{FailureKind, RecoveryAction};
+    use lumen_git::scm::history::{FailureKind, RecoveryAction};
+    use lumen_git::scm::{ScmArea, ScmKind};
 
     /// 2026-01-01 00:00:00 UTC, the moment the scenes measure relative times from.
     const NOW: i64 = 1_767_225_600;
@@ -742,7 +742,7 @@ mod depth_scenes {
 
         pub(crate) fn scene_scm_branches_confirm(&mut self) {
             self.scene_scm_branches();
-            self.scm.depth.confirm = Some(crate::git::scm::depth::DepthConfirm::DeleteBranch {
+            self.scm.depth.confirm = Some(lumen_git::scm::history::DepthConfirm::DeleteBranch {
                 name: "fix/approval-flicker".to_owned(),
                 force: true,
             });
@@ -844,11 +844,11 @@ impl State {
         self.scm.cwd = self.ws.cwd.clone();
         let disk = "fn main() {\n    let config = load();\n    run(config);\n}\n";
         let buffer = "fn main() {\n    let config = load();\n    let config = config.with_defaults();\n    run(config);\n}\n";
-        let text = Arc::new(crate::git::CompareText {
+        let text = Arc::new(lumen_git::diff::CompareText {
             disk: disk.to_owned(),
             buffer: buffer.to_owned(),
         });
-        let parsed = parse_diff(crate::git::diff::unified_diff(
+        let parsed = parse_diff(lumen_git::diff::unified_diff(
             "src/main.rs",
             disk,
             buffer,
@@ -882,7 +882,7 @@ impl State {
             DiffLayout::Split,
         );
         view.load = DiffLoad::Binary;
-        view.image = Some(crate::git::ImageDiff {
+        view.image = Some(lumen_git::diff::ImageDiff {
             mode: match mode {
                 1 => CompareMode::Onion(128),
                 2 => CompareMode::Swipe(96),

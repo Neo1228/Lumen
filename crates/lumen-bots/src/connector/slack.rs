@@ -19,7 +19,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
     set_status, sleep_unless_stopped,
 };
-use super::{ConnectorKind, ConnectorSpec};
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec, SetupAction, SetupKind};
 
 const DEFAULT_BASE: &str = "https://slack.com";
 const SOCKET_DOMAINS: [&str; 2] = ["slack.com", "slack-msgs.com"];
@@ -275,6 +275,16 @@ pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
         ("bot_token", "Bot token (xoxb-)"),
         ("config_token", "Configuration token (xoxe-)"),
     ],
+    form: ConnectorForm {
+        setup: Some(SetupAction {
+            kind: SetupKind::SlackApp,
+            title: "Create Slack app",
+            hint: "korean.bots.paste_a_configuration_token_xoxe_above_then_crea",
+            key: "bots.slack.create_app",
+        }),
+        rooms: true,
+        ..ConnectorForm::BOT
+    },
     spawn,
 };
 

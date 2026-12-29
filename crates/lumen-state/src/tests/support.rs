@@ -1,10 +1,10 @@
 //! Shared helpers for state tests.
 
 use std::fs;
-use std::path::Path;
-use std::sync::Arc;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use lumen_core::dock::{DockRect, PRIMARY_GROUP};
@@ -32,7 +32,7 @@ pub(super) fn json_path(path: &Path) -> String {
 /// In-memory clipboard for tests: the real one is a host service (`lumen_input::Clipboard`)
 /// that unit tests must not touch.
 #[derive(Debug, Default)]
-pub(super) struct ClipboardDouble(std::sync::Mutex<Vec<String>>);
+pub(super) struct ClipboardDouble(Mutex<Vec<String>>);
 
 impl ClipboardDouble {
     /// Every text copied since it was installed, oldest first.
@@ -425,4 +425,24 @@ pub(super) fn chord(key: ChordKey, shift: bool, alt: bool, cmd: bool) -> Chord {
         key,
         mods: ChordMods { shift, alt, cmd },
     }
+}
+
+pub(super) type Folders = Arc<Mutex<Vec<PathBuf>>>;
+
+/// A state in `workspace` with a model that records the folder of every turn.
+pub(super) fn chat_state(tag: &str) -> (State, TestDir, Folders) {
+    let (mut state, dir) = fresh_state(tag);
+    let folders = Folders::default();
+    let seen = Arc::clone(&folders);
+    assert!(
+        state.add_fake_model("fake", "fake-model", move |request, emit| {
+            if let Ok(mut folders) = seen.lock() {
+                folders.push(request.cwd.clone());
+            }
+            emit(ChatEvent::Done { text: "ok".into() });
+        })
+    );
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
+    (state, dir, folders)
 }

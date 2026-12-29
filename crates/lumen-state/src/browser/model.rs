@@ -1,12 +1,12 @@
 //! Browser panel state and command/result models.
 
+use lumen_integrations::browser::ops::{BrowserClearKind, DesignPick};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use lumen_integrations::browser::{
-    AgentCursor, BrowserLive, BrowserStatus, ClearKind, ConsoleEntry, DownloadNotice,
-    FindDirection, FindResult, LoadFailure, NetworkEntry, PageCursor, PagePrompt, PageState,
-    PageTarget,
+    AgentCursor, BrowserLive, BrowserStatus, ConsoleEntry, DownloadNotice, FindResult, LoadFailure,
+    NetworkEntry, PageCursor, PagePrompt, PageState, PageTarget,
 };
 
 /// Default screenshot file name under the workspace directory.
@@ -69,7 +69,7 @@ pub struct LinkAsk {
 #[derive(Clone, Debug)]
 pub struct BrowserUi {
     /// The element Design Mode picked, while its note is being typed.
-    pub design: Option<super::DesignPick>,
+    pub design: Option<DesignPick>,
     /// Data deletion waiting for the user's confirmation.
     pub clear_confirm: Option<BrowserClearKind>,
     pub open: bool,
@@ -402,123 +402,6 @@ impl BrowserUi {
             })
             .collect()
     }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BrowserClearKind {
-    Cookies,
-    Storage,
-    Cache,
-    All,
-}
-
-impl From<BrowserClearKind> for ClearKind {
-    fn from(kind: BrowserClearKind) -> Self {
-        match kind {
-            BrowserClearKind::Cookies => ClearKind::Cookies,
-            BrowserClearKind::Storage => ClearKind::Storage,
-            BrowserClearKind::Cache => ClearKind::Cache,
-            BrowserClearKind::All => ClearKind::All,
-        }
-    }
-}
-
-#[derive(Clone, Debug)]
-pub(super) enum BrowserOp {
-    Refresh,
-    Navigate(String),
-    Back,
-    Forward,
-    Reload(bool),
-    Stop,
-    Find {
-        query: String,
-        direction: FindDirection,
-        case_sensitive: bool,
-    },
-    ClearFind,
-    Logs,
-    Emulate(Option<String>),
-    ClearData(BrowserClearKind),
-    Screenshot {
-        path: Option<PathBuf>,
-        clipboard: bool,
-    },
-}
-
-impl BrowserOp {
-    /// Logs are captured when an action starts or changes the page; other
-    /// actions keep whatever the panel already showed.
-    pub(super) fn captures_logs(&self) -> bool {
-        matches!(
-            self,
-            Self::Refresh
-                | Self::Logs
-                | Self::Navigate(_)
-                | Self::Back
-                | Self::Forward
-                | Self::Reload(_)
-                | Self::Stop
-        )
-    }
-
-    pub(super) fn label(&self) -> &'static str {
-        match self {
-            Self::Refresh => "browser refresh",
-            Self::Navigate(_) => "browser navigate",
-            Self::Back => "browser back",
-            Self::Forward => "browser forward",
-            Self::Reload(_) => "browser reload",
-            Self::Stop => "browser stop",
-            Self::Find { .. } => "browser find",
-            Self::ClearFind => "browser find clear",
-            Self::Logs => "browser logs",
-            Self::Emulate(_) => "browser device",
-            Self::ClearData(_) => "browser clear data",
-            Self::Screenshot { .. } => "browser screenshot",
-        }
-    }
-}
-
-/// Device emulation change a browser operation reports: cleared, or a preset turned on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum DeviceChange {
-    Off,
-    Preset(&'static str),
-}
-
-#[derive(Default)]
-pub(super) struct OpOutcome {
-    pub(super) message: Option<String>,
-    pub(super) find: Option<FindResult>,
-    pub(super) device: Option<DeviceChange>,
-    pub(super) screenshot: Option<(Vec<u8>, PathBuf)>,
-}
-
-pub(super) struct BrowserResult {
-    pub(super) port: u16,
-    pub(super) status: BrowserStatus,
-    pub(super) fell_back: bool,
-    pub(super) page: Option<PageState>,
-    pub(super) tabs: Vec<PageTarget>,
-    pub(super) logs: Option<(Vec<ConsoleEntry>, Vec<NetworkEntry>)>,
-    pub(super) find: Option<FindResult>,
-    pub(super) device: Option<DeviceChange>,
-    pub(super) screenshot: Option<(Vec<u8>, PathBuf)>,
-    pub(super) message: Option<String>,
-}
-
-pub(super) enum BrowserFailure {
-    Connect {
-        reason: String,
-    },
-    Operation {
-        port: u16,
-        status: BrowserStatus,
-        fell_back: bool,
-        tabs: Vec<PageTarget>,
-        reason: String,
-    },
 }
 
 /// Normalise what the user typed in the address bar to an http(s) URL.

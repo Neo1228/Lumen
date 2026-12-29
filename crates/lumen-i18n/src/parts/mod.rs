@@ -1,10 +1,10 @@
-//! Per-owner message fragments, merged with the base catalog when the catalog is first read.
+//! Message parts grouped by concern, merged with the base catalog when the
+//! catalog is first read.
 //!
-//! The base catalog (`catalog.rs`) and the ten overlays (`lang_<code>.rs`) are frozen: they hold
-//! every id that existed when the parallel-work layout was introduced and nobody edits them
-//! any more. A **new** message goes into exactly one part file, `parts/<owner>.rs`, owned by the
-//! agent that adds it. One entry carries the English source and all ten translations, so a
-//! message is never half-translated and two owners never touch the same lines:
+//! The base catalog (`catalog.rs`) and the ten overlays (`lang_<code>.rs`) are
+//! frozen: nobody adds to them. A **new** message goes into the part file of the
+//! area that shows it, `parts/<area>.rs`. One entry carries the English source
+//! and all ten translations, so a message is never half-translated:
 //!
 //! ```ignore
 //! msg!("sidebar_home.rail.pin_tip",
@@ -14,10 +14,12 @@
 //!     de: "An Leiste anheften"),
 //! ```
 //!
-//! Rules (enforced by the `lumen-i18n` tests): entries are sorted by id inside a part, an id is
-//! unique across the base catalog and every part, every locale text is non-empty, placeholder
-//! names match the English source in every locale, and no text holds a literal escape.
-//! Use the owner's id prefix (`<owner>.<area>.<name>`) so ids never collide by accident.
+//! Rules (enforced by the `lumen-i18n` tests): entries are sorted by id inside a
+//! part, an id is unique across the base catalog and every part, every locale
+//! text is non-empty, placeholder names match the English source in every
+//! locale, and no text holds a literal escape.
+//! Start a new id with a namespace for its feature (`<feature>.<name>`); ids
+//! never change when a message moves between parts.
 
 use std::sync::OnceLock;
 
@@ -61,10 +63,6 @@ impl PartMessage {
 }
 
 /// One message with its English source and every locale text, in a fixed field order.
-#[allow(
-    unused_macros,
-    reason = "a part file uses it once its owner adds a message; the tests always do"
-)]
 macro_rules! msg {
     ($id:literal,
      en: $en:literal, ko: $ko:literal, zh: $zh:literal, zh_hant: $zh_hant:literal,
@@ -86,59 +84,33 @@ macro_rules! msg {
         }
     };
 }
-#[allow(unused_imports, reason = "re-exported for the part files")]
-pub(super) use msg;
-
-mod a11y_i18n;
-mod automation_dash;
-mod chat_agents;
-mod editor_files;
+mod agents;
+mod browser;
+mod chat;
+mod editor;
 mod errors;
-mod fixup;
 mod git;
-mod korean;
-mod motion;
-mod nav_flows;
-mod perf;
-mod pixel;
-mod platform_cli;
-mod portable;
-mod settings_a;
-mod settings_b;
-mod shake;
-mod sidebar_home;
-mod state_fix;
-mod surfaces;
-mod terminal_browser;
-mod ui_polish;
-mod visual_fix;
+mod platform;
+mod plurals;
+mod settings;
+mod shell;
+mod terminal;
+mod workspace;
 
-/// Every part, in owner order. The registry itself never changes: a new owner file is added here
-/// once, by the Fixup owner.
+/// Every part by area. A new area file is registered here.
 pub(super) const PARTS: &[(&str, &[PartMessage])] = &[
-    ("SidebarHome", sidebar_home::MESSAGES),
-    ("ChatAgents", chat_agents::MESSAGES),
-    ("SettingsA", settings_a::MESSAGES),
-    ("SettingsB", settings_b::MESSAGES),
-    ("EditorFiles", editor_files::MESSAGES),
-    ("Git", git::MESSAGES),
-    ("TerminalBrowser", terminal_browser::MESSAGES),
-    ("PlatformCli", platform_cli::MESSAGES),
-    ("A11yI18n", a11y_i18n::MESSAGES),
-    ("Pixel", pixel::MESSAGES),
-    ("Motion", motion::MESSAGES),
-    ("Fixup", fixup::MESSAGES),
-    ("AutomationDash", automation_dash::MESSAGES),
-    ("NavAndFlows", nav_flows::MESSAGES),
-    ("VisualFix", visual_fix::MESSAGES),
-    ("Korean", korean::MESSAGES),
-    ("ErrorL10n", errors::MESSAGES),
-    ("StateFix", state_fix::MESSAGES),
-    ("Shake", shake::MESSAGES),
-    ("Portable", portable::MESSAGES),
-    ("Surfaces", surfaces::MESSAGES),
-    ("UiPolish", ui_polish::MESSAGES),
-    ("Perf", perf::MESSAGES),
+    ("errors", errors::MESSAGES),
+    ("plurals", plurals::MESSAGES),
+    ("agents", agents::MESSAGES),
+    ("chat", chat::MESSAGES),
+    ("settings", settings::MESSAGES),
+    ("workspace", workspace::MESSAGES),
+    ("git", git::MESSAGES),
+    ("editor", editor::MESSAGES),
+    ("terminal", terminal::MESSAGES),
+    ("browser", browser::MESSAGES),
+    ("platform", platform::MESSAGES),
+    ("shell", shell::MESSAGES),
 ];
 
 /// The merged catalog: base messages and every part message, sorted by id.

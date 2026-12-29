@@ -25,8 +25,9 @@ pub(in crate::view) const PAGE_BODY_TOP: f32 = 16.0;
 
 /// The open page covering the centre card, if any.
 pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> Option<El> {
-    // Inbox, Tasks and Settings are laid out in the centre slot itself.
+    // Pages without a body here are laid out in the centre slot itself.
     let kind = state.page().filter(|kind| !kind.hosts_itself())?;
+    let page = crate::view::panes::page_view(kind);
     let widths = state.layout_widths();
     let page_w = widths.main.max(320.0);
     let menu_h = crate::view::app_menu::menu_bar_height(state);
@@ -35,30 +36,10 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let body_h = (page_h - PAGE_HEADER_H - 2.0).max(80.0);
     let pad_x = if page_w < 520.0 { 16.0 } else { 28.0 };
     let content_w = (page_w - pad_x * 2.0).clamp(220.0, 920.0);
-    let (body, content_h) = match kind {
-        PageKind::Stats => crate::view::stats::stats_body(state, content_w),
-        PageKind::History => crate::view::history::history_body(state, content_w),
-        PageKind::Artifacts => crate::view::artifacts::artifacts_body(state, content_w),
-        PageKind::Skills => crate::view::skills::skills_body(state, content_w),
-        PageKind::Automations => crate::view::automations::automations_body(state, content_w),
-        PageKind::Dashboard => crate::view::dashboard::dashboard_body(state, content_w),
-        PageKind::Orchestration => crate::view::orchestration::orchestration_body(state, content_w),
-        PageKind::Mobile => crate::view::mobile::mobile_body(state, content_w),
-        PageKind::Plugin => crate::view::plugin_page::plugin_body(state, content_w),
-        PageKind::Evidence => crate::view::evidence::evidence_body(state, content_w),
-        PageKind::Inbox | PageKind::Tasks | PageKind::Settings => return None,
-    };
+    let (body, content_h) = (page.body?)(state, content_w);
     // Every page starts its first control `PAGE_BODY_TOP` under the header hairline. Some bodies
     // open with a row that already centres its control lower, so only the rest is added here.
-    let top = PAGE_BODY_TOP
-        - match kind {
-            PageKind::Dashboard => 12.0,
-            PageKind::Stats | PageKind::Evidence => 6.0,
-            PageKind::Artifacts => 5.0,
-            PageKind::Skills => 3.0,
-            PageKind::History => 2.0,
-            _ => 0.0,
-        };
+    let top = PAGE_BODY_TOP - page.top_offset;
     let total_h = (content_h + top).max(body_h);
     state.report_page_extent(total_h, body_h);
     let max_scroll = (total_h - body_h).max(0.0);
@@ -161,16 +142,8 @@ pub(in crate::view) fn routed_page(
 fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let close_key = format!("page.close.{}", kind.key());
     let hovered = is_hovered(state, &close_key);
-    let title = match kind {
-        PageKind::Automations => tr("automations.title"),
-        PageKind::Dashboard => tr("dashboard.title"),
-        PageKind::Orchestration => tr("orchestration.title"),
-        PageKind::Mobile => tr("settings_a.mobile_page.page_title"),
-        PageKind::Plugin => state
-            .plugin_surface_view()
-            .map_or_else(|| lumen_i18n::tr_source(kind.title()), |view| view.title),
-        _ => lumen_i18n::tr_source(kind.title()),
-    };
+    let title = (crate::view::panes::page_view(kind).heading)(state)
+        .unwrap_or_else(|| lumen_i18n::tr_source(kind.title()));
     let close = crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(

@@ -8,7 +8,6 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::field_key;
-use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT};
@@ -36,12 +35,6 @@ pub(in crate::view) const NARROW_W: f32 = 816.0;
 pub(in crate::view) const SHEET_W: f32 = 288.0;
 const ITEM_H: f32 = 32.0;
 
-const SMARTPHONE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="20" x="5" y="2" rx="2" ry="2"/><path d="M12 18h.01"/></svg>"#;
-const SHIELD_CHECK: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/><path d="m9 12 2 2 4-4"/></svg>"#;
-const INFO: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>"#;
-const KEYBOARD: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></svg>"#;
-const PALETTE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8z"/><circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/></svg>"#;
-
 /// Room the window chrome takes from the settings window: the top of the sidebar on macOS (the
 /// traffic lights float there) and the right end of the page header elsewhere (the window
 /// buttons float there). Zero while the in-window menu bar owns that strip.
@@ -52,37 +45,6 @@ pub(in crate::view) fn chrome_inset(state: &State) -> (f32, f32) {
         (28.0, 0.0)
     } else {
         (0.0, 138.0)
-    }
-}
-
-/// lucide glyph for each pane.
-fn pane_icon(pane: SettingsPane) -> &'static str {
-    match pane {
-        SettingsPane::General => glyphs::HOUSE,
-        SettingsPane::Appearance => PALETTE,
-        SettingsPane::Notifications => icons::svg(AppIcon::Inbox),
-        SettingsPane::Shortcuts => KEYBOARD,
-        SettingsPane::Privacy => SHIELD_CHECK,
-        SettingsPane::Sharing => icons::svg(AppIcon::Share),
-        SettingsPane::Usage => icons::svg(AppIcon::History),
-        SettingsPane::Agent => icons::svg(AppIcon::Bot),
-        SettingsPane::Voice => crate::view::composer_chrome::MIC,
-        SettingsPane::Orchestration => icons::svg(AppIcon::Workflow),
-        SettingsPane::Accounts => icons::svg(AppIcon::UserRound),
-        SettingsPane::Bots => icons::svg(AppIcon::Sparkles),
-        SettingsPane::Projects => icons::svg(AppIcon::Folder),
-        SettingsPane::Repository => icons::svg(AppIcon::GitFork),
-        SettingsPane::Git => icons::svg(AppIcon::GitBranch),
-        SettingsPane::Editor => icons::svg(AppIcon::FileCode),
-        SettingsPane::Terminal => icons::svg(AppIcon::SquareTerminal),
-        SettingsPane::Integrations => icons::svg(AppIcon::Plug),
-        SettingsPane::Mcp => icons::svg(AppIcon::Server),
-        SettingsPane::Plugins => glyphs::BLOCKS,
-        SettingsPane::Browser => icons::svg(AppIcon::Globe),
-        SettingsPane::Remote => icons::svg(AppIcon::Workflow),
-        SettingsPane::Mobile => SMARTPHONE,
-        SettingsPane::Advanced => icons::svg(AppIcon::Wrench),
-        SettingsPane::About => INFO,
     }
 }
 
@@ -144,7 +106,7 @@ fn nav_item(
                 .align(Align::Center)
                 .gap(8.0)
                 .child(El::icon(
-                    pane_icon(pane),
+                    crate::view::panes::settings_view(pane).icon,
                     ICON_LG,
                     if active { fg_text() } else { side_fg(65.0) },
                 ))
@@ -382,7 +344,7 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
                         .size(Size::Fixed(16.0), Size::Fixed(18.0))
                         .padding(edges(0.0, 2.0, 0.0, 0.0))
                         .child(El::icon(
-                            pane_icon(hit.entry.pane),
+                            crate::view::panes::settings_view(hit.entry.pane).icon,
                             ICON_LG,
                             if selected { fg_text() } else { side_fg(80.0) },
                         )),

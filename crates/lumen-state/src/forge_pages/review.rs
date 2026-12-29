@@ -10,8 +10,8 @@ use lumen_integrations::forge::{PrFile, PrThreads, TaskKind, detect_remote, forg
 
 use super::model::{PrDiff, PrDraft, PrDraftTarget, PrFileView, PrLoad, PrTab};
 use crate::State;
-use crate::git::{DiffLayout, DiffSource, DiffView};
 use crate::status::StatusMessage;
+use lumen_git::diff::{DiffLayout, DiffSource, DiffView};
 
 /// Longest reply or file comment, in characters.
 const MAX_DRAFT_CHARS: usize = 4000;

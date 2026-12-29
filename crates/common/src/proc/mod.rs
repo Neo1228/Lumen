@@ -355,6 +355,20 @@ pub fn capture_until(
     }
 }
 
+/// A hidden, non-interactive PowerShell running `script`. Pass data through the environment so
+/// it is never parsed as script.
+#[must_use]
+pub fn powershell(script: &str) -> Command {
+    let mut command = command(crate::host::program("powershell"));
+    command.args(["-NoProfile", "-NonInteractive", "-STA", "-Command", script]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        command.creation_flags(0x0800_0000);
+    }
+    command
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

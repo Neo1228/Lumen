@@ -47,7 +47,7 @@ fn permission_link(
         ))
 }
 
-pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let privacy = state.settings_ui().privacy();
     let dir = state.data_dir().to_string_lossy().to_string();
     let size = match privacy.bytes() {
@@ -600,7 +600,7 @@ fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows
 }
 
-pub(super) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let doctor = state.settings_ui().doctor();
     let diagnostics = if state.diagnostics_has_run() {
         tr_args(

@@ -9,9 +9,9 @@ use std::path::{Path, PathBuf};
 use lumen_input::{KeyInput, WindowCommand};
 
 use crate::State;
-use crate::menu_nav::{MenuLevels, MenuOutcome, NavConfig, NavItem, NavKey};
 use crate::settings::{MenuBarMode, SettingsPane};
 use crate::status::StatusMessage;
+use lumen_keymap::menu_nav::{MenuLevels, MenuOutcome, NavConfig, NavItem, NavKey};
 
 /// Most recent entries shown in each Open Recent section (the stored lists are longer).
 const RECENT_MENU_LIMIT: usize = 10;

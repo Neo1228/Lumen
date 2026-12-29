@@ -11,6 +11,9 @@
 //! - `target` / `ws` / `cdp`: page-target selection, websocket, CDP calls
 //! - `store` / `history` / `annotate`: per-workspace JSON persistence
 
+pub mod input;
+pub mod ops;
+
 mod agent;
 mod annotate;
 mod cdp;

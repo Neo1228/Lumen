@@ -1,9 +1,8 @@
-//! Errors raised by the lower crates, keyed by message code. Each English text is the exact
-//! template the lower crate formats; the [`crate::error_text`] module recovers its arguments and
-//! renders the translation. IPC, orchestration, logs and model prompts keep the English text.
+//! Errors raised by lower crates (`err.*`), translated by [`crate::error_text`].
+//!
+//! See [`super`] for the entry format and the rules.
 
-#[allow(unused_imports, reason = "the macro is also in textual scope")]
-use super::{PartMessage, msg};
+use super::PartMessage;
 
 pub(super) static MESSAGES: &[PartMessage] = &[
     msg!("err.agent_history.claude_credentials_file_is_unreadable",

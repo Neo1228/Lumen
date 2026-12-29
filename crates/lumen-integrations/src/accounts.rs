@@ -13,6 +13,9 @@ use lumen_core::timeutil::now_secs;
 
 use crate::oauth::CodeFlow;
 
+mod spec;
+pub use spec::{Field, FieldKind, ProviderSpec, SignIn, Unconnected};
+
 /// Name of the account book inside the data directory.
 pub(crate) const BOOK_FILE: &str = "integrations.json";
 /// Most accounts kept.

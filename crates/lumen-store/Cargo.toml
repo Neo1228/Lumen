@@ -4,7 +4,7 @@ edition.workspace = true
 rust-version.workspace = true
 version.workspace = true
 publish.workspace = true
-description = "On-disk session store: schema, journal, backup, removal, checkpoints and the window registry."
+description = "Session-store IO: streamed snapshot encoding and purge scrubbing."
 repository.workspace = true
 readme.workspace = true
 license.workspace = true
@@ -20,6 +20,9 @@ lumen-core.workspace = true
 lumen-i18n.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 
 [features]

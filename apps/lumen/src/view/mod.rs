@@ -26,7 +26,6 @@ use self::theme::{FS_BODY, FS_SMALL, RADIUS_MD, fg_text, muted};
 use self::theme::{bg, canvas};
 use self::widgets::{fixed_label, fixed_label_medium, is_hovered, lift};
 
-mod a11y_i18n_parts;
 pub(crate) mod about_dialog;
 pub(crate) mod access;
 mod agent_cards;
@@ -46,23 +45,19 @@ mod brand_marks;
 mod browser;
 mod browser_design;
 mod chat;
-mod chat_agents_parts;
 mod composer;
 mod composer_chrome;
 mod context_menu;
 mod dashboard;
 mod dialog_scroll;
-mod editor_files_parts;
 mod evidence;
 mod field;
-mod fixup_parts;
 mod floating_terminal;
 mod forge_checks;
 mod forge_pages;
 mod forge_pr_edit;
 mod forge_pr_files;
 mod forge_projects;
-mod git_parts;
 mod glass;
 mod history;
 mod history_cli;
@@ -74,31 +69,25 @@ mod mention_popup;
 mod menu_icons;
 mod mobile;
 mod mobile_screen;
-mod motion_parts;
 mod onboarding;
 mod orchestration;
 mod overlay_dialogs;
 mod overlays;
 mod page;
 mod pages;
+mod panes;
 mod pickers;
-mod pixel_parts;
-mod platform_cli_parts;
 mod plugin_page;
 mod prelude;
 mod queue_panel;
 mod safe_mode;
 mod settings;
-mod settings_a_parts;
-mod settings_b_parts;
 mod shell;
-mod sidebar_home_parts;
 mod skills;
 mod slash_popup;
 mod stats;
 mod tasks_page;
 mod terminal;
-mod terminal_browser_parts;
 mod terminal_chips;
 mod terminal_images;
 mod text;
@@ -417,9 +406,9 @@ fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u
             lift::DIALOG,
         ),
         (
-            state.browser_link_ask().map(|ask| {
-                terminal_browser_parts::link_ask_dialog::overlay(state, ask, width, height)
-            }),
+            state
+                .browser_link_ask()
+                .map(|ask| shell::link_ask::overlay(state, ask, width, height)),
             lift::DIALOG,
         ),
         (

@@ -9,12 +9,11 @@ use lumen_editor::lsp::results::{CompletionItem, TextEdit};
 use lumen_editor::lsp::{Kind, position_to_offset};
 
 use super::super::*;
-use super::helpers::{is_subsequence, line_col_of, word_start_before};
 use super::model::{
-    COMPLETION_ROWS, Candidate, CompletionRow, CompletionState, CompletionView, is_word_char,
-    kind_letter,
+    COMPLETION_ROWS, Candidate, CompletionRow, CompletionState, CompletionView, kind_letter,
 };
 use crate::State;
+use lumen_editor::intel::{is_subsequence, is_word_char, line_col_of, word_start_before};
 
 impl State {
     // ---- completion ----------------------------------------------------------------------------

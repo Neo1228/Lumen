@@ -1,6 +1,6 @@
 # lumen-i18n
 
-The localised message catalog: the frozen English base catalog, the ten locale overlays, the per-owner message parts and the formatting helpers (arguments, plurals, numbers, relative time). It depends on no other Lumen crate, so any crate can translate without pulling in application state.
+The localised message catalog: the frozen English base catalog, the ten locale overlays, the message parts by area and the formatting helpers (arguments, plurals, numbers, relative time). It depends on no other Lumen crate, so any crate can translate without pulling in application state.
 
 ## Public surface
 
@@ -19,7 +19,7 @@ The localised message catalog: the frozen English base catalog, the ten locale o
 
 ## Adding a message
 
-Add it to exactly one part file, `src/parts/<owner>.rs`, with the English source and all ten translations. The base catalog (`catalog.rs`) and the overlays (`lang_<code>.rs`) are frozen. The rules are in `src/parts/mod.rs` and are enforced by the tests.
+Add it to the part file of the area that shows it, `src/parts/<area>.rs` (`errors`, `plurals`, `agents`, `chat`, `settings`, `workspace`, `git`, `editor`, `terminal`, `browser`, `platform`, `shell`), with the English source and all ten translations. The base catalog (`catalog.rs`) and the overlays (`lang_<code>.rs`) are frozen. The rules are in `src/parts/mod.rs` and are enforced by the tests.
 
 ## Dependencies
 

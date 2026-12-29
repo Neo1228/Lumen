@@ -15,7 +15,7 @@ use super::model::{FrozenTab, LinkAsk, normalize_address};
 use crate::SettingsField;
 use crate::State;
 use crate::status::StatusMessage;
-use crate::terminal_browser_parts::ForwardError;
+use crate::workspaces::port_forward::ForwardError;
 
 /// Default zoom choices of Settings > Browser, in percent, by `browser_zoom` index.
 pub(crate) const ZOOM_PERCENTS: [u16; 7] = [50, 75, 90, 100, 110, 125, 150];

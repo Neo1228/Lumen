@@ -14,10 +14,10 @@ use std::time::{Duration, SystemTime};
 use lumen_core::fsutil::FileLock;
 
 use super::StoreStamp;
-use super::companion::CompanionShare;
 use super::journal::{self, DeltaPayload};
-use super::scrub;
-use super::stream::{MainPayload, RecordPayload};
+use lumen_companion::snapshot_share::CompanionShare;
+use lumen_store::scrub;
+use lumen_store::stream::{MainPayload, RecordPayload};
 
 /// A delta this small is carried into a new journal, and kept when the snapshot write fails.
 const SMALL_DELTA_BYTES: u64 = 64 * 1024;
@@ -294,7 +294,7 @@ mod tests {
             log: log.clone(),
             main: Some((
                 MainPayload::Stream {
-                    splice: super::super::stream::Splice::from_parts(String::new(), String::new()),
+                    splice: lumen_store::stream::Splice::from_parts(String::new(), String::new()),
                     blobs: Vec::new(),
                 },
                 1,

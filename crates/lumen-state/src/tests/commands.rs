@@ -149,7 +149,7 @@ fn unknown_command_suggests_unambiguous_prefix() {
 
 #[test]
 fn every_palette_entry_has_a_handler_and_vice_versa() {
-    let source = include_str!("../palette.rs");
+    let source = include_str!("../palette/commands.rs");
     let start = source.find("const PALETTE_COMMANDS").unwrap_or_default();
     let end = source[start..]
         .find("\n];")

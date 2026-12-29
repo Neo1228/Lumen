@@ -10,25 +10,23 @@ mod bookmarks;
 mod commands;
 mod cookie_import;
 mod design;
-mod input;
 mod layout;
 mod model;
-mod ops;
 mod page_menu;
 mod prompt;
 mod routing;
+pub(crate) mod suggest;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
 mod tests_round27;
 mod text;
 
-pub use self::design::{DESIGN_NOTE_KEY, DesignPick};
+pub use self::design::DESIGN_NOTE_KEY;
 pub use self::layout::BrowserChrome;
 pub(crate) use self::model::normalize_address;
 pub use self::model::{
-    BrowserBookmark, BrowserClearKind, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab,
-    LinkAsk, PickMode,
+    BrowserBookmark, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab, LinkAsk, PickMode,
 };
 pub use self::page_menu::BrowserMenuAction;
 pub(crate) use self::page_menu::PAGE_MENU_KEY;

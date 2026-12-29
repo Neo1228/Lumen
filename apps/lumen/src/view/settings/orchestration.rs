@@ -408,7 +408,7 @@ fn agent_summary(config: &crate::state::OrchestrationAgentConfig) -> String {
     }
 }
 
-pub(super) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let config = state.orchestration_config();
     let runs = state.orchestration_runs();
     let concurrency = format!(

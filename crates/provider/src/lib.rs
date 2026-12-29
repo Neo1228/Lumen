@@ -103,14 +103,14 @@ pub use model_table::{
     model_info, output_reserve,
 };
 pub use native::routing::{self, Purpose, Routing};
-pub use native::{
-    head_tail, line_counts, run_shell_bounded, run_user_shell_bounded, serve_agent_tools,
-    text_diff_preview,
-};
+pub use native::{head_tail, line_counts, run_shell_bounded, serve_agent_tools, text_diff_preview};
 pub use openai_compat::{EndpointError, endpoint_error};
 pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
-pub use registry::table::{ProviderTraits, provider_traits};
+pub use registry::table::{
+    ACP_PREFIX, ANTHROPIC_ID, CLAUDE_CLI_ID, CODEX_CLI_ID, GEMINI_ID, NATIVE_ID, OLLAMA_ID,
+    OPENAI_ID, OPENGATEWAY_ID, ProviderTraits, provider_traits,
+};
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,
     TokenError, count_remote_provider, encoding_for_model, ensure_vocab, estimate_for_family,

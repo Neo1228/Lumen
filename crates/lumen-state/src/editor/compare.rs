@@ -5,8 +5,8 @@ use std::io::Read;
 use std::sync::Arc;
 
 use crate::State;
-use crate::git::{CompareText, DiffSource};
 use crate::status::StatusMessage;
+use lumen_git::diff::{CompareText, DiffSource};
 
 /// Largest on-disk file the comparison reads.
 const MAX_COMPARE_BYTES: u64 = 8 * 1024 * 1024;

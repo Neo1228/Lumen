@@ -8,14 +8,7 @@
 //! Temporary WAV files live in the system temp directory under a unique name and are removed as
 //! soon as the recording ends, on every path including cancel and failure.
 
-mod cleanup;
-mod detect;
-pub(crate) mod hold_key;
 mod models;
-pub(crate) mod native;
-pub(crate) mod vad;
-pub(crate) mod wav;
-mod worker;
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -24,17 +17,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_dictation::{MAX_RECORD_SECONDS, cleanup, native, worker};
 use lumen_i18n::{Arg, tr, tr_args};
 
-pub use detect::{DictationBackends, Recorder, RecorderKind};
-pub(crate) use detect::{detect_current, recorder_plan};
-pub(crate) use worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
+use lumen_dictation::detect::{DictationBackends, Recorder, RecorderKind};
+use lumen_dictation::detect::{detect_current, recorder_plan};
+use lumen_dictation::worker::{CaptureCmd, DictationEvent, DictationPipeline, TranscriberPlan};
 
-/// Longest single dictation clip. The recorder receives this bound and the worker stops the
-/// recording at the same deadline even if the recorder ignores it.
-pub(crate) const MAX_RECORD_SECONDS: u32 = 120;
-/// Largest WAV uploaded or handed to whisper.
-pub(crate) const MAX_WAV_BYTES: u64 = 24 * 1024 * 1024;
 /// Interval between input level readings while recording.
 const LEVEL_READ_INTERVAL: Duration = Duration::from_millis(60);
 /// Shortest hold that produces a transcript; a shorter press cancels the clip.

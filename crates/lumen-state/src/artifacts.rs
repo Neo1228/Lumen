@@ -617,7 +617,7 @@ impl State {
         self.chats.searching = false;
         self.close_context_menu();
         self.artifacts_refresh();
-        self.route_to_page(crate::pages::PageKind::Artifacts);
+        self.route_to_page(crate::PageKind::Artifacts);
         self.set_focus(FocusArea::Chat);
         self.save();
     }

@@ -78,12 +78,13 @@ impl super::SettingsUi {
 impl State {
     /// Pick the category the Shortcuts pane lists (0 = all).
     pub fn set_shortcut_category(&mut self, category: usize) {
-        self.app.settings_ui.shortcut_category = category.min(crate::keymap::Category::ALL.len());
+        self.app.settings_ui.shortcut_category =
+            category.min(lumen_keymap::table::Category::ALL.len());
     }
 
     /// Pick the scope the Shortcuts pane lists (0 = all).
     pub fn set_shortcut_scope(&mut self, scope: usize) {
-        self.app.settings_ui.shortcut_scope = scope.min(crate::keymap::Scope::ALL.len());
+        self.app.settings_ui.shortcut_scope = scope.min(lumen_keymap::table::Scope::ALL.len());
     }
 
     /// Pick a filter chip of the Shortcuts pane (see [`super::SettingsUi::shortcut_filter`]).

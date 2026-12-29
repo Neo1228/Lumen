@@ -7,12 +7,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::time::Duration;
 
-use super::depth::{DepthRead, HistoryLoad};
-use super::read::{git_text, parse_name_status, parse_numstat};
-use super::{ScmArea, ScmEntry, ScmKind, ScmMenu};
+use super::ScmMenu;
+use super::history::DepthRead;
 use crate::State;
 use crate::checkpoints::FileAction;
-use crate::git::DiffSource;
+use lumen_git::diff::DiffSource;
+use lumen_git::scm::git_text;
+use lumen_git::scm::history::HistoryLoad;
+use lumen_git::scm::{ScmArea, ScmEntry, ScmKind};
+use lumen_git::scm::{parse_name_status, parse_numstat};
 
 /// The object name of the empty tree: the left side of a range that starts at a root commit.
 const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";

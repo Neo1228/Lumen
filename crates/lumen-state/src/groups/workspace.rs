@@ -9,9 +9,9 @@ use crate::git;
 use crate::notes;
 use crate::persist;
 use crate::types::WorkspaceMeta;
-use crate::window_registry;
 use crate::workspace_info;
 use crate::workspaces;
+use lumen_companion::window_registry;
 
 /// The open folder, the other workspaces and their lists.
 pub(crate) struct WorkspaceState {

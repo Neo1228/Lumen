@@ -472,17 +472,16 @@ fn current_rail_key(state: &State, shown: [bool; 7]) -> &'static str {
     let Some(page) = state.page() else {
         return "rail.workspaces";
     };
-    match page {
-        PageKind::Inbox => "rail.inbox",
-        PageKind::Tasks if shown[0] => "rail.tasks",
-        PageKind::Automations if shown[1] => "rail.automations",
-        PageKind::Artifacts if shown[2] => "rail.artifacts",
-        PageKind::Skills if shown[3] => "rail.skills",
-        PageKind::Mobile if shown[5] => "rail.mobile",
-        PageKind::Settings if shown[4] && state.settings_ui().pane() == SettingsPane::Plugins => {
+    if page == PageKind::Settings {
+        let plugins = shown[4] && state.settings_ui().pane() == SettingsPane::Plugins;
+        return if plugins {
             "rail.plugins"
-        }
-        PageKind::Settings => "rail.account",
+        } else {
+            "rail.account"
+        };
+    }
+    match crate::view::panes::page_view(page).rail {
+        Some((slot, key)) if slot.is_none_or(|index| shown[index]) => key,
         _ => "rail.more",
     }
 }

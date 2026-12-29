@@ -1,6 +1,6 @@
 # Shortcut reference
 
-Every default action in `crates/lumen-state/src/keymap/table.rs`. `Mod` is Command on macOS and Control elsewhere. **Bindable** actions can be changed in **Settings → Keyboard shortcuts** or `keybindings.json`; **fixed** actions belong to a text field, editor, or host and are listed for reference only.
+Every default action in `crates/lumen-keymap/src/table/`. `Mod` is Command on macOS and Control elsewhere. **Bindable** actions can be changed in **Settings → Keyboard shortcuts** or `keybindings.json`; **fixed** actions belong to a text field, editor, or host and are listed for reference only.
 
 | Action ID | Title | Category | macOS | Other platforms | Kind |
 | --- | --- | --- | --- | --- | --- |

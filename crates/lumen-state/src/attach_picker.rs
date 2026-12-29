@@ -9,10 +9,10 @@ use std::thread;
 use lumen_integrations::browser::PagePromptKind;
 
 use crate::State;
-use crate::os_ui::{file_chooser_for, files_chooser_for};
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
 use lumen_i18n::DesktopOs;
+use lumen_platform::os_ui::{file_chooser_for, files_chooser_for};
 
 /// An open file chooser: the worker's answer arrives here.
 #[derive(Default)]
@@ -36,7 +36,7 @@ pub(crate) fn parse_picked_paths(stdout: &str) -> Vec<PathBuf> {
 /// The chooser for this machine, or `None` when there is no native dialog to run.
 fn chooser_command(multiple: bool) -> Option<Command> {
     let os = DesktopOs::current();
-    let has = |program: &str| crate::os::find_program(program).is_some();
+    let has = |program: &str| lumen_platform::process::find_program(program).is_some();
     if multiple {
         files_chooser_for(os, has)
     } else {

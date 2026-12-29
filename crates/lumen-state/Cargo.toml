@@ -42,10 +42,10 @@ serde_json = { workspace = true, features = ["raw_value"] }
 rand.workspace = true
 sha2.workspace = true
 toml_edit.workspace = true
-cpal.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
+lumen-workspace = { workspace = true, features = ["test-support"] }
 lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 lumen-provider = { workspace = true, features = ["test-support"] }
@@ -59,4 +59,4 @@ lumen-platform = { workspace = true, features = ["test-support"] }
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`) for the app's view tests. Additive; never enable in release builds.
-test-support = ["lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support"]
+test-support = ["lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support", "lumen-workspace/test-support"]

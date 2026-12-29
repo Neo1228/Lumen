@@ -1,12 +1,11 @@
 //! State tests: sending, queued prompts and draft handling.
 
-use std::fs;
-
 use super::support::*;
-use crate::chat::*;
+use crate::chat::MAX_PENDING_PROMPTS;
 use crate::plugins::*;
 use crate::*;
 use lumen_companion::cli_queue::CliRequest;
+use std::fs;
 
 #[test]
 fn queued_text_is_a_prompt_never_a_command() {
@@ -155,4 +154,83 @@ fn queued_checkpoint_sets_the_workspace_comment_and_status() {
     let meta = &state.ws.workspace_meta[&key];
     assert_eq!(meta.comment, "fixing the redirect");
     assert_eq!(meta.status, "in-review");
+}
+
+fn texts(state: &State, id: &str) -> Vec<String> {
+    state
+        .chats
+        .sessions
+        .iter()
+        .find(|session| session.id == id)
+        .map(|session| session.messages.iter().map(|m| m.text.clone()).collect())
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_queued_prompt_runs_in_its_own_session_and_folder() {
+    let (mut state, dir, folders) = chat_state("queued-home");
+    let first = state.ws.cwd.clone();
+    let session = active_id(&state);
+    state.simulate_turn(Some((state.active_index(), 0)));
+    state.composer.draft = "follow up".into();
+    assert!(state.queue_composer_draft());
+    let other = dir.join("other");
+    fs::create_dir_all(&other).expect("folder");
+    state.set_workspace(&other);
+    state.new_session();
+    let looking_at = active_id(&state);
+    state.end_simulated_turn();
+    wait_for(&mut state, |s| !s.busy() && s.chat.turn.queue.is_empty());
+    assert_eq!(folders.lock().expect("lock").as_slice(), [first]);
+    assert!(texts(&state, &session).contains(&"follow up".to_owned()));
+    assert_eq!(active_id(&state), looking_at, "the view did not jump");
+    assert_eq!(
+        state.ws.cwd,
+        lumen_core::paths::canonicalize(&other).expect("folder")
+    );
+}
+
+#[test]
+fn stop_holds_the_queue_and_the_stopped_reply_can_be_retried() {
+    let (mut state, _dir, folders) = chat_state("stop-holds");
+    assert!(state.send_prompt_text("first"));
+    state.composer.draft = "second".into();
+    assert!(state.queue_composer_draft());
+    state.stop();
+    wait_for(&mut state, |s| s.ready_for_turn());
+    for _ in 0..5 {
+        state.tick();
+    }
+    assert_eq!(state.chat_queued_count(), 1, "the follow-up stays queued");
+    assert!(state.can_retry_last_turn());
+    assert!(state.send_queued_now(0));
+    wait_for(&mut state, |s| !s.busy());
+    assert_eq!(state.chat_queued_count(), 0);
+    assert!(folders.lock().expect("lock").len() <= 2);
+}
+
+#[test]
+fn a_queued_review_note_is_not_marked_sent_until_its_turn_starts() {
+    let (mut state, _dir, _) = chat_state("queued-note");
+    state.simulate_turn(Some((state.active_index(), 0)));
+    let session = active_id(&state);
+    assert!(state.queue_prompt("notes".into(), Some(session), vec![7]));
+    assert!(state.note_queued(7));
+    assert!(state.remove_queued(0));
+    assert!(!state.note_queued(7));
+}
+
+#[test]
+fn a_full_queue_refuses_instead_of_dropping_the_oldest() {
+    let (mut state, _dir, _) = chat_state("queue-full");
+    state.simulate_turn(Some((state.active_index(), 0)));
+    let mut accepted = 0;
+    while state.queue_prompt(format!("{accepted}"), None, Vec::new()) {
+        accepted += 1;
+    }
+    assert_eq!(accepted, MAX_PENDING_PROMPTS);
+    assert_eq!(
+        state.chat.turn.queue.front().map(|p| p.text.as_str()),
+        Some("0")
+    );
 }

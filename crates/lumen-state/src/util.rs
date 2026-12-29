@@ -125,22 +125,6 @@ pub(super) fn truncate_output(text: &str, max_chars: usize) -> String {
     lumen_core::textutil::truncate_with(text, max_chars, "\n… [truncated]")
 }
 
-/// `path` with a leading `home` replaced by `~`. Matches whole path components, so
-/// `/Users/ann2` is not shown as `~2` for the home `/Users/ann`.
-pub(super) fn tilde_display(path: &Path, home: Option<&Path>) -> String {
-    if let Some(home) = home
-        && !home.as_os_str().is_empty()
-        && let Ok(rest) = path.strip_prefix(home)
-    {
-        return if rest.as_os_str().is_empty() {
-            "~".to_owned()
-        } else {
-            format!("~/{}", rest.to_string_lossy().replace('\\', "/"))
-        };
-    }
-    path.to_string_lossy().into_owned()
-}
-
 pub(super) fn expand_tilde(input: &str) -> PathBuf {
     let home = home_dir();
     if input == "~" {

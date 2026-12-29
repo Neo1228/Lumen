@@ -17,7 +17,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Media, Poster, StatusCell, backoff, deliver,
     hold_position, set_status, sleep_unless_stopped,
 };
-use super::{ConnectorKind, ConnectorSpec};
+use super::{ConnectorForm, ConnectorKind, ConnectorSpec};
 
 const DEFAULT_BASE: &str = "https://api.telegram.org";
 /// Allowed update kinds; everything else is never delivered.
@@ -405,6 +405,11 @@ pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
     title: "Telegram",
     message_limit: 4096,
     secret_fields: &[("bot_token", "Bot token")],
+    form: ConnectorForm {
+        pairing_code: true,
+        rooms: true,
+        ..ConnectorForm::BOT
+    },
     spawn,
 };
 

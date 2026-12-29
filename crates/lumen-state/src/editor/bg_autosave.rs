@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use crate::State;
 use crate::status::StatusMessage;
 
-use super::editor_plain_lines;
+use lumen_editor::metrics::editor_plain_lines;
 
 /// Smallest gap between two scans of the resting tabs.
 const SCAN_EVERY: Duration = Duration::from_millis(1000);

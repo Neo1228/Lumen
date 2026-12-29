@@ -8,10 +8,10 @@ use lumen_editor::lsp::actions::CodeAction;
 use lumen_editor::lsp::signature::SignatureHelp;
 use lumen_input::KeyInput;
 
-use super::intel::line_col_of;
 use super::lsp_edit::ApplyJob;
 use super::lsp_servers::ParkedServer;
 use crate::State;
+use lumen_editor::intel::{is_subsequence, line_col_of};
 
 /// Rows the menu shows at once.
 pub const MENU_ROWS: usize = 10;
@@ -190,11 +190,6 @@ impl SignaturePopup {
             col: caret.1,
         }
     }
-}
-
-fn is_subsequence(needle: &str, haystack: &str) -> bool {
-    let mut chars = haystack.chars();
-    needle.chars().all(|n| chars.any(|h| h == n))
 }
 
 /// Everything the editor keeps about the extra language-server features.

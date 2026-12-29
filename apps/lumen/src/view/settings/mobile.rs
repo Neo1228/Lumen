@@ -437,7 +437,7 @@ fn emulator_device_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     )
 }
 
-pub(super) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn mobile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = mobile_reference_top(state, cols, kp);
     rows.extend(mobile_existing_rows(state, cols, kp));
     rows.extend(mobile_emulator_rows(state, cols, kp));

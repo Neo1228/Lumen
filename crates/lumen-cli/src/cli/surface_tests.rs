@@ -4,7 +4,7 @@
 use lumen_common::testutil::TestDir;
 
 use super::run_with_data_dir;
-use super::spec_more::EXTRA_COMMANDS;
+use super::spec::SURFACE_COMMANDS;
 
 /// Verbs that only read and so may succeed on an empty data folder.
 const READS: &[&str] = &[
@@ -52,7 +52,7 @@ const UNSAFE_GROUPS: &[&str] = &["emulator", "linear", "jira"];
 fn a_verb_with_nothing_to_act_on_fails_instead_of_reporting_success() {
     let data = TestDir::with_prefix("lumen-cli", "no-fake-success");
     let mut fake = Vec::new();
-    for command in EXTRA_COMMANDS {
+    for command in SURFACE_COMMANDS {
         let name = command.path.join(" ");
         if READS.contains(&name.as_str())
             || UNSAFE_HERE.contains(&name.as_str())

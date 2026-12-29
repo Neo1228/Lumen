@@ -1,5 +1,5 @@
 //! Context menus: content per element key (`entries`), the shared keyboard model
-//! (`crate::menu_nav`) and the actions a row runs (`run_menu_action`). The view renders
+//! (`lumen_keymap::menu_nav`) and the actions a row runs (`run_menu_action`). The view renders
 //! [`MenuEntry`] rows from here and calls [`State::run_menu_action`]; it owns no menu content.
 //!
 //! Row order is fixed per surface (the tab and message menus, the explorer and workspace
@@ -21,9 +21,9 @@ use lumen_core::tabs::TabKind;
 use lumen_input::KeyInput;
 
 use crate::State;
-use crate::menu_nav::NavItem;
 use crate::terminal::TerminalAction;
 use crate::types::FocusArea;
+use lumen_keymap::menu_nav::NavItem;
 
 use crate::status::StatusMessage;
 
@@ -83,7 +83,7 @@ pub enum MenuAction {
     ViewFile(String),
     /// An action on a Source Control row (`scm_menu`).
     ScmRow {
-        area: crate::git::ScmArea,
+        area: lumen_git::scm::ScmArea,
         path: String,
         op: ScmRowOp,
     },

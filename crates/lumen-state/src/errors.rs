@@ -222,9 +222,10 @@ impl State {
         }
         let raw = split_error_detail(&msg.text).map_or(msg.text.as_str(), |(_, _, detail)| detail);
         let provider = self.failed_on(msg).provider;
-        let cli = matches!(provider.as_str(), "claude-cli" | "codex-cli");
+        let traits = lumen_provider::provider_traits(&provider);
+        let cli = traits.cli;
         let retry = latest && self.can_retry_last_turn();
-        let installable = cli || provider.starts_with("acp-");
+        let installable = cli || traits.acp_agent;
         let wanted: &[ErrorAction] = match ErrorKind::of(raw) {
             ErrorKind::SignIn if cli => &[ErrorAction::SignIn, ErrorAction::Retry],
             ErrorKind::SignIn => &[ErrorAction::OpenSettings, ErrorAction::Retry],

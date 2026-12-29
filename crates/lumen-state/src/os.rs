@@ -1,6 +1,5 @@
 //! Desktop/OS helpers (notifications, opening URLs, program lookup).
 
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -49,14 +48,14 @@ pub(super) fn notification_sound_path(
     sound: crate::settings::NotifySound,
     custom: &str,
 ) -> Option<String> {
-    crate::os_ui::sound_file(lumen_i18n::DesktopOs::current(), sound, custom)
+    lumen_platform::os_ui::sound_file(lumen_i18n::DesktopOs::current(), sound, custom)
 }
 
 /// Play `path` at `volume` percent and wait for it to finish.
 pub(super) fn play_sound_blocking(path: &str, volume: u8) {
     let os = lumen_i18n::DesktopOs::current();
-    let has = |name: &str| find_program(name).is_some();
-    if let Some(mut command) = crate::os_ui::sound_command(os, path, volume, has) {
+    let has = |name: &str| lumen_platform::process::find_program(name).is_some();
+    if let Some(mut command) = lumen_platform::os_ui::sound_command(os, path, volume, has) {
         let _ = command
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -369,15 +368,7 @@ pub(super) fn open_in_browser(url: &str) -> bool {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    crate::crash::spawn_reaped(command).is_some()
-}
-
-pub(super) fn find_program(name: &str) -> Option<PathBuf> {
-    lumen_core::proc::find_on_path(
-        name,
-        &lumen_common::proc::login_env::var_os(lumen_core::env::PATH)?,
-    )
-    .filter(|path| lumen_common::host::allows(path))
+    lumen_platform::process::spawn_reaped(command).is_some()
 }
 
 #[cfg(test)]

@@ -11,9 +11,9 @@ use lumen_editor::lsp::actions::{Command, parse_workspace_edit};
 use lumen_editor::lsp::apply::{OpenBuffer, Plan, plan};
 use serde_json::{Value, json};
 
-use super::intel::line_col_of;
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_editor::intel::line_col_of;
 
 /// What the worker returns: the plan that ran and what it changed on disk.
 type Applied = Result<(Plan, Vec<(PathBuf, u8)>), String>;

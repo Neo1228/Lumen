@@ -236,7 +236,7 @@ pub(crate) struct GeneralPagesRuntime {
 
 /// The chooser command for this platform, or `None` when there is no native dialog to run.
 pub(crate) fn folder_chooser() -> Option<Command> {
-    crate::os_ui::folder_chooser_for(lumen_i18n::DesktopOs::current(), open_in::on_path)
+    lumen_platform::os_ui::folder_chooser_for(lumen_i18n::DesktopOs::current(), open_in::on_path)
 }
 
 pub(crate) fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
@@ -798,7 +798,10 @@ impl State {
     /// Open the native file chooser; its answer fills `field` and applies it.
     pub fn pick_settings_file(&mut self, field: SettingsField) {
         let os = lumen_i18n::DesktopOs::current();
-        self.pick_settings_path(field, crate::os_ui::file_chooser_for(os, open_in::on_path));
+        self.pick_settings_path(
+            field,
+            lumen_platform::os_ui::file_chooser_for(os, open_in::on_path),
+        );
     }
 
     fn pick_settings_path(&mut self, field: SettingsField, command: Option<Command>) {

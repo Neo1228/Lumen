@@ -1,10 +1,11 @@
 //! Landing browser worker results into the panel state and the status line.
 
+use lumen_integrations::browser::ops::{BrowserFailure, BrowserResult, DeviceChange};
 use lumen_integrations::browser::{
     BrowserProfile, BrowserStatus, LiveSnapshot, PagePromptKind, PageTarget, find_device_preset,
 };
 
-use super::model::{BrowserFailure, BrowserResult, BrowserUi, DeviceChange};
+use super::model::BrowserUi;
 use crate::State;
 use crate::common;
 use crate::os::open_in_browser;

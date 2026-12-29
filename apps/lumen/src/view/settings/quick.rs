@@ -10,7 +10,7 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 
-pub(super) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+pub(in crate::view) fn quick_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let field_w = if cols.stacked {
         (cols.content_w - 8.0 - 56.0).max(80.0)
     } else {

@@ -1,4 +1,4 @@
-//! Keys while a picker is open. Two shapes share the menu model (`crate::menu_nav`):
+//! Keys while a picker is open. Two shapes share the menu model (`lumen_keymap::menu_nav`):
 //! filter lists (command palette, quick open, jump, models) type into a query and step a clamped
 //! list; choice lists (harness mode, reasoning effort) behave like menus (wrap, typeahead).
 
@@ -6,8 +6,8 @@ use lumen_input::KeyInput;
 use lumen_provider::{Effort, HarnessMode};
 
 use crate::State;
-use crate::menu_nav::{NavConfig, NavItem, NavKey, NavOutcome};
 use crate::types::PickerKind;
+use lumen_keymap::menu_nav::{NavConfig, NavItem, NavKey, NavOutcome};
 
 /// A row that only counts: filter lists have no typeahead, so labels are not needed.
 struct Plain;

@@ -33,8 +33,7 @@ pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) use minimap::MINIMAP_STRIPS;
 pub use table_ui::CellEditView;
 mod exit;
-pub(crate) mod metrics;
-mod multi;
+pub(crate) mod multi;
 mod outline;
 mod pointer;
 mod problems;
@@ -51,8 +50,7 @@ mod tabs;
 mod vim;
 
 pub use debug::{
-    BpMark, BpRow, BpSpec, Category, ConsoleLine, DebugView, Frame, FunctionBp, Phase, Section,
-    ThreadRow, VarRow, WatchRow,
+    BpRow, Category, ConsoleLine, DebugView, Frame, Phase, Section, ThreadRow, VarRow, WatchRow,
 };
 pub use decor::{
     EDITOR_BAR_H, EDITOR_FOOTER_H, EditorDecor, EditorFooter, LineSpan, PROBLEM_ROW_H,
@@ -67,7 +65,7 @@ pub use lumen_editor::lsp::markdown::{
     Block as MdBlock, Line as MdLine, LineKind as MdLineKind, Span as MdSpan, Style as MdStyle,
     layout as layout_markdown,
 };
-pub(crate) use metrics::EditorMetrics;
+use lumen_editor::metrics::{EditorMetrics, editor_plain_lines};
 pub use outline::{SymbolPicker, SymbolRow};
 pub use status::EditorStatusPicker;
 pub(crate) use tabs::OpenBufferRecord;
@@ -310,8 +308,10 @@ impl State {
             let size = editor.text.len() as u64;
             if let Some(viewer) = self.preview.viewer.as_mut() {
                 let text = &editor.text;
-                let splice =
-                    metrics::sync_plain_lines(std::sync::Arc::make_mut(&mut viewer.lines), text);
+                let splice = lumen_editor::metrics::sync_plain_lines(
+                    std::sync::Arc::make_mut(&mut viewer.lines),
+                    text,
+                );
                 viewer.size = size;
                 if let Some(splice) = splice {
                     self.code.tools.metrics.borrow_mut().apply_editor(
@@ -448,15 +448,6 @@ impl State {
             extra,
         })
     }
-}
-
-/// Viewer rows of a buffer: its lines without line breaks, at least one.
-pub(crate) fn editor_plain_lines(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = text.lines().map(str::to_owned).collect();
-    if lines.is_empty() {
-        lines.push(String::new());
-    }
-    lines
 }
 
 /// One extra caret with its optional selection endpoints.

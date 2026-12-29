@@ -368,11 +368,7 @@ pub(crate) struct CacheTerms {
 /// hours (<https://aistudio.google.com/docs/caching>) and DeepSeek hours to days
 /// (<https://api-docs.deepseek.com/guides/kv_cache>).
 pub(crate) fn cache_terms(provider: &str, model: &str) -> CacheTerms {
-    let ttl_secs = match provider {
-        "anthropic" => 300,
-        "openai" => 3_600,
-        _ => 24 * 3_600,
-    };
+    let ttl_secs = lumen_provider::provider_traits(provider).cache_ttl_secs;
     let pricing = lumen_provider::model_info(provider, model).pricing;
     let share = |price: f64, unknown: f64| {
         if price > 0.0 && pricing.input_per_mtok > 0.0 {
