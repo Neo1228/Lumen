@@ -341,13 +341,13 @@ impl State {
             return title.to_owned();
         }
         match kind {
-            TabKind::Settings => crate::i18n::tr("tab.settings"),
-            TabKind::Inbox => crate::i18n::tr("tab.inbox"),
-            TabKind::Tasks => crate::i18n::tr("tab.tasks"),
-            TabKind::PullRequest => crate::i18n::tr("tab.pull_request"),
+            TabKind::Settings => lumen_i18n::tr("tab.settings"),
+            TabKind::Inbox => lumen_i18n::tr("tab.inbox"),
+            TabKind::Tasks => lumen_i18n::tr("tab.tasks"),
+            TabKind::PullRequest => lumen_i18n::tr("tab.pull_request"),
             TabKind::Terminal => self.terminal_tab_label(),
-            TabKind::Diff => crate::i18n::tr("tab.diff"),
-            TabKind::Browser => crate::i18n::tr("tab.browser"),
+            TabKind::Diff => lumen_i18n::tr("tab.diff"),
+            TabKind::Browser => lumen_i18n::tr("tab.browser"),
             TabKind::Editor(path) => path.rsplit('/').next().unwrap_or(path).to_owned(),
             TabKind::Session(id) => self
                 .chats
@@ -476,7 +476,7 @@ impl State {
         if let TabKind::Session(session_id) = &kind {
             let running = self.chat.turn.busy_in(session_id);
             if self.close_needs_second_ask(&kind, running) {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr(
                     "state.msg.chat_is_running_close_the_tab_again_to_stop_it",
                 ));
                 return;

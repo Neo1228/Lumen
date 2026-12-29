@@ -5,7 +5,6 @@
 //! Pressing a card switches workspace.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     AgentMark, AgentMarkState, GroupBy, ViewFilter, WORKSPACE_CARD_GAP, WORKSPACE_GROUP_H,
     WORKSPACE_NOTE_H, WorkspaceLine, WorkspaceRowView, WorkspaceSection,
@@ -28,6 +27,7 @@ use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer, workspace_reveal_glow};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 /// Height of the title row of a card and the hit height of a group header.
 const TITLE_ROW_H: f32 = 20.0;
@@ -57,7 +57,7 @@ pub(in crate::view) fn workspaces_section(
         .child(section_header(
             state,
             section.view.group_by != GroupBy::None,
-            &crate::state::i18n::tr_source(section.view.sort.label()),
+            &lumen_i18n::tr_source(section.view.sort.label()),
             inner,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
@@ -254,7 +254,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
             .child(section_header(
                 state,
                 view.group_by != GroupBy::None,
-                &crate::state::i18n::tr_source(view.sort.label()),
+                &lumen_i18n::tr_source(view.sort.label()),
                 width - SIDEBAR_INSET * 2.0,
             ))
             .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
@@ -307,7 +307,7 @@ fn section_header(state: &State, grouped: bool, sort_label: &str, width: f32) ->
     } else {
         ((action_budget / 28.0).floor() as usize).clamp(1, 5)
     };
-    let group_label = crate::state::i18n::tr_source(view.group_by.label());
+    let group_label = lumen_i18n::tr_source(view.group_by.label());
     // At rest only New workspace shows; the list controls fade in while the header is hovered.
     let keys = [
         "section.workspaces.toggle",

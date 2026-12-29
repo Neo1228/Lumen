@@ -11,8 +11,8 @@ use lumen_editor::image_decode::{self, Animation, LoopCount};
 use lumen_editor::image_info::{ImageInfo, format_for_path, image_metadata};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 
@@ -213,7 +213,7 @@ impl State {
             Some(self.viewer_image_info()?)
         };
         let format = info.as_ref().map_or("PNG", |info| info.format);
-        parts.push(crate::i18n::text_args(
+        parts.push(lumen_i18n::text_args(
             lang,
             "viewer_note.image",
             &[("format", Arg::Str(format))],
@@ -224,11 +224,11 @@ impl State {
         let detail = info.as_ref().and_then(|info| info.detail);
         if let Some(detail) = detail.filter(|&detail| detail != "animated") {
             let id = format!("viewer_note.detail.{}", detail.replace(' ', "_"));
-            parts.push(crate::i18n::text(lang, &id));
+            parts.push(lumen_i18n::text(lang, &id));
         }
         if let Some(count) = frames.filter(|&n| n > 1) {
-            parts.push(crate::i18n::text(lang, "viewer_note.animated"));
-            parts.push(crate::i18n::text_args(
+            parts.push(lumen_i18n::text(lang, "viewer_note.animated"));
+            parts.push(lumen_i18n::text_args(
                 lang,
                 "viewer_note.frames",
                 &[("count", Arg::Usize(count))],
@@ -237,10 +237,10 @@ impl State {
         if let Some(anim) = self.viewer_image_animation() {
             match anim.loop_count {
                 LoopCount::Infinite => {
-                    parts.push(crate::i18n::text(lang, "viewer_note.loop"));
+                    parts.push(lumen_i18n::text(lang, "viewer_note.loop"));
                 }
                 LoopCount::Times(1) => {}
-                LoopCount::Times(n) => parts.push(crate::i18n::text_args(
+                LoopCount::Times(n) => parts.push(lumen_i18n::text_args(
                     lang,
                     "viewer_note.loops",
                     &[("count", Arg::Usize(n as usize))],
@@ -686,7 +686,7 @@ impl State {
     pub fn copy_viewer_image(&mut self) -> bool {
         self.image_view_sync();
         let Some((width, height, rgba)) = self.viewer_image_display_rgba() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.image_copy_failed"));
             return false;
         };
         self.spawn_task(
@@ -697,9 +697,9 @@ impl State {
             },
             |state, copied| {
                 state.status = if copied {
-                    StatusMessage::success(crate::i18n::tr("state.msg.image_copied"))
+                    StatusMessage::success(lumen_i18n::tr("state.msg.image_copied"))
                 } else {
-                    StatusMessage::error(crate::i18n::tr("state.msg.image_copy_failed"))
+                    StatusMessage::error(lumen_i18n::tr("state.msg.image_copy_failed"))
                 };
             },
         );

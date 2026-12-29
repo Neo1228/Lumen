@@ -18,7 +18,6 @@ mod explorer;
 mod git_status;
 mod open;
 mod search;
-mod secrets;
 mod tree;
 
 pub use self::explorer::{FileInlineView, InlineMode, OpenInApp, SelectMode};
@@ -28,7 +27,6 @@ pub(crate) use self::open::read_file_job;
 #[cfg(not(test))]
 pub(crate) use self::open::read_file_job;
 pub(super) use self::search::GrepJob;
-pub(crate) use self::secrets::{is_secret_component, is_secret_path};
 pub(super) use self::tree::is_ignored_entry;
 
 /// Largest file the workspace text search reads.

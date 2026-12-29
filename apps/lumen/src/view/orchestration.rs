@@ -7,8 +7,7 @@
 use crate::icons::AppIcon;
 use crate::state::approval_reading::permission_subject;
 use crate::state::attention_list::BY_PHONE;
-use crate::state::i18n::Arg;
-use crate::state::i18n::{current, format_datetime};
+use crate::state::i18n::format_datetime;
 use crate::state::{
     OrchestrationDecider as Decider, OrchestrationPermission as Permission,
     OrchestrationPermissionStatus as PermissionStatus, OrchestrationRole, OrchestrationRun as Run,
@@ -29,6 +28,8 @@ use crate::view::widgets::{
     fixed_label, fixed_label_semibold, icon_button, segment_group, segment_group_height, spacer,
 };
 use lumen_framework::{AccessInfo, FontWeight, Live};
+use lumen_i18n::Arg;
+use lumen_i18n::current;
 
 /// Height of a task waiting for a review, with its two answers.
 const REVIEW_H: f32 = 40.0;
@@ -990,7 +991,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, Runtime};
 
     use super::*;

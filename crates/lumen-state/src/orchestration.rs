@@ -612,7 +612,7 @@ impl State {
         self.fleet.orchestration.cancel_armed = None;
         let result = self.orchestration_engine().cancel(&id, None);
         self.status = match result {
-            Ok(_) => StatusMessage::success(crate::i18n::tr("fixup.orchestration.run_cancelled")),
+            Ok(_) => StatusMessage::success(lumen_i18n::tr("fixup.orchestration.run_cancelled")),
             Err(err) => StatusMessage::error(err.to_string()),
         };
         self.orchestration_refresh();
@@ -679,12 +679,12 @@ impl State {
             .as_ref()
             .map(|run| run.meta.id.clone())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_none"));
+            self.status = StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_none"));
             return;
         };
         // Tasks this app is driving have live agents; requeueing them would start a second one.
         if self.orchestration_driving(&id) {
-            self.status = StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_live"));
+            self.status = StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_live"));
             return;
         }
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
@@ -693,13 +693,13 @@ impl State {
                 self.fleet.orchestration.recovered = recovered;
                 if self.fleet.orchestration.recovered.is_empty() {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_nothing"));
+                        StatusMessage::info(lumen_i18n::tr("fixup.orchestration.recover_nothing"));
                 } else {
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "fixup.orchestration.recover_done",
                         &[(
                             "n",
-                            crate::i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
+                            lumen_i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
                         )],
                     ));
                     self.orchestration_drive(&id);

@@ -11,7 +11,7 @@ use lumen_integrations::browser::{
 };
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
+use lumen_i18n::{Arg, tr, tr_args};
 
 impl State {
     /// Number of imported cookies kept for the browser.

@@ -268,7 +268,7 @@ impl State {
                 (review.lines, review.omitted) = difference(&pin.files, &snapshot.files);
             }
             Verdict::Unreadable(error) => {
-                review.error = Some(crate::error_text::localize(&error));
+                review.error = Some(lumen_i18n::error_text::localize(&error));
             }
         }
         Some(review)
@@ -305,18 +305,18 @@ impl State {
             item_of(&entry, &instructions).filter(|(snapshot, _)| snapshot.hash() == review.hash);
         let Some((snapshot, at)) = current else {
             self.pages.skills.review = self.build_review(&path);
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.pins.changed_again"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.pins.changed_again"));
             return false;
         };
         if let Err(err) = self.content_pins().approve(&entry.pin_key, &snapshot, &at) {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "sidebar_home.pins.approve_failed",
-                &[("err", &crate::error_text::localize(&err))],
+                &[("err", &lumen_i18n::error_text::localize(&err))],
             ));
             return false;
         }
         self.content_changed();
-        self.status = StatusMessage::success(crate::i18n::tr_with(
+        self.status = StatusMessage::success(lumen_i18n::tr_with(
             "sidebar_home.pins.approved",
             &[("name", &entry.name)],
         ));
@@ -366,7 +366,7 @@ impl State {
         } else {
             return None;
         };
-        Some(crate::i18n::tr_with(id, &[("command", &command)]))
+        Some(lumen_i18n::tr_with(id, &[("command", &command)]))
     }
 
     /// Say in the chat, once per set, which instruction files and skills a turn in `cwd` holds
@@ -389,7 +389,7 @@ impl State {
         }
         let names = reveal(&held.join(", ")).into_owned();
         self.pages.skills.announced_held = Some(held);
-        let note = crate::i18n::tr_with("sidebar_home.pins.held_note", &[("names", &names)]);
+        let note = lumen_i18n::tr_with("sidebar_home.pins.held_note", &[("names", &names)]);
         let Some(session) = self.chats.sessions.get_mut(session_index) else {
             return reply;
         };
@@ -482,8 +482,8 @@ mod tests {
 
     const HEAD: &str = "---\nname: deploy\ndescription: Ship the build\n---\n";
 
-    fn workspace(tag: &str) -> (lumen_core::testutil::TestDir, State, PathBuf) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-review", tag).canonical();
+    fn workspace(tag: &str) -> (lumen_common::testutil::TestDir, State, PathBuf) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-review", tag).canonical();
         let ws = dir.join("ws");
         fs::create_dir_all(&ws).unwrap();
         let mut state = State::new_with_data_dir(dir.join("data"));

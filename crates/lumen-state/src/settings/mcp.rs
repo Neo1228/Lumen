@@ -518,13 +518,13 @@ impl State {
             return Ok(UserFile { root: Map::new() });
         };
         if meta.len() > MAX_FILE_BYTES {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.is_too_large_to_edit_here",
                 &[("path", &path.display())],
             ));
         }
         let text = std::fs::read_to_string(&path).map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_read",
                 &[("path", &path.display()), ("err", &err)],
             )
@@ -533,13 +533,13 @@ impl State {
             return Ok(UserFile { root: Map::new() });
         }
         let value: Value = serde_json::from_str(&text).map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.is_not_valid_json",
                 &[("path", &path.display()), ("err", &err)],
             )
         })?;
         let Value::Object(mut root) = value else {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.must_be_a_json_object",
                 &[("path", &path.display())],
             ));
@@ -562,7 +562,7 @@ impl State {
             .map_err(|err| err.to_string())?;
         std::fs::create_dir_all(&self.host.data_dir).map_err(|err| err.to_string())?;
         lumen_core::fsutil::write_private(&path, text).map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_write",
                 &[("path", &path.display()), ("err", &err)],
             )
@@ -584,7 +584,7 @@ impl State {
                 }
                 ui.entries.sort_by(|a, b| a.name.cmp(&b.name));
             }
-            Err(err) => ui.file_error = Some(crate::error_text::localize(&err)),
+            Err(err) => ui.file_error = Some(lumen_i18n::error_text::localize(&err)),
         }
         let paths = [
             self.ws
@@ -645,7 +645,7 @@ impl State {
             Err(err) => {
                 ui.changes.clear();
                 ui.warnings
-                    .insert(0, crate::error_text::localize(&err.to_string()));
+                    .insert(0, lumen_i18n::error_text::localize(&err.to_string()));
             }
         }
         ui.read_at = std::time::SystemTime::now()
@@ -660,14 +660,14 @@ impl State {
         let result = lumen_provider::approve_mcp_tool(&self.host.data_dir, server_id, tool, hash);
         self.mcp_reload();
         match result {
-            Ok(()) => self.settings_note(crate::i18n::tr_args(
+            Ok(()) => self.settings_note(lumen_i18n::tr_args(
                 "settings_a.mcp.approved_note",
                 &[(
                     "tool",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&tool)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&tool)),
                 )],
             )),
-            Err(err) => self.mcp_fail(crate::error_text::localize(&err.to_string())),
+            Err(err) => self.mcp_fail(lumen_i18n::error_text::localize(&err.to_string())),
         }
     }
 
@@ -757,11 +757,11 @@ impl State {
                 found = file.section(DISABLED_KEY);
             }
             let Some(value) = found.get(editing).and_then(Value::as_object) else {
-                return self.mcp_fail(crate::i18n::tr_args(
+                return self.mcp_fail(lumen_i18n::tr_args(
                     "state.msg.no_mcp_server_named_name",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&editing)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&editing)),
                     )],
                 ));
             };
@@ -820,16 +820,16 @@ impl State {
             Ok(name) => {
                 self.mcp_form_close();
                 self.mcp_reload();
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.mcp_server_name_saved_it_starts_when_a_tool_needs_it",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                     )],
                 ));
             }
             Err(err) => {
-                self.app.settings_ui.mcp.form_error = Some(crate::error_text::localize(&err))
+                self.app.settings_ui.mcp.form_error = Some(lumen_i18n::error_text::localize(&err))
             }
         }
     }
@@ -839,21 +839,19 @@ impl State {
         let name = ui.text(SettingsField::McpName).trim().to_owned();
         let target = ui.text(SettingsField::McpTarget).trim().to_owned();
         if name.is_empty() {
-            return Err(crate::i18n::tr("korean.msg.name_the_server"));
+            return Err(lumen_i18n::tr("korean.msg.name_the_server"));
         }
         if target.is_empty() {
-            return Err(crate::i18n::tr(
-                "korean.msg.enter_a_command_or_an_https_url",
-            ));
+            return Err(lumen_i18n::tr("korean.msg.enter_a_command_or_an_https_url"));
         }
         let extra = split_words(ui.text(SettingsField::McpExtra)).map_err(|err| {
-            crate::i18n::tr_with("korean.msg.environment_or_headers", &[("err", &err)])
+            lumen_i18n::tr_with("korean.msg.environment_or_headers", &[("err", &err)])
         })?;
         let pairs = |what: &str| -> Result<Map<String, Value>, String> {
             let mut map = Map::new();
             for word in &extra {
                 let Some((key, value)) = word.split_once('=') else {
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.write_key_value_got",
                         &[("what", &what), ("word", &word)],
                     ));
@@ -902,7 +900,7 @@ impl State {
         let parsed = lumen_provider::parse_mcp_config(&Value::Object(wrapper).to_string());
         if parsed.servers.len() != 1 {
             return Err(parsed.warnings.first().cloned().unwrap_or_else(|| {
-                crate::i18n::tr("korean.msg.the_server_definition_was_not_accepted")
+                lumen_i18n::tr("korean.msg.the_server_definition_was_not_accepted")
             }));
         }
         let renamed = form.editing.as_deref().is_some_and(|old| old != name);
@@ -913,7 +911,7 @@ impl State {
         if (form.editing.is_none() || renamed)
             && (enabled.contains_key(&name) || disabled.contains_key(&name))
         {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.a_server_named_already_exists",
                 &[("name", &name)],
             ));
@@ -926,7 +924,7 @@ impl State {
             disabled.insert(name.clone(), entry);
         } else {
             if enabled.len() >= MAX_SERVERS {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.at_most_servers_are_loaded",
                     &[("MAX_SERVERS", &MAX_SERVERS)],
                 ));
@@ -954,7 +952,7 @@ impl State {
                 return Ok(());
             };
             if enable && to.len() >= MAX_SERVERS {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.at_most_servers_are_loaded",
                     &[("MAX_SERVERS", &MAX_SERVERS)],
                 ));
@@ -968,19 +966,19 @@ impl State {
             Ok(()) => {
                 self.mcp_reload();
                 self.settings_note(if enable {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.mcp_server_name_enabled",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.mcp_server_name_disabled",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 });
@@ -1014,11 +1012,11 @@ impl State {
         match result {
             Ok(()) => {
                 self.mcp_reload();
-                self.settings_note(crate::i18n::tr_args(
+                self.settings_note(lumen_i18n::tr_args(
                     "state.msg.mcp_server_name_removed",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                     )],
                 ));
             }
@@ -1040,19 +1038,19 @@ impl State {
                 return Ok(0);
             };
             let text = std::fs::read_to_string(&path).map_err(|err| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.could_not_read",
                     &[("path", &path.display()), ("err", &err)],
                 )
             })?;
             let mut root: Value = serde_json::from_str(&text).map_err(|err| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.is_not_valid_json",
                     &[("path", &path.display()), ("err", &err)],
                 )
             })?;
             let Value::Object(ref mut root_map) = root else {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.must_be_a_json_object",
                     &[("path", &path.display())],
                 ));
@@ -1074,7 +1072,7 @@ impl State {
                     continue;
                 }
                 if enabled.len() >= MAX_SERVERS {
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.at_most_servers_are_loaded",
                         &[("MAX_SERVERS", &MAX_SERVERS)],
                     ));
@@ -1094,7 +1092,7 @@ impl State {
                 let out = serde_json::to_string_pretty(&Value::Object(root_map.clone()))
                     .map_err(|err| err.to_string())?;
                 lumen_core::fsutil::write_private(&path, out).map_err(|err| {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.could_not_write",
                         &[("path", &path.display()), ("err", &err)],
                     )
@@ -1103,16 +1101,16 @@ impl State {
             Ok(added.len())
         })();
         match result {
-            Ok(0) => self.settings_note(crate::i18n::tr("settings_a.mcp.copy_none")),
+            Ok(0) => self.settings_note(lumen_i18n::tr("settings_a.mcp.copy_none")),
             Ok(n) => {
                 self.mcp_reload();
-                self.settings_note(crate::i18n::tr_args(
+                self.settings_note(lumen_i18n::tr_args(
                     if remove_from_workspace {
                         "settings_a.mcp.moved_note"
                     } else {
                         "settings_a.mcp.copied_note"
                     },
-                    &[("n", crate::i18n::Arg::Usize(n))],
+                    &[("n", lumen_i18n::Arg::Usize(n))],
                 ));
             }
             Err(err) => self.mcp_fail(err),
@@ -1130,7 +1128,7 @@ impl State {
     /// Approve the workspace's MCP files as they are now.
     pub fn mcp_trust_workspace(&mut self) {
         match lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
-            None => self.settings_note(crate::i18n::tr(
+            None => self.settings_note(lumen_i18n::tr(
                 "state.msg.there_is_no_workspace_mcp_configuration_to_trust",
             )),
             Some(pending) => {
@@ -1138,14 +1136,11 @@ impl State {
                     Ok(()) => {
                         self.ext.forget_mcp_announcement();
                         self.mcp_reload();
-                        self.settings_note(crate::i18n::tr("state.msg.workspace_mcp_servers_trusted_they_start_when_a_tool_needs_them"));
+                        self.settings_note(lumen_i18n::tr("state.msg.workspace_mcp_servers_trusted_they_start_when_a_tool_needs_them"));
                     }
-                    Err(err) => self.mcp_fail(crate::i18n::tr_args(
+                    Err(err) => self.mcp_fail(lumen_i18n::tr_args(
                         "state.msg.could_not_trust_the_mcp_servers_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )),
                 }
             }
@@ -1157,16 +1152,13 @@ impl State {
             Ok(()) => {
                 self.ext.forget_mcp_announcement();
                 self.mcp_reload();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.workspace_mcp_servers_are_no_longer_trusted",
                 ));
             }
-            Err(err) => self.mcp_fail(crate::i18n::tr_args(
+            Err(err) => self.mcp_fail(lumen_i18n::tr_args(
                 "state.msg.could_not_withdraw_trust_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             )),
         }
     }

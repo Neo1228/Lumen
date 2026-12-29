@@ -155,7 +155,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "github" => {
             let mut result = TaskFetch::default();
             if !github_available() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.gh_is_not_installed_or_not_on_path",
                 ));
                 return result;
@@ -195,7 +195,7 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "gitlab" => {
             let mut result = TaskFetch::default();
             if !gitlab_available() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.glab_is_not_installed_or_not_on_path",
                 ));
                 return result;
@@ -228,14 +228,14 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         "linear" => {
             let mut result = TaskFetch::default();
             if !linear_configured() {
-                result.error = Some(crate::i18n::tr(
+                result.error = Some(lumen_i18n::tr(
                     "korean.msg.not_configured_set_linear_api_key_2",
                 ));
                 return result;
             }
             match linear_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(crate::error_text::localize(&err)),
+                Err(err) => result.error = Some(lumen_i18n::error_text::localize(&err)),
             }
             result
         }
@@ -243,14 +243,14 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
             let mut result = TaskFetch::default();
             if !jira_configured() {
                 result.error = Some(
-                    crate::i18n::tr("korean.msg.not_configured_set_jira_base_url_jira_em")
+                    lumen_i18n::tr("korean.msg.not_configured_set_jira_base_url_jira_em")
                         .to_owned(),
                 );
                 return result;
             }
             match jira_issues("", ROW_LIMIT) {
                 Ok(issues) => result.items = tasks_from_issues(&issues),
-                Err(err) => result.error = Some(crate::error_text::localize(&err)),
+                Err(err) => result.error = Some(lumen_i18n::error_text::localize(&err)),
             }
             result
         }

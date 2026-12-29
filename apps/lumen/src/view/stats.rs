@@ -1,7 +1,6 @@
 //! Stats page: usage and cost by day, model and session with native bar charts, a date-range
 //! filter and CSV export.
 
-use crate::state::i18n::Arg;
 use crate::state::{DayStat, ModelStat, StatsSnapshot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{ToolPill, bar, pill_toolbar};
@@ -12,6 +11,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{RADIUS_LG, RADIUS_MD, RADIUS_XS};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
+use lumen_i18n::Arg;
 
 const BLOCK_GAP: f32 = 12.0;
 const CARD_PAD: f32 = 14.0;
@@ -129,7 +129,7 @@ fn toolbar(state: &State, width: f32) -> El {
 fn range_label(range: crate::state::StatsRange) -> String {
     let label = range.short_label();
     label.strip_suffix('d').map_or_else(
-        || crate::state::i18n::tr_source(label),
+        || lumen_i18n::tr_source(label),
         |n| tr_args("settings_a.stats.range_days", &[("n", Arg::Str(n))]),
     )
 }

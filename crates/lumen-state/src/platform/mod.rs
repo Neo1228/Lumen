@@ -199,7 +199,7 @@ impl State {
             return;
         }
         let data_dir = self.host.data_dir.clone();
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let _ = lumen_platform::telemetry::flush_dir(&data_dir);
             running.store(false, Ordering::SeqCst);
         }));
@@ -207,27 +207,27 @@ impl State {
 
     /// Set the status line to an info message.
     pub(crate) fn platform_info(&mut self, id: &str, args: &[(&str, &str)]) {
-        let args: Vec<(&str, crate::i18n::Arg<'_>)> = args
+        let args: Vec<(&str, lumen_i18n::Arg<'_>)> = args
             .iter()
-            .map(|(name, value)| (*name, crate::i18n::Arg::Str(value)))
+            .map(|(name, value)| (*name, lumen_i18n::Arg::Str(value)))
             .collect();
         self.status = StatusMessage::info(if args.is_empty() {
-            crate::i18n::tr(id)
+            lumen_i18n::tr(id)
         } else {
-            crate::i18n::tr_args(id, &args)
+            lumen_i18n::tr_args(id, &args)
         });
     }
 
     /// Set the status line to an error message.
     pub(crate) fn platform_error(&mut self, id: &str, args: &[(&str, &str)]) {
-        let args: Vec<(&str, crate::i18n::Arg<'_>)> = args
+        let args: Vec<(&str, lumen_i18n::Arg<'_>)> = args
             .iter()
-            .map(|(name, value)| (*name, crate::i18n::Arg::Str(value)))
+            .map(|(name, value)| (*name, lumen_i18n::Arg::Str(value)))
             .collect();
         self.status = StatusMessage::error(if args.is_empty() {
-            crate::i18n::tr(id)
+            lumen_i18n::tr(id)
         } else {
-            crate::i18n::tr_args(id, &args)
+            lumen_i18n::tr_args(id, &args)
         });
     }
 

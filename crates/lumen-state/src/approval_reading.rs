@@ -14,8 +14,8 @@ use lumen_provider::{
 
 use crate::State;
 use crate::approvals::PendingApproval;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Cells a row of a narrow card holds; length is judged by these, whatever the window.
 const NARROW_CELLS: usize = 40;
@@ -1100,7 +1100,7 @@ mod tests {
     use std::thread::JoinHandle;
     use std::time::Duration;
 
-    use lumen_core::testutil::{TestDir, wait_for};
+    use lumen_common::testutil::{TestDir, wait_for};
     use lumen_orchestration::Orchestrator;
     use lumen_orchestration::model::{PermissionStatus, TaskSpec};
     use lumen_provider::{ApprovalDecision, ApprovalRequest};

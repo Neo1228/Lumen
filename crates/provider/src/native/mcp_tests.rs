@@ -6,7 +6,7 @@ use std::io::Write as _;
 use std::net::TcpListener;
 use std::sync::mpsc;
 
-use lumen_core::testutil::{TestDir, http, read_http_request};
+use lumen_common::testutil::{TestDir, http, read_http_request};
 use serde_json::{Value, json};
 
 use super::send_native;

@@ -4,7 +4,6 @@
 use crate::view::theme::ALPHA_GHOST;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -13,6 +12,7 @@ use crate::view::theme::{
     FS_CAPTION, FS_LABEL, FS_SMALL, RADIUS_XS, accent, divider, fg_text, muted, sidebar_surface,
 };
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 fn clock(ms: u64) -> String {
     let total = ms / 1000;

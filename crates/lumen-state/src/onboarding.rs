@@ -199,10 +199,10 @@ fn project_prefill(cwd: &Path) -> String {
 fn expand_path(raw: &str, cwd: &Path) -> PathBuf {
     let trimmed = raw.trim();
     if trimmed == "~" {
-        return crate::util::home_dir().unwrap_or_else(|| PathBuf::from("~"));
+        return lumen_common::host::home_dir().unwrap_or_else(|| PathBuf::from("~"));
     }
     if let Some(tail) = trimmed.strip_prefix("~/")
-        && let Some(home) = crate::util::home_dir()
+        && let Some(home) = lumen_common::host::home_dir()
     {
         return home.join(tail);
     }
@@ -357,13 +357,13 @@ impl State {
         let detail = match selected {
             Some(_) if ready => match env_key {
                 Some(name) => {
-                    crate::i18n::tr_with("korean.msg.found_in_environment", &[("name", &name)])
+                    lumen_i18n::tr_with("korean.msg.found_in_environment", &[("name", &name)])
                 }
-                None => crate::i18n::tr("korean.browser.provider_ready"),
+                None => lumen_i18n::tr("korean.browser.provider_ready"),
             },
             Some(spec) if !spec.note.trim().is_empty() => spec.note.clone(),
-            Some(_) => crate::i18n::tr("korean.msg.provider_is_not_configured"),
-            None => crate::i18n::tr("korean.msg.no_provider_selected"),
+            Some(_) => lumen_i18n::tr("korean.msg.provider_is_not_configured"),
+            None => lumen_i18n::tr("korean.msg.no_provider_selected"),
         };
         ProviderCheck {
             provider,
@@ -384,12 +384,12 @@ impl State {
         let raw = self.app.onboarding.folder.text().trim().to_owned();
         if raw.is_empty() {
             self.app.onboarding.folder_error =
-                Some(crate::i18n::tr("korean.msg.enter_a_folder_path"));
+                Some(lumen_i18n::tr("korean.msg.enter_a_folder_path"));
             return;
         }
         let target = expand_path(&raw, &self.ws.cwd);
         if !target.is_dir() {
-            self.app.onboarding.folder_error = Some(crate::i18n::tr_with(
+            self.app.onboarding.folder_error = Some(lumen_i18n::tr_with(
                 "korean.msg.not_a_folder",
                 &[("target", &target.display())],
             ));
@@ -397,7 +397,7 @@ impl State {
         }
         if !crate::workspaces::is_project_root(&target) {
             self.app.onboarding.folder_error =
-                Some(crate::i18n::tr("state_fix.project.home_or_root"));
+                Some(lumen_i18n::tr("state_fix.project.home_or_root"));
             return;
         }
         let before = self.ws.cwd.clone();
@@ -405,7 +405,7 @@ impl State {
         if self.ws.cwd == before
             && lumen_common::paths::canonicalize(&target).ok() != Some(before.clone())
         {
-            self.app.onboarding.folder_error = Some(crate::i18n::tr(
+            self.app.onboarding.folder_error = Some(lumen_i18n::tr(
                 "korean.msg.could_not_open_that_folder_save_or_disca",
             ));
             return;
@@ -526,8 +526,8 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-onboarding", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-onboarding", name)
     }
 
     #[test]

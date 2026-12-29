@@ -30,7 +30,7 @@ fn registry(version: &'static str) -> (Endpoints, Arc<AtomicUsize>) {
         for stream in listener.incoming().flatten() {
             counter.fetch_add(1, Ordering::SeqCst);
             let mut stream = stream;
-            let _ = lumen_core::testutil::read_http_request(&mut stream);
+            let _ = lumen_common::testutil::read_http_request(&mut stream);
             let body = format!("{{\"version\":\"{version}\",\"tag_name\":\"{version}\"}}");
             let reply = format!(
                 "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
@@ -57,7 +57,7 @@ fn settle_detection(state: &mut State) {
 #[cfg(unix)]
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    lumen_core::testutil::write_script(&path, body);
+    lumen_common::testutil::write_script(&path, body);
     path
 }
 

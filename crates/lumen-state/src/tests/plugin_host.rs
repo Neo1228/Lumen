@@ -230,7 +230,7 @@ fn every_capability_profile_and_point_has_english_and_korean_text() {
             .map(|(point, _)| format!("plugins.point.{}", point.to_lowercase())),
     );
     for id in ids {
-        let message = i18n::lookup(&id);
+        let message = lumen_i18n::lookup(&id);
         assert!(
             message.is_some_and(|m| !m.source.is_empty() && !m.template(Language::Ko).is_empty()),
             "{id} is missing from the catalog"
@@ -245,13 +245,13 @@ fn catalog_text_matches_the_engine_copy() {
     for kind in ALL_KINDS {
         let id = format!("plugins.cap.{}.desc", kind.name().replace(':', "_"));
         assert_eq!(
-            i18n::lookup(&id).map(|m| m.source),
+            lumen_i18n::lookup(&id).map(|m| m.source),
             Some(kind.description()),
             "{id}"
         );
         let id = format!("plugins.cap.{}.title", kind.name().replace(':', "_"));
         assert_eq!(
-            i18n::lookup(&id).map(|m| m.source),
+            lumen_i18n::lookup(&id).map(|m| m.source),
             Some(kind.title()),
             "{id}"
         );

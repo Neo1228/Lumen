@@ -500,7 +500,7 @@ mod tests {
             ("gemini", ALL, "gemini.test", Some(2)),
             ("openai", &[Low, Medium, High], "openai.test", Some(3)),
         ];
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-table", "registry");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-table", "registry");
         let mut registry = ProviderRegistry::discover_in(&dir);
         registry.ollama_base = "ollama.test".to_owned();
         registry.anthropic_base = "anthropic.test".to_owned();

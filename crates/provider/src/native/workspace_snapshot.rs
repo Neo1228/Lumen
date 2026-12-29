@@ -199,7 +199,7 @@ pub(crate) fn diff(before: &WorkspaceSnapshot, after: &WorkspaceSnapshot) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn diff_reports_added_modified_and_deleted_files() {

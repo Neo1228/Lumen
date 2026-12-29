@@ -642,7 +642,7 @@ mod tests {
     }
 
     struct Fixture {
-        data: lumen_core::testutil::TestDir,
+        data: lumen_common::testutil::TestDir,
         server: Arc<Server>,
         stop: Arc<AtomicBool>,
         worker: Option<thread::JoinHandle<()>>,
@@ -650,7 +650,7 @@ mod tests {
 
     impl Fixture {
         fn new(label: &str) -> Self {
-            let data = lumen_core::testutil::short_temp_dir();
+            let data = lumen_common::testutil::short_temp_dir();
             let _ = label;
             let server = Arc::new(Server::start(&data, "9.9.9").expect("start"));
             let stop = Arc::new(AtomicBool::new(false));
@@ -758,7 +758,7 @@ mod tests {
             std::fs::metadata(path).expect("meta").permissions().mode() & 0o077,
             0
         );
-        let long = lumen_core::testutil::temp_dir("ipc-long")
+        let long = lumen_common::testutil::temp_dir("ipc-long")
             .join("a".repeat(90))
             .join("b".repeat(30));
         std::fs::create_dir_all(&long).expect("dirs");

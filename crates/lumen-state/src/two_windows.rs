@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, SystemTime};
 
+use lumen_common::testutil::{TestDir, wait_for};
 use lumen_companion::cli_queue::{CliRequest, enqueue};
-use lumen_core::testutil::{TestDir, wait_for};
 use lumen_core::timeutil::now_secs;
 use lumen_orchestration::model::{PermissionStatus, TaskSpec};
 use lumen_orchestration::{Orchestrator, Store};

@@ -123,7 +123,7 @@ impl State {
                             .as_ref()
                             .filter(|pending| pending.action == def.id)
                             .map(|pending| ShortcutConflict {
-                                chord: super::chord::display(
+                                chord: lumen_input::chord::display(
                                     pending.chord,
                                     cfg!(target_os = "macos"),
                                 ),
@@ -179,15 +179,14 @@ impl State {
             .find(|def| def.palette == command.id || def.id == command.id)
         {
             Some(def) => self.app.keys.map.label(def.id),
-            None => {
-                crate::localize_keys(command.shortcut, crate::DesktopOs::current()).into_owned()
-            }
+            None => lumen_i18n::localize_keys(command.shortcut, lumen_i18n::DesktopOs::current())
+                .into_owned(),
         }
     }
 
     /// The `/keys` listing: one line per action, grouped.
     pub(crate) fn keys_listing(&self) -> String {
-        let mut lines = vec![crate::i18n::tr_with(
+        let mut lines = vec![lumen_i18n::tr_with(
             "korean.msg.keyboard_shortcuts_rebind_in_settings_ke",
             &[("KEYBINDINGS_FILE", &KEYBINDINGS_FILE)],
         )];

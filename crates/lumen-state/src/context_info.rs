@@ -64,7 +64,7 @@ pub struct ContextUsage {
 impl ContextUsage {
     /// Localized `exact` / `estimated` quality word for the context indicator.
     pub fn quality(&self) -> String {
-        crate::i18n::tr(if self.exact {
+        lumen_i18n::tr(if self.exact {
             "context.kind.exact"
         } else {
             "context.kind.estimated"
@@ -360,7 +360,7 @@ impl ContextState {
             Err(TryRecvError::Empty) => None,
             Err(TryRecvError::Disconnected) => Some((
                 job.key,
-                Err(crate::i18n::tr("korean.msg.token_count_worker_stopped")),
+                Err(lumen_i18n::tr("korean.msg.token_count_worker_stopped")),
             )),
         };
         let Some((key, result)) = outcome else {
@@ -398,7 +398,7 @@ impl ContextState {
         let outcome = match rx.try_recv() {
             Ok(result) => Some(result),
             Err(TryRecvError::Empty) => None,
-            Err(TryRecvError::Disconnected) => Some(Err(crate::i18n::tr(
+            Err(TryRecvError::Disconnected) => Some(Err(lumen_i18n::tr(
                 "korean.msg.vocabulary_download_worker_stopped",
             ))),
         };
@@ -431,7 +431,7 @@ impl ContextState {
             return;
         }
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let _ = tx.send(
                 counter
                     .ensure_vocab(encoding)
@@ -455,7 +455,7 @@ impl ContextState {
         let mut state = self.remote.borrow_mut();
         let (tx, rx) = mpsc::channel();
         let endpoint = endpoint_of(&provider, &model);
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let result =
                 lumen_provider::count_remote_provider(&provider, &model, &system, &messages)
                     .map_err(|err| err.to_string());
@@ -526,8 +526,8 @@ impl State {
         let mut rows = vec![
             ContextPanelRow {
                 key: "context.used".into(),
-                label: crate::i18n::tr_source("Context used"),
-                value: crate::i18n::tr_with(
+                label: lumen_i18n::tr_source("Context used"),
+                value: lumen_i18n::tr_with(
                     "korean.context.tokens",
                     &[
                         ("used", &format_context_tokens(usage.used_tokens)),
@@ -540,8 +540,8 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.budget".into(),
-                label: crate::i18n::tr_source("Input budget"),
-                value: crate::i18n::tr_with(
+                label: lumen_i18n::tr_source("Input budget"),
+                value: lumen_i18n::tr_with(
                     "korean.context.input_reserved_for_output",
                     &[
                         ("input", &format_context_tokens(usage.input_budget)),
@@ -552,8 +552,8 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.breakdown".into(),
-                label: crate::i18n::tr_source("Breakdown"),
-                value: crate::i18n::tr_with(
+                label: lumen_i18n::tr_source("Breakdown"),
+                value: lumen_i18n::tr_with(
                     "korean.context.system_memory_history_draft",
                     &[
                         ("system", &summary.system_tokens),
@@ -566,9 +566,9 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.session".into(),
-                label: crate::i18n::tr_source("Transcript"),
+                label: lumen_i18n::tr_source("Transcript"),
                 value: {
-                    let mut value = crate::i18n::tr_with(
+                    let mut value = lumen_i18n::tr_with(
                         "korean.context.messages_tool_calls",
                         &[
                             ("messages", &summary.messages),
@@ -576,13 +576,13 @@ impl State {
                         ],
                     );
                     if summary.compacted {
-                        value = crate::i18n::tr_with(
+                        value = lumen_i18n::tr_with(
                             "korean.context.summary_pinned",
                             &[("base", &value)],
                         );
                     }
                     if summary.omitted > 0 {
-                        value = crate::i18n::tr_with(
+                        value = lumen_i18n::tr_with(
                             "korean.context.window_notes",
                             &[("base", &value), ("n", &summary.omitted)],
                         );
@@ -593,8 +593,8 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.usage".into(),
-                label: crate::i18n::tr_source(&crate::i18n::tr("korean.msg.session_usage")),
-                value: crate::i18n::tr_with(
+                label: lumen_i18n::tr_source(&lumen_i18n::tr("korean.msg.session_usage")),
+                value: lumen_i18n::tr_with(
                     "korean.context.tokens_cached",
                     &[
                         ("tokens", &summary.session_tokens),
@@ -606,8 +606,8 @@ impl State {
             },
             ContextPanelRow {
                 key: "context.model".into(),
-                label: crate::i18n::tr_source("Model"),
-                value: crate::i18n::tr_with(
+                label: lumen_i18n::tr_source("Model"),
+                value: lumen_i18n::tr_with(
                     "korean.context.family_window",
                     &[
                         ("model", &summary.model_label),
@@ -622,15 +622,15 @@ impl State {
         if messages > 0 {
             rows.push(ContextPanelRow {
                 key: "context.shaken".into(),
-                label: crate::i18n::tr("shake.panel.label"),
-                value: crate::i18n::tr_args(
+                label: lumen_i18n::tr("shake.panel.label"),
+                value: lumen_i18n::tr_args(
                     "shake.panel.value",
                     &[
                         (
                             "tokens",
-                            crate::i18n::Arg::Str(&format_context_tokens(tokens)),
+                            lumen_i18n::Arg::Str(&format_context_tokens(tokens)),
                         ),
-                        ("messages", crate::i18n::Arg::Usize(messages)),
+                        ("messages", lumen_i18n::Arg::Usize(messages)),
                     ],
                 ),
                 emphasis: false,
@@ -1278,22 +1278,22 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
     if files.is_empty() {
         rows.push(ContextPanelRow {
             key: "context.memory.none".into(),
-            label: crate::i18n::tr_source(&crate::i18n::tr("korean.msg.memory_files")),
-            value: crate::i18n::tr(
+            label: lumen_i18n::tr_source(&lumen_i18n::tr("korean.msg.memory_files")),
+            value: lumen_i18n::tr(
                 "korean.context.no_lumen_md_agents_md_or_claude_md_up_to_the_rep",
             ),
             emphasis: false,
         });
     } else {
         for (index, file) in files.iter().enumerate() {
-            let mut value = crate::i18n::tr_with(
+            let mut value = lumen_i18n::tr_with(
                 "korean.context.bytes",
                 &[("file", &file.display), ("bytes", &file.bytes)],
             );
             if file.truncated {
-                value = crate::i18n::tr_with("korean.context.truncated", &[("base", &value)]);
+                value = lumen_i18n::tr_with("korean.context.truncated", &[("base", &value)]);
             }
-            value = crate::i18n::tr_with(
+            value = lumen_i18n::tr_with(
                 "sidebar_home.pins.memory_cost",
                 &[
                     ("base", &value),
@@ -1301,14 +1301,14 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
                 ],
             );
             if file.changed {
-                value = crate::i18n::tr_with("sidebar_home.pins.memory_held", &[("base", &value)]);
+                value = lumen_i18n::tr_with("sidebar_home.pins.memory_held", &[("base", &value)]);
             }
             if !file.preview.is_empty() {
                 value.push_str(&format!(" — {}", file.preview));
             }
             rows.push(ContextPanelRow {
                 key: format!("context.memory.{index}"),
-                label: crate::i18n::tr("korean.context.memory_file"),
+                label: lumen_i18n::tr("korean.context.memory_file"),
                 value,
                 emphasis: file.truncated || file.changed,
             });
@@ -1320,8 +1320,8 @@ fn push_memory_rows(rows: &mut Vec<ContextPanelRow>, files: &[MemoryFileInfo]) {
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-context", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-context", tag)
     }
 
     fn plant_o200k(dir: &Path) {
@@ -1329,11 +1329,11 @@ mod tests {
         for b in 0..=255u16 {
             text.push_str(&format!(
                 "{} {}\n",
-                lumen_core::testutil::base64(&[b as u8]),
+                lumen_common::testutil::base64(&[b as u8]),
                 b
             ));
         }
-        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_common::testutil::base64(b"hi")));
         let path = lumen_provider::vocab_path(TokenEncoding::O200k, dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();

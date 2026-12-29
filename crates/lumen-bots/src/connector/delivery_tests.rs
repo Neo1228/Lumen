@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::{ConnectorEnv, ConnectorHandle, lark_pb};
 use crate::fakes::{FakeLark, FakeSlack, FakeTelegram};

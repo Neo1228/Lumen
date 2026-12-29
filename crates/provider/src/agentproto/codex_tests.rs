@@ -379,7 +379,7 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
 fn a_partial_pick_reverts_a_marked_file_in_its_own_encoding() {
     use lumen_common::text_encoding::{Encoding, decode, encode};
     for encoding in [Encoding::Utf16Le, Encoding::Utf16Be, Encoding::Utf8Bom] {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-codex", "marked").canonical();
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-codex", "marked").canonical();
         let (file, before, after, diff) = two_hunk_case(&dir);
         std::fs::write(&file, encode(&before, encoding)).unwrap();
         let wire = {

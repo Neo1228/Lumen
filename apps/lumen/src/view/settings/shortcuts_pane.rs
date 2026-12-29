@@ -72,9 +72,9 @@ fn tr(text: &str) -> String {
 
 /// The catalog template `id` in the page language with `pairs` filled in.
 fn fmt(id: &str, pairs: &[(&str, &str)]) -> String {
-    let args: Vec<(&str, crate::state::i18n::Arg<'_>)> = pairs
+    let args: Vec<(&str, lumen_i18n::Arg<'_>)> = pairs
         .iter()
-        .map(|(name, value)| (*name, crate::state::i18n::Arg::Str(value)))
+        .map(|(name, value)| (*name, lumen_i18n::Arg::Str(value)))
         .collect();
     crate::view::i18n::tr_args(id, &args)
 }
@@ -1170,7 +1170,7 @@ fn hint_text(shortcut: &ShortcutRow) -> Option<(String, Color)> {
         return Some((
             crate::view::i18n::tr_args(
                 "a11y_i18n.josa.shortcuts_needs_modifier",
-                &[("mods", crate::state::i18n::Arg::Str(mods))],
+                &[("mods", lumen_i18n::Arg::Str(mods))],
             ),
             red(),
         ));
@@ -1198,7 +1198,7 @@ fn hint_text(shortcut: &ShortcutRow) -> Option<(String, Color)> {
         return Some((
             crate::view::i18n::tr_args(
                 "fixup.settings.shortcuts_recording_hint",
-                &[("mods", crate::state::i18n::Arg::Str(mods))],
+                &[("mods", lumen_i18n::Arg::Str(mods))],
             ),
             muted(),
         ));

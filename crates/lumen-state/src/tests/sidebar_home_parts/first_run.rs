@@ -5,7 +5,7 @@ use crate::workspaces::SetupMilestone;
 use crate::{DashboardLane, State};
 
 fn poll_until_listed(state: &mut State) {
-    lumen_core::testutil::wait_for("the workspace list", || {
+    lumen_common::testutil::wait_for("the workspace list", || {
         state.poll_nav();
         !state.workspace_list_view().groups.is_empty()
     });

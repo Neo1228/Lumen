@@ -174,7 +174,7 @@ fn bind_listener(preferred_port: Option<u16>) -> Result<TcpListener, String> {
         return Ok(listener);
     }
     TcpListener::bind(addr(0))
-        .map_err(|err| crate::i18n::tr_with("korean.msg.hook_server_bind_failed", &[("err", &err)]))
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.hook_server_bind_failed", &[("err", &err)]))
 }
 
 fn generate_token() -> String {
@@ -429,8 +429,8 @@ mod tests {
     use super::*;
     use std::net::TcpStream as ClientStream;
 
-    fn tempdir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-hook-server", tag)
+    fn tempdir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-hook-server", tag)
     }
 
     fn post(port: u16, path: &str, token: Option<&str>, pane: &str, body: &str) -> (u16, String) {

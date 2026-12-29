@@ -358,7 +358,7 @@ mod tests {
         }
     }
 
-    fn tempdir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-hook", tag)
+    fn tempdir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-hook", tag)
     }
 }

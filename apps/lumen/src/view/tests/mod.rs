@@ -97,8 +97,8 @@ fn window(view_h: f32, scroll_up: f32) -> crate::view::chat::layout::SliceWindow
     }
 }
 
-/// A scratch directory removed on drop (shared guard from `lumen_core::testutil`).
-pub(super) use lumen_core::testutil::TestDir as TempDir;
+/// A scratch directory removed on drop (shared guard from `lumen_common::testutil`).
+pub(super) use lumen_common::testutil::TestDir as TempDir;
 
 fn temp_dir(name: &str) -> TempDir {
     TempDir::with_prefix("lumen-view", name)
@@ -115,7 +115,7 @@ fn fresh(name: &str) -> (TempDir, State) {
 /// test's own stdout and stderr, so a `git` or PowerShell child still running when the test
 /// returns is reported as a leak.
 fn finish_background_work(state: &mut State) {
-    lumen_core::testutil::wait_for("background jobs to finish", || {
+    lumen_common::testutil::wait_for("background jobs to finish", || {
         state.tick();
         !state.has_pending_io()
     });

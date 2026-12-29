@@ -3,7 +3,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -11,6 +10,7 @@ use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{FS_CAPTION, FS_SMALL, edges, muted, red};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 use lumen_provider::todo::TodoStatus;
 

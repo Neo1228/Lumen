@@ -6,7 +6,6 @@ use super::source_control::git_color;
 use super::source_control_icons as glyphs;
 use super::source_control_widgets::{PILL_H, PillTone, pill, pill_w};
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     DepthConfirm, FailureKind, OperationKind, OperationStep, RecoveryAction, ScmKind,
 };
@@ -21,6 +20,7 @@ use crate::view::theme::{
 use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of the bar above the file list while files are selected.
 pub(super) const BULK_H: f32 = 34.0;

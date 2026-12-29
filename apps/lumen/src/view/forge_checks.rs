@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::CheckLog;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -11,6 +10,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, edges, fg_text, green, muted, red, sidebar_surface,
 };
 use crate::view::widgets::{icon_button, loading_row, spacer};
+use lumen_i18n::Arg;
 
 const CHECK_ROW_H: f32 = 46.0;
 
@@ -149,13 +149,10 @@ pub(in crate::view) fn inspector_checks_body(state: &State, width: f32, height: 
                 "forge.checks.item_aria",
                 &[
                     ("name", Arg::Str(&check.name)),
-                    (
-                        "status",
-                        Arg::Str(&crate::state::i18n::tr_source(&check.status)),
-                    ),
+                    ("status", Arg::Str(&lumen_i18n::tr_source(&check.status))),
                     (
                         "conclusion",
-                        Arg::Str(&crate::state::i18n::tr_source(&check.conclusion)),
+                        Arg::Str(&lumen_i18n::tr_source(&check.conclusion)),
                     ),
                 ],
             ))

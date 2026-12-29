@@ -1,13 +1,13 @@
 //! Metrics of the chat transcript: markdown block spacing, inline code chips and fenced code
 //! blocks, and the token and cost figures of a turn.
 
-use crate::state::i18n::Arg;
 use crate::state::{BreakTotal, Msg, UsageParts};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
 use crate::view::theme::{FS_SMALL, dim};
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 /// Body line height as a multiple of the body font size (`leading-relaxed` 1.5).
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;
@@ -210,7 +210,7 @@ mod tests {
 
     #[test]
     fn the_turn_summary_opens_under_the_pointer_or_when_pressed_and_is_labelled() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-view", "turn-usage");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-view", "turn-usage");
         let mut state = State::new_with_data_dir(dir.join("data"));
         let mut msg = Msg::assistant("done");
         msg.tokens = 1_000;

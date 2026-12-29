@@ -84,7 +84,7 @@ impl State {
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
             cwd,
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 let started = Instant::now();
                 let read = read_repository(&request);
                 (read, started.elapsed())
@@ -143,7 +143,7 @@ impl State {
             match running.job.poll() {
                 JobPoll::Pending => self.scm.refresh = Some(running),
                 JobPoll::Lost => {
-                    self.scm.load = ScmLoad::Failed(crate::i18n::tr(
+                    self.scm.load = ScmLoad::Failed(lumen_i18n::tr(
                         "korean.msg.the_git_read_stopped_unexpectedly",
                     ));
                     changed = true;
@@ -260,7 +260,7 @@ impl State {
         let timeout = self.ws.shell_timeout;
         self.scm.refs_job = Some(RefsJob {
             cwd,
-            job: Job::spawn(crate::i18n::inherit(move || list_refs(&root, timeout))),
+            job: Job::spawn(lumen_i18n::inherit(move || list_refs(&root, timeout))),
         });
     }
 }

@@ -1,8 +1,8 @@
 use std::path::{Path, PathBuf};
 
-use super::*;
 use crate::Language;
-use crate::i18n::Arg;
+use lumen_i18n::Arg;
+use lumen_i18n::error_text::localize_in;
 
 fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -21,14 +21,14 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 fn causes_are_translated_in_every_sink() {
     let raw = "cannot read manifest: No such file or directory (os error 2)";
     let korean = localize_in(Language::Ko, raw);
-    let before = crate::i18n::current();
-    crate::i18n::set_current(Language::Ko);
+    let before = lumen_i18n::current();
+    lumen_i18n::set_current(Language::Ko);
     let status = crate::status::StatusMessage::error(raw.to_owned());
-    let argument = crate::i18n::tr_args(
+    let argument = lumen_i18n::tr_args(
         "state.status.response_failed",
         &[("agent", Arg::Str("A")), ("detail", Arg::Str(raw))],
     );
-    crate::i18n::set_current(before);
+    lumen_i18n::set_current(before);
     assert_eq!(status.text(), korean);
     assert!(argument.contains(&korean), "{argument}");
 }

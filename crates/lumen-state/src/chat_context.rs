@@ -13,9 +13,9 @@ use lumen_provider::{ChatMessage, HarnessMode, ImageAttachment, Role};
 use lumen_provider::{ModelFamily, estimate_for_family};
 
 use crate::content_pins::{self, ContentPins, Listing, Snapshot, Verdict};
-use crate::files::{is_secret_component, is_secret_path};
 use crate::model::{Msg, RoleKind, ToolNote, is_compact_summary};
 use crate::util::truncate_output;
+use lumen_common::secret_paths::{is_secret_component, is_secret_path};
 
 // ---- context window ----
 
@@ -137,7 +137,7 @@ pub(crate) fn tool_activity_block(tools: &[ToolNote]) -> String {
 /// The rolling transcript note for `omitted` messages. [`Msg::omitted`] marks it, so nothing
 /// reads its wording.
 pub(crate) fn marker_message(omitted: usize) -> Msg {
-    let mut msg = Msg::system(crate::i18n::tr_with(
+    let mut msg = Msg::system(lumen_i18n::tr_with(
         "korean.msg.earlier_do_not_fit_the_context_window_an",
         &[("omitted", &omitted)],
     ));
@@ -987,7 +987,7 @@ pub(crate) fn expand_custom_command(
     let loaded = load_custom_commands(cwd);
     let found = loaded.iter().find(|entry| entry.name == name)?;
     if found.body.trim().is_empty() {
-        return Some(Err(crate::i18n::tr_with(
+        return Some(Err(lumen_i18n::tr_with(
             "korean.msg.command_is_empty",
             &[("name", &name)],
         )));

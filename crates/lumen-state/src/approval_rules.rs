@@ -5,11 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use lumen_provider::ApprovalHook;
-#[cfg(test)]
-pub(crate) use lumen_provider::approval_rules::wrap;
-pub(crate) use lumen_provider::approval_rules::{
-    bound_to, forget, list, stale_reason, wrap_noting,
-};
+use lumen_provider::approval_rules::wrap_noting;
 
 impl crate::State {
     /// `approval` with the saved rules of `cwd` in front, for a built-in agent that asks.
@@ -25,7 +21,7 @@ impl crate::State {
         {
             return approval;
         }
-        let label = crate::i18n::tr("chat_agents.approval.always_command");
+        let label = lumen_i18n::tr("chat_agents.approval.always_command");
         let gate = Arc::clone(&self.chat.approval.gate);
         approval.map(|ask| {
             wrap_noting(

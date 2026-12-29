@@ -3,7 +3,6 @@
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
-use crate::state::i18n::Arg;
 use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select;
@@ -26,6 +25,7 @@ use crate::view::widgets::{
     msg_action_button, msg_action_button_toned, spacer,
 };
 use lumen_core::session::FailedOn;
+use lumen_i18n::Arg;
 use lumen_state::{ErrorAction, split_error_detail};
 
 pub(in crate::view) use lumen_core::session::reply_quote;

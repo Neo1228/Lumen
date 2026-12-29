@@ -13,11 +13,11 @@ use lumen_framework::{Announce, FocusRequest, Rect};
 use lumen_provider::HarnessMode;
 
 use crate::state::attention_list::AttentionOwner;
-use crate::state::i18n::Arg;
 use crate::state::{PickerKind, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::text_width_px;
 use crate::view::theme::FS_LABEL;
+use lumen_i18n::Arg;
 
 thread_local! {
     /// The last input was a key (not a pointer press): focus requests are allowed.

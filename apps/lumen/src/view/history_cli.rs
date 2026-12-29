@@ -1,7 +1,6 @@
 //! Session history page, agent CLI mode: the mode tabs, the source filter and the rows for
 //! sessions the external agent CLIs keep on disk, each with Resume, Import and Copy.
 
-use crate::state::i18n::Arg;
 use crate::state::{CliSessionRow, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::pages::{pill_button, pill_width};
@@ -11,6 +10,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, cyan, dim, divider, fg_text, muted,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, spacer};
+use lumen_i18n::Arg;
 
 const MODE_H: f32 = 30.0;
 const FILTER_H: f32 = 30.0;

@@ -34,8 +34,6 @@ pub mod session;
 pub mod shake;
 pub mod shutdown;
 pub mod tabs;
-#[cfg(any(test, feature = "test-support"))]
-pub mod testutil;
 pub mod text;
 pub mod textfield;
 pub mod textutil;

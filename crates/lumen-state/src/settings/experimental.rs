@@ -138,8 +138,8 @@ fn shell_word(word: String) -> String {
         return word;
     }
     match word.strip_prefix("~/") {
-        Some(rest) => format!("~/{}", crate::remote_hosts::shell_quote(rest)),
-        None => crate::remote_hosts::shell_quote(&word),
+        Some(rest) => format!("~/{}", lumen_common::proc::shell_quote(rest)),
+        None => lumen_common::proc::shell_quote(&word),
     }
 }
 
@@ -245,10 +245,9 @@ impl State {
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&raw).is_ok() {
             self.app.settings_ui.workflow.default_base = raw;
             self.save_workflow();
-            self.settings_note(crate::i18n::tr("korean.msg.base_branch_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.base_branch_saved"));
         } else {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_name"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.not_a_valid_branch_name"));
         }
     }
 
@@ -279,7 +278,7 @@ impl State {
             None
         };
         if let Some(refusal) = refusal {
-            self.status = StatusMessage::error(crate::i18n::tr(refusal));
+            self.status = StatusMessage::error(lumen_i18n::tr(refusal));
             return;
         }
         let label: String = if label.is_empty() {
@@ -298,7 +297,7 @@ impl State {
         let hosts = &mut self.app.settings_ui.workflow.remote_hosts;
         let editing = editing.filter(|index| *index < hosts.len());
         if editing.is_none() && hosts.len() >= MAX_REMOTE_HOSTS {
-            self.settings_note(crate::i18n::tr("korean.msg.the_host_list_is_full"));
+            self.settings_note(lumen_i18n::tr("korean.msg.the_host_list_is_full"));
             return;
         }
         let duplicate = hosts.iter().enumerate().any(|(index, other)| {
@@ -308,7 +307,7 @@ impl State {
                 && other.jump_host == saved.jump_host
         });
         if duplicate {
-            self.settings_note(crate::i18n::tr("korean.msg.that_host_is_already_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.that_host_is_already_saved"));
             return;
         }
         match editing {
@@ -326,7 +325,7 @@ impl State {
             self.settings_set_text(field, "");
         }
         self.settings_remote_dialog_close();
-        self.settings_note(crate::i18n::tr("korean.msg.host_saved"));
+        self.settings_note(lumen_i18n::tr("korean.msg.host_saved"));
     }
 
     /// Open the host dialog filled with saved host `index`.

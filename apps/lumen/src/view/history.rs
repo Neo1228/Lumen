@@ -2,7 +2,6 @@
 //! errors, then open, fork, export, delete or act on a selection.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{HistoryRow, State};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -18,6 +17,7 @@ use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
+use lumen_i18n::Arg;
 
 const SEARCH_H: f32 = 34.0;
 const FILTER_H: f32 = 34.0;
@@ -302,7 +302,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
         FilterPill {
             label: tr_args(
                 "history.date_filter",
-                &[("range", Arg::Str(&crate::state::i18n::tr_source(range)))],
+                &[("range", Arg::Str(&lumen_i18n::tr_source(range)))],
             ),
             key: "history.filter.range",
             min: 108.0,

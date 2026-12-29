@@ -282,7 +282,7 @@ impl State {
     /// The localized status label of the banner.
     #[must_use]
     pub fn goal_label(&self) -> String {
-        crate::i18n::tr(match self.goal_status() {
+        lumen_i18n::tr(match self.goal_status() {
             Some(GoalStatus::Paused) => "chat.goal.paused",
             Some(GoalStatus::Met) => "chat.goal.met",
             _ if self.goal_pursuing() => "chat.goal.pursuing",
@@ -295,10 +295,10 @@ impl State {
     pub fn goal_checks_text(&self) -> String {
         match self.goal_checks() {
             0 => String::new(),
-            1 => crate::i18n::tr("chat.goal.check_one"),
-            n => crate::i18n::tr_args(
+            1 => lumen_i18n::tr("chat.goal.check_one"),
+            n => lumen_i18n::tr_args(
                 "a11y_i18n.plural.chat.goal.checks",
-                &[("n", crate::i18n::Arg::Usize(n as usize))],
+                &[("n", lumen_i18n::Arg::Usize(n as usize))],
             ),
         }
     }

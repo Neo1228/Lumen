@@ -30,7 +30,7 @@ impl State {
         };
         if table.truncated {
             self.status =
-                StatusMessage::error(crate::i18n::tr("editor_files.table.truncated_readonly"));
+                StatusMessage::error(lumen_i18n::tr("editor_files.table.truncated_readonly"));
             return false;
         }
         let mut table = table.clone();
@@ -56,9 +56,8 @@ impl State {
             .as_ref()
             .is_some_and(|editor| editor.path == viewer_path);
         if !same {
-            self.status = StatusMessage::error(crate::i18n::tr(
-                "state.msg.table_edit_needs_the_open_editor",
-            ));
+            self.status =
+                StatusMessage::error(lumen_i18n::tr("state.msg.table_edit_needs_the_open_editor"));
             return false;
         }
         self.edit_buffer(|field| field.replace_all(&rendered));
@@ -87,7 +86,7 @@ impl State {
                 .is_some_and(|viewer| viewer.truncated)
         {
             self.status =
-                StatusMessage::error(crate::i18n::tr("editor_files.table.truncated_readonly"));
+                StatusMessage::error(lumen_i18n::tr("editor_files.table.truncated_readonly"));
             return false;
         }
         if let Err(err) = mutate(&mut table) {

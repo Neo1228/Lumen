@@ -1,13 +1,13 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
 use crate::state::CenterTab;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::ICON_XS;
 use crate::view::theme::{FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, fg_text, muted, over};
 use crate::view::widgets::{fixed_label, overlay_root};
+use lumen_i18n::Arg;
 
 pub(super) fn shortcut(letter: &str) -> String {
     if cfg!(target_os = "macos") {
@@ -211,7 +211,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             "sidebar_home.tip.sort",
             &[(
                 "value",
-                Arg::Str(&crate::state::i18n::tr_source(
+                Arg::Str(&lumen_i18n::tr_source(
                     state.workspace_list_view().sort.label(),
                 )),
             )],
@@ -220,7 +220,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
             "sidebar_home.tip.group",
             &[(
                 "value",
-                Arg::Str(&crate::state::i18n::tr_source(
+                Arg::Str(&lumen_i18n::tr_source(
                     state.workspace_list_view().group_by.label(),
                 )),
             )],

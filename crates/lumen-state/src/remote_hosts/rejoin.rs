@@ -76,7 +76,7 @@ impl Asks {
         request.context.withdrawn = Some(mark.clone());
         self.waiting.insert(id, mark);
         let decided = self.decided.0.clone();
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let decision = hook(request);
             let _ = decided.send((id, decision));
         }));

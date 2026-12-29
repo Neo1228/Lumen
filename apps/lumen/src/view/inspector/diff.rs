@@ -21,7 +21,6 @@ use super::source_control_icons as glyphs;
 use super::source_control_list::row_hovered;
 use crate::icons::{self, AppIcon};
 use crate::state::Syntax;
-use crate::state::i18n::Arg;
 use crate::state::{
     AuthorFilter, Carry, DRAFT_H, DiffLayout, DiffLoad, DiffRow, DiffSource, DiffView, FOLD_H,
     HUNK_H, LINE_H, LineAuthor, LineKind, NOTE_H, NoteSide, QUOTE_LINE_H, ScmField, ScmKind,
@@ -44,6 +43,7 @@ use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
 use lumen_framework::ScrollbarStyle;
+use lumen_i18n::Arg;
 
 const HEADER_H: f32 = 64.0;
 const CODE_SIZE: f32 = 12.0;
@@ -144,7 +144,7 @@ fn header(state: &State, diff: &DiffView, width: f32) -> El {
             .rsplit_once('/')
             .map_or(("", diff.path.as_str()), |(d, n)| (d, n))
     };
-    let source = crate::state::i18n::tr_source(&diff.source.label());
+    let source = lumen_i18n::tr_source(&diff.source.label());
     let chip_w = text_width(&source, FS_MICRO, false) + CHIP_PAD_X_PX;
     let name_budget = (width - 8.0 - 24.0 - 6.0 - chip_w - 12.0 - 8.0).max(40.0);
     let shown = fit_text(

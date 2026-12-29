@@ -15,8 +15,8 @@ use lumen_workspace::task_group::{self, Member, MemberState, Removal, Status, Ta
 use super::FieldView;
 use super::dialog::{NavOverlay, edit_field, field};
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Most tasks the sidebar lists.
 const SIDEBAR_TASKS: usize = 5;
@@ -300,7 +300,7 @@ impl State {
         }
         let group = self.open_task()?;
         let tasks = &self.ws.nav.tasks;
-        let home = crate::util::home_dir();
+        let home = lumen_common::host::home_dir();
         let members = group
             .members
             .iter()
@@ -375,7 +375,7 @@ impl State {
         let setup = action == TaskAction::Resume;
         self.ws.nav.tasks.job = Some((
             label,
-            Job::spawn(crate::i18n::inherit(move || {
+            Job::spawn(lumen_i18n::inherit(move || {
                 let mut outcome = Outcome::default();
                 let mut group = group;
                 if setup {
@@ -386,7 +386,7 @@ impl State {
                                 outcome.notes.insert(label, TaskNote { text, ok: false });
                             }
                         }
-                        Err(err) => outcome.error = Some(crate::error_text::localize(&err)),
+                        Err(err) => outcome.error = Some(lumen_i18n::error_text::localize(&err)),
                     }
                 } else if action != TaskAction::Refresh {
                     let names: Vec<String> = group
@@ -401,7 +401,7 @@ impl State {
                         let note = match act(action, &group.name, &names, member, &message) {
                             Ok(text) => TaskNote { text, ok: true },
                             Err(err) => TaskNote {
-                                text: crate::error_text::localize(&err),
+                                text: lumen_i18n::error_text::localize(&err),
                                 ok: false,
                             },
                         };
@@ -473,7 +473,7 @@ impl State {
         let name = group.name.clone();
         self.ws.nav.tasks.job = Some((
             tr("task.busy.removing"),
-            Job::spawn(crate::i18n::inherit(move || {
+            Job::spawn(lumen_i18n::inherit(move || {
                 let mut outcome = Outcome::default();
                 // What the user agreed to lose; anything new since then asks again.
                 let now = task_group::unsaved_work(&group);
@@ -484,7 +484,8 @@ impl State {
                         Ok(removal) => outcome.removal = Some(removal),
                         Err(task_group::RemoveError::Unsaved(work)) => outcome.check = Some(work),
                         Err(task_group::RemoveError::Failed(err)) => {
-                            outcome.error = Some(crate::error_text::localize(&err.to_string()));
+                            outcome.error =
+                                Some(lumen_i18n::error_text::localize(&err.to_string()));
                         }
                     }
                 }
@@ -563,7 +564,7 @@ impl State {
         let name = self.ws.nav.tasks.open.clone().unwrap_or_default();
         if !removal.failed.is_empty() {
             for (label, reason) in removal.failed {
-                let text = crate::error_text::localize(&reason);
+                let text = lumen_i18n::error_text::localize(&reason);
                 self.ws
                     .nav
                     .tasks
@@ -649,7 +650,10 @@ fn member_summary(member: &Member, status: Option<&Status>) -> (String, bool) {
         MemberState::Failed(reason) => (
             tr_args(
                 "task.row.failed",
-                &[("reason", Arg::Str(&crate::error_text::localize(reason)))],
+                &[(
+                    "reason",
+                    Arg::Str(&lumen_i18n::error_text::localize(reason)),
+                )],
             ),
             true,
         ),

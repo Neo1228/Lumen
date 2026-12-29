@@ -371,7 +371,7 @@ impl State {
                     _ => commands.push(saved),
                 }
                 self.write_quick_commands()
-                    .map_err(|err| QuickEditorError::Save(crate::error_text::localize(&err)))
+                    .map_err(|err| QuickEditorError::Save(lumen_i18n::error_text::localize(&err)))
             });
         match result {
             Ok(()) => self.parts.terminal_browser.quick.editor = None,
@@ -414,7 +414,7 @@ impl State {
             return;
         };
         self.clipboard_set(&text);
-        self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.ports.copied"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.ports.copied"));
     }
 
     /// Run the first saved command that matches the query (Enter in the search field).

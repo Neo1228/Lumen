@@ -6,7 +6,6 @@ use lumen_state::{GridRect, RenameView, SearchBarView, TerminalGrid, TerminalVie
 
 use crate::icons::{self, AppIcon};
 use crate::state::CenterTab;
-use crate::state::i18n::Arg;
 use crate::terminal::{CursorShape, Highlight, TerminalCell, Underline};
 use crate::view::chat::select::selection_fill;
 use crate::view::i18n::{tr, tr_args};
@@ -20,6 +19,7 @@ use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, icon_button, is_hovered, pane_focus_rim,
     scroll_thumb, small_button, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// Terminal grid text size and row height from the preference (default 12.5px / 19px).
 /// Text advances are fractional; drawn carets sit on the half-pixel grid.

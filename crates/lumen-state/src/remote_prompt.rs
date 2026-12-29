@@ -177,16 +177,16 @@ impl State {
         session: &str,
         (code, reason): (&'static str, String),
     ) {
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "phone.refused",
-            &[("reason", crate::i18n::Arg::Str(&reason))],
+            &[("reason", lumen_i18n::Arg::Str(&reason))],
         ));
         self.record_remote(request, "refused", session, (code, reason));
     }
 
     /// A queued phone prompt fell off the end of a full queue.
     pub(crate) fn refuse_dropped_remote(&mut self, request: &str) {
-        let reason = crate::i18n::tr("phone.queue_full");
+        let reason = lumen_i18n::tr("phone.queue_full");
         self.refuse_remote(request, "", ("queue_full", reason));
     }
 
@@ -199,11 +199,11 @@ impl State {
         workspace: String,
     ) {
         if self.chat.turn.queue.len() >= MAX_PENDING_PROMPTS {
-            let reason = crate::i18n::tr("phone.queue_full");
+            let reason = lumen_i18n::tr("phone.queue_full");
             self.refuse_remote(&request, &session, ("queue_full", reason));
         } else {
             self.record_remote(&request, "queued", &session, ("", String::new()));
-            self.status = StatusMessage::info(crate::i18n::tr("phone.queued"));
+            self.status = StatusMessage::info(lumen_i18n::tr("phone.queued"));
             self.chat.turn.queue.push_back(PendingPrompt {
                 text,
                 workspace: Some(workspace).filter(|path| !path.is_empty()),
@@ -238,7 +238,7 @@ impl State {
         let gone = || {
             (
                 "session_gone",
-                crate::i18n::tr("state.msg.that_session_no_longer_exists"),
+                lumen_i18n::tr("state.msg.that_session_no_longer_exists"),
             )
         };
         let existing = match &prompt.session {
@@ -260,11 +260,11 @@ impl State {
             .ok()
             .filter(|path| path.is_dir())
             .ok_or_else(|| {
-                let reason = crate::i18n::tr_args(
+                let reason = lumen_i18n::tr_args(
                     "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
                     &[(
                         "workspace",
-                        crate::i18n::Arg::Str(&folder.display().to_string()),
+                        lumen_i18n::Arg::Str(&folder.display().to_string()),
                     )],
                 );
                 ("workspace", reason)
@@ -273,7 +273,7 @@ impl State {
         if !self.has_connection() {
             return Err((
                 "sign_in",
-                crate::i18n::tr("sidebar_home.connect.send_blocked"),
+                lumen_i18n::tr("sidebar_home.connect.send_blocked"),
             ));
         }
         if self
@@ -282,7 +282,7 @@ impl State {
             .find(&self.models.provider, &self.models.model)
             .is_none_or(|spec| !spec.available)
         {
-            return Err(("no_model", crate::i18n::tr("phone.no_model")));
+            return Err(("no_model", lumen_i18n::tr("phone.no_model")));
         }
         let index = existing.unwrap_or_else(|| self.new_background_session());
         let id = self
@@ -295,7 +295,7 @@ impl State {
         if self.start_remote_chat(index, prompt.text.trim().to_owned(), folder) {
             Ok(id)
         } else {
-            Err(("not_started", crate::i18n::tr("phone.not_started")))
+            Err(("not_started", lumen_i18n::tr("phone.not_started")))
         }
     }
 }

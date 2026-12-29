@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn unreadable_preferences_are_kept_aside() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-prefs", "corrupt");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-prefs", "corrupt");
         let path = file(&dir);
         let _ = std::fs::write(&path, "not json");
         let _ = load(&dir);

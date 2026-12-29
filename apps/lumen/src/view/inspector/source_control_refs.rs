@@ -8,7 +8,6 @@ use super::source_control_widgets::{
     PILL_H, PillTone, divider, pill, pill_w, section_label, windowed,
 };
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{BranchEdit, BranchInfo, HistoryLoad, ScmField, StashEntry};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
@@ -17,6 +16,7 @@ use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_MICRO, FS_SMALL, FS_TINY, edges, fg_text, muted};
 use crate::view::widgets::spacer;
+use lumen_i18n::Arg;
 
 const STASH_ROW_H: f32 = 56.0;
 const BRANCH_ROW_H: f32 = 40.0;
@@ -48,7 +48,7 @@ fn note(width: f32, title: &str, detail: &str) -> El {
 }
 
 fn age(state: &State, time: i64) -> String {
-    crate::state::i18n::relative_time(lang(), time, state.scm_depth().now_secs())
+    lumen_i18n::relative_time(lang(), time, state.scm_depth().now_secs())
 }
 
 // ---- stashes ---------------------------------------------------------------------------------

@@ -898,7 +898,7 @@ mod unseen_tests {
 
     #[test]
     fn a_yes_over_ssh_does_not_allow_what_cannot_be_shown_unless_it_says_so() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-remote-repl", "unseen");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-remote-repl", "unseen");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         assert!(state.apply_scene("approval-binary"));
         let id = state.pending_approvals()[0].id;

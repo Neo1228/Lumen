@@ -701,7 +701,7 @@ impl State {
                 folders: self.ws.nav.list.prefs.folders.clone(),
                 data_dir: self.host.data_dir.clone(),
             };
-            self.ws.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
+            self.ws.nav.list.job = Some(Job::spawn(lumen_i18n::inherit(move || {
                 scan(&paths, &rules)
             })));
         }
@@ -724,12 +724,9 @@ impl State {
 
     pub(crate) fn save_nav_prefs(&mut self) {
         if let Err(err) = prefs::save(&self.ws.nav.dir, &self.ws.nav.list.prefs) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_workspace_list_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
         }
     }
@@ -921,7 +918,7 @@ impl State {
                 item.entry.branch.clone().unwrap_or_default()
             } else {
                 // Shown where the branch goes; it is a note, not a branch name.
-                crate::i18n::tr("sidebar_home.workspace.no_git")
+                lumen_i18n::tr("sidebar_home.workspace.no_git")
             },
             name,
             needs_you,
@@ -1480,7 +1477,7 @@ impl State {
         let status_key = sibling("feature-login").to_string_lossy().into_owned();
         let meta = self.ws.workspace_meta.entry(status_key).or_default();
         meta.status = "in-progress".to_owned();
-        meta.comment = crate::i18n::tr("state.scene.checkpoint_comment");
+        meta.comment = lumen_i18n::tr("state.scene.checkpoint_comment");
         let working = sibling("fix-sidebar");
         let running: Vec<u32> = self
             .fleet
@@ -1699,7 +1696,7 @@ impl State {
             .iter()
             .any(|path| path == target)
         {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.msg.parent_cycle"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.msg.parent_cycle"));
             return;
         }
         match zone {
@@ -1710,7 +1707,7 @@ impl State {
                     .any(|(path, _)| path == target);
                 if !candidate {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("sidebar_home.msg.nest_other_project"));
+                        StatusMessage::info(lumen_i18n::tr("sidebar_home.msg.nest_other_project"));
                     return;
                 }
                 self.nest_workspace(dragged, target);
@@ -1934,14 +1931,14 @@ impl State {
     /// Put the worktree to sleep (dimmed, out of the default list), or wake it.
     pub fn toggle_workspace_sleep(&mut self, path: &str) {
         if self.ws.nav.list.prefs.sleeping.remove(path) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_awake"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_awake"));
         } else if let Some(reason) = self.refuse_hiding(path) {
-            self.status = StatusMessage::info(crate::i18n::tr(reason));
+            self.status = StatusMessage::info(lumen_i18n::tr(reason));
             return;
         } else {
             self.ws.nav.list.prefs.archived.remove(path);
             self.ws.nav.list.prefs.sleeping.insert(path.to_owned());
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_sleeping"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_sleeping"));
         }
         self.save_nav_prefs();
     }
@@ -1971,12 +1968,12 @@ impl State {
             let reason = self
                 .refuse_hiding(path)
                 .unwrap_or("state.msg.workspace_sleeping");
-            self.status = StatusMessage::info(crate::i18n::tr(reason));
+            self.status = StatusMessage::info(lumen_i18n::tr(reason));
             return;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "sidebar_home.workspaces.slept_nested",
-            &[("n", crate::i18n::Arg::Usize(slept))],
+            &[("n", lumen_i18n::Arg::Usize(slept))],
         ));
         self.save_nav_prefs();
     }
@@ -1984,14 +1981,14 @@ impl State {
     /// Archive the worktree (only the Archived view lists it), or restore it.
     pub fn toggle_workspace_archive(&mut self, path: &str) {
         if self.ws.nav.list.prefs.archived.remove(path) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_restored"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_restored"));
         } else if let Some(reason) = self.refuse_hiding(path) {
-            self.status = StatusMessage::info(crate::i18n::tr(reason));
+            self.status = StatusMessage::info(lumen_i18n::tr(reason));
             return;
         } else {
             self.ws.nav.list.prefs.sleeping.remove(path);
             self.ws.nav.list.prefs.archived.insert(path.to_owned());
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_archived"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_archived"));
         }
         self.save_nav_prefs();
     }
@@ -2090,7 +2087,7 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
             "in-progress" | "doing" => ("status:in-progress".into(), "In progress".into(), 0),
             "in-review" => (
                 "status:in-review".into(),
-                crate::i18n::tr("korean.msg.in_review"),
+                lumen_i18n::tr("korean.msg.in_review"),
                 1,
             ),
             "blocked" | "failed" => ("status:blocked".into(), "Blocked".into(), 2),
@@ -2098,7 +2095,7 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
             "todo" => ("status:todo".into(), "Todo".into(), 4),
             "" => (
                 "status:none".into(),
-                crate::i18n::tr("korean.msg.no_status"),
+                lumen_i18n::tr("korean.msg.no_status"),
                 5,
             ),
             other => (format!("status:{other}"), other.to_owned(), 6),
@@ -2110,7 +2107,7 @@ fn row_group(row: &WorkspaceRowView, group_by: GroupBy) -> (String, String, u8) 
             Some("closed") => ("pr:closed".into(), "Closed".into(), 3),
             _ => (
                 "pr:none".into(),
-                crate::i18n::tr("korean.msg.no_pull_request"),
+                lumen_i18n::tr("korean.msg.no_pull_request"),
                 4,
             ),
         },

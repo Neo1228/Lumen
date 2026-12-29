@@ -174,7 +174,7 @@ impl SettingsPane {
     ];
 
     pub const fn title(self) -> &'static str {
-        crate::i18n::SETTINGS_PANES[self as usize].1
+        lumen_i18n::SETTINGS_PANES[self as usize].1
     }
 
     /// The line under the pane title (`None` for General, which opens straight on its groups).
@@ -211,7 +211,7 @@ impl SettingsPane {
     }
 
     pub const fn slug(self) -> &'static str {
-        crate::i18n::SETTINGS_PANES[self as usize].0
+        lumen_i18n::SETTINGS_PANES[self as usize].0
     }
 
     /// The command palette's id for opening this pane.
@@ -1215,10 +1215,10 @@ fn rank_in(text: &str, term: &str) -> Option<u32> {
 
 /// Whether the pane draws the row of `anchor`: sound rows need a sound player, the unread badge
 /// does not exist on Windows, and the permission row needs a system page to open.
-fn row_shown(anchor: &str, sound_ok: bool, os: crate::DesktopOs) -> bool {
+fn row_shown(anchor: &str, sound_ok: bool, os: lumen_i18n::DesktopOs) -> bool {
     match anchor {
         "notify-sound" | "notify-agent-sound" | "notify-custom-file" => sound_ok,
-        "notify-dock-unread" => os != crate::DesktopOs::Windows,
+        "notify-dock-unread" => os != lumen_i18n::DesktopOs::Windows,
         "permissions" => crate::settings_page(os, "notifications").is_some(),
         _ => true,
     }
@@ -1230,7 +1230,7 @@ pub fn settings_row_shown(anchor: &str) -> bool {
     row_shown(
         anchor,
         crate::notify::sound_supported(),
-        crate::DesktopOs::current(),
+        lumen_i18n::DesktopOs::current(),
     )
 }
 
@@ -1268,7 +1268,7 @@ pub fn search_settings(query: &str, shortcuts_available: bool) -> Vec<SettingsHi
             continue;
         }
         // A result must lead to a row that this machine shows.
-        if !row_shown(entry.anchor, sound_ok, crate::DesktopOs::current()) {
+        if !row_shown(entry.anchor, sound_ok, lumen_i18n::DesktopOs::current()) {
             continue;
         }
         let title = entry.title.to_lowercase();

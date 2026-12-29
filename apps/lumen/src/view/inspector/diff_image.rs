@@ -7,7 +7,6 @@ use lumen_framework::Image;
 
 use super::viewer::image_tool;
 use crate::state::ImageDiff;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -15,6 +14,7 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_TINY, accent, divider, fg_text, muted};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, spacer};
+use lumen_i18n::Arg;
 
 const CAPTION_H: f32 = 26.0;
 const TOOLBAR_H: f32 = 34.0;

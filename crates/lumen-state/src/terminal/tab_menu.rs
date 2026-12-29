@@ -7,7 +7,7 @@ use lumen_core::tabs::{TAB_COLOR_COUNT, TabKind};
 use crate::State;
 use crate::agent_hibernate::find_session;
 use crate::status::StatusMessage;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// Smallest and largest font size a pane's own zoom reaches, in px.
 const PANE_FONT_MIN: f32 = 8.0;
@@ -57,11 +57,11 @@ impl State {
             self.terms.term.font_zoom = Some((next * 2.0).round() / 2.0);
         }
         let percent = (self.terminal_font_px() / global * 100.0).round();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "automation_dash.terminal.zoom",
             &[(
                 "percent",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&percent)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&percent)),
             )],
         ));
     }
@@ -116,7 +116,7 @@ impl State {
     /// session files when the tab has not learned it yet. Reports why when there is none.
     fn terminal_agent_session(&mut self) -> Option<(&'static str, SessionRef)> {
         let Some(agent) = self.terms.term.agent.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_agent"));
+            self.status = StatusMessage::info(lumen_i18n::tr("automation_dash.fork.no_agent"));
             return None;
         };
         let name = agent.agent;
@@ -127,7 +127,7 @@ impl State {
         let home = self.fleet.agent_launch.sessions_home().or_else(home_dir);
         let found = home.and_then(|home| find_session(&home, &cwd, name, launched));
         let Some(found) = found else {
-            self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_session"));
+            self.status = StatusMessage::info(lumen_i18n::tr("automation_dash.fork.no_session"));
             return None;
         };
         if let Some(agent) = self.terms.term.agent.as_mut() {
@@ -151,11 +151,11 @@ impl State {
             return;
         };
         if !can_fork(agent) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "automation_dash.fork.unsupported",
                 &[(
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&agent)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&agent)),
                 )],
             ));
             return;

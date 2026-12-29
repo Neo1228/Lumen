@@ -9,12 +9,12 @@
 //! its box or its row at any window width.
 
 use crate::state::SlashSuggestionKind;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::{FS_TINY, RADIUS_LG, RADIUS_MD, edges, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
+use lumen_i18n::Arg;
 use unicode_segmentation::UnicodeSegmentation;
 
 /// Row height: `py-1.5` around a 18 px token line, plus a 16 px description line when present.
@@ -84,7 +84,7 @@ fn mono_box(text: String, size: f32, color: Color, h: f32) -> El {
 }
 
 fn kind_label(kind: SlashSuggestionKind) -> String {
-    crate::state::i18n::tr_source(match kind {
+    lumen_i18n::tr_source(match kind {
         SlashSuggestionKind::Builtin => "command",
         SlashSuggestionKind::McpPrompt => "MCP prompt",
         SlashSuggestionKind::CustomCommand => "custom command",

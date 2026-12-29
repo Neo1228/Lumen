@@ -549,7 +549,7 @@ pub(crate) fn pending_at(messages: &[Msg]) -> Option<usize> {
 pub(crate) fn retire_pending(messages: &mut [Msg]) -> bool {
     let mut any = false;
     for msg in messages.iter_mut().filter(|msg| is_pending_summary(msg)) {
-        msg.text = crate::i18n::tr("shake.compaction_unfinished");
+        msg.text = lumen_i18n::tr("shake.compaction_unfinished");
         any = true;
     }
     any

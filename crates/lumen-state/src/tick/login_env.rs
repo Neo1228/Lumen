@@ -24,7 +24,7 @@ impl State {
             self.connections_probe();
         }
         if timed_out {
-            self.status = StatusMessage::error(crate::i18n::tr("perf.login_env.timed_out"));
+            self.status = StatusMessage::error(lumen_i18n::tr("perf.login_env.timed_out"));
         }
     }
 }
@@ -32,7 +32,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use crate::State;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn a_shell_that_never_answers_is_reported_once() {
@@ -42,7 +42,7 @@ mod tests {
         state.apply_login_env(true);
         assert_eq!(
             state.status.text(),
-            crate::i18n::tr("perf.login_env.timed_out")
+            lumen_i18n::tr("perf.login_env.timed_out")
         );
     }
 

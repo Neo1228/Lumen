@@ -72,7 +72,7 @@ impl State {
     /// The localised sentence under the Availability title.
     #[must_use]
     pub fn emulator_status_text(&self) -> String {
-        use crate::i18n::{Arg, tr, tr_args};
+        use lumen_i18n::{Arg, tr, tr_args};
         match self.emulator_status() {
             EmulatorStatus::Disabled => tr("settings_b.emulator.status_off"),
             EmulatorStatus::Checking => tr("settings_b.emulator.checking"),
@@ -128,7 +128,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("emulator-probe".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(service.map_or_else(
                     || Emulators::new(&dir).availability(),
                     |service| service.availability(),
@@ -209,7 +209,7 @@ fn scene_availability() -> Availability {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn disabled_emulator_probes_nothing_and_reads_off() {

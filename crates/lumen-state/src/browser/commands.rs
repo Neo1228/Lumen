@@ -43,7 +43,7 @@ impl State {
             "open" => {
                 if args.is_empty() {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.usage_browser_open_url"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.usage_browser_open_url"));
                 } else {
                     self.browser_navigate_to(args);
                 }
@@ -92,7 +92,7 @@ impl State {
             "find" => {
                 if args.is_empty() {
                     self.browser_find_open();
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.find_in_page_type_a_query_and_press_enter",
                     ));
                 } else {
@@ -106,7 +106,7 @@ impl State {
             "network" => self.browser_show_logs(BrowserLogTab::Network),
             "logs" if args == "clear" => {
                 self.browser_clear_logs();
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.console_and_network_logs_cleared",
                 ));
             }
@@ -127,20 +127,20 @@ impl State {
                 self.preview.browser_ui.tabs.clear();
                 self.preview.browser_ui.status = BrowserStatus::Disconnected {
                     port: None,
-                    reason: crate::i18n::tr("korean.msg.detached_by_user"),
+                    reason: lumen_i18n::tr("korean.msg.detached_by_user"),
                 };
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.browser_bridge_detached"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.browser_bridge_detached"));
             }
             other => {
                 if other.starts_with("http://") || other.starts_with("https://") {
                     self.browser_navigate_to(other);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.unknown_browser_subcommand_other_use_panel_open_state_ta_5478800",
                         &[(
                             "other",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                         )],
                     ));
                 }
@@ -151,7 +151,7 @@ impl State {
     fn browser_emulate_command(&mut self, args: &str) {
         if args.is_empty() {
             let names: Vec<&str> = DEVICE_PRESETS.iter().map(|preset| preset.id).collect();
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.device_presets",
                 &[("a1", &(names.join(", ")))],
             ));
@@ -165,16 +165,16 @@ impl State {
             Some(preset) => self.browser_emulate(Some(preset.id)),
             None => {
                 let names: Vec<&str> = DEVICE_PRESETS.iter().map(|preset| preset.id).collect();
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.unknown_device_preset_args_use_arg0_or_off",
                     &[
                         (
                             "args",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&args)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&args)),
                         ),
                         (
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(", ")))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(names.join(", ")))),
                         ),
                     ],
                 ));
@@ -189,11 +189,11 @@ impl State {
             "storage" => BrowserClearKind::Storage,
             "cache" => BrowserClearKind::Cache,
             other => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.usage_browser_clear_all_cookies_storage_cache_got_other",
                     &[(
                         "other",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                     )],
                 ));
                 return;
@@ -212,11 +212,11 @@ impl State {
                     path = Some(common::absolute_in(&self.ws.cwd, token));
                 }
                 other => {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.unknown_shot_option_other",
                         &[(
                             "other",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                         )],
                     ));
                     return;
@@ -232,7 +232,7 @@ impl State {
     fn browser_history(&mut self) {
         match history(&self.ws.cwd, &self.host.data_dir, HISTORY_SHOWN) {
             Ok(entries) if entries.is_empty() => {
-                self.push_system(crate::i18n::tr(
+                self.push_system(lumen_i18n::tr(
                     "korean.msg.no_browser_history_for_this_workspace",
                 ));
             }
@@ -244,12 +244,9 @@ impl State {
                 self.push_system(lines.join("\n"));
             }
             Err(err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.browser_history_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -259,7 +256,7 @@ impl State {
     fn browser_design(&mut self, args: &str) {
         let (selector, note) = parse_design_args(args);
         if selector.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.usage_browser_panel_open_url_state_tabs_back_forward_rel_f61095d",
             ));
             return;
@@ -284,31 +281,28 @@ impl State {
     fn browser_remove_annotation(&mut self, args: &str) {
         let id = args.split_whitespace().nth(1).unwrap_or("");
         if id.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.usage_browser_annotations_remove_id",
             ));
             return;
         }
         match remove_annotation(&self.ws.cwd, &self.host.data_dir, id) {
             Ok(true) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.removed_annotation_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                 ))
             }
             Ok(false) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.no_annotation_id_in_this_workspace",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                 ))
             }
             Err(err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.annotation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -317,7 +311,7 @@ impl State {
     fn browser_annotations(&mut self) {
         match annotations(&self.ws.cwd, &self.host.data_dir) {
             Ok(items) if items.is_empty() => {
-                self.push_system(crate::i18n::tr(
+                self.push_system(lumen_i18n::tr(
                     "korean.msg.no_design_annotations_for_this_workspace",
                 ));
             }
@@ -330,12 +324,9 @@ impl State {
                 self.push_system(&text);
             }
             Err(err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.annotation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -354,11 +345,11 @@ impl State {
 
     pub(super) fn note_detached(&mut self, attached: bool) {
         if !attached {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_workspace_changed_bridge_not_attached",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.status))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.status))),
                 )],
             ));
         }

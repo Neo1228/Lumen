@@ -25,8 +25,9 @@ use crate::agent_launch_sessions::{AgentSessionEntry, discover_agent_sessions};
 use crate::composer_field::field::edit_field_key;
 use crate::status::StatusMessage;
 use crate::types::PickerKind;
-use crate::util::{home_dir, split_tokens};
+use crate::util::split_tokens;
 use lumen_agents::failure::{FailureAction, FailureKind};
+use lumen_common::host::home_dir;
 
 /// File in the data directory that keeps per-agent launch settings.
 pub const AGENT_CATALOG_FILE: &str = "agent_catalog.json";
@@ -347,11 +348,11 @@ pub(crate) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.environment_line_line_expected_key_value",
                 &[(
                     "line",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(index + 1))),
                 )],
             ));
         };
@@ -362,27 +363,27 @@ pub(crate) fn parse_env(text: &str) -> Result<Vec<(String, String)>, String> {
             .is_some_and(|ch| ch.is_ascii_alphabetic() || ch == '_')
             && chars.all(|ch| ch.is_ascii_alphanumeric() || ch == '_');
         if !valid {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.environment_line_line_invalid_variable_name_key",
                 &[
                     (
                         "line",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(index + 1))),
                     ),
                     (
                         "key",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(key))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(key))),
                     ),
                 ],
             ));
         }
         let value = value.trim();
         if value.contains('\0') {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.environment_line_line_value_contains_nul",
                 &[(
                     "line",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(index + 1))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(index + 1))),
                 )],
             ));
         }
@@ -763,12 +764,9 @@ impl State {
         let text = match serde_json::to_string_pretty(&file) {
             Ok(text) => text,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_agent_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return false;
             }
@@ -781,12 +779,9 @@ impl State {
                     .map_err(|err| err.to_string())
             })
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_agent_settings_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return false;
         }
@@ -802,7 +797,7 @@ impl State {
             .take(MAX_FIELD_CHARS)
             .collect::<String>();
         if trimmed.contains('\0') || trimmed.contains('\n') {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.the_command_must_be_one_line_of_text",
             ));
             return false;
@@ -821,11 +816,11 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.name_command_saved",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
         true
@@ -852,16 +847,16 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.name_arguments_arg0",
             &[
                 (
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if self.agent_cli(id).is_some_and(|row| row.args.is_empty()) {
                             "default".to_owned()
                         } else {
@@ -898,11 +893,11 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.name_environment_saved",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
         true
@@ -929,16 +924,16 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.name_default_prompt_arg0",
             &[
                 (
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if self.agent_cli(id).is_some_and(|row| row.prompt.is_empty()) {
                             "none".to_owned()
                         } else {
@@ -972,11 +967,11 @@ impl State {
         if !self.save_agent_catalog() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.name_model_saved",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
         true
@@ -991,11 +986,11 @@ impl State {
         let name = row.name;
         let ok = self.clipboard_set(&hint);
         self.status = StatusMessage::from(if ok {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.copied_name_install_command",
                 &[(
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                 )],
             )
         } else {
@@ -1010,12 +1005,9 @@ impl State {
         };
         let url = row.homepage;
         if !crate::os::open_in_browser(url) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_open_url",
-                &[(
-                    "url",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
-                )],
+                &[("url", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&url)))],
             ));
         }
     }
@@ -1233,9 +1225,9 @@ impl State {
     /// when the agent is unknown, missing, turned off or has a malformed environment.
     pub(crate) fn launch_target(&mut self, id: &str) -> Option<LaunchTarget> {
         let Some(row) = self.agent_cli(id).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.unknown_agent_id",
-                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
             ));
             return None;
         };
@@ -1245,25 +1237,25 @@ impl State {
             None => row.status.path().map(str::to_owned),
         };
         let Some(program) = program else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.arg0_isn_t_installed_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.name))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.name))),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.install_hint))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.install_hint))),
                     ),
                 ],
             ));
             return None;
         };
         if !self.fleet.agent_launch.prefs.agent_enabled(row.id) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.agent_is_turned_off_in_settings",
-                &[("name", crate::i18n::Arg::Str(row.name))],
+                &[("name", lumen_i18n::Arg::Str(row.name))],
             ));
             return None;
         }
@@ -1321,7 +1313,7 @@ impl State {
                 self.fleet.agent_launch.failure = Some(AgentFailure {
                     agent_id: row.id.to_owned(),
                     name: row.name.to_owned(),
-                    summary: crate::i18n::tr_with("korean.msg.could_not_start_2", &[("err", &err)]),
+                    summary: lumen_i18n::tr_with("korean.msg.could_not_start_2", &[("err", &err)]),
                     command,
                     output: String::new(),
                     kind: classified.kind,
@@ -1456,7 +1448,7 @@ impl State {
                     for row in &mut self.fleet.agent_launch.clis {
                         row.status = AgentCliStatus::Missing;
                     }
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.agent_cli_detection_failed",
                     ));
                     changed = true;
@@ -1522,16 +1514,16 @@ impl State {
                     lumen_agents::Platform::current(),
                     &observation,
                 );
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.arg0_failed_summary",
                     &[
                         (
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(track.name))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(track.name))),
                         ),
                         (
                             "summary",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&summary)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&summary)),
                         ),
                     ],
                 ));

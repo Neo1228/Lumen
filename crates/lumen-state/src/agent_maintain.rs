@@ -186,7 +186,7 @@ impl State {
 
     fn request_agent_command(&mut self, id: &str, kind: CommandKind) -> bool {
         if self.fleet.agent_launch.maintain.run.is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.an_agent_command_is_already_running",
             ));
             return false;
@@ -231,13 +231,13 @@ impl State {
         // The terminal the command runs in must not sit behind the first-run card.
         self.onboarding_step_aside();
         let title = match prompt.kind {
-            CommandKind::Install => crate::i18n::tr_args(
+            CommandKind::Install => lumen_i18n::tr_args(
                 "state.msg.installing_name",
-                &[("name", crate::i18n::Arg::Str(&prompt.name))],
+                &[("name", lumen_i18n::Arg::Str(&prompt.name))],
             ),
-            CommandKind::Update => crate::i18n::tr_args(
+            CommandKind::Update => lumen_i18n::tr_args(
                 "state.msg.updating_name",
-                &[("name", crate::i18n::Arg::Str(&prompt.name))],
+                &[("name", lumen_i18n::Arg::Str(&prompt.name))],
             ),
         };
         let version_before = self
@@ -375,15 +375,15 @@ impl State {
         self.fleet.agent_launch.maintain.store.last_check = now_secs();
         self.fleet.agent_launch.maintain.save();
         for (_, name, latest) in notices {
-            let title = crate::i18n::tr_args(
+            let title = lumen_i18n::tr_args(
                 "state.msg.name_update_available",
-                &[("name", crate::i18n::Arg::Str(&name))],
+                &[("name", lumen_i18n::Arg::Str(&name))],
             );
-            let body = crate::i18n::tr_args(
+            let body = lumen_i18n::tr_args(
                 "state.msg.name_version_is_out_update_from_settings",
                 &[
-                    ("name", crate::i18n::Arg::Str(&name)),
-                    ("version", crate::i18n::Arg::Str(&latest)),
+                    ("name", lumen_i18n::Arg::Str(&name)),
+                    ("version", lumen_i18n::Arg::Str(&latest)),
                 ],
             );
             self.push_toast(ToastKind::Job, &title, &body, "", None);
@@ -460,9 +460,9 @@ impl State {
             )
         });
         let (installed, version) = now.unwrap_or((false, None));
-        let name_arg = crate::i18n::Arg::Str(name);
+        let name_arg = lumen_i18n::Arg::Str(name);
         let message = match (kind, installed) {
-            (CommandKind::Install, true) => StatusMessage::success(crate::i18n::tr_args(
+            (CommandKind::Install, true) => StatusMessage::success(lumen_i18n::tr_args(
                 "state.msg.name_is_installed",
                 &[("name", name_arg)],
             )),
@@ -472,30 +472,30 @@ impl State {
                     && exit.is_some()
                     && !exit_is_clean(exit.as_deref())
                 {
-                    StatusMessage::error(crate::i18n::tr_args(
+                    StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.name_update_did_not_finish_exit",
                         &[
                             ("name", name_arg),
-                            ("exit", crate::i18n::Arg::Str(exit.as_deref().unwrap_or(""))),
+                            ("exit", lumen_i18n::Arg::Str(exit.as_deref().unwrap_or(""))),
                         ],
                     ))
                 } else {
-                    StatusMessage::success(crate::i18n::tr_args(
+                    StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.name_is_now_at_version",
                         &[
                             ("name", name_arg),
-                            ("version", crate::i18n::Arg::Str(version)),
+                            ("version", lumen_i18n::Arg::Str(version)),
                         ],
                     ))
                 }
             }
-            (_, false) => StatusMessage::error(crate::i18n::tr_args(
+            (_, false) => StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.name_install_did_not_finish_exit",
                 &[
                     ("name", name_arg),
                     (
                         "exit",
-                        crate::i18n::Arg::Str(exit.as_deref().unwrap_or("closed")),
+                        lumen_i18n::Arg::Str(exit.as_deref().unwrap_or("closed")),
                     ),
                 ],
             )),

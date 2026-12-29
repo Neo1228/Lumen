@@ -648,7 +648,7 @@ pub(in crate::view) fn settings_info_row(title: &str, description: String) -> El
 pub(in crate::view) const SETTINGS_GROUP_MARKER: &str = "__settings_group:";
 
 pub(in crate::view) fn settings_group_marker(title: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     row()
         .key(format!("{SETTINGS_GROUP_MARKER}{source}")) // i18n-ignore
         .size(Size::Grow(1.0), Size::Fixed(0.0))
@@ -657,7 +657,7 @@ pub(in crate::view) fn settings_group_marker(title: &str) -> El {
 /// [`settings_group_marker`] with a one-line description under the heading (`text-settings-detail`
 /// `text-muted-foreground`, `space-y-1` below the heading).
 pub(in crate::view) fn settings_group_marker_desc(title: &str, description: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }
@@ -669,7 +669,7 @@ pub(in crate::view) const SETTINGS_BARE_GROUP_MARKER: &str = "__settings_bare_gr
 /// Like [`settings_group_marker_desc`], but the rows that follow sit directly under the heading
 /// and its description, 12px below (`space-y-3`), without a group card.
 pub(in crate::view) fn settings_bare_group_marker_desc(title: &str, description: &str) -> El {
-    let source = lumen_state::i18n::lookup(title).map_or(title, |message| message.source);
+    let source = lumen_i18n::lookup(title).map_or(title, |message| message.source);
     let key = format!("{SETTINGS_BARE_GROUP_MARKER}{source}\u{1f}{description}"); // i18n-ignore
     row().key(key).size(Size::Grow(1.0), Size::Fixed(0.0))
 }

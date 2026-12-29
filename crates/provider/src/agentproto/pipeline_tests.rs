@@ -9,9 +9,9 @@ use std::sync::Mutex;
 #[cfg(unix)]
 use std::sync::atomic::Ordering;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 #[cfg(unix)]
-use lumen_core::testutil::{http, read_http_request};
+use lumen_common::testutil::{http, read_http_request};
 #[cfg(unix)]
 use lumen_workspace::hooks;
 use serde_json::{Value, json};

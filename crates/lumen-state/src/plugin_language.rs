@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::i18n::PackOverlay;
+use lumen_i18n::PackOverlay;
 use lumen_workspace::plugins::Plugin;
 use lumen_workspace::plugins::v2::registry::entries;
 
@@ -36,7 +36,7 @@ pub(crate) fn reload(plugins: &[Plugin]) {
             language.entry(id).or_insert(template);
         }
     }
-    crate::i18n::set_packs(overlay);
+    lumen_i18n::set_packs(overlay);
 }
 
 fn read_pack(path: &Path) -> Option<BTreeMap<String, String>> {
@@ -50,7 +50,7 @@ fn read_pack(path: &Path) -> Option<BTreeMap<String, String>> {
     Some(
         object
             .iter()
-            .filter(|(id, _)| crate::i18n::has_message(id))
+            .filter(|(id, _)| lumen_i18n::has_message(id))
             .filter_map(|(id, text)| Some((id.clone(), text.as_str()?.to_owned())))
             .filter(|(_, text)| !text.is_empty() && text.chars().count() <= MAX_TEMPLATE_CHARS)
             .take(MAX_MESSAGES)

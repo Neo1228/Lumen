@@ -281,7 +281,7 @@ mod tests {
                 "HTTP/1.1 200 OK\r\nContent-Length: 11\r\nConnection: close\r\n\r\nhello world",
             ] {
                 let (mut stream, _) = listener.accept().expect("accept");
-                let request = lumen_core::testutil::read_http_request(&mut stream);
+                let request = lumen_common::testutil::read_http_request(&mut stream);
                 let seen = String::from_utf8_lossy(&request).to_string();
                 assert!(
                     seen.starts_with("GET /a HTTP/1.1") || seen.starts_with("POST /a HTTP/1.1"),

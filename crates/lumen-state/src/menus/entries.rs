@@ -79,11 +79,11 @@ impl State {
         if key == "status.floating" || key.ends_with("terminal.floating") {
             return Some(vec![
                 entry(
-                    &crate::i18n::tr("terminal_browser.floating.reset_layout"),
+                    &lumen_i18n::tr("terminal_browser.floating.reset_layout"),
                     MenuAction::ResetFloatingTerminalLayout,
                 ),
                 after_separator(entry(
-                    &crate::i18n::tr("terminal_browser.floating.hide"),
+                    &lumen_i18n::tr("terminal_browser.floating.hide"),
                     MenuAction::HideFloatingTerminal,
                 )),
             ]);
@@ -110,11 +110,11 @@ impl State {
             let (done, total) = self.setup_guide_progress();
             return Some(vec![
                 entry(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "korean.menu.milestones",
                         &[
-                            ("done", crate::i18n::Arg::Usize(done)),
-                            ("total", crate::i18n::Arg::Usize(total)),
+                            ("done", lumen_i18n::Arg::Usize(done)),
+                            ("total", lumen_i18n::Arg::Usize(total)),
                         ],
                     ),
                     MenuAction::OpenSetupGuide,
@@ -160,8 +160,8 @@ impl State {
                 } else {
                     "korean.menu.show"
                 };
-                let name = crate::i18n::tr_source(name);
-                crate::i18n::tr_args(id, &[("name", crate::i18n::Arg::Str(&name))])
+                let name = lumen_i18n::tr_source(name);
+                lumen_i18n::tr_args(id, &[("name", lumen_i18n::Arg::Str(&name))])
             };
             rows.push(after_separator(entry(
                 &toggle_label(prefs.show_tasks_button, "Tasks"),
@@ -306,7 +306,7 @@ impl State {
         let mut rows: Vec<MenuEntry> = DashboardLane::ALL
             .into_iter()
             .map(|lane| {
-                let label = crate::i18n::tr(&format!("dashboard.lane.{}", lane.key()));
+                let label = lumen_i18n::tr(&format!("dashboard.lane.{}", lane.key()));
                 let action = MenuAction::MoveDashboardCard {
                     path: card.path.clone(),
                     lane,
@@ -316,7 +316,7 @@ impl State {
             .collect();
         if card.moved {
             rows.push(after_separator(entry(
-                &crate::i18n::tr("dashboard.reset"),
+                &lumen_i18n::tr("dashboard.reset"),
                 MenuAction::ResetDashboardCard(card.path),
             )));
         }
@@ -390,11 +390,11 @@ impl State {
             entry("New workspace", MenuAction::NewWorkspace),
         ];
         for (index, (root, name)) in self.removed_projects().into_iter().enumerate() {
-            let label = crate::i18n::tr_args(
+            let label = lumen_i18n::tr_args(
                 "sidebar_home.menu.restore_project",
                 &[(
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                 )],
             );
             let row = entry(&label, MenuAction::RestoreProject(root));
@@ -476,15 +476,15 @@ impl State {
                 ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
             },
             entry(
-                &crate::i18n::tr("sidebar_home.menu.clear_selection"),
+                &lumen_i18n::tr("sidebar_home.menu.clear_selection"),
                 MenuAction::ClearSelection,
             ),
             MenuEntry {
                 destructive: true,
                 ..after_separator(entry(
-                    &crate::i18n::tr_args(
+                    &lumen_i18n::tr_args(
                         "sidebar_home.menu.delete_selected",
-                        &[("n", crate::i18n::Arg::Usize(count))],
+                        &[("n", lumen_i18n::Arg::Usize(count))],
                     ),
                     MenuAction::RemoveSelection,
                 ))
@@ -533,7 +533,7 @@ impl State {
         if !nested.is_empty() && !row.sleeping {
             rows.push(disabled_unless(
                 entry(
-                    &crate::i18n::tr("sidebar_home.menu.sleep_nested"),
+                    &lumen_i18n::tr("sidebar_home.menu.sleep_nested"),
                     MenuAction::SleepWorkspaceNested(path.clone()),
                 ),
                 self.can_sleep_any_of(
@@ -605,7 +605,7 @@ impl State {
                 destructive: true,
                 ..disabled_unless(
                     entry(
-                        &crate::i18n::tr("sidebar_home.menu.delete_nested"),
+                        &lumen_i18n::tr("sidebar_home.menu.delete_nested"),
                         MenuAction::RemoveWorkspaceNested(path.clone()),
                     ),
                     !row.main && !row.locked,
@@ -995,12 +995,12 @@ fn inspector_tab_entry(name: &str) -> Option<MenuEntry> {
     use crate::InspectorTab;
     if name == "checks" {
         return Some(entry(
-            &crate::i18n::tr("forge.checks.checks"),
+            &lumen_i18n::tr("forge.checks.checks"),
             MenuAction::ShowInspectorChecks,
         ));
     }
     let tab = InspectorTab::parse(name)?;
-    let label = crate::i18n::tr(match tab {
+    let label = lumen_i18n::tr(match tab {
         InspectorTab::Files => "scm.tab.files",
         InspectorTab::Agents => "agents.continue_session",
         InspectorTab::SourceControl => "scm.tab.source_control",
@@ -1089,7 +1089,7 @@ fn editor_body_menu_entries() -> Vec<MenuEntry> {
             MenuAction::Editor(EditorMenuAction::GoToDefinition),
         ),
         entry(
-            &crate::i18n::tr("editor_files.editor.copy_remote_url"),
+            &lumen_i18n::tr("editor_files.editor.copy_remote_url"),
             MenuAction::Editor(EditorMenuAction::CopyRemoteUrl),
         ),
         after_separator(entry(
@@ -1108,7 +1108,7 @@ fn run_menu_entry(row: &crate::workspaces::WorkspaceRowView) -> Option<MenuEntry
     };
     row.runnable.then(|| {
         entry(
-            &crate::i18n::tr(label),
+            &lumen_i18n::tr(label),
             MenuAction::ToggleWorkspaceRun(row.path.clone()),
         )
     })

@@ -207,14 +207,14 @@ pub(crate) enum ConflictError {
 impl std::fmt::Display for ConflictError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Read(path, err) => f.write_str(&crate::i18n::tr_with(
+            Self::Read(path, err) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.cannot_read",
                 &[("path", &path.display()), ("err", &err)],
             )),
-            Self::Gone => f.write_str(&crate::i18n::tr(
+            Self::Gone => f.write_str(&lumen_i18n::tr(
                 "korean.msg.that_conflict_block_is_no_longer_in_the",
             )),
-            Self::Write(path, err) => f.write_str(&crate::i18n::tr_with(
+            Self::Write(path, err) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.cannot_write_3",
                 &[("path", &path.display()), ("err", &err)],
             )),
@@ -477,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_block_that_changed_since_it_was_shown_is_not_resolved() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-conflict", "stale");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-conflict", "stale");
         let file = dir.join("f.txt");
         let shown = "<<<<<<< HEAD\none\n=======\ntwo\n>>>>>>> side\n";
         let seen = parse_conflict_markers(shown).blocks.remove(0);
@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn resolving_keeps_crlf_line_endings() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-conflict", "crlf");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-conflict", "crlf");
         let file = dir.join("f.txt");
         std::fs::write(
             &file,

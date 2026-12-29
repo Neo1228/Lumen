@@ -8,12 +8,12 @@
 use crate::view::theme::{ALPHA_EDGE, ALPHA_HOVER, RADIUS_SM};
 use crate::view::widgets::menu::{MenuItem, menu_separator};
 
-use crate::state::i18n::Arg;
 use crate::state::{AppMenuId, AppMenuItem};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{text_width_px, text_width_px_weight};
+use lumen_i18n::Arg;
 
 use crate::view::theme::{
     FS_SMALL, MENU_SCRIM_ALPHA, edges, fg_body, fg_text, frame_divider, sidebar_surface,
@@ -25,7 +25,7 @@ use lumen_framework::AccessInfo;
 pub(in crate::view) const MENU_BAR_H: f32 = lumen_core::layout::MENU_BAR_H;
 /// The menu's title in the interface language.
 fn title_of(id: AppMenuId) -> String {
-    crate::state::i18n::tr_source(id.title())
+    lumen_i18n::tr_source(id.title())
 }
 
 const BAR_H: f32 = 25.0;

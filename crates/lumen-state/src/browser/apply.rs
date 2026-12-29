@@ -51,7 +51,7 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
     append_frozen(&mut state.preview.browser_ui);
     if result.fell_back {
         state.preview.browser_ui.active_tab = None;
-        state.preview.browser_ui.notice = Some(crate::i18n::tr(
+        state.preview.browser_ui.notice = Some(lumen_i18n::tr(
             "state.msg.selected_page_closed_attached_to_another_page",
         ));
     }
@@ -82,11 +82,11 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
         state.preview.browser_ui.screenshot_path = Some(path);
     }
     if let Some(message) = result.message {
-        state.preview.browser_ui.notice = Some(crate::error_text::localize(&message));
-        state.status = common::subject_status(&crate::i18n::tr("state.msg.browser"), &message);
+        state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&message));
+        state.status = common::subject_status(&lumen_i18n::tr("state.msg.browser"), &message);
     } else {
         state.status = common::subject_status(
-            &crate::i18n::tr("state.msg.browser"),
+            &lumen_i18n::tr("state.msg.browser"),
             super::status_text(&state.preview.browser_ui.status),
         );
     }
@@ -94,7 +94,7 @@ pub(super) fn apply_success(state: &mut State, result: BrowserResult, announce: 
         let mut lines = vec![super::status_text(&state.preview.browser_ui.status)];
         let page = &state.preview.browser_ui.page;
         if !page.url.is_empty() || !page.title.is_empty() {
-            lines.push(crate::i18n::tr_with(
+            lines.push(lumen_i18n::tr_with(
                 "korean.msg.page_tab_s_back_forward",
                 &[
                     (
@@ -167,7 +167,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
             state.preview.browser_profile = Some(BrowserProfile { port });
         }
         state.status = common::subject_status(
-            &crate::i18n::tr("state.msg.browser"),
+            &lumen_i18n::tr("state.msg.browser"),
             super::status_text(&ui.status),
         );
         if matches!(
@@ -266,7 +266,7 @@ pub(super) fn apply_live_snapshot(state: &mut State, snapshot: LiveSnapshot) -> 
     }
     if snapshot.fell_back {
         ui.active_tab = snapshot.active_tab.clone();
-        ui.notice = Some(crate::i18n::tr(
+        ui.notice = Some(lumen_i18n::tr(
             "state.msg.selected_page_closed_attached_to_another_page",
         ));
     } else if ui.active_tab.is_none()
@@ -333,27 +333,27 @@ pub(super) fn apply_failure(
                     reason: reason.clone(),
                 },
             };
-            state.preview.browser_ui.notice = Some(crate::error_text::localize(&reason));
+            state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&reason));
             state.preview.browser_ui.page.loading = false;
             if let Some(url) = fallback_url
                 && open_in_browser(&url)
             {
-                state.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+                state.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                     "state.msg.opened_system_browser_workspace_cdp_unavailable_reason",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(crate::util::shorten(&reason, super::model::REASON_SHOWN_CHARS)),
                         )),
                     )],
                 ));
             }
             state.status = common::subject_status(
-                &crate::i18n::tr("state.msg.browser"),
+                &lumen_i18n::tr("state.msg.browser"),
                 super::status_text(&state.preview.browser_ui.status),
             );
             if announce {
-                state.push_system(crate::i18n::tr_with(
+                state.push_system(lumen_i18n::tr_with(
                     "korean.msg.browser_error",
                     &[("reason", &reason)],
                 ));
@@ -375,14 +375,14 @@ pub(super) fn apply_failure(
             }
             state.preview.browser_ui.active_tab = valid_active_tab(&state.preview.browser_ui);
             state.preview.browser_ui.page.loading = false;
-            state.preview.browser_ui.notice = Some(crate::error_text::localize(&reason));
+            state.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&reason));
             state.status = common::short_subject_status(
-                &crate::i18n::tr("state.msg.browser"),
+                &lumen_i18n::tr("state.msg.browser"),
                 &reason,
                 super::model::REASON_SHOWN_CHARS,
             );
             if announce {
-                state.push_system(crate::i18n::tr_with(
+                state.push_system(lumen_i18n::tr_with(
                     "korean.msg.browser_error",
                     &[("reason", &reason)],
                 ));

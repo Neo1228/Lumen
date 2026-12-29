@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 30 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 29 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -24,6 +24,7 @@ flowchart LR
   PROV["lumen-provider"]
   REN["lumen-render"]
   STATE["lumen-state"]
+  I18N["lumen-i18n"]
   TERM["lumen-terminal"]
   APP --> HISTORY
   APP --> CLI
@@ -36,6 +37,7 @@ flowchart LR
   APP --> PROV
   APP --> REN
   APP --> STATE
+  APP --> I18N
   APP --> TERM
 ```
 
@@ -63,7 +65,6 @@ flowchart LR
   WS["lumen-workspace"]
   STATUS["lumen-agent-status"]
   GIT["lumen-git"]
-  TURN["lumen-turn"]
   STORE["lumen-store"]
   KEYMAP["lumen-keymap"]
   DICT["lumen-dictation"]
@@ -86,7 +87,6 @@ flowchart LR
   STATE --> WS
   STATE --> STATUS
   STATE --> GIT
-  STATE --> TURN
   STATE --> STORE
   STATE --> KEYMAP
   STATE --> DICT
@@ -98,41 +98,25 @@ flowchart LR
 flowchart LR
   STATUS["lumen-agent-status"]
   GIT["lumen-git"]
-  TURN["lumen-turn"]
   STORE["lumen-store"]
   KEYMAP["lumen-keymap"]
   DICT["lumen-dictation"]
   COMMON["lumen-common"]
-  COMP["lumen-companion"]
   CORE["lumen-core"]
   EDIT["lumen-editor"]
   I18N["lumen-i18n"]
   INPUT["lumen-input"]
-  PLATFORM["lumen-platform"]
   PROV["lumen-provider"]
-  TERM["lumen-terminal"]
-  WS["lumen-workspace"]
   STATUS --> COMMON
   STATUS --> CORE
   STATUS --> I18N
-  STATUS --> TERM
   GIT --> COMMON
   GIT --> CORE
   GIT --> EDIT
   GIT --> I18N
-  TURN --> COMMON
-  TURN --> CORE
-  TURN --> I18N
-  TURN --> PROV
-  TURN --> WS
   STORE --> COMMON
-  STORE --> COMP
   STORE --> CORE
   STORE --> I18N
-  STORE --> INPUT
-  STORE --> PLATFORM
-  STORE --> STATUS
-  STORE --> WS
   KEYMAP --> CORE
   KEYMAP --> I18N
   KEYMAP --> INPUT
@@ -283,7 +267,6 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
 | `lumen-agent-status` | `crates/lumen-agent-status` | Agent status: hook installation and reception, payload normalisation, status store (filled by the separation pass) | `lib.rs` |
 | `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship (filled by the separation pass) | `lib.rs` |
-| `lumen-turn` | `crates/lumen-turn` | What a chat turn sends, reply checks, skill discovery (filled by the separation pass) | `lib.rs` |
 | `lumen-store` | `crates/lumen-store` | On-disk session store: schema, journal, backup, removal, checkpoints, window registry (filled by the separation pass) | `lib.rs` |
 | `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys (filled by the separation pass) | `lib.rs` |
 | `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, worker (filled by the separation pass) | `lib.rs` |

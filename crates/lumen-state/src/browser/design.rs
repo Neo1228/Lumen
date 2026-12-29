@@ -38,11 +38,11 @@ fn fenced(language: &str, body: &str, max_chars: usize) -> String {
 
 /// The draft text for a picked element: what to change, where, and its markup and style.
 fn draft_text(pick: &DesignPick) -> String {
-    let mut out = crate::i18n::tr_args(
+    let mut out = lumen_i18n::tr_args(
         "shell_ux.design.draft",
         &[
-            ("selector", crate::i18n::Arg::Str(&pick.selector)),
-            ("url", crate::i18n::Arg::Str(&pick.url)),
+            ("selector", lumen_i18n::Arg::Str(&pick.selector)),
+            ("url", lumen_i18n::Arg::Str(&pick.url)),
         ],
     );
     let note = pick.note.trim();
@@ -119,7 +119,7 @@ impl State {
             self.insert_draft("\n");
         }
         self.insert_draft(&text);
-        self.status = StatusMessage::info(crate::i18n::tr(if image_missing {
+        self.status = StatusMessage::info(lumen_i18n::tr(if image_missing {
             "shell_ux.design.added_no_shot"
         } else {
             "shell_ux.design.added"
@@ -141,7 +141,7 @@ impl State {
                 )
                 .map(|_| ())
                 .map_err(|err| {
-                    crate::i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
+                    lumen_i18n::tr_with("korean.msg.design_annotation_failed", &[("err", &err)])
                 })
             },
             |s, result| {
@@ -156,7 +156,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn state(tag: &str) -> (State, TestDir) {
         let dir = TestDir::with_prefix("lumen-design", tag).canonical();

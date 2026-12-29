@@ -987,7 +987,7 @@ mod reply_tests {
     #[test]
     fn the_direct_loop_works_in_extra_roots_keeps_call_ids_and_stops_at_its_budget() {
         let dir =
-            lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "roots").canonical();
+            lumen_common::testutil::TestDir::with_prefix("lumen-anthropic", "roots").canonical();
         let (primary, other) = (dir.join("primary"), dir.join("other"));
         std::fs::create_dir_all(&primary).unwrap();
         std::fs::create_dir_all(&other).unwrap();
@@ -1018,8 +1018,8 @@ mod reply_tests {
         ];
         let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
         let reply =
-            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
-        let base = lumen_core::testutil::http::serve_replies(vec![reply], |_| {});
+            lumen_common::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
+        let base = lumen_common::testutil::http::serve_replies(vec![reply], |_| {});
         let mut request = ChatRequest {
             provider: PROVIDER_ID.into(),
             model: "claude-sonnet-4-5".into(),
@@ -1072,13 +1072,13 @@ mod reply_tests {
 
     /// The body one request puts on the wire, and its request head.
     fn recorded(model: &str, effort: Effort) -> (String, Value) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "shape");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-anthropic", "shape");
         let body = format!("data: {}\n\n", json!({"type": "message_stop"}));
         let reply =
-            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
+            lumen_common::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body);
         let (tx, rx) = std::sync::mpsc::channel();
-        let base = lumen_core::testutil::http::serve_replies(vec![reply], move |request| {
-            let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+        let base = lumen_common::testutil::http::serve_replies(vec![reply], move |request| {
+            let (head, body) = lumen_common::testutil::http::split_http_request(&request);
             let _ = tx.send((head, serde_json::from_slice(body).unwrap_or(Value::Null)));
         });
         // A side request offers no tools, so the body holds only what the model decides.
@@ -1224,10 +1224,10 @@ mod reply_tests {
 
     #[test]
     fn a_streamed_redacted_block_is_replayed_and_the_write_premium_priced() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-anthropic", "redacted");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-anthropic", "redacted");
         let sse = |events: &[Value]| {
             let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
-            lumen_core::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body)
+            lumen_common::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body)
         };
         let first = sse(&[
             json!({"type": "message_start", "message": {"usage":
@@ -1241,10 +1241,11 @@ mod reply_tests {
             json!({"type": "message_stop"}),
         ]);
         let (tx, rx) = std::sync::mpsc::channel();
-        let base = lumen_core::testutil::http::serve_replies(vec![first, second], move |request| {
-            let (_, body) = lumen_core::testutil::http::split_http_request(&request);
-            let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or(Value::Null));
-        });
+        let base =
+            lumen_common::testutil::http::serve_replies(vec![first, second], move |request| {
+                let (_, body) = lumen_common::testutil::http::split_http_request(&request);
+                let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or(Value::Null));
+            });
         let request = ChatRequest {
             provider: PROVIDER_ID.into(),
             model: "claude-sonnet-4-5".into(),

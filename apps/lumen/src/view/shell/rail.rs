@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::FeatureFlag;
-use crate::state::i18n::Arg;
 use crate::state::{PageKind, Session, SettingsPane};
 use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
@@ -21,6 +20,7 @@ use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, keycap, sized_label, spacer,
 };
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 /// Titlebar over the sidebar column: the traffic-light
 /// gutter, the app name, then the sidebar toggle right after it. The `titlebar-app-name` chip is

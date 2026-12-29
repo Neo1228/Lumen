@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 fn cli_bin() -> &'static str {
     env!("CARGO_BIN_EXE_lumen-orchestrate")

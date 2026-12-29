@@ -1,7 +1,7 @@
 use super::*;
 
-fn scratch(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-fjobs", tag)
+fn scratch(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-fjobs", tag)
 }
 
 fn tree(root: &Path, files: usize) {

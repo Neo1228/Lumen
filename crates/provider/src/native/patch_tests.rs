@@ -12,8 +12,8 @@ use crate::types::{
     ApprovalDecision, ApprovalHook, ApprovalRequest, ChatEvent, ChatRequest, Effort, HarnessMode,
 };
 
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-patch-e2e", tag).canonical()
+fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-patch-e2e", tag).canonical()
 }
 
 fn request_with(cwd: &std::path::Path, approval: Option<ApprovalHook>) -> ChatRequest {

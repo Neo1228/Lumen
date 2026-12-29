@@ -236,7 +236,7 @@ pub(crate) struct GeneralPagesRuntime {
 
 /// The chooser command for this platform, or `None` when there is no native dialog to run.
 pub(crate) fn folder_chooser() -> Option<Command> {
-    crate::os_ui::folder_chooser_for(crate::os_ui::DesktopOs::current(), open_in::on_path)
+    crate::os_ui::folder_chooser_for(lumen_i18n::DesktopOs::current(), open_in::on_path)
 }
 
 pub(crate) fn run_folder_chooser(mut command: Command) -> Option<PathBuf> {
@@ -311,10 +311,10 @@ impl State {
 
     fn save_general(&mut self) {
         if let Err(err) = self.app.settings_ui.general_file.save(&self.host.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::text_args(
+            self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),
                 "state.prefs.save_failed",
-                &[("err", crate::i18n::Arg::Str(&err))],
+                &[("err", lumen_i18n::Arg::Str(&err))],
             ));
         }
     }
@@ -343,13 +343,13 @@ impl State {
     }
 
     pub(crate) fn home_for_settings(&self) -> Option<PathBuf> {
-        crate::util::home_dir()
+        lumen_common::host::home_dir()
     }
 
     /// Save the workspace folder. Empty restores the default layout beside the repository.
     pub fn set_workspace_dir(&mut self, text: &str) {
         let Some(dir) = placement::normalize_dir(text) else {
-            self.app.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.the_folder_has_characters_a_path_cannot",
             ));
             return;
@@ -367,7 +367,7 @@ impl State {
             && base.exists()
             && !base.is_dir()
         {
-            self.app.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.that_path_is_a_file_not_a_folder",
             ));
             return;
@@ -495,10 +495,10 @@ impl State {
                 None
             }
             AddOutcome::Duplicate => {
-                Some(crate::i18n::tr("korean.msg.that_folder_is_already_listed"))
+                Some(lumen_i18n::tr("korean.msg.that_folder_is_already_listed"))
             }
-            AddOutcome::Invalid => Some(crate::i18n::tr("korean.msg.use_an_absolute_folder_path")),
-            AddOutcome::Limit => Some(crate::i18n::tr_with(
+            AddOutcome::Invalid => Some(lumen_i18n::tr("korean.msg.use_an_absolute_folder_path")),
+            AddOutcome::Limit => Some(lumen_i18n::tr_with(
                 "korean.msg.at_most_folders_can_be_added",
                 &[("a1", &worktree_sources::MAX_CUSTOM_SOURCES)],
             )),
@@ -681,7 +681,7 @@ impl State {
         } else if draft && open_in::complete(&edited) && apps.len() < open_in::MAX_APPS {
             apps.push(edited);
         } else if draft {
-            self.app.settings_ui.general_pages.error = Some(crate::i18n::tr(
+            self.app.settings_ui.general_pages.error = Some(lumen_i18n::tr(
                 "korean.msg.an_app_needs_a_menu_label_and_a_terminal",
             ));
         }
@@ -763,26 +763,26 @@ impl State {
         };
         match open_in::launch(&app, Path::new(&path), self.home_for_settings().as_deref()) {
             Ok(()) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.opened_path_in_arg0",
                     &[
                         (
                             "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                         ),
                         (
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&app.label)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&app.label)),
                         ),
                     ],
                 ));
             }
             Err(_) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_open_in_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&app.label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&app.label)),
                     )],
                 ));
             }
@@ -797,7 +797,7 @@ impl State {
 
     /// Open the native file chooser; its answer fills `field` and applies it.
     pub fn pick_settings_file(&mut self, field: SettingsField) {
-        let os = crate::os_ui::DesktopOs::current();
+        let os = lumen_i18n::DesktopOs::current();
         self.pick_settings_path(field, crate::os_ui::file_chooser_for(os, open_in::on_path));
     }
 
@@ -807,13 +807,13 @@ impl State {
         }
         let Some(command) = command else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         };
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(run_folder_chooser(command));
             }));
         if spawned.is_ok() {

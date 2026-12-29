@@ -135,7 +135,7 @@ mod tests {
         std::thread::spawn(move || {
             for stream in listener.incoming().flatten() {
                 let mut stream = stream;
-                let request = lumen_core::testutil::read_http_request(&mut stream);
+                let request = lumen_common::testutil::read_http_request(&mut stream);
                 let text = String::from_utf8_lossy(&request);
                 let path = text.split_whitespace().nth(1).unwrap_or("").to_owned();
                 let (status, body) = routes

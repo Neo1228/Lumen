@@ -384,7 +384,7 @@ fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_list_directshow_devices",
             &[("err", &err)],
         )
@@ -401,7 +401,7 @@ fn windows_audio_device(ffmpeg: &Path) -> Result<String, String> {
     let mut text = String::from_utf8_lossy(&captured.stderr).into_owned();
     text.push_str(&String::from_utf8_lossy(&captured.stdout));
     parse_dshow_audio_device(&text)
-        .ok_or_else(|| crate::i18n::tr("korean.msg.no_directshow_microphone_was_found_conne"))
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.no_directshow_microphone_was_found_conne"))
 }
 
 /// Extract the first audio device name from `ffmpeg -list_devices true` output.
@@ -469,7 +469,7 @@ mod tests {
 
     #[test]
     fn detects_recorders_from_path_in_platform_order() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dict", "detect");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dict", "detect");
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).expect("bin dir");
         for name in ["ffmpeg", "sox", "arecord", "parecord", "whisper-cli"] {
@@ -495,7 +495,7 @@ mod tests {
 
     #[test]
     fn recorder_plans_carry_wav_and_bound() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dict", "plan");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dict", "plan");
         let wav = dir.join("clip.wav");
         let ffmpeg = Recorder {
             kind: RecorderKind::Ffmpeg,

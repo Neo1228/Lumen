@@ -68,7 +68,7 @@ impl State {
         self.browser_reveal_tab();
         self.setup_note_browser_used();
         self.browser_load_bookmarks();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.browser"));
     }
 
     /// Put the browser tab on screen, leaving any page that covers the workbench.
@@ -352,13 +352,13 @@ impl State {
                 .next()
                 .unwrap_or(host)
                 .to_owned();
-            self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                 if wait.follow {
                     "terminal_browser.popup.opened"
                 } else {
                     "terminal_browser.popup.background"
                 },
-                &[("host", crate::i18n::Arg::Str(&host))],
+                &[("host", lumen_i18n::Arg::Str(&host))],
             ));
             if wait.follow {
                 self.browser_select_tab(&id);
@@ -422,23 +422,24 @@ impl State {
             .path
             .clone()
             .or_else(|| {
-                crate::util::home_dir().map(|home| home.join("Downloads").join(&download.filename))
+                lumen_common::host::home_dir()
+                    .map(|home| home.join("Downloads").join(&download.filename))
             })
             .filter(|path| path.is_file());
         self.status = match found {
             Some(path) if crate::menus::file_ops::reveal_in_file_manager(&path) => {
-                StatusMessage::info(crate::i18n::tr_args(
+                StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.revealed_rel",
                     &[(
                         "rel",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path.display())),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path.display())),
                     )],
                 ))
             }
             Some(_) => {
-                StatusMessage::error(crate::i18n::tr("state.msg.could_not_open_the_file_manager"))
+                StatusMessage::error(lumen_i18n::tr("state.msg.could_not_open_the_file_manager"))
             }
-            None => StatusMessage::info(crate::i18n::tr("fixup.browser.download_gone")),
+            None => StatusMessage::info(lumen_i18n::tr("fixup.browser.download_gone")),
         };
     }
 
@@ -474,13 +475,10 @@ impl State {
                 }
             }
             Err(err) => {
-                self.preview.browser_ui.notice = Some(crate::error_text::localize(&err));
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&err));
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.browser_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -523,7 +521,7 @@ impl State {
             let sent = self.browser_send(LiveCommand::RefreshTabs);
             if sent {
                 self.preview.browser_ui.notice =
-                    Some(crate::i18n::tr("state.msg.refreshing_live_page"));
+                    Some(lumen_i18n::tr("state.msg.refreshing_live_page"));
             }
             return;
         }
@@ -540,7 +538,7 @@ impl State {
             let mut lines = vec![super::status_text(&ui.status)];
             let page = &ui.page;
             if !page.url.is_empty() || !page.title.is_empty() {
-                lines.push(crate::i18n::tr_with(
+                lines.push(lumen_i18n::tr_with(
                     "korean.msg.page_tab_s_back_forward",
                     &[
                         (
@@ -626,12 +624,9 @@ impl State {
                 self.browser_reveal_tab();
                 self.preview.browser_ui.new_tab = false;
                 self.preview.browser_ui.overlay = super::model::BrowserOverlay::None;
-                self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+                self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                     "state.msg.loading_url",
-                    &[(
-                        "url",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
-                    )],
+                    &[("url", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&url)))],
                 ));
                 self.preview.browser_ui.page.loading = true;
                 self.preview.browser_ui.load_progress = 0.05;
@@ -642,13 +637,10 @@ impl State {
                 self.browser_run(BrowserOp::Navigate(url.clone()), false, Some(url));
             }
             Err(err) => {
-                self.preview.browser_ui.notice = Some(crate::error_text::localize(&err));
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&err));
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.usage_browser_open_http_s_url_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -680,7 +672,7 @@ impl State {
         self.preview.browser_ui.page.loading = true;
         self.preview.browser_ui.load_progress = 0.05;
         if self.browser_send(LiveCommand::Reload { ignore_cache: true }) {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr("state.msg.reloading"));
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr("state.msg.reloading"));
             return;
         }
         self.browser_run(BrowserOp::Reload(true), false, None);
@@ -689,7 +681,7 @@ impl State {
     pub fn browser_stop(&mut self) {
         if self.browser_send(LiveCommand::Stop) {
             self.preview.browser_ui.page.loading = false;
-            self.preview.browser_ui.notice = Some(crate::i18n::tr("state.msg.stopped_loading"));
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr("state.msg.stopped_loading"));
             return;
         }
         self.browser_run(BrowserOp::Stop, false, None);
@@ -717,7 +709,7 @@ impl State {
             .any(|target| target.id == id)
         {
             self.preview.browser_ui.notice =
-                Some(crate::i18n::tr("state.msg.page_is_no_longer_open"));
+                Some(lumen_i18n::tr("state.msg.page_is_no_longer_open"));
             return;
         }
         self.preview.browser_ui.active_tab = Some(id.to_owned());
@@ -755,7 +747,7 @@ impl State {
             self.browser_show_panel();
         }
         self.preview.browser_ui.pick = Some(mode);
-        self.preview.browser_ui.notice = Some(crate::i18n::tr(
+        self.preview.browser_ui.notice = Some(lumen_i18n::tr(
             "state.msg.click_an_element_on_the_page_esc_cancels",
         ));
     }
@@ -781,7 +773,7 @@ impl State {
                 |s, result| match result {
                     Ok((profile, text)) => {
                         let attached = s.attach_browser_profile(profile);
-                        s.copy_text(&text, &crate::i18n::tr("state.msg.page_element"));
+                        s.copy_text(&text, &lumen_i18n::tr("state.msg.page_element"));
                         s.note_detached(attached);
                     }
                     Err(status) => s.status = StatusMessage::info(status),
@@ -815,7 +807,7 @@ impl State {
         let query = self.preview.browser_ui.find_query.clone();
         if query.is_empty() {
             self.preview.browser_ui.notice =
-                Some(crate::i18n::tr("state.msg.type_something_to_find"));
+                Some(lumen_i18n::tr("state.msg.type_something_to_find"));
             return;
         }
         let case_sensitive = self.preview.browser_ui.find_case_sensitive;
@@ -824,11 +816,11 @@ impl State {
             direction,
             case_sensitive,
         }) {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                 "state.msg.find_query",
                 &[(
                     "query",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&query)),
                 )],
             ));
             return;
@@ -903,28 +895,27 @@ impl State {
         self.preview.browser_ui.console.clear();
         self.preview.browser_ui.network.clear();
         self.browser_send(LiveCommand::ClearLogs);
-        self.preview.browser_ui.notice = Some(crate::i18n::tr(
-            "state.msg.cleared_console_and_network_logs",
-        ));
+        self.preview.browser_ui.notice =
+            Some(lumen_i18n::tr("state.msg.cleared_console_and_network_logs"));
     }
 
     pub fn browser_emulate(&mut self, preset: Option<&str>) {
         if self.browser_send(LiveCommand::Emulate(preset.map(str::to_owned))) {
             self.preview.browser_ui.notice = Some(match preset {
                 None | Some("") | Some("off") | Some("none") => {
-                    crate::i18n::tr("state.msg.device_emulation_cleared")
+                    lumen_i18n::tr("state.msg.device_emulation_cleared")
                 }
                 Some(id) => match lumen_integrations::browser::find_device_preset(id) {
-                    Some(found) => crate::i18n::tr_args(
+                    Some(found) => lumen_i18n::tr_args(
                         "state.msg.emulating_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(found.name))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(found.name))),
                         )],
                     ),
-                    None => crate::i18n::tr_args(
+                    None => lumen_i18n::tr_args(
                         "state.msg.unknown_device_preset_id_2",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                     ),
                 },
             });
@@ -935,11 +926,11 @@ impl State {
 
     pub fn browser_clear_data(&mut self, kind: BrowserClearKind) {
         if self.browser_send(LiveCommand::ClearData(kind.into())) {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                 "state.msg.cleared_what",
                 &[(
                     "what",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(lumen_integrations::browser::clear_data_summary(kind.into())),
                     )),
                 )],
@@ -1294,7 +1285,7 @@ impl State {
         self.preview.browser_ui.notice = Some(super::text::notice_text(
             "Loading https://docs.lumen.test/guide/browser",
         ));
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.browser"));
     }
 
     /// Browser panel with the History drawer open over the page.

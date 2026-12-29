@@ -1,13 +1,13 @@
 //! About pane: version, build facts, update channel and the off-thread update check.
 
 use crate::state::UpdateStatus;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::fields::action_button;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
+use lumen_i18n::Arg;
 
 pub(super) fn status_text(status: &UpdateStatus) -> String {
     match status {

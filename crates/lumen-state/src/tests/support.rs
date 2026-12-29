@@ -73,13 +73,13 @@ pub(super) const CEILING: Duration = Duration::from_secs(60);
 
 /// Tick `state` until `done` holds; panic after [`CEILING`] so a hang is a failure, not a silent pass.
 pub(super) fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-    lumen_core::testutil::wait_for("the state to settle", || {
+    lumen_common::testutil::wait_for("the state to settle", || {
         state.tick();
         done(state)
     });
 }
 
-pub(super) use lumen_core::testutil::TestDir;
+pub(super) use lumen_common::testutil::TestDir;
 
 pub(super) fn fresh_dir(tag: &str) -> TestDir {
     TestDir::with_prefix("lumen-edge", tag)

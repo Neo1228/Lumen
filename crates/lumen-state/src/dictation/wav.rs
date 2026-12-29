@@ -179,8 +179,8 @@ pub(crate) fn encode_pcm16_wav(rate_hz: u32, channels: u16, pcm: &[i16]) -> Vec<
 mod tests {
     use super::*;
 
-    fn temp(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dictation-wav", tag);
+    fn temp(tag: &str) -> (lumen_common::testutil::TestDir, PathBuf) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dictation-wav", tag);
         let clip = dir.join("clip.wav");
         (dir, clip)
     }

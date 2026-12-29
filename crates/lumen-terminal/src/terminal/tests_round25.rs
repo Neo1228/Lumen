@@ -1,7 +1,7 @@
 //! Real `/bin/sh` PTY tests for bell, OSC 8 and URL links, and command history extraction.
 
 use super::*;
-use crate::testutil::{temp_dir, wait_for};
+use lumen_common::testutil::{temp_dir, wait_for};
 
 fn spawn_in(dir: &Path) -> TerminalSession {
     TerminalSession::spawn_with_env(

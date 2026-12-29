@@ -264,34 +264,34 @@ impl SearchPanel {
         match &self.phase {
             SearchPhase::Idle => {
                 if self.query.is_empty() {
-                    crate::i18n::tr("inspector.search.idle")
+                    lumen_i18n::tr("inspector.search.idle")
                 } else {
-                    crate::i18n::tr("korean.msg.press_enter_to_search")
+                    lumen_i18n::tr("korean.msg.press_enter_to_search")
                 }
             }
             SearchPhase::Running => {
                 let matches = self.match_count();
                 let files = self.file_count();
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.searching_in",
                     &[
                         ("matches", &matches),
-                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("match_word", &lumen_i18n::tr_source(match_word(matches))),
                         ("files", &files),
-                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                        ("file_word", &lumen_i18n::tr_source(file_word(files))),
                     ],
                 )
             }
             SearchPhase::Cancelled => {
                 let matches = self.match_count();
                 let files = self.file_count();
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.cancelled_in",
                     &[
                         ("matches", &matches),
-                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("match_word", &lumen_i18n::tr_source(match_word(matches))),
                         ("files", &files),
-                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                        ("file_word", &lumen_i18n::tr_source(file_word(files))),
                     ],
                 )
             }
@@ -301,25 +301,25 @@ impl SearchPanel {
                 } else {
                     "inspector.search.failed"
                 };
-                crate::i18n::tr_with(id, &[("error", error)])
+                lumen_i18n::tr_with(id, &[("error", error)])
             }
             SearchPhase::Done => {
                 let matches = self.match_count();
                 let files = self.file_count();
                 if matches == 0 {
-                    return crate::i18n::tr("inspector.search.no_matches");
+                    return lumen_i18n::tr("inspector.search.no_matches");
                 }
-                let base = crate::i18n::tr_with(
+                let base = lumen_i18n::tr_with(
                     "korean.msg.in",
                     &[
                         ("matches", &matches),
-                        ("match_word", &crate::i18n::tr_source(match_word(matches))),
+                        ("match_word", &lumen_i18n::tr_source(match_word(matches))),
                         ("files", &files),
-                        ("file_word", &crate::i18n::tr_source(file_word(files))),
+                        ("file_word", &lumen_i18n::tr_source(file_word(files))),
                     ],
                 );
                 if self.truncated() {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.truncated_at_matches_more_exist",
                         &[("base", &base), ("max", &DEFAULT_MAX_RESULTS)],
                     )
@@ -474,7 +474,7 @@ impl State {
         self.set_inspector_tab(InspectorTab::Search);
         let query = query.trim();
         if query.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_search_query"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_search_query"));
             return false;
         }
         self.files.search_panel.query.set_text(query);
@@ -611,7 +611,8 @@ impl State {
         if let Err(error) = check_pattern(&options) {
             self.report_invalid_pattern(&error);
             self.files.search_panel.bad_pattern = true;
-            self.files.search_panel.phase = SearchPhase::Error(crate::error_text::localize(&error));
+            self.files.search_panel.phase =
+                SearchPhase::Error(lumen_i18n::error_text::localize(&error));
             return;
         }
         let root =
@@ -626,7 +627,7 @@ impl State {
             .search_panel
             .spawns
             .set(self.files.search_panel.spawns.get() + 1);
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let mut emit = |event: SearchEvent| {
                 let _ = tx.send(event);
             };
@@ -643,9 +644,9 @@ impl State {
 
     /// Say in the status line why the query cannot be used.
     fn report_invalid_pattern(&mut self, error: &str) {
-        self.status = StatusMessage::error(crate::i18n::tr_with(
+        self.status = StatusMessage::error(lumen_i18n::tr_with(
             "editor_files.search.invalid_pattern",
-            &[("error", &crate::error_text::localize(error))],
+            &[("error", &lumen_i18n::error_text::localize(error))],
         ));
     }
 
@@ -664,16 +665,16 @@ impl State {
         if was_running {
             self.files.search_panel.phase = SearchPhase::Cancelled;
             let matches = self.files.search_panel.match_count();
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.search_cancelled_matches_arg0",
                 &[
                     (
                         "matches",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&matches)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&matches)),
                     ),
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(match_word(matches)))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(match_word(matches)))),
                     ),
                 ],
             ));
@@ -785,7 +786,7 @@ impl State {
             self.files.search_panel.phase = SearchPhase::Idle;
             self.files.search_panel.active = None;
             self.files.search_panel.bump_layout();
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
             ));
             return true;
@@ -793,11 +794,11 @@ impl State {
         if let Some(error) = done.error.clone() {
             self.files.search_panel.phase = SearchPhase::Error(error.clone());
             self.files.search_panel.summary = Some(done);
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.search_failed_error",
                 &[(
                     "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                 )],
             ));
         } else {

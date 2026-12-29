@@ -11,8 +11,8 @@ use crate::git::GitError;
 use crate::git::scm::depth::{BranchEdit, DepthConfirm, ScmView};
 use crate::git::scm::read::git_text;
 use crate::git::scm::{NoticeKind, ScmArea, ScmBusy, ScmNotice};
-use crate::i18n::tr;
 use crate::status::StatusMessage;
+use lumen_i18n::tr;
 
 /// The unfinished operation of a repository.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -249,11 +249,11 @@ impl State {
             vec!["switch", name]
         };
         let steps = vec![git_step("Switch", &args)];
-        let done = crate::i18n::tr_args(
+        let done = lumen_i18n::tr_args(
             "git.depth.switched",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         );
         self.depth_run("git switch", steps, done, Effect::None);
@@ -632,11 +632,11 @@ impl State {
         } else {
             vec![git_step("Rebase", &["rebase", &base])]
         };
-        let done = crate::i18n::tr_args(
+        let done = lumen_i18n::tr_args(
             "git.depth.rebased",
             &[(
                 "base",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&base)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&base)),
             )],
         );
         self.depth_run("git rebase", steps, done, Effect::None);
@@ -902,12 +902,9 @@ impl State {
         if steps.is_empty() {
             return;
         }
-        let done = crate::i18n::tr_args(
+        let done = lumen_i18n::tr_args(
             "a11y_i18n.plural.git.depth.discarded_n",
-            &[(
-                "n",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
-            )],
+            &[("n", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)))],
         );
         self.depth_run("git discard", steps, done, Effect::ReloadDiff);
         self.scm_select_clear();

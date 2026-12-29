@@ -561,8 +561,8 @@ mod tests {
         }
     }
 
-    fn dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-acct", name)
+    fn dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-acct", name)
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The model picker by keyboard does what its buttons do.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use crate::State;
 use crate::types::PickerKind;

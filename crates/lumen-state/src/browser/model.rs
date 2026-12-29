@@ -527,13 +527,13 @@ pub(super) enum BrowserFailure {
 pub(crate) fn normalize_address(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return Err(crate::i18n::tr("state.msg.address_is_empty"));
+        return Err(lumen_i18n::tr("state.msg.address_is_empty"));
     }
     if trimmed
         .chars()
         .any(|ch| ch.is_control() || ch.is_whitespace())
     {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "state.msg.url_must_not_contain_spaces_or_control_characters",
         ));
     }
@@ -548,13 +548,13 @@ pub(crate) fn normalize_address(raw: &str) -> Result<String, String> {
     {
         format!("http://{trimmed}")
     } else if lower.contains("://") {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "state.msg.only_http_and_https_urls_are_supported",
         ));
     } else if trimmed.contains('.') {
         format!("https://{trimmed}")
     } else {
-        return Err(crate::i18n::tr("state.msg.enter_an_http_or_https_url"));
+        return Err(lumen_i18n::tr("state.msg.enter_an_http_or_https_url"));
     };
     if candidate != "about:blank" {
         let rest = candidate
@@ -563,7 +563,7 @@ pub(crate) fn normalize_address(raw: &str) -> Result<String, String> {
             .unwrap_or_default();
         let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
         if host.is_empty() || host.starts_with(':') || candidate.contains(char::is_whitespace) {
-            return Err(crate::i18n::tr("state.msg.url_has_no_host"));
+            return Err(lumen_i18n::tr("state.msg.url_has_no_host"));
         }
     }
     Ok(candidate)

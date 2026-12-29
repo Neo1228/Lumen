@@ -160,7 +160,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
 pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
     let secs = now.saturating_sub(ts);
     if secs < 60 {
-        return crate::state::i18n::tr_source("now");
+        return lumen_i18n::tr_source("now");
     }
     let minutes = secs / 60;
     if minutes < 60 {
@@ -175,7 +175,7 @@ pub(super) fn short_time_ago(ts: u64, now: u64) -> String {
 
 /// `5m`, `5분`: a count with its compact time unit in the interface language.
 fn unit(id: &str, n: u64) -> String {
-    crate::view::i18n::tr_args(id, &[("n", crate::state::i18n::Arg::Usize(n as usize))])
+    crate::view::i18n::tr_args(id, &[("n", lumen_i18n::Arg::Usize(n as usize))])
 }
 
 pub(super) fn file_lang(path: &str) -> &str {

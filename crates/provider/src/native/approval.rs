@@ -542,7 +542,7 @@ pub(crate) fn execute_tool(
 mod count_tests {
     use super::execute_tool_traced;
     use crate::types::HarnessMode;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     #[test]

@@ -548,7 +548,7 @@ impl State {
         self.frame.composer_glow = Some(self.frame.composer_glow.unwrap_or(0).wrapping_add(1));
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.edit_the_command_then_press_enter",
         ));
     }

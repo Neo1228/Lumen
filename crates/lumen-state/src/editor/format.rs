@@ -33,11 +33,11 @@ impl State {
     /// The formatter command (rustfmt, prettier, ...) on a worker thread.
     pub(crate) fn start_external_format(&mut self, save_after: Option<bool>) {
         let Some(editor) = self.code.editor.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_format"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_format"));
             return;
         };
         if self.code.tools.format_job.is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
             return;
         }
         let path = editor.path.clone();
@@ -52,7 +52,7 @@ impl State {
         let snapshot = text.clone();
         let configured = self.configured_formatter(&path);
         let cwd = self.ws.cwd.clone();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.formatting"));
         let job = if let Some(command) = configured {
             Job::spawn(move || {
                 lumen_editor::editor_tools::format_with_command(
@@ -111,7 +111,7 @@ impl State {
         let result = match pending.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(result) => result,
-            JobPoll::Lost => Err(crate::i18n::tr("korean.msg.formatter_stopped_unexpectedly")),
+            JobPoll::Lost => Err(lumen_i18n::tr("korean.msg.formatter_stopped_unexpectedly")),
         };
         let Some(done) = self.code.tools.format_job.take() else {
             return false;
@@ -123,11 +123,11 @@ impl State {
             .is_some_and(|editor| editor.path == done.path && editor.text == done.text);
         if !current {
             self.status = StatusMessage::info(if done.save_after.is_some() {
-                crate::i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
+                lumen_i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
             } else if self.code.editor.is_some() {
-                crate::i18n::tr("state.msg.format_discarded_buffer_changed")
+                lumen_i18n::tr("state.msg.format_discarded_buffer_changed")
             } else {
-                crate::i18n::tr("state.msg.format_discarded_editor_closed")
+                lumen_i18n::tr("state.msg.format_discarded_editor_closed")
             });
             return true;
         }
@@ -136,30 +136,24 @@ impl State {
                 self.apply_formatted_text(&formatted, "Formatted", "Already formatted");
             }
             Ok(None) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.no_formatter_configured_for_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.path))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(done.path))),
                     )],
                 ))
             }
             Err(err) => {
                 self.status = StatusMessage::info(if done.save_after.is_some() {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.format_failed_save_aborted_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.format_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )
                 });
                 return true;
@@ -178,23 +172,23 @@ impl State {
         changed_verb: &str,
         same_verb: &str,
     ) {
-        let changed_verb = &crate::i18n::tr_source(changed_verb);
-        let same_verb = &crate::i18n::tr_source(same_verb);
+        let changed_verb = &lumen_i18n::tr_source(changed_verb);
+        let same_verb = &lumen_i18n::tr_source(same_verb);
         let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         let path = editor.path.clone();
         if formatted == editor.text.as_str() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.same_verb_arg0",
                 &[
                     (
                         "same_verb",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&same_verb)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&same_verb)),
                     ),
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path_label(&path)))),
                     ),
                 ],
             ));
@@ -202,16 +196,16 @@ impl State {
         }
         // One undoable step, so Cmd+Z brings the unformatted text back.
         self.edit_buffer(|field| field.replace_all(formatted));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.changed_verb_arg0",
             &[
                 (
                     "changed_verb",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&changed_verb)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&changed_verb)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path_label(&path)))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path_label(&path)))),
                 ),
             ],
         ));

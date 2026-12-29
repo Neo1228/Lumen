@@ -1232,7 +1232,7 @@ mod paging_tests {
 #[cfg(test)]
 mod search_tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     #[test]

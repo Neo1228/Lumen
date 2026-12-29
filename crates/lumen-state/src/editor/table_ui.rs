@@ -114,10 +114,7 @@ impl State {
         let applied = if row == 0 {
             self.table_mutate(|table| {
                 let cell = table.columns.get_mut(column).ok_or_else(|| {
-                    crate::i18n::tr_with(
-                        "korean.msg.column_is_out_of_range",
-                        &[("column", &column)],
-                    )
+                    lumen_i18n::tr_with("korean.msg.column_is_out_of_range", &[("column", &column)])
                 })?;
                 if *cell == value {
                     return Ok(false);
@@ -211,7 +208,7 @@ impl State {
             return false;
         };
         if row == 0 {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.table_header_row_stays"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.table_header_row_stays"));
             return false;
         }
         let done = self.table_mutate(|table| {
@@ -246,7 +243,7 @@ impl State {
     pub fn table_save(&mut self) -> bool {
         self.table_commit_edit();
         if !self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.table_nothing_to_save"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.table_nothing_to_save"));
             return false;
         }
         self.save_editor(false);

@@ -3,7 +3,6 @@
 //! layer and closes on Escape and a scrim press.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
     OverlayDialogs, ShortcutsSheet, TrustChange, TrustGate, TrustItem, TrustKind, TrustState,
@@ -27,6 +26,7 @@ use crate::view::widgets::{
     ScrollThumb, dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline,
     popover_surface, scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 mod details;
 mod platform;
@@ -1685,7 +1685,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     } else if !status.desktop_supported || !status.tool_available {
         (
             tr("overlay.notify.unsupported"),
-            crate::state::i18n::tr_source(status.permission_note),
+            lumen_i18n::tr_source(status.permission_note),
             yellow(),
         )
     } else if let Some(block) = status.blocked_by
@@ -1693,7 +1693,7 @@ fn notifications_overlay(state: &State, card: &NotificationCard, width: f32, hei
     {
         (
             tr("overlay.notify.blocked"),
-            crate::state::i18n::tr_source(block.label()),
+            lumen_i18n::tr_source(block.label()),
             yellow(),
         )
     } else {

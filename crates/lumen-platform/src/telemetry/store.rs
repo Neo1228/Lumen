@@ -333,7 +333,7 @@ mod tests {
 
     #[test]
     fn nothing_is_recorded_before_consent_and_no_files_appear() {
-        let data = lumen_core::testutil::temp_dir("telemetry-default");
+        let data = lumen_common::testutil::temp_dir("telemetry-default");
         let mut t = open(&data);
         assert!(!t.asked());
         assert!(
@@ -351,7 +351,7 @@ mod tests {
 
     #[test]
     fn opting_in_records_locally_and_opting_out_deletes_everything() {
-        let data = lumen_core::testutil::temp_dir("telemetry-optin");
+        let data = lumen_common::testutil::temp_dir("telemetry-optin");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 120).expect("in");
         assert!(
@@ -381,7 +381,7 @@ mod tests {
 
     #[test]
     fn the_environment_blocks_recording_even_after_opt_in() {
-        let data = lumen_core::testutil::temp_dir("telemetry-env");
+        let data = lumen_common::testutil::temp_dir("telemetry-env");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 1).expect("in");
         let mut ci = Telemetry::open_with_env(
@@ -400,7 +400,7 @@ mod tests {
 
     #[test]
     fn burst_caps_drop_the_excess() {
-        let data = lumen_core::testutil::temp_dir("telemetry-burst");
+        let data = lumen_common::testutil::temp_dir("telemetry-burst");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         let kept = (0..50)
@@ -426,7 +426,7 @@ mod tests {
 
     #[test]
     fn invalid_endpoints_are_refused_and_empty_clears() {
-        let data = lumen_core::testutil::temp_dir("telemetry-endpoint");
+        let data = lumen_common::testutil::temp_dir("telemetry-endpoint");
         let mut t = open(&data);
         assert!(t.set_endpoint("http://collector.invalid/in").is_err());
         assert!(t.set_endpoint("https://collector.invalid/in").is_ok());
@@ -436,7 +436,7 @@ mod tests {
 
     #[test]
     fn delete_all_clears_log_and_outbox_but_keeps_consent() {
-        let data = lumen_core::testutil::temp_dir("telemetry-delete");
+        let data = lumen_common::testutil::temp_dir("telemetry-delete");
         let mut t = open(&data);
         t.set_choice(Choice::OptedIn, 0).expect("in");
         t.set_endpoint("http://127.0.0.1:9/in").expect("endpoint");

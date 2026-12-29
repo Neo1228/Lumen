@@ -2,7 +2,6 @@
 //! preview, copy path/content and open-in-inspector actions.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
@@ -22,6 +21,7 @@ use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{
     self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
+use lumen_i18n::Arg;
 
 const TOOLBAR_H: f32 = 34.0;
 const ITEM_H: f32 = 54.0;

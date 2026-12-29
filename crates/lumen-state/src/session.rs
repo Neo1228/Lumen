@@ -22,7 +22,7 @@ const EXPORTS_DIR: &str = "exports";
 
 /// `text` without secrets or home paths, as every export leaves this computer by default.
 pub(crate) fn shareable_text(text: &str) -> String {
-    lumen_share::redact_text(text, crate::util::home_dir().as_deref()).0
+    lumen_share::redact_text(text, lumen_common::host::home_dir().as_deref()).0
 }
 
 impl State {
@@ -158,11 +158,11 @@ impl State {
         self.transcript.jump_to_end();
         self.chat_find_session_changed();
         self.status = match self.turn_elsewhere() {
-            Some(title) => StatusMessage::info(crate::i18n::tr_args(
+            Some(title) => StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.other_chat_still_working",
                 &[(
                     "title",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&shorten(title, 42))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shorten(title, 42))),
                 )],
             )),
             None => StatusMessage::from(NEW_SESSION_TITLE),
@@ -246,7 +246,7 @@ impl State {
         self.transcript.jump_to_end();
         self.chat_find_session_changed();
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::success(crate::i18n::tr_with(
+        self.status = StatusMessage::success(lumen_i18n::tr_with(
             "korean.msg.forked_session",
             &[("new_title", &new_title)],
         ));
@@ -339,7 +339,7 @@ impl State {
             &mut out,
         );
         if out.is_empty() {
-            crate::i18n::tr("korean.msg.session_tree_is_empty")
+            lumen_i18n::tr("korean.msg.session_tree_is_empty")
         } else {
             out.join("\n")
         }
@@ -419,7 +419,7 @@ impl State {
         // in the session that asked for it.
         let shown = path.display().to_string();
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
+            lumen_i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -448,7 +448,7 @@ impl State {
     /// `/clear` and the palette's clear: a running reply is not thrown away unasked.
     pub(super) fn clear_unless_running(&mut self) {
         if self.turn_is_here() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
         let id = self.active_session_id();
@@ -460,7 +460,7 @@ impl State {
         self.clear_current();
         if !kept.is_empty() {
             self.keep_rewound(id, kept, true);
-            self.status = StatusMessage::success(crate::i18n::tr("fixup.depth.session.cleared"));
+            self.status = StatusMessage::success(lumen_i18n::tr("fixup.depth.session.cleared"));
         }
     }
 
@@ -499,12 +499,12 @@ impl State {
         if let Some(text) = text {
             if self.clipboard_set(&text) {
                 self.status =
-                    StatusMessage::success(crate::i18n::tr("korean.msg.copied_last_answer"));
+                    StatusMessage::success(lumen_i18n::tr("korean.msg.copied_last_answer"));
             } else {
                 self.status = StatusMessage::error(crate::status::copy_failed());
             }
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_copy"));
+            self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.nothing_to_copy"));
         }
     }
 
@@ -574,7 +574,7 @@ impl State {
         self.composer.cursor = text.len() - self.composer.draft.len();
         self.composer.draft = text;
         self.set_focus(FocusArea::Chat);
-        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.replying_to_message"));
+        self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.replying_to_message"));
         true
     }
 
@@ -643,14 +643,14 @@ impl State {
             .request_message_rewind(&active_id, index);
         match file_restore {
             Ok(count) => {
-                let text = crate::i18n::tr_with(
+                let text = lumen_i18n::tr_with(
                     "korean.msg.rewound_confirm_restoring_file_s_with_re",
                     &[("count", &count)],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
             }
             Err(_) => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "korean.msg.rewound_rewind_restore_brings_it_back",
                 ));
             }
@@ -675,7 +675,7 @@ impl State {
         match target {
             Some(index) => self.rewind_to_message(index),
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr("korean.msg.nothing_to_rewind"));
+                self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.nothing_to_rewind"));
                 false
             }
         }
@@ -730,7 +730,7 @@ impl State {
         }
         // Rows moved (a cleared chat comes back above) or came back.
         self.transcript_cut(0);
-        self.status = StatusMessage::info(crate::i18n::tr("korean.msg.rewind_restored"));
+        self.status = StatusMessage::info(lumen_i18n::tr("korean.msg.rewind_restored"));
         self.save();
         true
     }
@@ -777,7 +777,7 @@ impl State {
                 self.sync_open_tabs();
             }
             self.keep_deleted(index, removed, batch);
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.session_deleted"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.session_deleted"));
             self.palette.picker = PickerKind::None;
             self.save();
         }

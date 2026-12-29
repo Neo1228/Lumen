@@ -28,6 +28,7 @@ lumen-remote = { workspace = true, optional = true }
 serde_json.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 lumen-state = { workspace = true, features = ["test-support"] }
 

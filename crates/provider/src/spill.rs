@@ -148,7 +148,7 @@ mod tests {
     /// One test, because the folder is process-wide.
     #[test]
     fn stored_text_is_private_resolves_only_by_exact_id_and_is_collected() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-spill", "store");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-spill", "store");
         let root = dir.join("shake");
         set_root(&root);
         let id = put("the whole output").unwrap();

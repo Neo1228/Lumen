@@ -145,7 +145,7 @@ impl State {
     fn force_reload(&mut self) {
         self.refresh_files();
         self.scm_refresh_now();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_reloaded"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.workspace_reloaded"));
     }
 
     /// Launch the default agent in a new tab; with none installed, open the agent catalog.
@@ -166,7 +166,7 @@ impl State {
             .as_ref()
             .map(|viewer| viewer.path.clone())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
         let text = match self.code.editor.as_ref() {
@@ -210,7 +210,7 @@ impl State {
                 None => path,
             },
         };
-        self.copy_text(&text, &crate::i18n::tr("state.msg.editor_context"));
+        self.copy_text(&text, &lumen_i18n::tr("state.msg.editor_context"));
     }
 
     /// Switch between the diff of the open file and the file itself.

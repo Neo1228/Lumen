@@ -103,7 +103,7 @@ pub(crate) fn compact_age(now: u64, then: u64) -> String {
     }
     let secs = now.saturating_sub(then);
     match secs {
-        0..=59 => crate::i18n::tr_source("now"),
+        0..=59 => lumen_i18n::tr_source("now"),
         60..=3599 => format!("{}m", secs / 60),
         3600..=86_399 => format!("{}h", secs / 3600),
         86_400..=2_591_999 => format!("{}d", secs / 86_400),
@@ -144,9 +144,9 @@ impl State {
                 let first = message.text.trim().lines().next().unwrap_or_default();
                 JumpEntry {
                     label: shorten(first.trim(), 96),
-                    detail: crate::i18n::tr_args(
+                    detail: lumen_i18n::tr_args(
                         "chat_agents.ux.outline.number",
-                        &[("number", crate::i18n::Arg::Usize(number + 1))],
+                        &[("number", lumen_i18n::Arg::Usize(number + 1))],
                     ),
                     target: JumpTarget::Prompt(index),
                     meta: JumpMeta::default(),
@@ -252,7 +252,7 @@ impl State {
                         detail,
                         target: JumpTarget::Bot(bot.id.clone()),
                         meta: JumpMeta {
-                            project: crate::i18n::tr("state.palette.bots"),
+                            project: lumen_i18n::tr("state.palette.bots"),
                             status: if self
                                 .bots_sidebar_rows()
                                 .iter()
@@ -301,7 +301,7 @@ impl State {
                     self.cold_preview(&session.id)
                         .filter(|text| !text.is_empty())
                 })
-                .unwrap_or_else(|| crate::i18n::tr("korean.msg.no_messages"));
+                .unwrap_or_else(|| lumen_i18n::tr("korean.msg.no_messages"));
             let entry = JumpEntry {
                 label: session.title.clone(),
                 detail: preview,
@@ -470,40 +470,31 @@ impl State {
                 let session = self.chats.sessions.iter().find(|s| &s.id == id)?;
                 Some((
                     Self::display_session_title(&session.title),
-                    crate::i18n::tr("state.palette.session_tab"),
+                    lumen_i18n::tr("state.palette.session_tab"),
                 ))
             }
             TabKind::Settings => Some((
-                crate::i18n::tr_source("Settings"),
-                crate::i18n::tr_source("Tab"),
+                lumen_i18n::tr_source("Settings"),
+                lumen_i18n::tr_source("Tab"),
             )),
-            TabKind::Inbox => Some((
-                crate::i18n::tr_source("Inbox"),
-                crate::i18n::tr_source("Tab"),
-            )),
-            TabKind::Tasks => Some((
-                crate::i18n::tr_source("Tasks"),
-                crate::i18n::tr_source("Tab"),
-            )),
+            TabKind::Inbox => Some((lumen_i18n::tr_source("Inbox"), lumen_i18n::tr_source("Tab"))),
+            TabKind::Tasks => Some((lumen_i18n::tr_source("Tasks"), lumen_i18n::tr_source("Tab"))),
             TabKind::PullRequest => Some((
-                crate::i18n::tr_source("Pull request"),
-                crate::i18n::tr_source("Tab"),
+                lumen_i18n::tr_source("Pull request"),
+                lumen_i18n::tr_source("Tab"),
             )),
             TabKind::Terminal => Some((
-                crate::i18n::tr_source("Terminal"),
-                crate::i18n::tr_source("Tab"),
+                lumen_i18n::tr_source("Terminal"),
+                lumen_i18n::tr_source("Tab"),
             )),
-            TabKind::Diff => Some((
-                crate::i18n::tr_source("Diff"),
-                crate::i18n::tr_source("Tab"),
-            )),
+            TabKind::Diff => Some((lumen_i18n::tr_source("Diff"), lumen_i18n::tr_source("Tab"))),
             TabKind::Browser => Some((
-                crate::i18n::tr_source("Browser"),
-                crate::i18n::tr_source("Tab"),
+                lumen_i18n::tr_source("Browser"),
+                lumen_i18n::tr_source("Tab"),
             )),
             TabKind::Editor(path) => Some((
                 path.rsplit('/').next().unwrap_or(path).to_owned(),
-                crate::i18n::tr_source("File tab"),
+                lumen_i18n::tr_source("File tab"),
             )),
         }
     }
@@ -543,7 +534,7 @@ mod tests {
 
     #[test]
     fn jump_filters_narrow_results_and_tab_cycles_them() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-jump-filter", "jump");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-jump-filter", "jump");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.open_jump_picker();
         assert_eq!(state.picker().kind, PickerKind::Jump);

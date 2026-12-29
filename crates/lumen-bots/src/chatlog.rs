@@ -122,7 +122,7 @@ pub(crate) fn clear(path: &Path) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn history_round_trips_and_clears() {

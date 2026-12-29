@@ -4,8 +4,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::support::*;
-use crate::i18n::{Language, catalog};
 use crate::*;
+use lumen_i18n::{Language, catalog};
 
 #[test]
 fn voice_models_are_used_and_deleted_from_disk_not_from_flags() {

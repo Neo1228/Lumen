@@ -1,7 +1,6 @@
 //! The chat composer: input field, access/mode selectors, send button and the workspace footer under it.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT, COMPOSER_LINE_H,
     ComposerGeometry, ComposerPaint, DictationPhase, FIELD_PAD_Y, composer_measure,
@@ -20,6 +19,7 @@ use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{ghost_hover_fill, is_hovered, spacer};
 use lumen_framework::AccessInfo;
+use lumen_i18n::Arg;
 
 /// Height of the whole composer row for a lane `chat_w` wide in a pane `body_h` tall: the field
 /// grows with its text up to the field cap, then scrolls.
@@ -70,7 +70,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let effort = if state.active_remote_chat().is_some() {
         String::new()
     } else {
-        crate::state::i18n::tr_source(state.settings().effort.label())
+        lumen_i18n::tr_source(state.settings().effort.label())
     };
     let model_raw = state.model_label();
     // Border 1 + `p-1.5` 6 on each side.

@@ -11,7 +11,6 @@ use crate::state::approval_reading::{
     APPROVAL_PREVIEW_FILES, APPROVAL_PREVIEW_LINES, DiffPart, approval_file_name, approval_rows,
     approval_shown_text, approval_unseen_rows,
 };
-use crate::state::i18n::Arg;
 use crate::theme_tokens::mix_alpha;
 use crate::view::agent_cards::{
     AgentCardKind, agent_card_kind, plan_card, plan_metrics, question_card, question_metrics,
@@ -42,6 +41,7 @@ use crate::view::widgets::{
     is_hovered, scroll_thumb, sized_label, text_button, text_button_metrics, thumb_len,
 };
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 use lumen_provider::{
     ApprovalDecision, ApprovalPreview, ChangeKind, ChangeKindLine, PreviewFile, PreviewHunk,
     PreviewLine,
@@ -1494,7 +1494,7 @@ fn approval_card_preview(
                 if !compact_file {
                     file_row = file_row
                         .child(
-                            El::text(crate::state::i18n::tr_source(kind_label), FS_MICRO, muted())
+                            El::text(lumen_i18n::tr_source(kind_label), FS_MICRO, muted())
                                 .size(Size::Fixed(48.0), Size::Fixed(16.0)),
                         )
                         .child(El::text(counts, FS_MICRO, muted()).size(
@@ -1905,8 +1905,8 @@ const ALWAYS_ALLOW_SIMILAR: &str = "similar commands this session"; // i18n-igno
 fn always_text(label: &str) -> String {
     match label.strip_prefix(ALWAYS_ALLOW_PREFIX) {
         Some(what) if what != ALWAYS_ALLOW_SIMILAR => {
-            crate::state::i18n::tr_with("korean.browser.always_allow", &[("what", &what)])
+            lumen_i18n::tr_with("korean.browser.always_allow", &[("what", &what)])
         }
-        _ => crate::state::i18n::tr_source(label),
+        _ => lumen_i18n::tr_source(label),
     }
 }

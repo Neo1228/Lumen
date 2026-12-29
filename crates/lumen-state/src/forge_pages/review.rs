@@ -83,7 +83,8 @@ impl State {
                 match result {
                     Ok(read) => s.apply_pr_threads(read),
                     Err(err) => {
-                        s.forge.pr.threads_load = PrLoad::Failed(crate::error_text::localize(&err))
+                        s.forge.pr.threads_load =
+                            PrLoad::Failed(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },
@@ -135,7 +136,8 @@ impl State {
                 match result {
                     Ok((files, key, viewed)) => s.apply_pr_files(files, key, viewed),
                     Err(err) => {
-                        s.forge.pr.files.load = PrLoad::Failed(crate::error_text::localize(&err))
+                        s.forge.pr.files.load =
+                            PrLoad::Failed(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },
@@ -363,7 +365,7 @@ impl State {
                     }
                     s.forge.pr.thread_toggled.remove(&id);
                 }
-                Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                Err(err) => s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err)),
             },
         );
     }
@@ -410,7 +412,7 @@ impl State {
             .map(|d| d.head_oid.clone())
             .unwrap_or_default();
         let generation = self.forge.pr.generation;
-        self.forge.pr.action = Some(crate::i18n::tr("forge.pr.posting"));
+        self.forge.pr.action = Some(lumen_i18n::tr("forge.pr.posting"));
         self.forge.pr.action_error = None;
         let cwd = self.ws.cwd.clone();
         self.spawn_task(
@@ -435,7 +437,9 @@ impl State {
                         s.forge.pr.action_error = None;
                         s.load_pr_threads();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err))
+                    }
                 }
             },
         );
@@ -456,7 +460,7 @@ impl State {
             .as_ref()
             .is_some_and(|d| d.auto_merge.is_none());
         let method = self.forge.pr.merge_method;
-        self.forge.pr.action = Some(crate::i18n::tr("forge.pr.auto_merge_working"));
+        self.forge.pr.action = Some(lumen_i18n::tr("forge.pr.auto_merge_working"));
         self.forge.pr.action_error = None;
         let cwd = self.ws.cwd.clone();
         let selector = self.forge.pr.selector.clone();
@@ -475,7 +479,9 @@ impl State {
                         s.status = StatusMessage::info(text);
                         s.reload_forge_pr();
                     }
-                    Err(err) => s.forge.pr.action_error = Some(crate::error_text::localize(&err)),
+                    Err(err) => {
+                        s.forge.pr.action_error = Some(lumen_i18n::error_text::localize(&err))
+                    }
                 }
             },
         );

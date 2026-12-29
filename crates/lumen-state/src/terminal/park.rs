@@ -206,7 +206,7 @@ impl State {
         let wait = self.confirm_terminal_close(busy);
         if wait {
             self.status =
-                StatusMessage::info(crate::i18n::tr("terminal_browser.removal.busy_terminal"));
+                StatusMessage::info(lumen_i18n::tr("terminal_browser.removal.busy_terminal"));
         }
         wait
     }
@@ -238,7 +238,7 @@ impl State {
         if !self.host.headless && lumen_terminal::daemon::available(&self.host.data_dir) {
             let data_dir = self.host.data_dir.clone();
             let prefix = super::persist::workspace_prefix(Path::new(root));
-            std::thread::spawn(crate::i18n::inherit(move || {
+            std::thread::spawn(lumen_i18n::inherit(move || {
                 let Ok(report) = lumen_terminal::daemon::status(&data_dir) else {
                     return;
                 };

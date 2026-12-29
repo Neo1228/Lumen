@@ -18,9 +18,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::status::StatusMessage;
 use crate::util::split_tokens;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Index file in the data directory.
 pub(crate) const CLI_ACCOUNTS_FILE: &str = "cli_accounts.json";
@@ -233,11 +233,11 @@ impl State {
             return fail(self, "serialize");
         };
         if let Err(err) = lumen_core::fsutil::ensure_private_dir(&self.host.data_dir) {
-            return fail(self, &crate::error_text::localize(&err.to_string()));
+            return fail(self, &lumen_i18n::error_text::localize(&err.to_string()));
         }
         match lumen_core::fsutil::write_private(&self.host.data_dir.join(CLI_ACCOUNTS_FILE), text) {
             Ok(()) => true,
-            Err(err) => fail(self, &crate::error_text::localize(&err.to_string())),
+            Err(err) => fail(self, &lumen_i18n::error_text::localize(&err.to_string())),
         }
     }
 
@@ -469,7 +469,7 @@ impl State {
         let Some((program, args, env)) = self.cli_account_login_command(kind, id) else {
             return false;
         };
-        let title = crate::i18n::tr_with("korean.msg.sign_in", &[("a1", &kind.label())]);
+        let title = lumen_i18n::tr_with("korean.msg.sign_in", &[("a1", &kind.label())]);
         self.fleet.agent_launch.failure = None;
         if self
             .open_terminal_program(&program, &args, &env, &title)

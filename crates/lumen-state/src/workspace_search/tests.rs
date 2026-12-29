@@ -14,13 +14,13 @@ use crate::git::InspectorTab;
 const CEILING: Duration = Duration::from_secs(30);
 
 struct Scratch {
-    root: lumen_core::testutil::TestDir,
+    root: lumen_common::testutil::TestDir,
     workspace: PathBuf,
 }
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-search-panel", tag);
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-search-panel", tag);
         let workspace = root.join("workspace");
         let _ = fs::create_dir_all(&workspace);
         Self { root, workspace }

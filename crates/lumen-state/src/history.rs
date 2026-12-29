@@ -163,7 +163,7 @@ impl State {
             .get(&session.id)
             .map(|meta| meta.workspace.clone())
             .filter(|workspace| !workspace.is_empty())
-            .unwrap_or_else(|| crate::i18n::tr("korean.msg.unknown_workspace"))
+            .unwrap_or_else(|| lumen_i18n::tr("korean.msg.unknown_workspace"))
     }
 
     /// Workspace recorded for `session_id` by the usage ledger, when known.
@@ -300,9 +300,9 @@ impl State {
                     .transcript_last_line(session)
                     .map(|(role, line)| {
                         let role = match role {
-                            RoleKind::User => crate::i18n::tr("settings_a.bots_ui.you"),
-                            RoleKind::Assistant => crate::i18n::tr("settings.agent"),
-                            RoleKind::System => crate::i18n::tr("settings.system"),
+                            RoleKind::User => lumen_i18n::tr("settings_a.bots_ui.you"),
+                            RoleKind::Assistant => lumen_i18n::tr("settings.agent"),
+                            RoleKind::System => lumen_i18n::tr("settings.system"),
                         };
                         format!("{role}: {line}")
                     })
@@ -413,7 +413,7 @@ impl State {
             .position(|session| session.id == session_id)
         else {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.session_no_longer_exists"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.session_no_longer_exists"));
             return;
         };
         self.select_session(index);
@@ -482,11 +482,11 @@ impl State {
         }
         self.sync_open_tabs();
         self.pages.history.last_action = format!("Forked {title}");
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.forked_session_title",
             &[(
                 "title",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&title)),
             )],
         ));
         self.save();
@@ -504,9 +504,9 @@ impl State {
         };
         self.delete_session_at(index);
         self.pages.history.selected.remove(session_id);
-        self.pages.history.last_action = crate::i18n::tr_args(
+        self.pages.history.last_action = lumen_i18n::tr_args(
             "state.msg.deleted_count_session",
-            &[("count", crate::i18n::Arg::Str("1"))],
+            &[("count", lumen_i18n::Arg::Str("1"))],
         );
     }
 
@@ -530,19 +530,19 @@ impl State {
             self.pages.history.selected.remove(&id);
         }
         let message = if count == 1 {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.deleted_count_session",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 )],
             )
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.deleted_count_sessions",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 )],
             )
         };
@@ -552,7 +552,7 @@ impl State {
     }
 
     fn history_unreadable(&mut self, title: &str) {
-        self.status = StatusMessage::error(crate::i18n::tr_with(
+        self.status = StatusMessage::error(lumen_i18n::tr_with(
             "korean.msg.the_transcript_of_could_not_be_read_back",
             &[("a1", &title)],
         ));
@@ -583,7 +583,7 @@ impl State {
         let shown = path.display().to_string();
         self.pages.history.last_action = format!("Exported {shown}");
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
+            lumen_i18n::tr_with("korean.msg.exporting_to", &[("shown", &shown)]),
             move || {
                 path.parent()
                     .map_or(Ok(()), fs::create_dir_all)
@@ -592,21 +592,18 @@ impl State {
             },
             move |s, written| match written {
                 Ok(()) => {
-                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                    s.status = StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.exported_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                    s.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.export_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                 }
             },
@@ -631,7 +628,7 @@ impl State {
             true
         } else {
             self.pages.history.confirm_delete = Some(Instant::now());
-            self.pages.history.last_action = crate::i18n::tr("session.undo.press_again");
+            self.pages.history.last_action = lumen_i18n::tr("session.undo.press_again");
             false
         }
     }
@@ -663,7 +660,7 @@ impl State {
         let count = files.len();
         let dir_owned = dir.clone();
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.exporting_sessions", &[("count", &count)]),
+            lumen_i18n::tr_with("korean.msg.exporting_sessions", &[("count", &count)]),
             move || {
                 fs::create_dir_all(&dir_owned).map_err(|err| err.to_string())?;
                 for (path, body) in &files {
@@ -675,18 +672,15 @@ impl State {
             move |s, written| match written {
                 Ok(n) => {
                     s.pages.history.last_action = format!("Exported {n} sessions");
-                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                    s.status = StatusMessage::success(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.exported_n_sessions",
-                        &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+                        &[("n", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&n)))],
                     ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                    s.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.export_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                 }
             },

@@ -1,7 +1,7 @@
 //! Which language to show: the saved preference, the process locale and the OS preferred list.
 
-use super::Language;
 use crate::Lang;
+use lumen_i18n::Language;
 
 /// Resolve a language preference against the current process environment.
 pub fn resolve(lang: Lang) -> Language {

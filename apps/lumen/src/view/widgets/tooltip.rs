@@ -3,9 +3,9 @@
 #![allow(clippy::type_complexity, reason = "boxed press handlers")]
 
 use crate::state::PickerKind;
-use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use lumen_i18n::Arg;
 
 fn picker_row_tooltip(state: &State, key: &str) -> Option<String> {
     let rest = key
@@ -55,12 +55,12 @@ pub(in crate::view) fn rich(state: &State, key: &str) -> Option<(String, String)
     if let Some(id) = key.strip_prefix("sidebar.bot.") {
         let bot = state.bots_list().iter().find(|bot| bot.id == id)?;
         let status = if bot.paused {
-            crate::state::i18n::tr_source("Paused")
+            lumen_i18n::tr_source("Paused")
         } else {
-            crate::state::i18n::tr_source("Listening / Idle")
+            lumen_i18n::tr_source("Listening / Idle")
         };
         let agent = if bot.agent.model.is_empty() {
-            crate::state::i18n::tr_source("Default agent")
+            lumen_i18n::tr_source("Default agent")
         } else {
             bot.agent.model.clone()
         };
@@ -78,7 +78,7 @@ pub(in crate::view) fn rich(state: &State, key: &str) -> Option<(String, String)
             crate::view::i18n::tr("settings_a.bot_sidebar.hover_host"),
             crate::view::i18n::tr("settings_a.bot_new.host_this"),
             crate::view::i18n::tr("settings_a.bot_sidebar.hover_open"),
-            crate::state::i18n::tr_source("Open"),
+            lumen_i18n::tr_source("Open"),
         );
         return Some((bot.name.clone(), body));
     }

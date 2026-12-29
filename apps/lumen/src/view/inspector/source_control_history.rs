@@ -6,7 +6,6 @@ use super::fit_path::{fit_middle, text_width};
 use super::source_control::git_color;
 use super::source_control_widgets::{PillTone, divider, pill, section_label, windowed};
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::state::{CommitRow, GraphRow, HistoryLoad, LANE_COLORS, RefKind, ScmKind};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{lang, tr, tr_args};
@@ -17,6 +16,7 @@ use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, edges, fg_text, inspector_surface, muted,
 };
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one commit row (the reference graph's `SWIMLANE_HEIGHT`).
 pub(super) const COMMIT_ROW_H: f32 = 24.0;
@@ -161,7 +161,7 @@ fn ref_chip(name: &str, kind: RefKind, max_w: f32) -> (El, f32) {
 
 /// `3d`-style age of a commit.
 fn age(state: &State, time: i64) -> String {
-    crate::state::i18n::relative_time(lang(), time, state.scm_depth().now_secs())
+    lumen_i18n::relative_time(lang(), time, state.scm_depth().now_secs())
 }
 
 fn age_width(state: &State, commit: &CommitRow) -> f32 {

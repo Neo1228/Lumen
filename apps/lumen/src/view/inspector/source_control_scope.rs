@@ -5,7 +5,6 @@
 
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{ChangeScope, CommitRow, HistoryLoad, ScmMenu};
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
@@ -14,6 +13,7 @@ use crate::view::theme::{FS_MICRO, FS_SMALL, RADIUS_MD, RADIUS_SM, edges, fg_tex
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{hairline, hit_target, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of the scope row.
 pub(super) const SCOPE_H: f32 = 34.0;
@@ -306,7 +306,7 @@ fn item(
 }
 
 fn commit_detail(state: &State, commit: &CommitRow) -> String {
-    let when = crate::state::i18n::relative_time(lang(), commit.time, state.scm_depth().now_secs());
+    let when = lumen_i18n::relative_time(lang(), commit.time, state.scm_depth().now_secs());
     format!("{} · {} · {}", short(&commit.id), commit.author, when)
 }
 

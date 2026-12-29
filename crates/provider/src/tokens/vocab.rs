@@ -238,8 +238,8 @@ fn install_bytes(dest: &Path, bytes: &[u8], expected_sha256: &str) -> Result<(),
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-tokenizer", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-tokenizer", tag)
     }
 
     fn fixture_vocab() -> Vec<u8> {
@@ -247,11 +247,11 @@ mod tests {
         for b in 0..=255u16 {
             text.push_str(&format!(
                 "{} {}\n",
-                lumen_core::testutil::base64(&[b as u8]),
+                lumen_common::testutil::base64(&[b as u8]),
                 b
             ));
         }
-        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_common::testutil::base64(b"hi")));
         text.into_bytes()
     }
 

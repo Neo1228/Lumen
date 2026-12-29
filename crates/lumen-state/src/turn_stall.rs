@@ -52,7 +52,7 @@ impl State {
     pub fn steer_stalled_turn(&mut self) {
         if !self.steer_composer_draft() {
             self.focus_composer();
-            self.status = StatusMessage::info(crate::i18n::tr("ui_polish.stall.steer_hint"));
+            self.status = StatusMessage::info(lumen_i18n::tr("ui_polish.stall.steer_hint"));
         }
     }
 }
@@ -64,8 +64,8 @@ mod tests {
     use super::*;
     use crate::model::Msg;
 
-    fn running(tool: Option<&str>) -> (State, lumen_core::testutil::TestDir) {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-stall", "turn");
+    fn running(tool: Option<&str>) -> (State, lumen_common::testutil::TestDir) {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-stall", "turn");
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.new_session();
         let mut reply = Msg::assistant("");

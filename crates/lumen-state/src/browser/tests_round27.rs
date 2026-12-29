@@ -7,10 +7,10 @@ use lumen_integrations::browser::append_visit;
 use super::model::BrowserOverlay;
 use crate::State;
 
-fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
+fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
     // These tests drive tab, drawer and toolbar state only: no real browser may start.
     super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
-    lumen_core::testutil::TestDir::with_prefix("lumen-browser-r27", name)
+    lumen_common::testutil::TestDir::with_prefix("lumen-browser-r27", name)
 }
 
 #[test]

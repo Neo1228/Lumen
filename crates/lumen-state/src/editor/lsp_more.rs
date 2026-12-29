@@ -17,10 +17,10 @@ use lumen_editor::lsp::symbols::{
 use lumen_editor::lsp::{Kind, ServerCaps, position_to_offset};
 use serde_json::{Value, json};
 
-use super::intel::same_file;
 use super::lsp_menu::{LspMenu, MenuItem, MenuKind, MenuTarget, SignaturePopup};
 use crate::State;
 use crate::status::StatusMessage;
+use lumen_common::paths::same_file;
 
 /// References shown at most.
 const MAX_REFERENCES: usize = 300;
@@ -112,11 +112,11 @@ impl State {
         if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(kind, &path, offset, Value::Null, token);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.looking_up_what",
             &[(
                 "what",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
             )],
         ));
     }
@@ -145,13 +145,13 @@ impl State {
         if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::DocumentSymbol, &path, 0, Value::Null, token);
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_the_outline"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.reading_the_outline"));
     }
 
     /// Open the workspace symbol search (with `query` typed already).
     pub(crate) fn lsp_workspace_symbols(&mut self, query: &str) {
         if self
-            .lsp_require(&crate::i18n::tr("korean.msg.symbol_search"), |c| {
+            .lsp_require(&lumen_i18n::tr("korean.msg.symbol_search"), |c| {
                 c.workspace_symbols
             })
             .is_none()
@@ -161,12 +161,12 @@ impl State {
         let caret = self.caret_line_col();
         let mut menu = LspMenu::new(
             MenuKind::Symbols,
-            crate::i18n::tr("korean.msg.symbols_in_the_workspace"),
+            lumen_i18n::tr("korean.msg.symbols_in_the_workspace"),
             Vec::new(),
             caret,
         );
         menu.query = query.to_owned();
-        menu.note = Some(crate::i18n::tr("korean.msg.type_to_search"));
+        menu.note = Some(lumen_i18n::tr("korean.msg.type_to_search"));
         self.lsp_open_menu(menu);
         if !query.is_empty() {
             self.lsp_request_workspace_symbols(query);
@@ -180,7 +180,7 @@ impl State {
         if query.trim().is_empty() {
             if let Some(menu) = self.code.tools.lsp_x.menu.as_mut() {
                 menu.set_items(Vec::new());
-                menu.note = Some(crate::i18n::tr("korean.msg.type_to_search"));
+                menu.note = Some(lumen_i18n::tr("korean.msg.type_to_search"));
             }
             if let Some(session) = self.code.tools.lsp.as_mut() {
                 session.cancel_kind(Kind::WorkspaceSymbol);
@@ -199,7 +199,7 @@ impl State {
     // ---- code actions --------------------------------------------------------------------------
 
     pub(crate) fn lsp_code_actions(&mut self) {
-        let Some(path) = self.lsp_require(&crate::i18n::tr("korean.msg.code_actions"), |c| {
+        let Some(path) = self.lsp_require(&lumen_i18n::tr("korean.msg.code_actions"), |c| {
             c.code_actions.is_some()
         }) else {
             return;
@@ -222,7 +222,7 @@ impl State {
                 token,
             );
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.looking_for_code_actions"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.looking_for_code_actions"));
     }
 
     /// The open file's diagnostics that touch `start..end`, in the wire form a server expects.
@@ -260,7 +260,7 @@ impl State {
 
     fn show_code_actions(&mut self, actions: Vec<CodeAction>) {
         if actions.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_code_actions_here"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_code_actions_here"));
             return;
         }
         let items = actions
@@ -277,13 +277,13 @@ impl State {
         let caret = self.caret_line_col();
         let mut menu = LspMenu::new(
             MenuKind::Actions,
-            crate::i18n::tr("korean.msg.code_actions_2"),
+            lumen_i18n::tr("korean.msg.code_actions_2"),
             items,
             caret,
         );
         menu.actions = actions;
         self.lsp_open_menu(menu);
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.code_actions_enter_runs_esc_closes",
         ));
     }
@@ -302,16 +302,16 @@ impl State {
             return;
         };
         if let Some(reason) = &action.disabled {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_is_not_available_reason",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(action.title))),
                     ),
                     (
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                     ),
                 ],
             ));
@@ -329,11 +329,11 @@ impl State {
                 session.request(Kind::CodeActionResolve, &path, 0, action.raw.clone(), token);
             }
             self.code.tools.lsp_x.resolving = Some(index);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(action.title))),
                 )],
             ));
             return;
@@ -349,20 +349,20 @@ impl State {
             }
             (None, Some(command)) => {
                 self.lsp_execute_command(command);
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(action.title))),
                     )],
                 ));
             }
             (None, None) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.arg0_has_nothing_to_run",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(action.title))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(action.title))),
                     )],
                 ));
             }
@@ -404,7 +404,7 @@ impl State {
 
     /// `/lsp signature`: ask for the signature at the caret now.
     pub(crate) fn lsp_signature_command(&mut self) {
-        let Some(path) = self.lsp_require(&crate::i18n::tr("korean.msg.signature_help"), |c| {
+        let Some(path) = self.lsp_require(&lumen_i18n::tr("korean.msg.signature_help"), |c| {
             c.signature_help.is_some()
         }) else {
             return;
@@ -452,13 +452,13 @@ impl State {
                 let targets = parse_targets(&value);
                 self.jump_or_list(
                     MenuKind::TypeDefinitions,
-                    &crate::i18n::tr("korean.msg.type_definitions"),
+                    &lumen_i18n::tr("korean.msg.type_definitions"),
                     &targets,
-                    &crate::i18n::tr("korean.msg.type_definition"),
+                    &lumen_i18n::tr("korean.msg.type_definition"),
                 );
             }
             (Kind::References | Kind::Implementation | Kind::TypeDefinition, Ok(_)) => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.lookup_discarded_the_buffer_changed_meanwhile",
                 ));
             }
@@ -477,7 +477,7 @@ impl State {
                 }
                 let resolved = parse_code_actions(&json!([value]));
                 let Some(action) = resolved.into_iter().next() else {
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.the_server_could_not_resolve_the_code_action",
                     ));
                     return;
@@ -486,7 +486,7 @@ impl State {
                     self.close_lsp_menu();
                     self.run_resolved_action(&action);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.code_action_discarded_the_buffer_changed_meanwhile",
                     ));
                 }
@@ -499,15 +499,12 @@ impl State {
                 }
             }
             (Kind::ExecuteCommand, Ok(_)) => {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.command_done"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.command_done"));
             }
             (Kind::ExecuteCommand, Err(err)) if !lumen_editor::lsp::is_transient_error(&err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.the_command_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
             // Dropped by the server (document moved on): a later keystroke asks again.
@@ -526,16 +523,13 @@ impl State {
                 Err(err),
             ) => {
                 self.status = if lumen_editor::lsp::is_transient_error(&err) {
-                    StatusMessage::info(crate::i18n::tr(
+                    StatusMessage::info(lumen_i18n::tr(
                         "state.msg.language_server_is_busy_try_again",
                     ))
                 } else {
-                    StatusMessage::error(crate::i18n::tr_args(
+                    StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.language_server_error_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ))
                 };
             }
@@ -546,7 +540,7 @@ impl State {
 
     fn show_outline(&mut self, symbols: &[Symbol]) {
         if symbols.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_symbols_in_this_file"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_symbols_in_this_file"));
             return;
         }
         let Some(path) = self.editor_abs_path() else {
@@ -578,7 +572,7 @@ impl State {
             caret,
         );
         self.lsp_open_menu(menu);
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.outline_type_to_filter_enter_jumps",
         ));
     }
@@ -620,7 +614,7 @@ impl State {
         };
         menu.note = items
             .is_empty()
-            .then(|| crate::i18n::tr("korean.msg.no_matching_symbols"));
+            .then(|| lumen_i18n::tr("korean.msg.no_matching_symbols"));
         menu.set_items(items);
     }
 
@@ -634,11 +628,11 @@ impl State {
     ) {
         match targets {
             [] => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.no_what_found",
                     &[(
                         "what",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
                     )],
                 ))
             }
@@ -650,11 +644,11 @@ impl State {
     /// Open the list of `targets`, each row with the text of its line.
     pub(crate) fn show_locations(&mut self, kind: MenuKind, title: &str, targets: &[Target]) {
         if targets.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_arg0_found",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(title.to_lowercase()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(title.to_lowercase()))),
                 )],
             ));
             return;
@@ -720,11 +714,11 @@ impl State {
             format!("{title} · {total}")
         };
         self.lsp_open_menu(LspMenu::new(kind, heading, items, caret));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.title_enter_opens_esc_closes",
             &[(
                 "title",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&title)),
             )],
         ));
     }

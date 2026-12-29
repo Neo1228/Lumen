@@ -62,7 +62,7 @@ impl State {
 
     pub fn terminal_cancel_paste(&mut self) {
         if self.terms.term.paste_prompt.take().is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.paste_cancelled"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.paste_cancelled"));
         }
     }
 

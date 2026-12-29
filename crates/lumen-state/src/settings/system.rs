@@ -351,7 +351,7 @@ impl State {
             self.app.settings_ui.prefs.terminal_shell.trim().to_owned()
         };
         self.spawn_task(
-            crate::i18n::tr("korean.msg.checking_tools"),
+            lumen_i18n::tr("korean.msg.checking_tools"),
             move || probe(&cwd, &shell),
             |state, results| {
                 let doctor = &mut state.app.settings_ui.doctor;
@@ -360,13 +360,13 @@ impl State {
                 doctor.ran = true;
                 let missing = doctor.results.iter().filter(|probe| !probe.found()).count();
                 state.status = StatusMessage::info(if missing == 0 {
-                    crate::i18n::tr("state.msg.environment_doctor_every_tool_found")
+                    lumen_i18n::tr("state.msg.environment_doctor_every_tool_found")
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.environment_doctor_n_not_found",
                         &[(
                             "n",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&missing)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&missing)),
                         )],
                     )
                 });
@@ -405,9 +405,9 @@ impl State {
         self.app.settings_ui.git.loading = true;
         let cwd = self.ws.cwd.clone();
         self.spawn_task(
-            crate::i18n::tr("korean.msg.reading_repository"),
+            lumen_i18n::tr("korean.msg.reading_repository"),
             move || {
-                crate::git::run_posix_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
+                lumen_common::proc::run_posix_bounded(&cwd, GIT_FACTS_SCRIPT, FACTS_TIMEOUT)
                     .map(|(_, stdout, _)| stdout)
                     .unwrap_or_default()
             },
@@ -426,10 +426,10 @@ impl State {
 
     fn refresh_saved_approvals(&mut self) {
         self.app.settings_ui.git.approvals =
-            crate::approval_rules::list(&self.host.data_dir, &self.ws.cwd)
+            lumen_provider::approval_rules::list(&self.host.data_dir, &self.ws.cwd)
                 .into_iter()
                 .map(|rule| SavedApproval {
-                    bound_to: crate::approval_rules::bound_to(&rule.binding),
+                    bound_to: lumen_provider::approval_rules::bound_to(&rule.binding),
                     command: rule.command,
                 })
                 .collect();
@@ -437,8 +437,8 @@ impl State {
 
     /// Revoke the remembered command at `index` of [`GitFacts::approvals`].
     pub fn revoke_saved_approval(&mut self, index: usize) {
-        if crate::approval_rules::forget(&self.host.data_dir, &self.ws.cwd, index) {
-            self.settings_note(crate::i18n::tr("chat_agents.approval.forgot"));
+        if lumen_provider::approval_rules::forget(&self.host.data_dir, &self.ws.cwd, index) {
+            self.settings_note(lumen_i18n::tr("chat_agents.approval.forgot"));
         }
         self.refresh_saved_approvals();
     }
@@ -446,7 +446,7 @@ impl State {
     /// Hooks trust for the Repository pane.
     pub fn hooks_trust_workspace(&mut self) {
         match lumen_workspace::hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) {
-            None => self.settings_note(crate::i18n::tr(
+            None => self.settings_note(lumen_i18n::tr(
                 "state.msg.there_are_no_workspace_hooks_to_trust",
             )),
             // This button shows no file text, so a sandbox opt-out goes to the review screen.
@@ -462,17 +462,14 @@ impl State {
                 Ok(()) => {
                     self.ext.forget_hooks_announcement();
                     self.refresh_git_facts();
-                    self.settings_note(crate::i18n::tr(
+                    self.settings_note(lumen_i18n::tr(
                         "state.msg.workspace_hooks_trusted_they_run_on_the_events_they_name",
                     ));
                 }
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_trust_the_hooks_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                 }
             },
@@ -484,17 +481,14 @@ impl State {
             Ok(()) => {
                 self.ext.forget_hooks_announcement();
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.workspace_hooks_are_no_longer_trusted",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_withdraw_trust_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -509,9 +503,9 @@ impl State {
         let key = self.ws.cwd.to_string_lossy().into_owned();
         self.attention.set_muted(&key, muted);
         self.settings_note(if muted {
-            crate::i18n::tr("state.settings.workspace_muted")
+            lumen_i18n::tr("state.settings.workspace_muted")
         } else {
-            crate::i18n::tr("state.settings.workspace_unmuted")
+            lumen_i18n::tr("state.settings.workspace_unmuted")
         });
         self.save();
     }
@@ -535,7 +529,7 @@ impl State {
             && !crate::os_ui::open_settings_page(url)
         {
             self.status =
-                StatusMessage::error(crate::i18n::tr("settings_a.notify.open_system_failed"));
+                StatusMessage::error(lumen_i18n::tr("settings_a.notify.open_system_failed"));
         }
     }
 
@@ -548,8 +542,8 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        let title = crate::i18n::tr("state.msg.test_notification");
-        let body = crate::i18n::tr("state.msg.notifications_from_lumen_look_like_this");
+        let title = lumen_i18n::tr("state.msg.test_notification");
+        let body = lumen_i18n::tr("state.msg.notifications_from_lumen_look_like_this");
         self.push_inbox(&title, &body, "test", &session_id);
         self.push_toast(
             crate::notify::ToastKind::Test,
@@ -561,21 +555,21 @@ impl State {
         let cwd = self.ws.cwd.clone();
         let decision = self.dispatch_desktop("test", &cwd, &title, &body, true);
         self.settings_note(if decision.desktop {
-            crate::i18n::tr("settings_a.notify.handed_off")
+            lumen_i18n::tr("settings_a.notify.handed_off")
         } else if decision.blocked == Some(crate::DeliveryBlock::GlobalOff) {
-            crate::i18n::tr(
+            lumen_i18n::tr(
                 "state.msg.test_notification_added_to_the_inbox_desktop_notificatio_b6b49c3",
             )
         } else {
             let reason = decision.blocked.map_or_else(
-                || crate::i18n::tr("state.msg.desktop_notifications_are_off"),
-                |block| crate::i18n::tr_source(block.label()),
+                || lumen_i18n::tr("state.msg.desktop_notifications_are_off"),
+                |block| lumen_i18n::tr_source(block.label()),
             );
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.test_notification_added_to_the_inbox_reason",
                 &[(
                     "reason",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                 )],
             )
         });
@@ -590,19 +584,19 @@ impl State {
         }
         self.attention.set_muted(path, muted);
         self.settings_note(if muted {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.workspace_muted_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             )
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.workspace_unmuted_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             )
         });
@@ -616,7 +610,7 @@ impl State {
         self.app.settings_ui.privacy.loading = true;
         let dir = self.host.data_dir.clone();
         self.spawn_task(
-            crate::i18n::tr("korean.msg.measuring_data"),
+            lumen_i18n::tr("korean.msg.measuring_data"),
             move || dir_size(&dir),
             |state, (bytes, truncated)| {
                 let privacy = &mut state.app.settings_ui.privacy;
@@ -642,7 +636,7 @@ impl State {
             self.delete_session_now(last, true);
         }
         self.delete_current_now(true);
-        self.settings_note(crate::i18n::tr("state.msg.session_history_cleared"));
+        self.settings_note(lumen_i18n::tr("state.msg.session_history_cleared"));
     }
 
     pub fn clear_notification_inbox(&mut self) {
@@ -650,7 +644,7 @@ impl State {
             return;
         }
         self.attention.inbox.clear();
-        self.settings_note(crate::i18n::tr("state.msg.notifications_cleared"));
+        self.settings_note(lumen_i18n::tr("state.msg.notifications_cleared"));
         self.save();
     }
 
@@ -660,7 +654,7 @@ impl State {
         }
         self.ws.recent_files.clear();
         self.ws.recent_workspaces.clear();
-        self.settings_note(crate::i18n::tr(
+        self.settings_note(lumen_i18n::tr(
             "state.msg.recent_files_and_workspaces_cleared",
         ));
         self.save();
@@ -676,17 +670,14 @@ impl State {
             .data_dir
             .join(lumen_core::paths::WORKSPACE_TRUST_FILE);
         match std::fs::remove_file(&path) {
-            Ok(()) => self.settings_note(crate::i18n::tr("state.msg.workspace_trust_forgotten")),
+            Ok(()) => self.settings_note(lumen_i18n::tr("state.msg.workspace_trust_forgotten")),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-                self.settings_note(crate::i18n::tr("state.msg.no_workspace_was_trusted"));
+                self.settings_note(lumen_i18n::tr("state.msg.no_workspace_was_trusted"));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_forget_trust_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return;
             }
@@ -745,10 +736,10 @@ impl State {
     /// Open the system settings page for `pane` (see [`crate::settings_page`]). Systems without
     /// one do nothing; the panes hide the button there.
     pub fn open_os_privacy_pane(&mut self, pane: &str) {
-        if let Some(url) = crate::os_ui::settings_page(crate::os_ui::DesktopOs::current(), pane)
+        if let Some(url) = crate::os_ui::settings_page(lumen_i18n::DesktopOs::current(), pane)
             && !crate::os_ui::open_settings_page(url)
         {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "state.settings.open_privacy_settings_failed",
             ));
         }
@@ -797,10 +788,10 @@ impl State {
         match std::fs::write(&path, report) {
             Ok(()) => self.settings_note(format!(
                 "{} {}",
-                crate::i18n::tr("settings_b.privacy.diagnostics_saved"),
+                lumen_i18n::tr("settings_b.privacy.diagnostics_saved"),
                 path.display()
             )),
-            Err(_) => self.settings_note(crate::i18n::tr("settings_b.privacy.diagnostics_failed")),
+            Err(_) => self.settings_note(lumen_i18n::tr("settings_b.privacy.diagnostics_failed")),
         }
     }
 
@@ -816,7 +807,7 @@ impl State {
     /// Re-evaluate OS permission statuses for the Privacy pane.
     pub fn privacy_refresh_permissions(&mut self) {
         let _ = self.notification_status();
-        self.settings_note(crate::i18n::tr("settings_a.privacy.refreshed"));
+        self.settings_note(lumen_i18n::tr("settings_a.privacy.refreshed"));
     }
 
     /// SetPanesC43: endpoints the configured model providers contact.

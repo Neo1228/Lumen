@@ -47,39 +47,35 @@ pub(super) fn run_op(
         BrowserOp::Navigate(url) => {
             client.navigate(url)?;
             let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-            outcome.message = Some(crate::i18n::tr_args(
+            outcome.message = Some(lumen_i18n::tr_args(
                 "state.msg.navigated_to_url",
-                &[(
-                    "url",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&url)),
-                )],
+                &[("url", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&url)))],
             ));
         }
         BrowserOp::Back => {
             if client.back()? {
                 let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-                outcome.message = Some(crate::i18n::tr("state.msg.went_back"));
+                outcome.message = Some(lumen_i18n::tr("state.msg.went_back"));
             } else {
-                outcome.message = Some(crate::i18n::tr("state.msg.already_at_first_history_entry"));
+                outcome.message = Some(lumen_i18n::tr("state.msg.already_at_first_history_entry"));
             }
         }
         BrowserOp::Forward => {
             if client.forward()? {
                 let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-                outcome.message = Some(crate::i18n::tr("state.msg.went_forward"));
+                outcome.message = Some(lumen_i18n::tr("state.msg.went_forward"));
             } else {
-                outcome.message =
-                    Some(crate::i18n::tr("state.msg.already_at_latest_history_entry"));
+                outcome.message = Some(lumen_i18n::tr("state.msg.already_at_latest_history_entry"));
             }
         }
         BrowserOp::Reload(ignore_cache) => {
             client.reload(*ignore_cache)?;
             let _ = client.wait_until_idle(LOAD_IDLE_WAIT);
-            outcome.message = Some(crate::i18n::tr("state.msg.reloaded"));
+            outcome.message = Some(lumen_i18n::tr("state.msg.reloaded"));
         }
         BrowserOp::Stop => {
             client.stop_loading()?;
-            outcome.message = Some(crate::i18n::tr("state.msg.stopped_loading"));
+            outcome.message = Some(lumen_i18n::tr("state.msg.stopped_loading"));
         }
         BrowserOp::Find {
             query,
@@ -88,11 +84,11 @@ pub(super) fn run_op(
         } => {
             let result = client.find_in_page(query, *direction, *case_sensitive)?;
             outcome.find = Some(result);
-            outcome.message = Some(crate::i18n::tr_args(
+            outcome.message = Some(lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.find_count_match_es",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(outcome.find.as_ref().map_or(0, |f| f.matches)),
                     )),
                 )],
@@ -103,7 +99,7 @@ pub(super) fn run_op(
         }
         BrowserOp::Logs => {
             let _ = client.poll_events(LOGS_POLL);
-            outcome.message = Some(crate::i18n::tr(
+            outcome.message = Some(lumen_i18n::tr(
                 "state.msg.refreshed_console_and_network_logs",
             ));
         }
@@ -111,33 +107,33 @@ pub(super) fn run_op(
             None | Some("") | Some("off") | Some("none") => {
                 client.clear_emulation()?;
                 outcome.device = Some(DeviceChange::Off);
-                outcome.message = Some(crate::i18n::tr("state.msg.device_emulation_cleared"));
+                outcome.message = Some(lumen_i18n::tr("state.msg.device_emulation_cleared"));
             }
             Some(id) => {
                 let preset = find_device_preset(id).ok_or_else(|| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.unknown_device_preset_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                     )
                 })?;
                 client.emulate_device(preset)?;
                 outcome.device = Some(DeviceChange::Preset(preset.id));
-                outcome.message = Some(crate::i18n::tr_args(
+                outcome.message = Some(lumen_i18n::tr_args(
                     "state.msg.emulating_name",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(preset.name))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(preset.name))),
                     )],
                 ));
             }
         },
         BrowserOp::ClearData(kind) => {
             client.clear_data((*kind).into())?;
-            outcome.message = Some(crate::i18n::tr_args(
+            outcome.message = Some(lumen_i18n::tr_args(
                 "state.msg.cleared_what",
                 &[(
                     "what",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(clear_data_summary((*kind).into())),
                     )),
                 )],
@@ -152,41 +148,35 @@ pub(super) fn run_op(
                     .join(SCREENSHOTS_DIR)
                     .join(format!("shot-{}.png", screenshot_stamp())),
                 None => {
-                    return Err(crate::i18n::tr("state.msg.screenshot_path_is_missing").to_owned());
+                    return Err(lumen_i18n::tr("state.msg.screenshot_path_is_missing").to_owned());
                 }
             };
             if let Some(parent) = target.parent()
                 && !parent.as_os_str().is_empty()
             {
                 fs::create_dir_all(parent).map_err(|err| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.screenshot_directory_create_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )
                 })?;
             }
             lumen_core::fsutil::write_atomic(&target, &png).map_err(|err| {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.screenshot_write_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 )
             })?;
-            let mut message = crate::i18n::tr_args(
+            let mut message = lumen_i18n::tr_args(
                 "state.msg.screenshot_saved_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(target.display()))),
                 )],
             );
             if *clipboard {
                 copy_image_to_clipboard(&target)?;
-                message.push_str(&crate::i18n::tr("state.msg.copied_to_clipboard"));
+                message.push_str(&lumen_i18n::tr("state.msg.copied_to_clipboard"));
             }
             outcome.screenshot = Some((png, target));
             outcome.message = Some(message);
@@ -320,16 +310,16 @@ pub(super) fn pick_selector_at(
     y: f32,
 ) -> Result<(BrowserProfile, String), String> {
     let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
-        .map_err(|err| crate::i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
     let mut client = match target_id {
         Some(id) => CdpClient::connect_target(profile.port, id)
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
-    let value = client.evaluate(&selector_at_script(x, y)).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.element_lookup_failed", &[("err", &err)])
-    })?;
+    .map_err(|err| lumen_i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
+    let value = client
+        .evaluate(&selector_at_script(x, y))
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.element_lookup_failed", &[("err", &err)]))?;
     let selector = value
         .as_str()
         .map(str::to_owned)
@@ -342,7 +332,7 @@ pub(super) fn pick_selector_at(
         })
         .unwrap_or_default();
     if selector.is_empty() {
-        return Err(crate::i18n::tr("korean.msg.no_element_at_that_point"));
+        return Err(lumen_i18n::tr("korean.msg.no_element_at_that_point"));
     }
     Ok((profile, selector))
 }
@@ -361,9 +351,9 @@ pub(super) fn grab_element(
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
+    .map_err(|err| lumen_i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
     let (html, css, _) = client.capture_element(&selector).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
+        lumen_i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
     })?;
     Ok((profile, format!("{selector}\n\n{html}\n\n{css}")))
 }
@@ -377,16 +367,16 @@ pub(super) fn capture_design(
     selector: &str,
 ) -> Design {
     let profile = lumen_integrations::browser::launch(cwd, data_dir, None)
-        .map_err(|err| crate::i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.browser_unavailable", &[("err", &err)]))?;
     let mut client = match target_id {
         Some(id) => CdpClient::connect_target(profile.port, id)
             .or_else(|_| CdpClient::connect(profile.port, None)),
         None => CdpClient::connect(profile.port, None),
     }
-    .map_err(|err| crate::i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
+    .map_err(|err| lumen_i18n::tr_with("korean.msg.cdp_connect_failed", &[("err", &err)]))?;
     let _ = client.wait_until_idle(SCREENSHOT_IDLE_WAIT);
     let (html, css, _selector) = client.capture_element(selector).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
+        lumen_i18n::tr_with("korean.msg.element_capture_failed", &[("err", &err)])
     })?;
     // A missing picture still leaves a usable message, so it is not an error.
     let shot = client.element_screenshot(selector).ok();

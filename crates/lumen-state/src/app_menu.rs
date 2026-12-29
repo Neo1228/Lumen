@@ -279,7 +279,7 @@ impl State {
                     .collect();
                 AppMenuItem {
                     key: format!("appmenu.item.{}.{index}", id.slug()),
-                    label: crate::i18n::tr_source(spec.label),
+                    label: lumen_i18n::tr_source(spec.label),
                     shortcut,
                     checked: spec.checked == Some(true),
                     enabled: spec.enabled && self.menu_row_enabled(spec.action.as_ref()),
@@ -381,7 +381,7 @@ impl State {
         if entries.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: crate::i18n::tr_source("No open windows"),
+                label: lumen_i18n::tr_source("No open windows"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -404,7 +404,7 @@ impl State {
                 AppMenuItem {
                     key: String::new(),
                     label: if is_current {
-                        format!("{label} {}", crate::i18n::tr_source("(Current Window)"))
+                        format!("{label} {}", lumen_i18n::tr_source("(Current Window)"))
                     } else {
                         label
                     },
@@ -438,7 +438,7 @@ impl State {
         if workspaces.is_empty() && files.is_empty() {
             return vec![AppMenuItem {
                 key: String::new(),
-                label: crate::i18n::tr("korean.menu.no_recent_items"),
+                label: lumen_i18n::tr("korean.menu.no_recent_items"),
                 shortcut: String::new(),
                 checked: false,
                 enabled: false,
@@ -481,7 +481,7 @@ impl State {
         }
         rows.push(AppMenuItem {
             key: String::new(),
-            label: crate::i18n::tr("korean.menu.clear_recently_opened"),
+            label: lumen_i18n::tr("korean.menu.clear_recently_opened"),
             shortcut: String::new(),
             checked: false,
             enabled: true,
@@ -652,11 +652,11 @@ impl State {
         if target.is_dir() {
             self.set_workspace(&target);
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.workspace_not_found_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
             self.ws.recent_workspaces.retain(|entry| entry != path);
@@ -674,11 +674,11 @@ impl State {
             self.open_file(path);
             self.reveal_inspector();
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.file_not_found_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
             self.ws.recent_files.retain(|entry| entry != path);

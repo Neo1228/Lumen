@@ -2,7 +2,6 @@
 //! shows its ours, optional base and theirs sides, with actions that accept either side or both.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     CONFLICT_HEAD_H, CONFLICT_LINE_H, ConflictChoice, ConflictLoad, ConflictRow, ConflictView,
     ScmKind,
@@ -26,6 +25,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 use super::super::source_control::git_color;
 
@@ -482,7 +482,7 @@ impl Ctx<'_> {
             (ConflictChoice::Theirs, "theirs"),
             (ConflictChoice::Both, "both"),
         ] {
-            let label = crate::state::i18n::tr_source(choice.label());
+            let label = lumen_i18n::tr_source(choice.label());
             let label = label.as_str();
             let key = format!("scm.conflict.{block_index}|{suffix}");
             let hovered = is_hovered(self.state, &key) && !resolving;

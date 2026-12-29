@@ -12,7 +12,6 @@ use lumen_integrations::forge::{REACTIONS, Reaction, TaskKind};
 use super::forge_pages::header_button;
 use super::forge_pr_files::reaction_word;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PrEditField, PrEditScope, ReactSpot};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::text_width;
@@ -21,6 +20,7 @@ use crate::view::theme::{
     FS_BODY, FS_TINY, RADIUS_LG, RADIUS_MD, canvas, divider, fg_text, muted, over,
 };
 use crate::view::widgets::{is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one text line of an editor field.
 const FIELD_LINE: f32 = 20.0;
@@ -372,7 +372,7 @@ pub(super) fn reaction_bar(
         .gap(6.0)
         .align(Align::Center);
     for reaction in reactions {
-        let word = crate::state::i18n::tr_source(reaction_word(&reaction.content));
+        let word = lumen_i18n::tr_source(reaction_word(&reaction.content));
         let word = word.as_str();
         let text = format!("{word} \u{b7} {}", reaction.count);
         let w = text_width(&text, FS_TINY, false).ceil() + 14.0;
@@ -436,7 +436,7 @@ pub(super) fn reaction_bar(
             .align(Align::Center);
         let mut used = 0.0_f32;
         for content in REACTIONS {
-            let word = crate::state::i18n::tr_source(reaction_word(content));
+            let word = lumen_i18n::tr_source(reaction_word(content));
             let word = word.as_str();
             let w = text_width(word, FS_TINY, false).ceil() + 14.0;
             if used + w > width && used > 0.0 {

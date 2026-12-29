@@ -16,30 +16,30 @@ use crate::util::expand_tilde;
 impl State {
     pub(super) fn slash_approvals(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.approval_mode",
                 &[("a1", &self.chat.approval_mode.label())],
             ));
         } else if let Some(mode) = ApprovalMode::parse(rest) {
             self.chat.approval_mode = mode;
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.approvals_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(mode.label()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(mode.label()))),
                 )],
             ));
             self.save();
         } else if rest.trim() == "rules" {
-            let rules = crate::approval_rules::list(&self.host.data_dir, &self.ws.cwd);
+            let rules = lumen_provider::approval_rules::list(&self.host.data_dir, &self.ws.cwd);
             if rules.is_empty() {
-                self.push_system(crate::i18n::tr("chat_agents.approval.no_rules"));
+                self.push_system(lumen_i18n::tr("chat_agents.approval.no_rules"));
             } else {
                 let lines: Vec<String> = rules
                     .iter()
                     .enumerate()
                     .map(|(index, rule)| {
-                        let bound = crate::approval_rules::bound_to(&rule.binding);
+                        let bound = lumen_provider::approval_rules::bound_to(&rule.binding);
                         let line = format!("{}. `{}`", index + 1, rule.command);
                         if bound.is_empty() {
                             line
@@ -50,18 +50,23 @@ impl State {
                     .collect();
                 self.push_system(format!(
                     "{}\n{}",
-                    crate::i18n::tr("chat_agents.approval.rules"),
+                    lumen_i18n::tr("chat_agents.approval.rules"),
                     lines.join("\n")
                 ));
             }
         } else if let Some(number) = rest.trim().strip_prefix("forget ") {
             let removed = number.trim().parse::<usize>().ok().is_some_and(|n| {
-                n > 0 && crate::approval_rules::forget(&self.host.data_dir, &self.ws.cwd, n - 1)
+                n > 0
+                    && lumen_provider::approval_rules::forget(
+                        &self.host.data_dir,
+                        &self.ws.cwd,
+                        n - 1,
+                    )
             });
             self.status = if removed {
-                StatusMessage::success(crate::i18n::tr("chat_agents.approval.forgot"))
+                StatusMessage::success(lumen_i18n::tr("chat_agents.approval.forgot"))
             } else {
-                StatusMessage::info(crate::i18n::tr("chat_agents.approval.no_such_rule"))
+                StatusMessage::info(lumen_i18n::tr("chat_agents.approval.no_such_rule"))
             };
         } else {
             self.push_system("Usage: /approvals <auto|ask|deny|rules|forget N>");
@@ -98,7 +103,7 @@ impl State {
         if let Some((provider, model)) = found {
             self.select_model(&provider, &model);
         } else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.no_model_matching_use_models",
                 &[("rest", &rest)],
             ));
@@ -130,7 +135,7 @@ impl State {
         if let Some((provider, model)) = found {
             self.select_model(&provider, &model);
         } else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.no_available_provider_matching",
                 &[("rest", &rest)],
             ));
@@ -146,7 +151,7 @@ impl State {
         } else if let Some(effort) = Effort::parse(rest) {
             self.select_effort(effort);
         } else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_effort_valid_minimal_low_medium",
                 &[("rest", &rest)],
             ));
@@ -176,7 +181,7 @@ impl State {
             }
             _ => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.usage_theme_dark_light"))
+                    StatusMessage::info(lumen_i18n::tr("state.msg.usage_theme_dark_light"))
             }
         }
     }
@@ -198,7 +203,7 @@ impl State {
             "axis" | "toggle" => self.toggle_split_axis(),
             "" => self.toggle_split_terminal(),
             _ => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.usage_split_on_off_vertical_horizontal_axis",
                 ))
             }
@@ -208,16 +213,14 @@ impl State {
     pub(super) fn slash_layout(&mut self, rest: &str) {
         match rest.trim() {
             "reset" | "" => self.reset_layout(),
-            _ => self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_layout_reset")),
+            _ => self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_layout_reset")),
         }
     }
 
     pub(super) fn slash_vim(&mut self, rest: &str) {
         match parse_toggle(rest, self.code.vim_mode) {
             Some(on) => self.set_vim_mode(on),
-            None => {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_vim_on_off"))
-            }
+            None => self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_vim_on_off")),
         }
     }
 
@@ -226,7 +229,7 @@ impl State {
             Some(on) => self.set_format_on_save(on),
             None => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.usage_format_on_save_on_off"))
+                    StatusMessage::info(lumen_i18n::tr("state.msg.usage_format_on_save_on_off"))
             }
         }
     }
@@ -246,7 +249,7 @@ impl State {
         if path.is_dir() {
             self.set_workspace(&path);
         } else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.not_a_directory",
                 &[("path", &path.display())],
             ));

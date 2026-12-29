@@ -68,7 +68,7 @@ impl State {
         let language = self.lang();
         let start = move || -> Poll {
             let job = Job::spawn(move || {
-                crate::i18n::set_current(language);
+                lumen_i18n::set_current(language);
                 work()
             });
             let mut done = Some(done);
@@ -151,15 +151,15 @@ impl State {
                     changed = true;
                 }
                 TaskPoll::Lost => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.background_command_failed_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(task.label))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(task.label))),
                         )],
                     ));
                     self.record_error(
-                        &crate::i18n::tr("state.msg.background_command_failed"),
+                        &lumen_i18n::tr("state.msg.background_command_failed"),
                         &task.label,
                     );
                     changed = true;

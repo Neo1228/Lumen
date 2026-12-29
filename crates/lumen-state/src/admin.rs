@@ -8,9 +8,9 @@ use lumen_platform::updater::Channel;
 use lumen_provider::HarnessMode;
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::settings::SettingsPane;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 impl State {
     /// Why `mode` cannot be selected.
@@ -201,7 +201,7 @@ mod tests {
     use std::path::Path;
 
     use lumen_common::admin_policy::{AdminPolicy, scoped};
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 

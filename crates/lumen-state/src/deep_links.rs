@@ -26,7 +26,7 @@ impl State {
     pub(crate) fn open_deep_link(&mut self, url: &str) {
         let Some(link) = parse(url) else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.that_link_cannot_be_opened"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.that_link_cannot_be_opened"));
             return;
         };
         let now = lumen_core::timeutil::now_secs();
@@ -47,14 +47,14 @@ impl State {
             DeepLink::SkillShare { id } => {
                 self.parts.platform_cli.pending_skill_share = Some(id);
                 self.open_skills_page();
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
                 ));
             }
             DeepLink::BotShare { id } => {
                 self.parts.platform_cli.pending_bot_share = Some(id);
                 self.bots_open(None);
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
                 ));
             }
@@ -62,7 +62,7 @@ impl State {
             DeepLink::BotAccessRequest { token } => {
                 self.parts.platform_cli.pending_access_request = Some(token);
                 self.bots_open(None);
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.review_the_access_request_in_bots",
                 ));
             }
@@ -76,9 +76,9 @@ impl State {
                     ConnectorSource::Github => "GitHub",
                     ConnectorSource::Linear => "Linear",
                 };
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.finish_connecting_source_in_integrations",
-                    &[("source", crate::i18n::Arg::Str(name))],
+                    &[("source", lumen_i18n::Arg::Str(name))],
                 ));
             }
             DeepLink::PluginInstall { key, catalog } => {
@@ -88,9 +88,9 @@ impl State {
                 if let PluginCatalog::Url(url) = catalog {
                     self.settings_set_text(SettingsField::PluginSource, &url);
                 }
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.find_key_in_plugins_to_install_it",
-                    &[("key", crate::i18n::Arg::Str(&key))],
+                    &[("key", lumen_i18n::Arg::Str(&key))],
                 ));
             }
             DeepLink::Settings { pane } => match pane {
@@ -100,9 +100,9 @@ impl State {
                     Some((pane, Some(anchor))) => self.show_settings_anchor(pane, anchor),
                     None => {
                         self.show_settings();
-                        self.status = StatusMessage::info(crate::i18n::tr_args(
+                        self.status = StatusMessage::info(lumen_i18n::tr_args(
                             "state.msg.no_settings_page_named_pane",
-                            &[("pane", crate::i18n::Arg::Str(&slug))],
+                            &[("pane", lumen_i18n::Arg::Str(&slug))],
                         ));
                     }
                 },
@@ -140,7 +140,7 @@ impl State {
     fn open_bot_link(&mut self, id: &str, item: Option<u32>) {
         if !self.bots_list().iter().any(|bot| bot.id == id) {
             self.bots_open(None);
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.no_bot_for_that_link_on_this_computer",
             ));
             return;

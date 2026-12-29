@@ -100,7 +100,7 @@ fn run(
             if super::tailscale_check_url(&said).is_some() {
                 return Err(classify_ssh_error(&said, &connect.host));
             }
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.ssh_connection_to_timed_out_check_the_ne",
                 &[("host", &connect.host)],
             ));
@@ -155,7 +155,7 @@ fn test(connect: &RemoteConnect) -> RemoteSetup {
                 .clone_into(&mut setup.version);
         }
         Err(error) if setup.lumen.is_some() => {
-            setup.error = Some(crate::error_text::localize(&error));
+            setup.error = Some(lumen_i18n::error_text::localize(&error));
         }
         Err(_) => {}
     }
@@ -291,7 +291,7 @@ impl State {
             let connect = self.remote_connect_to(&host);
             let spawned = std::thread::Builder::new()
                 .name("lumen-remote-end".to_owned())
-                .spawn(crate::i18n::inherit(move || {
+                .spawn(lumen_i18n::inherit(move || {
                     let _ = run(&connect, &command, REMOTE_TIMEOUT);
                 }));
             if let Err(err) = spawned {
@@ -340,7 +340,7 @@ impl State {
     /// Run the install script in a terminal on the host, where the user can follow it.
     pub fn remote_install_lumen(&mut self, index: usize) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let control_dir = self.ssh_control_dir();
@@ -350,7 +350,7 @@ impl State {
             shell_quote(&install_script(env!("CARGO_PKG_VERSION")))
         ));
         let program = self.app.settings_ui.remote.program();
-        let title = crate::i18n::tr_with(
+        let title = lumen_i18n::tr_with(
             "terminal_browser.remote.install_title",
             &[("host", &host.label)],
         );
@@ -378,7 +378,7 @@ impl State {
     pub fn remote_copy_install_script(&mut self) {
         let script = install_script(env!("CARGO_PKG_VERSION"));
         self.clipboard_set(&script);
-        self.settings_note(crate::i18n::tr("terminal_browser.remote.script_copied"));
+        self.settings_note(lumen_i18n::tr("terminal_browser.remote.script_copied"));
     }
 }
 

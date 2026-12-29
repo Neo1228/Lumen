@@ -362,7 +362,7 @@ impl State {
             TerminalAction::OpenLink(target) => self.terminal_open_link(&target),
             TerminalAction::CopyLink(target) => {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
-                    crate::i18n::tr("state.msg.copied_link")
+                    lumen_i18n::tr("state.msg.copied_link")
                 } else {
                     crate::status::copy_failed().to_owned()
                 });
@@ -422,7 +422,7 @@ impl State {
         let group = self.active_terminal_group();
         if group == floating_group {
             self.status =
-                StatusMessage::info(crate::i18n::tr("terminal.floating_split_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("terminal.floating_split_unavailable"));
             return;
         }
         self.open_tab_in_split_at(TabKind::Terminal, group, edge);
@@ -453,9 +453,9 @@ impl State {
         self.terms.term.broadcast = !self.terms.term.broadcast;
         self.terms.term.dirty = true;
         self.status = StatusMessage::info(if self.terms.term.broadcast {
-            crate::i18n::tr("state.msg.broadcast_input_on_for_this_terminal_pane")
+            lumen_i18n::tr("state.msg.broadcast_input_on_for_this_terminal_pane")
         } else {
-            crate::i18n::tr("state.msg.broadcast_input_off_for_this_terminal_pane")
+            lumen_i18n::tr("state.msg.broadcast_input_off_for_this_terminal_pane")
         });
     }
 
@@ -469,17 +469,17 @@ impl State {
             .as_ref()
             .and_then(TerminalSession::selected_text)
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let text = self.terminal_copy_payload(text);
         let count = text.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&text) {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.copied_count_characters",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 )],
             )
         } else {
@@ -497,7 +497,7 @@ impl State {
             .and_then(TerminalSession::selected_text)
             .filter(|text| !text.trim().is_empty())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let mut quote = String::new();
@@ -518,7 +518,7 @@ impl State {
             if self.terminal_input_active() && !self.terminal_exited() {
                 self.start_terminal_image_paste();
             } else {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.clipboard_is_empty"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.clipboard_is_empty"));
             }
             return;
         };
@@ -529,8 +529,7 @@ impl State {
             .as_ref()
             .is_none_or(|session| session.exited)
         {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.terminal_is_not_running"));
             return;
         }
         self.terminal_request_paste(&text);
@@ -577,17 +576,17 @@ impl State {
                 }
                 let typed = format!("{} ", quote_path(&path.to_string_lossy()));
                 self.terminal_send(typed.as_bytes());
-                self.status = StatusMessage::success(crate::i18n::tr(
+                self.status = StatusMessage::success(lumen_i18n::tr(
                     "state.msg.pasted_image_path_typed_in_the_terminal",
                 ));
                 true
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.image_paste_failed_reason",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)),
                     )],
                 ));
                 false
@@ -605,14 +604,13 @@ impl State {
             .as_mut()
             .filter(|session| !session.exited)
         else {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.clear();
         self.terms.term.hover = None;
         self.terms.term.dirty = true;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_cleared"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_cleared"));
         self.refresh_terminal_search(true);
     }
 
@@ -625,14 +623,13 @@ impl State {
             .as_mut()
             .filter(|session| !session.exited)
         else {
-            self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.reset_input_modes();
         self.terms.term.pointer.drag = None;
         self.terms.term.hover = None;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_input_modes_reset"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_input_modes_reset"));
     }
 
     /// `/terminal rename <title>`: name the terminal tab. An empty title restores "Terminal".
@@ -647,13 +644,13 @@ impl State {
             .collect();
         if title.is_empty() {
             self.terms.term.title = None;
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_title_cleared"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_title_cleared"));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.terminal_renamed_to_title",
                 &[(
                     "title",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&title)),
                 )],
             ));
             self.terms.term.title = Some(title);
@@ -667,7 +664,7 @@ impl State {
             .term
             .title
             .clone()
-            .unwrap_or_else(|| crate::i18n::tr("tab.terminal"))
+            .unwrap_or_else(|| lumen_i18n::tr("tab.terminal"))
     }
 
     /// A file dropped on the window while the terminal has the keyboard types its path (quoted)
@@ -682,7 +679,7 @@ impl State {
         }
         let typed = format!("{} ", quote_path(&path.to_string_lossy()));
         self.terminal_send(typed.as_bytes());
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.dropped_path_typed_in_the_terminal",
         ));
         true
@@ -726,14 +723,11 @@ impl State {
             },
             "cwd" if argument.is_empty() => {
                 self.status = match self.terminal_cwd_label() {
-                    Some(cwd) => StatusMessage::info(crate::i18n::tr_args(
+                    Some(cwd) => StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.terminal_directory_cwd",
-                        &[(
-                            "cwd",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&cwd)),
-                        )],
+                        &[("cwd", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&cwd)))],
                     )),
-                    None => StatusMessage::info(crate::i18n::tr(
+                    None => StatusMessage::info(lumen_i18n::tr(
                         "state.msg.terminal_directory_not_known_yet",
                     )),
                 };
@@ -826,13 +820,10 @@ impl State {
         let mut session = match self.spawn_program_session(&launch, !new_tab, config) {
             Ok(session) => session,
             Err(err) => {
-                self.terms.terminal_error = Some(crate::error_text::localize(&err));
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.terms.terminal_error = Some(lumen_i18n::error_text::localize(&err));
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.terminal_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return Err(err);
             }
@@ -877,11 +868,11 @@ impl State {
         if !background {
             self.set_focus(FocusArea::Terminal);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.terminal_program",
             &[(
                 "program",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&program)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&program)),
             )],
         ));
         self.mark_dirty();

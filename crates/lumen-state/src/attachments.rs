@@ -128,9 +128,7 @@ fn prune_store(data_dir: &Path, referenced: &HashSet<String>) {
 fn store_bytes(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     let hash = sha256_hex(bytes);
     if lumen_core::fsutil::ensure_private_dir(dir).is_err() {
-        return Err(
-            crate::i18n::tr("state.msg.could_not_create_the_attachment_folder").to_string(),
-        );
+        return Err(lumen_i18n::tr("state.msg.could_not_create_the_attachment_folder").to_string());
     }
     let path = dir.join(&hash);
     if path.is_file() {
@@ -149,15 +147,12 @@ fn store_bytes(dir: &Path, bytes: &[u8]) -> Result<String, String> {
         }
     }
     if files >= MAX_STORE_FILES || total.saturating_add(bytes.len() as u64) > MAX_STORE_BYTES {
-        return Err(crate::i18n::tr("state.msg.image_storage_is_full").to_string());
+        return Err(lumen_i18n::tr("state.msg.image_storage_is_full").to_string());
     }
     lumen_core::fsutil::write_private(&path, bytes).map_err(|err| {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.could_not_write_image_err",
-            &[(
-                "err",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-            )],
+            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
         )
     })?;
     Ok(hash)
@@ -260,11 +255,11 @@ impl State {
     /// Returns false and shows why on failure.
     pub fn attach_image_path(&mut self, path: &Path) -> bool {
         if self.composer.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.at_most_max_images_per_message_images_per_message",
                 &[(
                     "MAX_IMAGES_PER_MESSAGE",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&MAX_IMAGES_PER_MESSAGE)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&MAX_IMAGES_PER_MESSAGE)),
                 )],
             ));
             return false;
@@ -274,22 +269,22 @@ impl State {
                 let name = image.name.clone();
                 self.composer.pending_images.push(image);
                 self.set_focus(FocusArea::Chat);
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.attached_image_name",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                     )],
                 ));
                 self.mark_dirty();
                 true
             }
             Err(reason) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.image_not_attached_reason",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                     )],
                 ));
                 false
@@ -326,7 +321,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn state(tag: &str) -> (State, TestDir) {
         let dir = TestDir::with_prefix("lumen-attach", tag).canonical();

@@ -356,6 +356,6 @@ impl State {
     /// Say on the status line that a notification target is gone.
     pub(crate) fn report_missing_target(&mut self) {
         self.status =
-            StatusMessage::info(crate::i18n::tr("state.msg.that_session_no_longer_exists"));
+            StatusMessage::info(lumen_i18n::tr("state.msg.that_session_no_longer_exists"));
     }
 }

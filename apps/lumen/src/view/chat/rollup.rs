@@ -5,7 +5,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
-use crate::state::i18n::Arg;
 use crate::state::{FileAction, State};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
@@ -20,6 +19,7 @@ use crate::view::theme::{
 use crate::view::theme::{ICON_MD, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
+use lumen_i18n::Arg;
 
 /// Files listed before "Show N more" (`NATIVE_CHAT_TURN_DIFF_FILE_LIMIT`).
 const FILE_LIMIT: usize = 20;

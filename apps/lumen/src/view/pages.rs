@@ -2,7 +2,6 @@
 //! Skills): header with close button, clipped scroll body and scrollbar thumb.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PageKind, State};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
@@ -18,6 +17,7 @@ use crate::view::widgets::{
     ScrollThumb, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 const PAGE_HEADER_H: f32 = 51.0;
 /// Gap between the page header's hairline and the first control of the page.
@@ -113,7 +113,7 @@ pub(in crate::view) fn page_overlay(state: &State, _width: f32, height: f32) -> 
     let surface = col()
         .key(format!("page.surface.{}", kind.key()))
         .role("dialog")
-        .label(crate::state::i18n::tr_source(kind.title()))
+        .label(lumen_i18n::tr_source(kind.title()))
         .size(Size::Fixed(page_w), Size::Fixed(page_h))
         .fill(canvas())
         .border(frame_divider(), 1.0)
@@ -166,11 +166,10 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
         PageKind::Dashboard => tr("dashboard.title"),
         PageKind::Orchestration => tr("orchestration.title"),
         PageKind::Mobile => tr("settings_a.mobile_page.page_title"),
-        PageKind::Plugin => state.plugin_surface_view().map_or_else(
-            || crate::state::i18n::tr_source(kind.title()),
-            |view| view.title,
-        ),
-        _ => crate::state::i18n::tr_source(kind.title()),
+        PageKind::Plugin => state
+            .plugin_surface_view()
+            .map_or_else(|| lumen_i18n::tr_source(kind.title()), |view| view.title),
+        _ => lumen_i18n::tr_source(kind.title()),
     };
     let close = crate::view::widgets::controls::icon_button(
         state,

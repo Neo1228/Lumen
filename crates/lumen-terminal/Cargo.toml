@@ -26,6 +26,7 @@ unicode-width.workspace = true
 alacritty_terminal.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 tokio.workspace = true
 

@@ -215,7 +215,7 @@ impl State {
         }
         let path = notes_path(&self.host.data_dir, &root);
         let items = self.scm.notes.items.clone();
-        self.scm.notes.save = Some(Job::spawn(crate::i18n::inherit(move || {
+        self.scm.notes.save = Some(Job::spawn(lumen_i18n::inherit(move || {
             let text = serde_json::to_string_pretty(&items)
                 .map_err(|e| NotesSaveError::Encode(e.to_string()))?;
             if let Some(dir) = path.parent() {
@@ -240,11 +240,11 @@ impl State {
             JobPoll::Lost => true,
             JobPoll::Done(result) => {
                 if let Err(said) = result {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_save_review_notes_said",
                         &[(
                             "said",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&said)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&said)),
                         )],
                     ));
                 }
@@ -364,9 +364,8 @@ impl State {
                 true
             }
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr(
-                    "state.msg.click_a_line_of_the_diff_first",
-                ));
+                self.status =
+                    StatusMessage::info(lumen_i18n::tr("state.msg.click_a_line_of_the_diff_first"));
                 false
             }
         }
@@ -431,7 +430,7 @@ impl State {
             return;
         };
         if body.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.write_the_note_first"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.write_the_note_first"));
             return;
         }
         let path = diff.path.clone();
@@ -454,8 +453,7 @@ impl State {
             self.composer.fields.kb_focus = None;
             self.diff_rebuild();
             self.notes_save();
-            self.status =
-                StatusMessage::success(crate::i18n::tr("state.msg.saved_the_review_note"));
+            self.status = StatusMessage::success(lumen_i18n::tr("state.msg.saved_the_review_note"));
             return;
         }
         let id = self.scm.notes.next_id();
@@ -475,7 +473,7 @@ impl State {
         self.composer.fields.kb_focus = None;
         self.diff_rebuild();
         self.notes_save();
-        self.status = StatusMessage::success(crate::i18n::tr("state.msg.added_a_review_note"));
+        self.status = StatusMessage::success(lumen_i18n::tr("state.msg.added_a_review_note"));
     }
 
     pub fn note_delete(&mut self, id: u64) {
@@ -524,7 +522,7 @@ impl State {
     /// Send the unsent notes to the owning agent as a prompt; a busy chat queues them.
     pub fn notes_send(&mut self) {
         let Some(prompt) = self.notes_prompt() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
         let ids: Vec<u64> = self
@@ -565,11 +563,11 @@ impl State {
     /// Copy the unsent notes to the clipboard.
     pub fn notes_copy(&mut self) {
         let Some(prompt) = self.notes_prompt() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_unsent_review_notes"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_unsent_review_notes"));
             return;
         };
         self.status = StatusMessage::from(if self.clipboard_set(&prompt) {
-            crate::i18n::tr("state.msg.copied_the_review_notes")
+            lumen_i18n::tr("state.msg.copied_the_review_notes")
         } else {
             crate::status::copy_failed().to_owned()
         });

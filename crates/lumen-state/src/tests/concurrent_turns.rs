@@ -406,7 +406,10 @@ fn commit_drafting_does_not_wait_for_another_chat() {
     state.new_session();
     state.scm_ai_commit();
     let notice = state.scm.notice.as_ref().map(|notice| notice.text.clone());
-    assert_eq!(notice, Some(i18n::tr("state.msg.reading_staged_changes")));
+    assert_eq!(
+        notice,
+        Some(lumen_i18n::tr("state.msg.reading_staged_changes"))
+    );
     release(&gates, "alpha");
 }
 

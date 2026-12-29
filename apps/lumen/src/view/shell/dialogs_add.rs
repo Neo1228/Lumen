@@ -3,7 +3,6 @@
 //! phase and percentage. Same surface as the other workspace dialogs (`sm:max-w-lg`, `p-6`).
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -24,6 +23,7 @@ use crate::view::theme::{ALPHA_ROW_HOVER, FS_XL, ICON_LG, ICON_MD, ICON_SM};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, popover_surface, spacer,
 };
+use lumen_i18n::Arg;
 
 const ADD_W: f32 = 512.0;
 /// `min-h-[3.75rem]` card: `py-2.5`, a 20px title, 2px, a 20px description, 1px borders.

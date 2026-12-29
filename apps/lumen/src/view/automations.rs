@@ -3,7 +3,6 @@
 //! time, IANA time zone, catch-up policy, fresh worktree per run) and the delete confirmation.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{AutomationField, AutomationPreset, AutomationTab, State};
 use crate::view::dialog_scroll::scroll_body;
 use crate::view::field::{FieldLook, single_line_body};
@@ -25,6 +24,7 @@ use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, icon_button,
     is_hovered, modal_overlay, scrim, spacer,
 };
+use lumen_i18n::Arg;
 
 const HEADER_H: f32 = 48.0;
 const ROW_H: f32 = 58.0;
@@ -1931,7 +1931,7 @@ mod schedule_tests {
 
     #[test]
     fn schedules_read_as_clock_times_and_day_names() {
-        crate::view::i18n::set_lang(crate::state::i18n::Language::En);
+        crate::view::i18n::set_lang(lumen_i18n::Language::En);
         assert!(schedule_summary("0 9 * * 1-5").ends_with("09:00"));
         let weekly = schedule_summary("0 16 * * 5");
         assert!(

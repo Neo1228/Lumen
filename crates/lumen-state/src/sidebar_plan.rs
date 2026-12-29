@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn search_field_does_not_steal_a_session_slot() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-sidebar", "plan");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-sidebar", "plan");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.handle_resize(900.0, 660.0);
         for _ in 0..10 {

@@ -513,7 +513,7 @@ impl McpToolChange {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn tool(description: &str, schema: Value) -> McpTool {
         McpTool {

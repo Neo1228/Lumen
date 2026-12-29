@@ -11,8 +11,8 @@ use lumen_core::jobs::{Job, JobPoll};
 
 use crate::Confirm;
 use crate::State;
-use crate::i18n::{Arg, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr_args};
 
 /// Where the whisper.cpp project publishes its converted models.
 const MODEL_BASE_URL: &str = "https://huggingface.co/ggerganov/whisper.cpp/resolve/main";
@@ -129,7 +129,7 @@ impl State {
             return;
         };
         if self.composer.dictation.model_job.is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.voice.download_busy"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.voice.download_busy"));
             return;
         }
         if self.voice_model_installed(index) {
@@ -206,7 +206,7 @@ impl State {
             self.save_prefs();
             self.refresh_dictation_backends();
         }
-        self.status = StatusMessage::info(crate::i18n::tr("chat_agents.voice.model_removed"));
+        self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.voice.model_removed"));
     }
 
     /// Land a finished model download; true when something changed.
@@ -243,7 +243,7 @@ impl State {
             }
             Err(_) if cancelled => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("chat_agents.voice.download_cancelled"));
+                    StatusMessage::info(lumen_i18n::tr("chat_agents.voice.download_cancelled"));
             }
             Err(detail) => {
                 self.status = StatusMessage::error(tr_args(
@@ -267,7 +267,7 @@ mod tests {
         let addr = listener.local_addr().expect("addr");
         std::thread::spawn(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let _ = lumen_core::testutil::read_http_request(&mut stream);
+                let _ = lumen_common::testutil::read_http_request(&mut stream);
                 let head = format!(
                     "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
                     body.len()

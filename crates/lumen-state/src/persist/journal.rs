@@ -371,7 +371,7 @@ mod rotation_tests {
 
     #[test]
     fn a_small_journal_keeps_its_predecessor_and_a_large_one_does_not() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-journal", "rotate");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-journal", "rotate");
         let path = dir.join("sessions.log.jsonl");
         let previous = dir.join("sessions.log.jsonl.1");
         write_compacted(&path, 1, &checkpoint(10), None).expect("first");
@@ -391,7 +391,7 @@ mod torn_tail_tests {
 
     #[test]
     fn a_delta_after_a_torn_line_starts_on_its_own_line() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-journal", "torn");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-journal", "torn");
         let path = dir.join("sessions.log.jsonl");
         fs::write(&path, "{\"half").expect("torn");
         let delta = delta_payload(&[], |_| None, |_| None, &[], "{}").expect("delta");

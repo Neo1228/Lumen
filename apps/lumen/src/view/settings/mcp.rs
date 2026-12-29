@@ -1,7 +1,6 @@
 //! MCP servers pane: the user's servers with add, edit, enable and remove, the add/edit form, and
 //! the trust state of the servers the workspace brings.
 
-use crate::state::i18n::{Arg, relative_time};
 use crate::state::{McpAuth, McpEntry, McpTransport, SettingsField, WorkspaceMcpTrust};
 use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
@@ -20,6 +19,7 @@ use crate::view::theme::{ALPHA_FAINT, ALPHA_TINT, FS_XL};
 use crate::view::theme::{ALPHA_SOFT, FS_BODY, FS_MD, FS_SMALL, FS_TINY, ICON_XL, RADIUS_MD};
 use crate::view::theme::{FS_LABEL, dim, fg_body, fg_text, green, muted, yellow};
 use crate::view::widgets::controls::row_overflow;
+use lumen_i18n::{Arg, relative_time};
 use lumen_provider::{McpDiffKind, McpToolChange};
 
 fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {

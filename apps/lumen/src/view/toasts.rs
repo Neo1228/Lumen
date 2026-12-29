@@ -1,7 +1,6 @@
 //! In-app toast card stack: completion, approval, error and background-job cards with actions.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{State, Toast, ToastKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -13,6 +12,7 @@ use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::is_hovered;
 use lumen_framework::FontWeight;
 use lumen_framework::{AccessInfo, Live};
+use lumen_i18n::Arg;
 
 /// `min(26rem, calc(100vw - 2rem))`.
 const TOAST_W: f32 = 416.0;
@@ -396,10 +396,7 @@ fn toast_card(
         .label(tr_args(
             "toast.card_aria",
             &[
-                (
-                    "kind",
-                    Arg::Str(&crate::state::i18n::tr_source(toast.kind.label())),
-                ),
+                ("kind", Arg::Str(&lumen_i18n::tr_source(toast.kind.label()))),
                 ("title", Arg::Str(&card_title)),
             ],
         ))

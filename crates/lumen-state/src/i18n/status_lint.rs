@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use super::lookup;
+use lumen_i18n::lookup;
 
 const SKIP_DIRS: &[&str] = &["persist", "i18n", "tests"];
 const SKIP_FILES: &[&str] = &[
@@ -200,11 +200,11 @@ fn find_close_paren(source: &str, open: usize) -> Option<usize> {
 
 fn check_catalog_ids(rel: &str, source: &str) {
     for needle in [
-        "crate::i18n::tr(",
-        "crate::i18n::tr_args(",
-        "crate::i18n::tr_with(",
-        "crate::i18n::text(",
-        "crate::i18n::text_args(",
+        "lumen_i18n::tr(",
+        "lumen_i18n::tr_args(",
+        "lumen_i18n::tr_with(",
+        "lumen_i18n::text(",
+        "lumen_i18n::text_args(",
     ] {
         let mut from = 0;
         while let Some(offset) = source[from..].find(needle) {
@@ -289,7 +289,7 @@ fn raw_user_literal(expr: &str) -> Option<String> {
             i = expr[i..].find('\n').map_or(bytes.len(), |n| i + n);
             continue;
         }
-        if (expr[i..].starts_with("crate::i18n::tr") || expr[i..].starts_with("crate::i18n::text"))
+        if (expr[i..].starts_with("lumen_i18n::tr") || expr[i..].starts_with("lumen_i18n::text"))
             && let Some(paren) = expr[i..].find('(')
         {
             let open = i + paren;

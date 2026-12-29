@@ -549,7 +549,7 @@ impl State {
     /// Send the answers (only when every question has one).
     pub fn question_submit(&mut self, id: u64) {
         if !self.question_complete(id) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.answer_every_question"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.answer_every_question"));
             return;
         }
         self.question_send(id);
@@ -603,7 +603,7 @@ impl State {
             // Composer text may be the secret itself: it goes nowhere, and stays where it is.
             ApprovalKind::Secret(_) => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("chat_agents.secret.not_in_composer"));
+                    StatusMessage::info(lumen_i18n::tr("chat_agents.secret.not_in_composer"));
                 return true;
             }
             ApprovalKind::Tool => false,

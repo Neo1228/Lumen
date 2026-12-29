@@ -9,7 +9,7 @@ use crate::State;
 use crate::agent_hibernate::find_session;
 use crate::status::StatusMessage;
 use crate::types::CenterTab;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// The agents whose conversations a chat and a terminal can share, with the chat's provider.
 const SHARED_AGENTS: [(&str, &str); 2] = [("claude", "claude-cli"), ("codex", "codex-cli")];
@@ -38,7 +38,7 @@ impl State {
             return;
         };
         if self.chat.turn.busy_in(&id) {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.continue.busy"));
             return;
         }
         let dir = self.host.data_dir.clone();
@@ -55,7 +55,7 @@ impl State {
             .max();
         let Some((_, agent, session)) = found else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("sidebar_home.continue.no_chat_session"));
+                StatusMessage::info(lumen_i18n::tr("sidebar_home.continue.no_chat_session"));
             return;
         };
         self.resume_agent_session(agent, &session);
@@ -66,7 +66,7 @@ impl State {
     pub(crate) fn continue_terminal_in_chat(&mut self) {
         self.sync_terminal_pane();
         let Some(running) = self.terms.term.agent.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_agent"));
+            self.status = StatusMessage::info(lumen_i18n::tr("automation_dash.fork.no_agent"));
             return;
         };
         let (agent, known, cwd, launched) = (
@@ -76,14 +76,14 @@ impl State {
             running.launched,
         );
         let Some((_, provider)) = SHARED_AGENTS.iter().find(|(name, _)| *name == agent) else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "sidebar_home.continue.unsupported",
-                &[("name", crate::i18n::Arg::Str(agent))],
+                &[("name", lumen_i18n::Arg::Str(agent))],
             ));
             return;
         };
         if self.turn_is_here() {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.continue.busy"));
             return;
         }
         let history_home = self.fleet.agent_history.home.clone();
@@ -95,7 +95,7 @@ impl State {
         };
         let provider = *provider;
         self.spawn_task(
-            crate::i18n::tr("sidebar_home.continue.reading"),
+            lumen_i18n::tr("sidebar_home.continue.reading"),
             move || {
                 let id = known
                     .or_else(|| find_session(&home, &cwd, agent, launched).map(|found| found.id))?;
@@ -112,7 +112,7 @@ impl State {
             move |state, found| {
                 let Some((id, imported)) = found else {
                     state.status =
-                        StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_session"));
+                        StatusMessage::info(lumen_i18n::tr("automation_dash.fork.no_session"));
                     return;
                 };
                 state.open_bound_chat(agent, provider, &id, imported);
@@ -153,7 +153,7 @@ impl State {
             self.select_model(provider, &model);
         }
         self.save();
-        self.status = StatusMessage::from(crate::i18n::tr(if read {
+        self.status = StatusMessage::from(lumen_i18n::tr(if read {
             "sidebar_home.continue.opened"
         } else {
             "sidebar_home.continue.opened_blank"
@@ -183,7 +183,7 @@ impl State {
     /// viewer, into the composer with its place.
     pub fn editor_add_selection_to_chat(&mut self) {
         let Some(viewer) = self.preview.viewer.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let path = viewer.path.clone();
@@ -207,7 +207,7 @@ impl State {
         };
         let Some((first, last, text)) = picked.filter(|(_, _, text)| !text.trim().is_empty())
         else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let lines = if last > first {
@@ -228,7 +228,7 @@ impl State {
         self.show_chat_for_composer();
         self.focus_composer();
         self.insert_draft(quote);
-        self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.added"));
+        self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.continue.added"));
     }
 
     /// The composer lives in the primary chat pane: show the chat there when something else is.

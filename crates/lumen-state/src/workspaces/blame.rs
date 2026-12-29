@@ -121,7 +121,7 @@ impl State {
                     let root = file.parent().map(PathBuf::from).unwrap_or_default();
                     self.ws.nav.blame.running = Some((
                         key,
-                        Job::spawn(crate::i18n::inherit(move || {
+                        Job::spawn(lumen_i18n::inherit(move || {
                             worktree_scan::blame_line(&root, &file, line)
                         })),
                     ));
@@ -166,7 +166,7 @@ impl State {
             .map(|blame| blame.commit.clone())
             .unwrap_or_default();
         if commit.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.uncommitted_line_no_commit_to_open",
             ));
             return;
@@ -177,17 +177,14 @@ impl State {
             move |s, result| match result {
                 Ok(text) if s.task_workspace_is_current() => s.show_commit_viewer(&shown, &text),
                 Ok(_) => {
-                    s.status = StatusMessage::info(crate::i18n::tr(
+                    s.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.commit_view_finished_after_the_workspace_changed",
                     ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                    s.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.git_show_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                 }
             },
@@ -197,11 +194,11 @@ impl State {
     /// Show `git show` output in the viewer under `git show <commit>`.
     pub(crate) fn show_commit_viewer(&mut self, commit: &str, output: &str) {
         if output.trim().is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.commit_commit_is_empty",
                 &[(
                     "commit",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&commit)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&commit)),
                 )],
             ));
             return;
@@ -234,11 +231,11 @@ impl State {
         self.reveal_inspector();
         self.preview.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.viewing_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
             )],
         ));
         self.save();

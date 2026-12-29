@@ -99,7 +99,7 @@ impl State {
             return None;
         }
         let (_, entry) = self.mirror_entry(path)?;
-        Some(crate::i18n::tr_with(
+        Some(lumen_i18n::tr_with(
             "terminal_browser.remote.file_label",
             &[("host", &entry.label), ("path", &entry.path)],
         ))
@@ -118,7 +118,7 @@ impl State {
         position: Option<(u32, u32)>,
     ) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let workspace = self
@@ -128,7 +128,7 @@ impl State {
         let (Some(workspace), Some(connect), Some(relative)) =
             (workspace, self.remote_connect_for(index), inside(path))
         else {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.connect_first",
                 &[("host", &host.label)],
             ));
@@ -159,13 +159,13 @@ impl State {
         {
             self.show_remote_file(&local);
             self.place_caret(position);
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.file_unsent",
                 &[("host", &host.label)],
             ));
             return;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "terminal_browser.remote.opening",
             &[("path", &path), ("host", &host.label)],
         ));
@@ -220,7 +220,7 @@ impl State {
                     state.show_remote_file(&local);
                     state.place_caret(position);
                     if truncated {
-                        state.status = StatusMessage::info(crate::i18n::tr_with(
+                        state.status = StatusMessage::info(lumen_i18n::tr_with(
                             "terminal_browser.remote.file_truncated",
                             &[("host", &label)],
                         ));
@@ -301,7 +301,7 @@ impl State {
             return;
         };
         if entry.truncated {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.not_saved_truncated",
                 &[("host", &entry.label)],
             ));
@@ -313,7 +313,7 @@ impl State {
             }
         });
         let Some(index) = self.remote_host_index(&entry.host) else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let Some(connect) = self.remote_connect_for(index) else {
@@ -330,7 +330,7 @@ impl State {
             .remote
             .saving
             .insert(entry_key.clone(), false);
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "terminal_browser.remote.saving",
             &[("host", &entry.label)],
         ));
@@ -386,12 +386,12 @@ impl State {
                     }
                 });
                 self.status = if conflict {
-                    StatusMessage::error(crate::i18n::tr_with(
+                    StatusMessage::error(lumen_i18n::tr_with(
                         "terminal_browser.remote.save_conflict",
                         &arguments,
                     ))
                 } else {
-                    StatusMessage::success(crate::i18n::tr_with(
+                    StatusMessage::success(lumen_i18n::tr_with(
                         "terminal_browser.remote.saved",
                         &arguments,
                     ))
@@ -399,7 +399,7 @@ impl State {
                 return again && !conflict;
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_with(
+                self.status = StatusMessage::error(lumen_i18n::tr_with(
                     "terminal_browser.remote.save_remote_failed",
                     &[("host", &entry.label), ("err", &err)],
                 ));
@@ -412,7 +412,7 @@ impl State {
     /// the whole diff in the editor. `workspace` defaults to the host's open one.
     pub fn remote_show_changes(&mut self, index: usize, workspace: Option<String>) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let workspace = workspace.or_else(|| {
@@ -420,7 +420,7 @@ impl State {
                 .and_then(|session| session.workspace.clone())
         });
         let (Some(workspace), Some(connect)) = (workspace, self.remote_connect_for(index)) else {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.connect_first",
                 &[("host", &host.label)],
             ));
@@ -463,7 +463,7 @@ impl State {
                     }
                 };
                 if status.get("repo").and_then(Value::as_bool) != Some(true) {
-                    state.status = StatusMessage::info(crate::i18n::tr_with(
+                    state.status = StatusMessage::info(lumen_i18n::tr_with(
                         "terminal_browser.remote.not_a_repository",
                         &[("host", &label)],
                     ));
@@ -474,7 +474,7 @@ impl State {
                     state.push_system(changes_message(&label, &status, text));
                 }
                 if text.is_empty() {
-                    state.status = StatusMessage::info(crate::i18n::tr_with(
+                    state.status = StatusMessage::info(lumen_i18n::tr_with(
                         "terminal_browser.remote.no_changes",
                         &[("host", &label)],
                     ));
@@ -492,14 +492,14 @@ fn changes_message(host: &str, status: &Value, diff: &str) -> String {
         .get("branch")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let mut text = crate::i18n::tr_with(
+    let mut text = lumen_i18n::tr_with(
         "terminal_browser.remote.changes_title",
         &[("host", &host), ("branch", &branch)],
     );
     let files = status.get("files").and_then(Value::as_array);
     if files.is_none_or(Vec::is_empty) {
         text.push_str("\n\n");
-        text.push_str(&crate::i18n::tr_with(
+        text.push_str(&lumen_i18n::tr_with(
             "terminal_browser.remote.no_changes",
             &[("host", &host)],
         ));

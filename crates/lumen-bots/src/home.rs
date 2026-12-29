@@ -244,7 +244,7 @@ pub(crate) fn chat_log_path(dir: &Path, key: &str) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn starter_soul_is_detected_until_edited() {

@@ -269,9 +269,9 @@ fn a_webhook_run_cut_short_by_a_crash_is_listed_as_interrupted_and_not_run_again
     held.clear();
     state.tick();
     let listed = state.bots_events(&bot.id);
-    let note = i18n::tr_args(
+    let note = lumen_i18n::tr_args(
         "surfaces.webhook.interrupted",
-        &[("event", i18n::Arg::Str("GitHub pull_request"))],
+        &[("event", lumen_i18n::Arg::Str("GitHub pull_request"))],
     );
     assert!(
         listed

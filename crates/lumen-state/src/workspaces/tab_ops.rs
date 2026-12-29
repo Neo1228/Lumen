@@ -107,11 +107,11 @@ impl State {
             self.close_tab_in(group, tab);
             closed += 1;
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.closed_arg0_other_tabs",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&closed)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&closed)),
             )],
         ));
     }
@@ -160,11 +160,11 @@ impl State {
         for tab in &tabs {
             self.close_tab_in(group, tab);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.closed_arg0_tabs",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(tabs.len()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(tabs.len()))),
             )],
         ));
     }

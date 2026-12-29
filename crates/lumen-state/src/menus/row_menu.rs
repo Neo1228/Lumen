@@ -10,10 +10,10 @@ use std::path::Path;
 use crate::State;
 use crate::cli_accounts::CliKind;
 use crate::history::HistoryRange;
-use crate::i18n::{Arg, tr, tr_args, tr_source};
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::pane_prefs::AgentPermission;
 use crate::skills::{SkillFilter, SkillKind, SkillScope};
+use lumen_i18n::{Arg, tr, tr_args, tr_source};
 
 use super::{MenuAction, MenuEntry, after_separator, disabled_unless, entry};
 

@@ -5,7 +5,6 @@ use crate::icons::{self, AppIcon};
 use crate::state::bots::{
     Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind, WebhookProvider,
 };
-use crate::state::i18n::Arg;
 use crate::state::{BotPage, SettingsField};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
@@ -23,6 +22,7 @@ use crate::view::theme::ALPHA_SOFT;
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{ICON_LG, fg_text, muted};
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     match state.bots_selected() {

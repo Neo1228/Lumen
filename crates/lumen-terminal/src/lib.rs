@@ -20,7 +20,3 @@ use lumen_i18n as _;
 pub mod daemon;
 pub mod terminal;
 pub mod terminal_store;
-
-#[cfg(unix)]
-#[cfg(test)]
-mod testutil;

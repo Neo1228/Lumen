@@ -19,11 +19,11 @@ use lumen_workspace::repo_config::{self, PendingRepoTrust};
 use lumen_input::{Chord, ChordKey, KeyInput};
 use serde::{Deserialize, Serialize};
 
-use crate::i18n::{Arg, tr, tr_args};
 use crate::keymap::ShortcutGroup;
 use crate::status::StatusMessage;
 use crate::workspaces::attach::{LinkTab, WorkspaceLink, append_link, parse_reference};
 use crate::{SettingsPane, State};
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Persisted small dialog state in the data directory.
 pub const FILE: &str = "overlay_state.json";
@@ -1182,7 +1182,7 @@ impl State {
                 details.link_cursor = 0;
                 details.link_error = None;
             }
-            Err(message) => details.link_error = Some(crate::error_text::localize(&message)),
+            Err(message) => details.link_error = Some(lumen_i18n::error_text::localize(&message)),
         }
     }
 
@@ -1758,7 +1758,7 @@ impl State {
 /// The rows of the trust screen: the folder review, with what waits for trust marked and shown as
 /// the exact text a grant would bind to.
 fn trust_items(root: &std::path::Path, held: &TrustHeld) -> Vec<TrustItem> {
-    let home = crate::util::home_dir();
+    let home = lumen_common::host::home_dir();
     let safe = |text: &str| lumen_share::redact_text(text.trim(), home.as_deref()).0;
     let mut items: Vec<TrustItem> = held
         .entries
@@ -2041,8 +2041,8 @@ impl State {
 mod tests {
     use super::*;
     use crate::State;
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-overlay", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-overlay", name)
     }
 
     #[test]

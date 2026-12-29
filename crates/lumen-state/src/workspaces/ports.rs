@@ -105,7 +105,7 @@ impl State {
             let workspaces = self.port_workspaces();
             self.ws.nav.ports.refresh = false;
             self.ws.nav.ports.last = Some(Instant::now());
-            self.ws.nav.ports.job = Some(Job::spawn(crate::i18n::inherit(move || {
+            self.ws.nav.ports.job = Some(Job::spawn(lumen_i18n::inherit(move || {
                 ports::scan(&workspaces)
             })));
         }
@@ -194,14 +194,14 @@ impl State {
             .status();
         self.ws.nav.ports.refresh = true;
         self.status = if status.is_ok_and(|out| out.success()) {
-            crate::status::StatusMessage::info(crate::i18n::tr_args(
+            crate::status::StatusMessage::info(lumen_i18n::tr_args(
                 "shell.popovers.port_killed",
-                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+                &[("port", lumen_i18n::Arg::Str(&port.to_string()))],
             ))
         } else {
-            crate::status::StatusMessage::error(crate::i18n::tr_args(
+            crate::status::StatusMessage::error(lumen_i18n::tr_args(
                 "shell.popovers.port_kill_failed",
-                &[("port", crate::i18n::Arg::Str(&port.to_string()))],
+                &[("port", lumen_i18n::Arg::Str(&port.to_string()))],
             ))
         };
     }

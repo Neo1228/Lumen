@@ -28,28 +28,28 @@ pub(super) fn resolve_target_dir(root: &Path, dir_rel: &str) -> Result<PathBuf, 
         match component {
             Component::Normal(_) | Component::CurDir => {}
             Component::ParentDir | Component::RootDir | Component::Prefix(_) => {
-                return Err(crate::i18n::tr(
+                return Err(lumen_i18n::tr(
                     "korean.msg.target_folder_leaves_the_workspace",
                 ));
             }
         }
     }
     let root = lumen_common::paths::canonicalize(root)
-        .map_err(|err| crate::i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
     let target = if rel.is_empty() {
         root.clone()
     } else {
         let joined = root.join(rel);
         lumen_common::paths::canonicalize(&joined)
-            .map_err(|err| crate::i18n::tr_with("korean.msg.target_folder", &[("err", &err)]))?
+            .map_err(|err| lumen_i18n::tr_with("korean.msg.target_folder", &[("err", &err)]))?
     };
     if !target.starts_with(&root) {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "korean.msg.target_folder_leaves_the_workspace",
         ));
     }
     if !target.is_dir() {
-        return Err(crate::i18n::tr("korean.msg.target_is_not_a_folder"));
+        return Err(lumen_i18n::tr("korean.msg.target_is_not_a_folder"));
     }
     Ok(target)
 }
@@ -93,7 +93,7 @@ pub(super) fn import_paths(
 ) -> Result<ImportReport, String> {
     let target = resolve_target_dir(root, dir_rel)?;
     let root = lumen_common::paths::canonicalize(root)
-        .map_err(|err| crate::i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.workspace_root", &[("err", &err)]))?;
     let mut report = ImportReport::default();
     let mut budget = Budget { files: 0, bytes: 0 };
     for source in sources {
@@ -218,10 +218,8 @@ fn copy_dir(
 pub(super) fn describe(report: &ImportReport) -> String {
     match (report.imported.len(), report.skipped.len()) {
         (1, 0) => format!("Imported {}", report.imported[0]),
-        (n, 0) => crate::i18n::tr_with("korean.msg.imported_items", &[("n", &n)]),
-        (n, s) => {
-            crate::i18n::tr_with("korean.msg.imported_items_skipped", &[("n", &n), ("s", &s)])
-        }
+        (n, 0) => lumen_i18n::tr_with("korean.msg.imported_items", &[("n", &n)]),
+        (n, s) => lumen_i18n::tr_with("korean.msg.imported_items_skipped", &[("n", &n), ("s", &s)]),
     }
 }
 
@@ -231,8 +229,8 @@ mod tests {
 
     #[test]
     fn copies_files_into_the_target_folder_with_a_unique_name_on_collision() {
-        let ws = lumen_core::testutil::TestDir::new("import-ws");
-        let outside = lumen_core::testutil::TestDir::new("import-src");
+        let ws = lumen_common::testutil::TestDir::new("import-ws");
+        let outside = lumen_common::testutil::TestDir::new("import-src");
         fs::create_dir(ws.join("docs")).expect("mkdir");
         fs::write(ws.join("docs").join("a.txt"), b"keep").expect("existing");
         let source = outside.join("a.txt");
@@ -251,8 +249,8 @@ mod tests {
 
     #[test]
     fn copies_recursive_folders_and_skips_sources_already_inside() {
-        let ws = lumen_core::testutil::TestDir::new("import-tree");
-        let outside = lumen_core::testutil::TestDir::new("import-tree-src");
+        let ws = lumen_common::testutil::TestDir::new("import-tree");
+        let outside = lumen_common::testutil::TestDir::new("import-tree-src");
         fs::create_dir_all(outside.join("pack").join("deep")).expect("dirs");
         fs::write(outside.join("pack").join("one.txt"), b"1").expect("write");
         fs::write(outside.join("pack").join("deep").join("two.txt"), b"22").expect("write");
@@ -266,7 +264,7 @@ mod tests {
 
     #[test]
     fn rejects_target_outside_the_workspace() {
-        let ws = lumen_core::testutil::TestDir::new("import-escape");
+        let ws = lumen_common::testutil::TestDir::new("import-escape");
         assert!(import_paths(&ws, "../elsewhere", &[]).is_err());
         assert!(resolve_target_dir(&ws, "/etc").is_err());
     }

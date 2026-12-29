@@ -52,21 +52,18 @@ impl State {
             Ok(()) => {
                 self.status =
                     StatusMessage::from(if self.ws.projects.active.as_deref() == Some(id) {
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "state.msg.active_project_id",
-                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                            &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                         )
                     } else {
-                        crate::i18n::tr("state.msg.project_cleared")
+                        lumen_i18n::tr("state.msg.project_cleared")
                     });
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.project_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -152,7 +149,7 @@ impl State {
             "status" => {
                 let project = lumen_workspace::projects::resolve(&self.ws.projects, args).cloned();
                 if project.is_none() && args.is_empty() {
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.no_active_project_projects_open_name",
                     ));
                     return;
@@ -179,34 +176,28 @@ impl State {
                         );
                         return;
                     }
-                    None => Err(crate::i18n::tr_with(
+                    None => Err(lumen_i18n::tr_with(
                         "korean.msg.project_not_found",
                         &[("args", &args)],
                     )),
                 }
             }
-            other => Err(crate::i18n::tr_with(
+            other => Err(lumen_i18n::tr_with(
                 "korean.msg.unknown_project_subcommand_use_list_add",
                 &[("other", &other)],
             )),
         };
         match result {
             Ok(()) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.project_command_sub",
-                    &[(
-                        "sub",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&sub)),
-                    )],
+                    &[("sub", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&sub)))],
                 ))
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.project_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }

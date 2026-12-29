@@ -1,7 +1,6 @@
 //! The Debug panel of the editor: session controls, the stopped stack, scopes and variables, and
 //! the evaluate console.
 
-use crate::state::i18n::Arg;
 use crate::state::{BpMark, Category, DebugView, Section};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -11,6 +10,7 @@ use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK};
 use crate::view::theme::{ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, fg_text, muted};
 use crate::view::widgets::{small_button, spacer};
+use lumen_i18n::Arg;
 
 const ROW_H: f32 = 20.0;
 const LINE_H: f32 = 16.0;
@@ -58,7 +58,7 @@ fn row_text(text: String, color: Color, width: f32) -> El {
 }
 
 fn tab_button(state: &State, section: Section, active: bool) -> El {
-    let label = crate::state::i18n::tr_source(section.label());
+    let label = lumen_i18n::tr_source(section.label());
     let label = label.as_str();
     let width = text_width_px(label, FS_SMALL, true) + COMPACT_BUTTON_PAD_X_PX;
     let key = format!("debug.section.{}", section_id(section));

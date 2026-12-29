@@ -2319,8 +2319,8 @@ pub(super) fn apply_edit(
 mod tests {
     use super::*;
 
-    fn find_root(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-patch", tag).canonical()
+    fn find_root(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-patch", tag).canonical()
     }
 
     fn outcome_text(result: PatchResult) -> (String, &'static str, Vec<FileChange>) {
@@ -2513,7 +2513,7 @@ mod cut_selection_tests {
     fn a_cut_preview_keeps_the_whole_change_and_applies_a_hunk_selection() {
         // Tools resolve against the canonical workspace root (`/tmp` is a link on macOS).
         let dir =
-            lumen_core::testutil::TestDir::with_prefix("lumen-patch-cut", "select").canonical();
+            lumen_common::testutil::TestDir::with_prefix("lumen-patch-cut", "select").canonical();
         let before: String = (0..600).map(|n| format!("line {n}\n")).collect();
         fs::write(dir.join("big.txt"), &before).expect("write");
         let added: String = (0..900).map(|n| format!("added {n}\n")).collect();

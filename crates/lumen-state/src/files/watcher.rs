@@ -1067,7 +1067,7 @@ mod tests {
 
     #[test]
     fn baseline_then_create_modify_delete_events() {
-        let dir = lumen_core::testutil::TestDir::new("watch-basic");
+        let dir = lumen_common::testutil::TestDir::new("watch-basic");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         assert!(watcher.scan_now().is_empty());
@@ -1107,7 +1107,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn a_create_that_leaves_the_directory_mtime_unchanged_is_reported() {
-        let dir = lumen_core::testutil::TestDir::new("watch-coarse");
+        let dir = lumen_common::testutil::TestDir::new("watch-coarse");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let before = fs::metadata(&root)
             .and_then(|meta| meta.modified())
@@ -1129,7 +1129,7 @@ mod tests {
 
     #[test]
     fn new_nested_directory_is_watched_and_reports_children() {
-        let dir = lumen_core::testutil::TestDir::new("watch-nested");
+        let dir = lumen_common::testutil::TestDir::new("watch-nested");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         let _ = watcher.scan_now();
@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn interval_gates_automatic_ticks() {
-        let dir = lumen_core::testutil::TestDir::new("watch-interval");
+        let dir = lumen_common::testutil::TestDir::new("watch-interval");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         watcher.set_interval(Duration::from_millis(50));
@@ -1166,8 +1166,8 @@ mod tests {
         assert!(!later.is_empty());
     }
 
-    fn watched(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf, PollWatcher) {
-        let dir = lumen_core::testutil::TestDir::new(tag);
+    fn watched(tag: &str) -> (lumen_common::testutil::TestDir, PathBuf, PollWatcher) {
+        let dir = lumen_common::testutil::TestDir::new(tag);
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let watcher = PollWatcher::new(root.clone());
         (dir, root, watcher)
@@ -1286,7 +1286,7 @@ mod tests {
 
     #[test]
     fn force_rescan_reports_changes_made_between_ticks() {
-        let dir = lumen_core::testutil::TestDir::new("watch-rescan");
+        let dir = lumen_common::testutil::TestDir::new("watch-rescan");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let mut watcher = PollWatcher::new(root.clone());
         let _ = watcher.scan_now();
@@ -1302,7 +1302,7 @@ mod tests {
 
     #[test]
     fn large_folder_work_is_bounded_per_tick() {
-        let dir = lumen_core::testutil::TestDir::new("watch-budget");
+        let dir = lumen_common::testutil::TestDir::new("watch-budget");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         for index in 0..(FILE_BUDGET + 50) {
             fs::write(root.join(format!("f{index}")), b"").expect("write");
@@ -1335,7 +1335,7 @@ mod hot_tests {
     /// A shown file is checked on every tick, so its edit does not wait for the round-robin.
     #[test]
     fn a_shown_file_is_reported_on_the_first_tick_of_a_large_workspace() {
-        let dir = lumen_core::testutil::TestDir::new("watch-hot");
+        let dir = lumen_common::testutil::TestDir::new("watch-hot");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         for index in 0..(FILE_BUDGET * 3) {
             fs::write(root.join(format!("f{index:05}")), b"").expect("write");
@@ -1361,7 +1361,7 @@ mod hot_tests {
 
     #[test]
     fn a_shown_folder_reports_new_files_on_the_first_tick() {
-        let dir = lumen_core::testutil::TestDir::new("watch-hot-dir");
+        let dir = lumen_common::testutil::TestDir::new("watch-hot-dir");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         for index in 0..(DIR_BUDGET * 3) {
             fs::create_dir(root.join(format!("d{index:04}"))).expect("mkdir");
@@ -1382,7 +1382,7 @@ mod hot_tests {
 
     #[test]
     fn a_change_of_repository_state_alone_is_reported() {
-        let dir = lumen_core::testutil::TestDir::new("watch-repo");
+        let dir = lumen_common::testutil::TestDir::new("watch-repo");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let git = root.join("real-git-dir");
         fs::create_dir_all(git.join("logs")).expect("git dir");
@@ -1435,8 +1435,8 @@ mod ref_tests {
         fs::create_dir_all(git.join("refs/tags")).expect("tags");
     }
 
-    fn repository(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf, PollWatcher) {
-        let dir = lumen_core::testutil::TestDir::new(tag);
+    fn repository(tag: &str) -> (lumen_common::testutil::TestDir, PathBuf, PollWatcher) {
+        let dir = lumen_common::testutil::TestDir::new(tag);
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         layout(&root.join(".git"));
         let mut watcher = PollWatcher::new(root.clone());
@@ -1499,7 +1499,7 @@ mod ref_tests {
 
     #[test]
     fn past_the_folder_cap_the_upstream_ref_is_still_checked() {
-        let dir = lumen_core::testutil::TestDir::new("watch-ref-cap");
+        let dir = lumen_common::testutil::TestDir::new("watch-ref-cap");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let git = root.join(".git");
         layout(&git);
@@ -1516,7 +1516,7 @@ mod ref_tests {
 
     #[test]
     fn a_linked_worktree_sees_the_shared_refs_change() {
-        let dir = lumen_core::testutil::TestDir::new("watch-ref-linked");
+        let dir = lumen_common::testutil::TestDir::new("watch-ref-linked");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let (common, tree) = (root.join("main/.git"), root.join("tree"));
         layout(&common);
@@ -1540,11 +1540,11 @@ mod thread_tests {
 
     #[test]
     fn the_watch_thread_delivers_changes() {
-        let dir = lumen_core::testutil::TestDir::new("watch-thread");
+        let dir = lumen_common::testutil::TestDir::new("watch-thread");
         let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
         let watcher = WatchThread::spawn(root.clone()).expect("thread");
         let mut round = 0;
-        lumen_core::testutil::wait_for("a watcher event", || {
+        lumen_common::testutil::wait_for("a watcher event", || {
             // Keep writing: the first files may be part of the baseline.
             round += 1;
             fs::write(root.join(format!("f{round}")), b"x").expect("write");

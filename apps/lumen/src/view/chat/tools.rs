@@ -1,13 +1,13 @@
 //! Tool-call rows of the transcript: phase, verb and target of a tool run and the one-line summary of a run.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, fg_body, fg_text, red, wash};
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Phase of a tool call, from the free-form status word the provider reports.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

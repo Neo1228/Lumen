@@ -3,7 +3,7 @@
 
 use lumen_integrations::browser::{BrowserStatus, DownloadNotice, DownloadState};
 
-use crate::i18n::{tr, tr_with};
+use lumen_i18n::{tr, tr_with};
 
 /// The reason inside a status line.
 fn reason_text(reason: &str) -> String {
@@ -13,7 +13,7 @@ fn reason_text(reason: &str) -> String {
     {
         return tr_with("korean.browser.port_stopped_answering", &[("port", &port)]);
     }
-    crate::i18n::tr_source(reason)
+    lumen_i18n::tr_source(reason)
 }
 
 /// One line for the status bar and the browser panel.

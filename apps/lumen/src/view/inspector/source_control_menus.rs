@@ -3,7 +3,6 @@
 
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
@@ -15,6 +14,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
 };
 use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
+use lumen_i18n::Arg;
 
 use super::source_control_field::scm_filter_field;
 
@@ -58,7 +58,7 @@ fn menu_label(action: ScmAction, fallback: &'static str) -> String {
         ScmAction::CreatePr => tr("git.menu.pr"),
         ScmAction::ForkSync => tr("git.menu.fork_sync"),
         ScmAction::UpdateSubmodules => tr("git.menu.submodules"),
-        _ => crate::state::i18n::tr_source(fallback),
+        _ => lumen_i18n::tr_source(fallback),
     }
 }
 

@@ -1568,7 +1568,7 @@ mod whole_detail_tests {
 
 #[cfg(test)]
 mod preview_tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     use super::{edit_preview, tool_detail};

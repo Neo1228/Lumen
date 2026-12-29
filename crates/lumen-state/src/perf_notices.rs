@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::notify::ToastKind;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// First check this long after start, so launch work is not slowed.
 const FIRST_CHECK: Duration = Duration::from_secs(45);

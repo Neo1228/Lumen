@@ -14,7 +14,7 @@ use lumen_agent_history::{
 };
 
 use crate::State;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// How old a rate-limit reading gets before it is asked for again.
 const LIMITS_POLL_SECS: u64 = 15 * 60;
@@ -183,8 +183,8 @@ impl State {
         self.fleet.agent_history.limits_logins = logins.clone();
         // Test homes stand for the whole machine: its Keychain is not read.
         let keychain = !cfg!(any(test, feature = "test-support"));
-        let claude_missing = crate::i18n::tr("chat_agents.usage.claude_no_login");
-        let codex_missing = crate::i18n::tr("chat_agents.usage.codex_no_login");
+        let claude_missing = lumen_i18n::tr("chat_agents.usage.claude_no_login");
+        let codex_missing = lumen_i18n::tr("chat_agents.usage.codex_no_login");
         let (sender, receiver) = std::sync::mpsc::channel();
         self.fleet.agent_history.limits_fetched = now;
         self.fleet.agent_history.limits_job = Some(receiver);
@@ -391,7 +391,7 @@ impl State {
             Ok(()) => true,
             Err(_) => {
                 self.fleet.agent_history.notice =
-                    crate::i18n::tr_with("korean.msg.could_not_start", &[("a1", &recipe.program)]);
+                    lumen_i18n::tr_with("korean.msg.could_not_start", &[("a1", &recipe.program)]);
                 false
             }
         }
@@ -405,12 +405,12 @@ impl State {
         let limits = lumen_agent_history::ScanLimits::default();
         let Some(imported) = load_transcript(&meta, &limits) else {
             self.fleet.agent_history.notice =
-                crate::i18n::tr("korean.msg.this_session_has_no_readable_transcript");
+                lumen_i18n::tr("korean.msg.this_session_has_no_readable_transcript");
             return false;
         };
         if imported.messages.is_empty() {
             self.fleet.agent_history.notice =
-                crate::i18n::tr("korean.msg.this_session_has_no_messages_to_import");
+                lumen_i18n::tr("korean.msg.this_session_has_no_messages_to_import");
             return false;
         }
         self.new_session();
@@ -433,7 +433,7 @@ impl State {
             self.bind_chat_to_agent(&chat, provider, &meta.id, history_len);
         }
         self.save();
-        self.fleet.agent_history.notice = crate::i18n::tr_with(
+        self.fleet.agent_history.notice = lumen_i18n::tr_with(
             "korean.msg.imported_into_a_new_chat",
             &[("a1", &meta.title)],
         );

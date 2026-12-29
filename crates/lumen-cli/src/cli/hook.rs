@@ -293,7 +293,7 @@ fn reply(agent: &str, verdict: &Verdict) -> String {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_workspace::hooks;
 
     use super::*;

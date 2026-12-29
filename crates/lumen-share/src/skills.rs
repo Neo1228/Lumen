@@ -1078,8 +1078,8 @@ pub fn install_preview(
 mod tests {
     use super::*;
 
-    fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-share", label)
+    fn temp_dir(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-share", label)
     }
 
     #[cfg(windows)]

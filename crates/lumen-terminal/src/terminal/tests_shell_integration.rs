@@ -2,7 +2,7 @@
 //! prompt navigation, exit codes, and the scrollback/palette session options.
 
 use super::*;
-use crate::testutil::{temp_dir, wait_for};
+use lumen_common::testutil::{temp_dir, wait_for};
 
 fn screen(session: &TerminalSession) -> String {
     session.lines().join("\n")

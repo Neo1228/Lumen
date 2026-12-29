@@ -195,7 +195,7 @@ mod tests {
 
     fn git(dir: &Path, args: &[&str]) {
         let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
-        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
+        lumen_common::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn put(root: &Path, name: &str, body: &str) {
@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn lists_what_only_the_worktree_holds_and_leaves_out_caches() {
-        let dir = crate::test_dir::TestDir::new("scan-ignored");
+        let dir = lumen_common::testutil::TestDir::new("scan-ignored");
         let root = dir.join("repo");
         fs::create_dir_all(&root).expect("folder");
         git(&root, &["init", "-q", "-b", "main"]);

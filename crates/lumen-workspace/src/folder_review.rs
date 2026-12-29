@@ -447,7 +447,7 @@ fn hooks_path(config: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn write(root: &Path, relative: &str, text: &str) {
         let path = root.join(relative);

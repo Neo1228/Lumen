@@ -96,7 +96,7 @@ impl State {
         match failed {
             Some(index) => self.ask_agent_about_pr_check(index),
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr("review_loop.check.none_failed"));
+                self.status = StatusMessage::info(lumen_i18n::tr("review_loop.check.none_failed"));
             }
         }
     }

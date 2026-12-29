@@ -4,7 +4,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -17,6 +16,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, RADIUS_LG};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// `px-3.5` of the reference status bar.
 const BAR_PAD: f32 = 14.0;

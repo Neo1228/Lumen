@@ -14,7 +14,6 @@ use std::sync::Arc;
 use lumen_framework::Image;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{BrowserClearKind, BrowserLogTab, BrowserOverlay, PickMode};
 use crate::theme_tokens::fg_u8;
 use crate::view::browser_design::{clear_confirm, design_card};
@@ -28,6 +27,7 @@ use crate::view::theme::{
     edges, fg_body, fg_text, green, muted, over, red, wash, yellow,
 };
 use crate::view::widgets::{ElExt, dot, hairline, is_hovered, overlay_root, small_button, spacer};
+use lumen_i18n::Arg;
 use lumen_integrations::browser::{LoadFailure, LoadFailureKind, PagePrompt, PagePromptKind};
 
 /// Width of the open-pages list (the state layout reserves the same).
@@ -447,7 +447,7 @@ fn browser_address_row(state: &State, panel_w: f32) -> El {
                     AppIcon::Refresh
                 },
                 "browser.reload_stop",
-                &crate::state::i18n::tr_source(ui.primary_load_label()),
+                &lumen_i18n::tr_source(ui.primary_load_label()),
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_toggle_load()),
@@ -2599,7 +2599,7 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
     );
     let entries: Vec<(&str, String, f32, bool)> = presets_iter
         .map(|(id, name)| {
-            let label = crate::state::i18n::tr_source(name);
+            let label = lumen_i18n::tr_source(name);
             let width = (text_width_px(&label, FS_CAPTION, false) + 20.0)
                 .clamp(56.0, 160.0)
                 .ceil();
@@ -2672,8 +2672,8 @@ fn browser_footer(state: &State, panel_w: f32) -> El {
 mod tests {
     use super::*;
 
-    fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-browser-view", label);
+    fn temp_state(label: &str) -> (State, lumen_common::testutil::TestDir) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-browser-view", label);
         (State::new_with_data_dir(dir.join("data")), dir)
     }
 

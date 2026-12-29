@@ -156,8 +156,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-counter", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-counter", tag)
     }
 
     fn plant_vocab(dir: &std::path::Path, encoding: TokenEncoding) {
@@ -165,11 +165,11 @@ mod tests {
         for b in 0..=255u16 {
             text.push_str(&format!(
                 "{} {}\n",
-                lumen_core::testutil::base64(&[b as u8]),
+                lumen_common::testutil::base64(&[b as u8]),
                 b
             ));
         }
-        text.push_str(&format!("{} 256\n", lumen_core::testutil::base64(b"hi")));
+        text.push_str(&format!("{} 256\n", lumen_common::testutil::base64(b"hi")));
         let path = vocab::vocab_path(encoding, dir);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, text).unwrap();

@@ -1,6 +1,6 @@
 //! The workspace's gate hooks through Claude Code's hook protocol, against an in-process fake.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use lumen_workspace::hooks;
 use serde_json::{Value, json};
 

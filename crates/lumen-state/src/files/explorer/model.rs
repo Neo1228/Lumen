@@ -33,46 +33,46 @@ impl FileOp {
         match self {
             Self::Created { paths, is_dir } => {
                 let what = if *is_dir {
-                    crate::i18n::tr("state.msg.folder")
+                    lumen_i18n::tr("state.msg.folder")
                 } else {
-                    crate::i18n::tr("state.msg.file")
+                    lumen_i18n::tr("state.msg.file")
                 };
                 match paths.first() {
-                    Some(path) => crate::i18n::tr_args(
+                    Some(path) => lumen_i18n::tr_args(
                         "state.msg.creating_path",
                         &[(
                             "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                         )],
                     ),
-                    None => crate::i18n::tr_args(
+                    None => lumen_i18n::tr_args(
                         "state.msg.creating_what",
                         &[(
                             "what",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
                         )],
                     ),
                 }
             }
             Self::Renamed { pairs } => match pairs.first() {
-                Some((from, to)) => crate::i18n::tr_args(
+                Some((from, to)) => lumen_i18n::tr_args(
                     "state.msg.moving_from_to_to",
                     &[
                         (
                             "from",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
                         ),
-                        ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
+                        ("to", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&to))),
                     ],
                 ),
-                None => crate::i18n::tr("state.msg.moving_files"),
+                None => lumen_i18n::tr("state.msg.moving_files"),
             },
             Self::Trashed { items } => match items.len() {
-                1 => crate::i18n::tr_args(
+                1 => lumen_i18n::tr_args(
                     "state.msg.deleting_path",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(items
                                 .first()
                                 .map(|item| item.original.display().to_string())
@@ -80,12 +80,9 @@ impl FileOp {
                         )),
                     )],
                 ),
-                n => crate::i18n::tr_args(
+                n => lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.deleting_count_items",
-                    &[(
-                        "count",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)),
-                    )],
+                    &[("count", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&n)))],
                 ),
             },
         }

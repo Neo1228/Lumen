@@ -107,7 +107,7 @@ fn row_from_symbol(symbol: &OutlineSymbol) -> SymbolRow {
         detail: if symbol.container.is_empty() {
             format!("{} · line {}", symbol.kind.label(), symbol.line + 1)
         } else {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.in_line",
                 &[
                     ("a1", &symbol.kind.label()),
@@ -252,7 +252,7 @@ impl State {
     /// scanned symbols open in the in-file picker.
     pub fn open_go_to_symbol(&mut self) {
         if self.preview.viewer.is_none() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         }
         if self.code.edit_mode
@@ -269,17 +269,17 @@ impl State {
         }
         let symbols = self.outline_symbols();
         if symbols.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_symbols_in_this_file"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_symbols_in_this_file"));
             return;
         }
         let rows: Vec<SymbolRow> = symbols.iter().map(row_from_symbol).collect();
         let count = rows.len();
         self.code.tools.outline.picker = Some(SymbolPicker::new(rows));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
             &[(
                 "count",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
             )],
         ));
         self.mark_dirty();
@@ -321,16 +321,16 @@ impl State {
                 boundary::at_column(text, start, row.column).min(end)
             };
             self.set_caret(offset);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.jumped_to_arg0_line_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.label))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.label))),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.line + 1))),
                     ),
                 ],
             ));
@@ -355,16 +355,16 @@ impl State {
                 viewer.rev = viewer.rev.wrapping_add(1);
             }
             self.set_focus(FocusArea::Viewer);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.jumped_to_arg0_line_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.label))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.label))),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(row.line + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(row.line + 1))),
                     ),
                 ],
             ));
@@ -381,7 +381,7 @@ impl State {
         match key {
             KeyInput::Escape => {
                 self.close_symbol_picker();
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.symbol_list_closed"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.symbol_list_closed"));
             }
             KeyInput::Up => {
                 if let Some(picker) = self.code.tools.outline.picker.as_mut()

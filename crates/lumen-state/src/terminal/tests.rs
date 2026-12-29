@@ -22,8 +22,8 @@ const ORIGIN: (f32, f32) = (100.0, 200.0);
 const CELL_W: f32 = 8.0;
 const ROW_H: f32 = 19.0;
 
-pub(super) fn fresh_dir() -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::new("terminal-state")
+pub(super) fn fresh_dir() -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::new("terminal-state")
 }
 
 #[derive(Clone, Default)]
@@ -74,7 +74,7 @@ pub(super) fn at(row: u16, col: u16) -> (f32, f32) {
 pub(super) struct Harness {
     pub(super) state: State,
     pub(super) clipboard: Recorder,
-    _dir: lumen_core::testutil::TestDir,
+    _dir: lumen_common::testutil::TestDir,
 }
 
 impl Harness {
@@ -338,7 +338,7 @@ fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
     let bar = h.state.terminal_view().and_then(|v| v.search).expect("bar");
     assert_eq!(
         bar.summary,
-        crate::i18n::tr("terminal_browser.search.no_results")
+        lumen_i18n::tr("terminal_browser.search.no_results")
     );
 }
 

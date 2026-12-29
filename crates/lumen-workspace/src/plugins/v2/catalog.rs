@@ -757,7 +757,7 @@ mod tests {
 
     #[test]
     fn sources_are_stored_and_validated() {
-        let dir = crate::test_dir::TestDir::new("catalog-sources");
+        let dir = lumen_common::testutil::TestDir::new("catalog-sources");
         let add = |name: &str, location: &str, key: Option<&str>| {
             add_source(
                 &dir,

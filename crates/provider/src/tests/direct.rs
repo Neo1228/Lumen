@@ -19,11 +19,11 @@ fn start_server(replies: Vec<(String, String)>) -> (String, std::sync::mpsc::Rec
     let replies = replies
         .into_iter()
         .map(|(content_type, payload)| {
-            lumen_core::testutil::http::http_reply("200 OK", &content_type, &[], &payload)
+            lumen_common::testutil::http::http_reply("200 OK", &content_type, &[], &payload)
         })
         .collect();
-    let base = lumen_core::testutil::http::serve_replies(replies, move |request| {
-        let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+    let base = lumen_common::testutil::http::serve_replies(replies, move |request| {
+        let (head, body) = lumen_common::testutil::http::split_http_request(&request);
         let body = serde_json::from_slice(body).unwrap_or(Value::Null);
         let _ = tx.send(Captured { head, body });
     });
@@ -89,8 +89,8 @@ fn small_image() -> ImageAttachment {
     attachment_from_bytes("shot.png", b"\x89PNG\r\n\x1a\npixels").unwrap()
 }
 
-fn temp_workspace(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-direct", tag)
+fn temp_workspace(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-direct", tag)
 }
 
 fn agent() -> ureq::Agent {

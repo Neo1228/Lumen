@@ -5,7 +5,7 @@ use std::io::{Read, Write};
 use std::sync::Arc;
 
 use lumen_common::secrets::SecretStore;
-use lumen_core::testutil::http::{self, Fake, Resp};
+use lumen_common::testutil::http::{self, Fake, Resp};
 use lumen_integrations::accounts::{AccountBook, Provider, secret_account};
 use lumen_integrations::oauth::CodeFlow;
 

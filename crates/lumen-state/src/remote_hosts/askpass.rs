@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn secrets_are_masked_while_typed_and_yes_no_answers_are_not() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-askpass", "mask");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-askpass", "mask");
         let mut state = State::headless_with_data_dir(dir.join("data"));
         let (reply, answer) = mpsc::channel();
         state.app.settings_ui.remote.question = Some(AskpassPrompt {

@@ -4,8 +4,8 @@ use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
 use serde_json::json;
 use std::fs;
 
-fn temp_root(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-native-test", tag).canonical()
+fn temp_root(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-native-test", tag).canonical()
 }
 
 #[test]
@@ -148,7 +148,7 @@ fn hash_anchored_edits_and_approval_hook_enforce_optimistic_concurrency() {
 
 /// Serve `replies` (status, JSON body) one per connection on a loopback port.
 pub(crate) fn stub_server(replies: Vec<(u16, String)>) -> Option<String> {
-    Some(lumen_core::testutil::http::serve_replies(
+    Some(lumen_common::testutil::http::serve_replies(
         json_replies(replies),
         |_| {},
     ))
@@ -158,7 +158,7 @@ fn json_replies(replies: Vec<(u16, String)>) -> Vec<String> {
     replies
         .into_iter()
         .map(|(status, body)| {
-            lumen_core::testutil::http::http_reply(
+            lumen_common::testutil::http::http_reply(
                 &format!("{status} X"),
                 "application/json",
                 &[],
@@ -175,8 +175,8 @@ pub(crate) fn recording_stub_server(
     replies: Vec<(u16, String)>,
 ) -> Option<(String, std::sync::mpsc::Receiver<serde_json::Value>)> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let base = lumen_core::testutil::http::serve_replies(json_replies(replies), move |request| {
-        let (_, body) = lumen_core::testutil::http::split_http_request(&request);
+    let base = lumen_common::testutil::http::serve_replies(json_replies(replies), move |request| {
+        let (_, body) = lumen_common::testutil::http::split_http_request(&request);
         if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
             let _ = tx.send(value);
         }

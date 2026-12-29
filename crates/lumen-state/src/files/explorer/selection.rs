@@ -42,9 +42,9 @@ impl State {
         self.file_rows_changed();
         let shown = self.files.tree.explorer.visible.dotfiles;
         self.status = StatusMessage::info(if shown {
-            crate::i18n::tr("state.msg.showing_dotfiles")
+            lumen_i18n::tr("state.msg.showing_dotfiles")
         } else {
-            crate::i18n::tr("state.msg.hiding_dotfiles")
+            lumen_i18n::tr("state.msg.hiding_dotfiles")
         });
     }
 
@@ -55,9 +55,9 @@ impl State {
         self.file_rows_changed();
         let shown = self.files.tree.explorer.visible.ignored;
         self.status = StatusMessage::info(if shown {
-            crate::i18n::tr("state.msg.showing_git_ignored_files")
+            lumen_i18n::tr("state.msg.showing_git_ignored_files")
         } else {
-            crate::i18n::tr("state.msg.hiding_git_ignored_files")
+            lumen_i18n::tr("state.msg.hiding_git_ignored_files")
         });
     }
 
@@ -429,7 +429,7 @@ impl State {
         self.files.tree.explorer.cursor = Some(path.to_owned());
         self.files.tree.explorer.selected = vec![path.to_owned()];
         self.focus_files_pane();
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.rename_enter_to_confirm_esc_to_cancel",
         ));
     }
@@ -447,15 +447,15 @@ impl State {
         });
         self.focus_files_pane();
         self.status = StatusMessage::info(if is_dir {
-            crate::i18n::tr("state.msg.new_folder_enter_to_create_esc_to_cancel")
+            lumen_i18n::tr("state.msg.new_folder_enter_to_create_esc_to_cancel")
         } else {
-            crate::i18n::tr("state.msg.new_file_enter_to_create_esc_to_cancel")
+            lumen_i18n::tr("state.msg.new_file_enter_to_create_esc_to_cancel")
         });
     }
 
     pub fn cancel_inline(&mut self) {
         if self.files.tree.explorer.inline.take().is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.cancelled"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.cancelled"));
         }
     }
 
@@ -478,11 +478,11 @@ impl State {
             || name.contains('\\')
         {
             self.inline_commit_error(
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.invalid_name_name",
                     &[(
                         "name",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                     )],
                 ),
                 inline,
@@ -499,14 +499,14 @@ impl State {
         let parent = parent_of(&inline.target);
         let to = join_rel(&parent, name);
         if to == inline.target {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.unchanged"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.unchanged"));
             return;
         }
         let cwd = self.ws.cwd.clone();
         let from = inline.target.clone();
         let (work_from, work_to) = (from.clone(), to.clone());
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.renaming_to", &[("from", &from), ("to", &to)]),
+            lumen_i18n::tr_with("korean.msg.renaming_to", &[("from", &from), ("to", &to)]),
             move || work_move(&cwd, &work_from, &work_to),
             move |s, result| match result {
                 Ok(()) => {
@@ -521,14 +521,14 @@ impl State {
                         s.close_viewer();
                     }
                     s.finish_tree_op(
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "state.msg.renamed_from_to_to",
                             &[
                                 (
                                     "from",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
                                 ),
-                                ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
+                                ("to", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&to))),
                             ],
                         ),
                         Some(&to),
@@ -555,12 +555,9 @@ impl State {
                         is_dir,
                     });
                     s.finish_tree_op(
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "state.msg.created_rel",
-                            &[(
-                                "rel",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                            )],
+                            &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
                         ),
                         Some(&rel),
                     );
@@ -587,11 +584,11 @@ impl State {
 
     pub(super) fn finish_tree_op(&mut self, done: String, select: Option<&str>) {
         if !self.task_workspace_is_current() {
-            self.status = StatusMessage::from(crate::i18n::tr_args(
+            self.status = StatusMessage::from(lumen_i18n::tr_args(
                 "state.msg.done_in_the_previous_workspace",
                 &[(
                     "done",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&done)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&done)),
                 )],
             ));
             return;
@@ -636,7 +633,7 @@ impl State {
         self.focus_files_pane();
         self.bump_file_tree();
         self.file_rows_changed();
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.filter_files_enter_to_apply_esc_to_clear",
         ));
     }
@@ -671,7 +668,7 @@ mod git_job_tests {
 
     #[test]
     fn git_status_reads_do_not_overlap_and_a_late_request_gets_one_follow_up() {
-        let dir = lumen_core::testutil::TestDir::new("git-single-flight");
+        let dir = lumen_common::testutil::TestDir::new("git-single-flight");
         let mut state = State::new_with_data_dir(dir.join("data"));
         // Opening the folder may have started a read already.
         state.files.tree.explorer.git_job = None;
@@ -680,7 +677,7 @@ mod git_job_tests {
         state.start_file_git_job();
         state.start_file_git_job();
         assert!(state.files.tree.explorer.git_dirty);
-        lumen_core::testutil::wait_for("both reads", || {
+        lumen_common::testutil::wait_for("both reads", || {
             state.poll_file_git_status();
             state.files.tree.explorer.git_job.is_none()
         });
@@ -689,11 +686,11 @@ mod git_job_tests {
 
     #[test]
     fn an_observed_change_waits_out_the_rest_and_a_command_does_not() {
-        let dir = lumen_core::testutil::TestDir::new("git-rest");
+        let dir = lumen_common::testutil::TestDir::new("git-rest");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.files.tree.explorer.git_job = None;
         state.start_file_git_job();
-        lumen_core::testutil::wait_for("the first read", || {
+        lumen_common::testutil::wait_for("the first read", || {
             state.poll_file_git_status();
             state.files.tree.explorer.git_job.is_none()
         });
@@ -712,7 +709,7 @@ mod git_job_tests {
         // A change during the read asks for one more once it has rested.
         state.file_git_changed();
         assert!(state.files.tree.explorer.git_churn);
-        lumen_core::testutil::wait_for("that read", || {
+        lumen_common::testutil::wait_for("that read", || {
             state.poll_file_git_status();
             state.files.tree.explorer.git_job.is_none()
                 || state.files.tree.explorer.git_due.is_some()

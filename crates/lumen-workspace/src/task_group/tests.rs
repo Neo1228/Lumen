@@ -1,6 +1,6 @@
 //! Creation, partial failure, persistence and removal safety of a task across repositories.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::*;
 

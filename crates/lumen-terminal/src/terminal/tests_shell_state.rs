@@ -2,7 +2,7 @@
 //! forgot to switch off, and clearing the screen.
 
 use super::*;
-use crate::testutil::{temp_dir, wait_for};
+use lumen_common::testutil::{temp_dir, wait_for};
 
 /// Fixed prompt so tests can tell when the shell is back at readline, not mid-command.
 const PROMPT: &str = "LUMEN_PROMPT>";

@@ -240,11 +240,11 @@ impl State {
         });
         self.code.tools.multi.cursors =
             sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.arg0_cursors",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
             )],
         ));
         self.mark_dirty();
@@ -271,11 +271,11 @@ impl State {
             });
             self.code.tools.multi.cursors =
                 sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.arg0_cursors",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
                 )],
             ));
         }
@@ -288,7 +288,7 @@ impl State {
             return false;
         }
         self.code.tools.multi.cursors.clear();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.single_cursor"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.single_cursor"));
         self.mark_dirty();
         true
     }
@@ -404,7 +404,7 @@ impl State {
             KeyInput::Escape => {
                 self.clear_box_selection();
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.column_selection_cleared"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.column_selection_cleared"));
                 true
             }
             KeyInput::Text(text) => {
@@ -461,7 +461,7 @@ impl State {
             _ => match word_at(&text, primary.caret) {
                 Some((start, end)) => (text[start..end].to_owned(), start, end),
                 None => {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.nothing_to_select_at_the_caret",
                     ));
                     return;
@@ -471,11 +471,11 @@ impl State {
         // First press with no selection and no extra cursors: just select the word.
         if primary.range().is_none() && self.code.tools.multi.cursors.is_empty() {
             self.edit_buffer(|field| field.select(first_start..first_end));
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.selected_needle_press_again_for_next",
                 &[(
                     "needle",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 )],
             ));
             return;
@@ -523,11 +523,11 @@ impl State {
             }
         }
         let Some((start, end)) = found else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_more_matches_for_needle",
                 &[(
                     "needle",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 )],
             ));
             return;
@@ -546,16 +546,16 @@ impl State {
         });
         self.code.tools.multi.cursors =
             sorted_unique(std::mem::take(&mut self.code.tools.multi.cursors));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.arg0_cursors_arg1_selected",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.editor_cursor_count()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.editor_cursor_count()))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&needle)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&needle)),
                 ),
             ],
         ));
@@ -635,9 +635,9 @@ impl State {
         self.multi_place(CursorSpan::from_history(carets.primary), extras, true);
         if several {
             self.status = StatusMessage::info(if redo {
-                crate::i18n::tr("state.msg.redo")
+                lumen_i18n::tr("state.msg.redo")
             } else {
-                crate::i18n::tr("inspector.search.undo")
+                lumen_i18n::tr("inspector.search.undo")
             });
         }
         true

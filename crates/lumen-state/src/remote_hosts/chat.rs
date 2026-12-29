@@ -481,7 +481,7 @@ impl TurnJob {
             meta.lost = matches!(end, TurnEnd::Lost { .. });
         }
         let lost =
-            |key: &str| ChatEvent::Error(crate::i18n::tr_with(key, &[("host", &host)]).into());
+            |key: &str| ChatEvent::Error(lumen_i18n::tr_with(key, &[("host", &host)]).into());
         match end {
             TurnEnd::Done => {
                 lock(&self.meta).done = true;
@@ -601,7 +601,7 @@ impl State {
     /// Open a new chat whose turns run in the open workspace of saved host `index`.
     pub fn remote_new_chat(&mut self, index: usize) {
         let Some(host) = self.remote_hosts().get(index).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         let Some(workspace) = self
@@ -609,7 +609,7 @@ impl State {
             .filter(|session| session.status == RemoteStatus::Connected)
             .and_then(|session| session.workspace.clone())
         else {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.connect_first",
                 &[("host", &host.label)],
             ));
@@ -667,7 +667,7 @@ impl State {
         images: &[ImageAttachment],
     ) -> bool {
         let Some(index) = self.remote_host_index(&chat.host) else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "terminal_browser.remote.chat_host_gone",
                 &[("host", &chat.label)],
             ));
@@ -754,9 +754,9 @@ impl State {
             meta: Arc::clone(&meta),
         };
         let (tx, rx) = mpsc::sync_channel::<ChatEvent>(EVENT_QUEUE);
-        let language = crate::i18n::current();
-        std::thread::spawn(crate::i18n::inherit(move || {
-            crate::i18n::set_current(language);
+        let language = lumen_i18n::current();
+        std::thread::spawn(lumen_i18n::inherit(move || {
+            lumen_i18n::set_current(language);
             let last = job.run(&mut |event| {
                 let _ = tx.send(event);
             });
@@ -878,7 +878,7 @@ impl State {
             .checkpoint_turns()
             .last()
             .map(|turn| turn.message_index)
-            .ok_or_else(|| crate::i18n::tr("state.msg.no_checkpoint_for_that_turn"))?;
+            .ok_or_else(|| lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn"))?;
         self.chat
             .checkpoints
             .request_message_rewind(&session, message)?;
@@ -894,11 +894,11 @@ impl State {
         let Some(label) = self.remote_chat(session).map(|chat| chat.label.clone()) else {
             return;
         };
-        let text = crate::i18n::tr_args(
+        let text = lumen_i18n::tr_args(
             "surfaces.remote.changed_files",
             &[
-                ("host", crate::i18n::Arg::Str(&label)),
-                ("n", crate::i18n::Arg::Usize(count)),
+                ("host", lumen_i18n::Arg::Str(&label)),
+                ("n", lumen_i18n::Arg::Usize(count)),
             ],
         );
         if let Some(chat) = self
@@ -958,9 +958,9 @@ impl State {
             return false;
         };
         let (sender, link) = mpsc::sync_channel(1);
-        let language = crate::i18n::current();
-        std::thread::spawn(crate::i18n::inherit(move || {
-            crate::i18n::set_current(language);
+        let language = lumen_i18n::current();
+        std::thread::spawn(lumen_i18n::inherit(move || {
+            lumen_i18n::set_current(language);
             let _ = sender.send(connect.open(None));
         }));
         self.app.settings_ui.remote.turns.joining = Some(Joining {
@@ -1056,7 +1056,7 @@ impl State {
             return false;
         };
         if raw.starts_with('!') {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.no_shell",
                 &[("host", &chat.label)],
             ));
@@ -1073,7 +1073,7 @@ impl State {
             && crate::slash::is_built_in(command)
             && !CHAT_COMMANDS.contains(&command)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_with(
+            self.status = StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.local_command",
                 &[("command", &command), ("host", &chat.label)],
             ));
@@ -1084,7 +1084,7 @@ impl State {
                 Some(index) => self.remote_show_changes(index, Some(chat.workspace)),
                 None => {
                     self.status =
-                        StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+                        StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
                 }
             }
             return true;

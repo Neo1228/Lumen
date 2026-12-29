@@ -76,7 +76,7 @@ struct Render {
 /// (agents point `TMPDIR` into one) would show that repository's branch and dirty count, and
 /// start its pull-request lookup, which moves as files are edited and needs the network.
 fn scratch_dir() -> TempDir {
-    lumen_core::testutil::short_temp_dir()
+    lumen_common::testutil::short_temp_dir()
 }
 
 /// The workspace the gate renders in: small fixed files the viewer and editor scenes open.
@@ -124,7 +124,7 @@ fn render_scene(root: &Path, scene_name: &str, disturbance: &Disturbance, settle
     write_workspace(&ws);
     // The language is thread-local and a Korean scene leaves it set: a fresh process starts in
     // English, and `State::desktop_in` reads it for the first status line.
-    crate::state::i18n::set_current(crate::state::i18n::Language::En);
+    lumen_i18n::set_current(lumen_i18n::Language::En);
     let state = State::desktop_in(data, Some(ws.clone()), true);
 
     let mut spec = crate::app_spec().on_tick(jittered_tick);

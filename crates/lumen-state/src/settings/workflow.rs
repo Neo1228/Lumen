@@ -344,9 +344,9 @@ impl SettingsUi {
 impl State {
     pub(super) fn save_workflow(&mut self) {
         if let Err(err) = self.app.settings_ui.workflow.save(&self.host.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_workflow_settings",
-                &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
             ));
         }
     }
@@ -444,7 +444,7 @@ impl State {
         if raw.is_empty() {
             self.app.settings_ui.workflow.browser_home.clear();
             self.save_workflow();
-            self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_cleared"));
+            self.settings_note(lumen_i18n::tr("korean.msg.browser_home_page_cleared"));
             return;
         }
         match crate::browser::normalize_address(&raw) {
@@ -452,7 +452,7 @@ impl State {
                 self.settings_set_text(SettingsField::BrowserHome, &url);
                 self.app.settings_ui.workflow.browser_home = url;
                 self.save_workflow();
-                self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_saved"));
+                self.settings_note(lumen_i18n::tr("korean.msg.browser_home_page_saved"));
             }
             Err(err) => {
                 self.status = StatusMessage::error(err);
@@ -490,11 +490,11 @@ impl State {
             .trim()
             .to_owned();
         if command.is_empty() {
-            self.settings_note(crate::i18n::tr("korean.msg.enter_a_command_to_save"));
+            self.settings_note(lumen_i18n::tr("korean.msg.enter_a_command_to_save"));
             return;
         }
         if self.ws.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
-            self.settings_note(crate::i18n::tr("korean.msg.the_quick_command_list_is_full"));
+            self.settings_note(lumen_i18n::tr("korean.msg.the_quick_command_list_is_full"));
             return;
         }
         let before = self.ws.nav.quick.commands.len();
@@ -508,7 +508,7 @@ impl State {
         if self.ws.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
             self.settings_set_text(SettingsField::QuickCommand, "");
-            self.settings_note(crate::i18n::tr("korean.msg.quick_command_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.quick_command_saved"));
         }
     }
 
@@ -671,7 +671,7 @@ impl State {
             .collect();
         self.app.settings_ui.workflow.commit_prompt = prompt;
         self.save_workflow();
-        self.settings_note(crate::i18n::tr("korean.msg.commit_prompt_saved"));
+        self.settings_note(lumen_i18n::tr("korean.msg.commit_prompt_saved"));
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
@@ -691,10 +691,10 @@ impl State {
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&format!("{raw}x")).is_ok() {
             self.app.settings_ui.workflow.branch_prefix = raw;
             self.save_workflow();
-            self.settings_note(crate::i18n::tr("korean.msg.branch_prefix_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.branch_prefix_saved"));
         } else {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.not_a_valid_branch_prefix"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.not_a_valid_branch_prefix"));
         }
     }
 
@@ -710,7 +710,7 @@ impl State {
             .collect();
         self.app.settings_ui.workflow.commit_hint = hint;
         self.save_workflow();
-        self.settings_note(crate::i18n::tr("korean.msg.commit_instructions_saved"));
+        self.settings_note(lumen_i18n::tr("korean.msg.commit_instructions_saved"));
     }
 
     /// Run the background fetch when its interval has passed. True when it started one.

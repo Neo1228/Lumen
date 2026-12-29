@@ -13,7 +13,6 @@ use crate::status::StatusMessage;
 
 pub(crate) mod bg_autosave;
 mod centre;
-pub(crate) mod code_scan;
 mod compare;
 pub(crate) mod debug;
 mod decor;
@@ -30,7 +29,6 @@ mod lsp_servers;
 mod md_front;
 mod media;
 mod minimap;
-pub use code_scan::{Carry, Syntax, indent_guides, indent_unit};
 pub use media::{ImageView, ImageZoom, MAX_IMAGE_ZOOM, MIN_IMAGE_ZOOM};
 pub(crate) use minimap::MINIMAP_STRIPS;
 pub use table_ui::CellEditView;
@@ -174,7 +172,7 @@ pub(super) fn hex_dump(bytes: &[u8]) -> Vec<String> {
         lines.push(format!("{:08x}  {hex:<48} |{ascii}|", row * 16));
     }
     if lines.is_empty() {
-        lines.push(crate::i18n::tr("korean.msg.empty_file"));
+        lines.push(lumen_i18n::tr("korean.msg.empty_file"));
     }
     lines
 }
@@ -328,19 +326,19 @@ impl State {
             self.notify_lsp_editor(&path);
         }
         self.status = StatusMessage::from(if dirty {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.editing_path_unsaved",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             )
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.editing_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             )
         });

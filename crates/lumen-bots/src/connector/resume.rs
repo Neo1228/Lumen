@@ -31,7 +31,7 @@ pub(super) fn save(path: Option<PathBuf>, text: &str) {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 

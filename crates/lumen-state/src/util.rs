@@ -1,6 +1,6 @@
 //! Small pure helpers shared by the state modules.
 
-pub(super) use lumen_common::host::home_dir;
+use lumen_common::host::home_dir;
 use std::path::{Path, PathBuf};
 
 use unicode_segmentation::UnicodeSegmentation;

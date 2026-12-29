@@ -3,7 +3,7 @@
 //! `scripts/real-tools.sh`; the corpus in `tests_corpus.rs` covers the same sequences without them.
 
 use super::*;
-use crate::testutil::{is_pid_alive, wait_for};
+use lumen_common::testutil::{is_pid_alive, wait_for};
 
 fn run(program: &str, args: &[&str], rows: u16, cols: u16) -> TerminalSession {
     let cwd = std::env::temp_dir();

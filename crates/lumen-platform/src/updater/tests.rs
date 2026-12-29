@@ -204,7 +204,7 @@ fn prepare_downloads_verifies_and_stages_a_bundle() {
     let release = available(
         check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
     );
-    let data = lumen_core::testutil::temp_dir("updater-prepare");
+    let data = lumen_common::testutil::temp_dir("updater-prepare");
     let mut last = Progress::default();
     let refused = prepare(
         &data,
@@ -258,7 +258,7 @@ fn a_corrupted_payload_is_rejected_and_deleted() {
     let release = available(
         check(&server.url("/releases"), Channel::Stable, &current(), None).expect("check"),
     );
-    let data = lumen_core::testutil::temp_dir("updater-tamper");
+    let data = lumen_common::testutil::temp_dir("updater-tamper");
     let err = prepare(
         &data,
         &release,

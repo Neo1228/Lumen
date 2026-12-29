@@ -52,7 +52,7 @@ impl AttentionJob {
             lumen_workspace::hooks::run_event(data_dir, &self.cwd, self.event, &self.payload)
         {
             if !outcome.ok {
-                failures.push(crate::i18n::tr_with(
+                failures.push(lumen_i18n::tr_with(
                     "korean.msg.hook_failed",
                     &[("a1", &(shorten(&outcome.command, 40)))],
                 ));
@@ -65,7 +65,7 @@ impl AttentionJob {
             &self.plugin_commands,
         ) {
             if !outcome.ok {
-                failures.push(crate::i18n::tr_with(
+                failures.push(lumen_i18n::tr_with(
                     "korean.msg.plugin_hook_failed",
                     &[("a1", &(shorten(&outcome.command, 36)))],
                 ));
@@ -76,7 +76,7 @@ impl AttentionJob {
                 lumen_workspace::hooks::run_notify_command(&self.cwd, &self.payload)
             && !outcome.ok
         {
-            failures.push(crate::i18n::tr_with(
+            failures.push(lumen_i18n::tr_with(
                 "korean.msg.notify_hook_failed",
                 &[("a1", &(shorten(&outcome.command, 36)))],
             ));
@@ -143,13 +143,13 @@ impl State {
         for session in &mut self.chats.sessions {
             session.unread = false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_marked_read"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.inbox_marked_read"));
         self.save();
     }
 
     pub fn clear_inbox(&mut self) {
         self.attention.inbox.clear();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_cleared"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.inbox_cleared"));
         self.save();
     }
 
@@ -159,7 +159,7 @@ impl State {
             return false;
         }
         self.attention.inbox.remove(index);
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_entry_cleared"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.inbox_entry_cleared"));
         self.save();
         true
     }
@@ -332,7 +332,7 @@ impl State {
         let running = Arc::clone(&self.chat.approval.hooks_running);
         let data_dir = self.host.data_dir.clone();
         running.fetch_add(1, Ordering::SeqCst);
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             for failure in job.run(&data_dir) {
                 let _ = tx.send(failure);
             }

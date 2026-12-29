@@ -767,9 +767,9 @@ pub fn main_checkout(cwd: &Path) -> Option<PathBuf> {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
     #[cfg(target_os = "macos")]
     use lumen_common::sandbox::scoped_level;
+    use lumen_common::testutil::TestDir;
     use std::fs;
 
     struct Fixture {

@@ -9,7 +9,6 @@ use super::fit_path::text_width;
 use super::source_control::{git_color, glyph_button};
 use super::source_control_icons as glyphs;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
@@ -22,6 +21,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// Height of the notes shelf header.
 const SHELF_HEAD_H: f32 = 32.0;
@@ -496,7 +496,7 @@ fn entry_row(
             ));
         }
         if let Some(label) = entry.conflict {
-            let label = crate::state::i18n::tr_source(label);
+            let label = lumen_i18n::tr_source(label);
             let label = label.as_str();
             let w = text_width(label, 10.0, false) + 2.0;
             right_parts.push((

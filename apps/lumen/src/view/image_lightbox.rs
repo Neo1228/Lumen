@@ -8,13 +8,13 @@ use lumen_framework::Image;
 
 use crate::icons::AppIcon;
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, RADIUS_MD, edges};
 use crate::view::widgets::{icon_button, is_hovered, modal_overlay, scrim, spacer};
+use lumen_i18n::Arg;
 
 /// Scrim darkness behind the picture.
 pub(in crate::view) const SCRIM_A: u8 = 200;

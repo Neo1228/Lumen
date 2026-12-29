@@ -1,7 +1,6 @@
 //! First-run onboarding card and the local crash report dialog.
 
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::state::{ApprovalMode, Connection, ConnectionStatus, FieldBox, OnboardingStep};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel};
@@ -18,6 +17,7 @@ use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVaria
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, hairline, modal_overlay, scrim, spacer,
 };
+use lumen_i18n::Arg;
 
 const PANEL_PAD: f32 = 24.0;
 /// Room the step keeps free for the scroll bar (and the focus ring beside it) when a short window

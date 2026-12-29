@@ -437,13 +437,13 @@ impl State {
     pub fn scm_area_label(&self, area: ScmArea) -> String {
         match (&self.scm.scope, area) {
             (ChangeScope::Range { .. }, ScmArea::Branch) => {
-                crate::i18n::tr("scm.scope.section_range")
+                lumen_i18n::tr("scm.scope.section_range")
             }
-            (ChangeScope::LastTurn, ScmArea::Branch) => crate::i18n::tr("git.scope.section_turn"),
+            (ChangeScope::LastTurn, ScmArea::Branch) => lumen_i18n::tr("git.scope.section_turn"),
             (ChangeScope::LastCommit | ChangeScope::Commit(_), ScmArea::Branch) => {
-                crate::i18n::tr("scm.scope.section_commit")
+                lumen_i18n::tr("scm.scope.section_commit")
             }
-            _ => crate::i18n::tr_source(area.label()),
+            _ => lumen_i18n::tr_source(area.label()),
         }
     }
 

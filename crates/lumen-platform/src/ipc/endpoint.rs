@@ -220,7 +220,7 @@ mod tests {
 
     #[test]
     fn metadata_round_trips_and_refuses_non_loopback_tcp() {
-        let data = lumen_core::testutil::temp_dir("ipc-endpoint");
+        let data = lumen_common::testutil::temp_dir("ipc-endpoint");
         let endpoint = Endpoint {
             transport: Transport::Tcp("127.0.0.1:4455".parse().expect("addr")),
             pid: 7,
@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn an_open_runtime_directory_is_not_trusted() {
         use std::os::unix::fs::PermissionsExt;
-        let data = lumen_core::testutil::temp_dir("ipc-untrusted");
+        let data = lumen_common::testutil::temp_dir("ipc-untrusted");
         let endpoint = Endpoint {
             transport: Transport::Tcp("127.0.0.1:4455".parse().expect("addr")),
             pid: 7,

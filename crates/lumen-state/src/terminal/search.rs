@@ -81,9 +81,9 @@ impl TerminalSearch {
         let summary = if self.field.is_empty() {
             "0/0".to_owned()
         } else if self.invalid {
-            crate::i18n::tr("terminal_browser.search.invalid")
+            lumen_i18n::tr("terminal_browser.search.invalid")
         } else if total == 0 {
-            crate::i18n::tr("terminal_browser.search.no_results")
+            lumen_i18n::tr("terminal_browser.search.no_results")
         } else {
             let cap = if self.all_tabs { MAX_ALL_HITS } else { 1_000 };
             let capped = total >= cap;
@@ -152,7 +152,7 @@ impl State {
         search.current = None;
         search.all_hits.clear();
         search.all_current = None;
-        self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal.title"));
     }
 
     pub fn terminal_search_query(&self) -> Option<&str> {

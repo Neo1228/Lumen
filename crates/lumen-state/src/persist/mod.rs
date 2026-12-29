@@ -233,32 +233,32 @@ impl State {
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
-                    self.host.note(crate::i18n::tr_with(
+                    self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_is_mib_past_the_mib_lu",
                         &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
                     ));
                 }
                 let aside = quarantine(&self.store.path);
                 let shown = aside.as_deref().map_or_else(
-                    || crate::i18n::tr("korean.msg.it_could_not_be_moved"),
+                    || lumen_i18n::tr("korean.msg.it_could_not_be_moved"),
                     |p| p.display().to_string(),
                 );
                 if self.load_log_fallback(true) {
-                    self.status = StatusMessage::info(crate::i18n::tr_with(
+                    self.status = StatusMessage::info(lumen_i18n::tr_with(
                         "korean.msg.recovered_from_append_only_log_after_unr",
                         &[("shown", &shown)],
                     ));
-                    self.host.note(crate::i18n::tr_with(
+                    self.host.note(lumen_i18n::tr_with(
                         "korean.msg.the_session_store_could_not_be_read_your",
                         &[("shown", &shown)],
                     ));
                     return true;
                 }
-                self.status = StatusMessage::info(crate::i18n::tr_with(
+                self.status = StatusMessage::info(lumen_i18n::tr_with(
                     "korean.msg.recovered_from_unreadable_session_store",
                     &[("shown", &shown)],
                 ));
-                self.host.note(crate::i18n::tr_with(
+                self.host.note(lumen_i18n::tr_with(
                     "korean.msg.the_session_store_could_not_be_read_and",
                     &[("shown", &shown)],
                 ));
@@ -274,7 +274,7 @@ impl State {
             if !backup.exists() {
                 let _ = fs::copy(&self.store.path, &backup);
             }
-            self.status = StatusMessage::info(crate::i18n::tr_with(
+            self.status = StatusMessage::info(lumen_i18n::tr_with(
                 "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
                 &[("version", &persisted.version), ("path", &backup.display())],
             ));
@@ -513,7 +513,7 @@ impl State {
                 loaded
             }) {
                 if corrupt {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "korean.msg.recovered_from_append_only_session_log",
                     ));
                 }

@@ -759,7 +759,7 @@ mod tests {
     #[test]
     fn a_spawned_adapter_answers_the_initialize_request() {
         let stub = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dap/stub_adapter.py");
-        let dir = lumen_core::testutil::temp_dir("dap-client");
+        let dir = lumen_common::testutil::temp_dir("dap-client");
         let log = dir.join("adapter.log");
         let mut c = Client::spawn(
             Path::new("python3"),
@@ -900,7 +900,7 @@ mod env_secret_tests {
         if rerun_with_secrets(module_path!(), "a_debug_adapter_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
         let program = env_dumper(&dir);
         let _client = Client::spawn(&program, &[], &dir).expect("spawn");
         assert_clean(&dir);

@@ -2,7 +2,6 @@
 //! agent's next command needs, and a step to do by hand. They replace the tool approval card above
 //! the composer and take no text from it.
 
-use crate::state::i18n::Arg;
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
 use crate::view::approval_reply::{Look, answer};
@@ -12,6 +11,7 @@ use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, edges, fg_text, muted, over, t};
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::visible::reveal_prose;
+use lumen_i18n::Arg;
 use lumen_state::secret_field_key;
 
 /// Lines of the agent's reason or instructions shown.

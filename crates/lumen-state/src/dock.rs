@@ -62,7 +62,7 @@ impl State {
             self.normalize_terminal_focus();
         } else {
             if let Err(reason) = self.split_target_fits(PRIMARY_GROUP, SplitAxis::Horizontal) {
-                self.status = StatusMessage::from(crate::i18n::tr(reason));
+                self.status = StatusMessage::from(lumen_i18n::tr(reason));
                 return;
             }
             if !self.ensure_terminal_session() {
@@ -75,9 +75,9 @@ impl State {
             self.adopt_split_terminal_pane();
         }
         self.status = StatusMessage::from(if self.dock().is_split() {
-            crate::i18n::tr("state.msg.split_terminal_open")
+            lumen_i18n::tr("state.msg.split_terminal_open")
         } else {
-            crate::i18n::tr("state.msg.split_terminal_closed")
+            lumen_i18n::tr("state.msg.split_terminal_closed")
         });
         self.save();
     }
@@ -155,12 +155,12 @@ impl State {
         let group = self.focused_dock_group();
         if self.layout.expanded_group.is_some() {
             self.layout.expanded_group = None;
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_sizes_restored"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.pane_sizes_restored"));
         } else if self.dock().is_split() && self.dock().group(group).is_some() {
             self.layout.expanded_group = Some(group);
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_expanded"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.pane_expanded"));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_nothing_to_expand"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.pane_nothing_to_expand"));
             return;
         }
         self.save();
@@ -181,7 +181,7 @@ impl State {
         let mut ids = Vec::new();
         splits(self.dock().layout(), &mut ids);
         if ids.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_no_splits"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.pane_no_splits"));
             return;
         }
         let mut changed = false;
@@ -190,9 +190,9 @@ impl State {
         }
         self.layout.expanded_group = None;
         self.status = StatusMessage::info(if changed {
-            crate::i18n::tr("state.msg.pane_equalized")
+            lumen_i18n::tr("state.msg.pane_equalized")
         } else {
-            crate::i18n::tr("state.msg.pane_already_even")
+            lumen_i18n::tr("state.msg.pane_already_even")
         });
         self.save();
     }
@@ -243,13 +243,13 @@ impl State {
             return;
         }
         if self.split_source_blocked(&tab, target_group) {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.cannot_split_a_single_tab_pane_by_itself",
             ));
             return;
         }
         if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {
-            self.status = StatusMessage::from(crate::i18n::tr(reason));
+            self.status = StatusMessage::from(lumen_i18n::tr(reason));
             return;
         }
         if tab == TabKind::Terminal && !self.ensure_terminal_session() {
@@ -257,7 +257,7 @@ impl State {
         }
         let shown = tab.clone();
         if self.layout.bench.split(tab, target_group, edge).is_none() {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.could_not_split_pane"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.could_not_split_pane"));
             return;
         }
         self.layout.drag = Drag::None;
@@ -269,10 +269,10 @@ impl State {
         self.settle_panes();
         self.status = StatusMessage::from(match edge {
             DockEdge::Left | DockEdge::Right => {
-                crate::i18n::tr("state.msg.opened_split_pane_horizontally")
+                lumen_i18n::tr("state.msg.opened_split_pane_horizontally")
             }
             DockEdge::Top | DockEdge::Bottom => {
-                crate::i18n::tr("state.msg.opened_split_pane_vertically")
+                lumen_i18n::tr("state.msg.opened_split_pane_vertically")
             }
         });
         self.save();
@@ -307,10 +307,10 @@ impl State {
             if !fits {
                 self.status = StatusMessage::from(match next_axis {
                     SplitAxis::Horizontal => {
-                        crate::i18n::tr("state.msg.node_too_narrow_to_split_horizontally")
+                        lumen_i18n::tr("state.msg.node_too_narrow_to_split_horizontally")
                     }
                     SplitAxis::Vertical => {
-                        crate::i18n::tr("state.msg.node_too_short_to_split_vertically")
+                        lumen_i18n::tr("state.msg.node_too_short_to_split_vertically")
                     }
                 });
                 return;
@@ -318,7 +318,7 @@ impl State {
         }
         if self.layout.bench.toggle_axis(group).is_some() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.split_orientation_toggled"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.split_orientation_toggled"));
             self.save();
         }
     }
@@ -356,7 +356,7 @@ impl State {
         self.settle_panes();
         self.release_terminal_if_closed();
         self.normalize_terminal_focus();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_terminal_closed"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.split_terminal_closed"));
         self.save();
     }
 
@@ -493,7 +493,7 @@ impl State {
             && target_group != PRIMARY_GROUP
             && self.tabs().tabs.len() <= 1
         {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
             ));
             return;

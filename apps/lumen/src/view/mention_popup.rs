@@ -3,7 +3,6 @@
 
 use crate::icons;
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -16,6 +15,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;

@@ -630,7 +630,7 @@ impl State {
                 target.map_or_else(String::new, |toast| toast.session_id.clone()),
             )
         };
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             #[cfg(target_os = "macos")]
             let handed = notifier::deliver(&click.0, &click.1, &title, &body)
                 || deliver_desktop(&title, &body, None);
@@ -757,9 +757,9 @@ impl State {
             return;
         }
         self.attention.notify.approval_summary_at = Some(now);
-        let title = crate::i18n::tr_args(
+        let title = lumen_i18n::tr_args(
             "chat_agents.banner.many",
-            &[("n", crate::i18n::Arg::Usize(waiting))],
+            &[("n", lumen_i18n::Arg::Usize(waiting))],
         );
         self.push_to_phones("approval", decision, &title, "", None);
         self.send_banner("approval", decision, &title, "");
@@ -979,7 +979,7 @@ impl State {
         session_id: &str,
         approval_id: Option<u64>,
     ) -> u64 {
-        let body = &crate::error_text::localize(body);
+        let body = &lumen_i18n::error_text::localize(body);
         let now = self.store.clock.now();
         let expires_at = kind.ttl().map(|ttl| now + ttl);
         if kind.groupable()
@@ -1191,11 +1191,11 @@ impl State {
             .approval_session(pending)
             .unwrap_or_else(|| self.active_session_id());
         let cwd = self.approval_cwd(pending);
-        let title = crate::i18n::tr_args(
+        let title = lumen_i18n::tr_args(
             "state.msg.approval_needed_tool",
             &[(
                 "tool",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&tool_display_name(&pending.tool))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&tool_display_name(&pending.tool))),
             )],
         );
         let body = shorten(&pending.detail, 120);
@@ -1319,7 +1319,7 @@ impl State {
             .map(|entry| entry.title.clone())
             .unwrap_or_default();
         if !title.is_empty() {
-            self.settings_note(crate::i18n::tr_with(
+            self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.reply_sent",
                 &[("text", &text)],
             ));
@@ -1364,7 +1364,7 @@ impl State {
         let removed = before - self.attention.inbox.len();
         if removed > 0 {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.read_notifications_cleared"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.read_notifications_cleared"));
             self.save();
         }
         removed
@@ -1428,13 +1428,13 @@ impl State {
 fn describe_last_delivery(last: &LastDelivery) -> String {
     // No system tells Lumen whether a banner appeared, so this never says "sent".
     let outcome = if last.delivered && last.failed.load(Ordering::SeqCst) {
-        crate::i18n::tr("settings_a.notify.last_failed")
+        lumen_i18n::tr("settings_a.notify.last_failed")
     } else if last.delivered {
-        crate::i18n::tr("settings_a.notify.last_handed")
+        lumen_i18n::tr("settings_a.notify.last_handed")
     } else if let Some(block) = last.blocked {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.suppressed",
-            &[("reason", &crate::i18n::tr_source(block.label()))],
+            &[("reason", &lumen_i18n::tr_source(block.label()))],
         )
     } else {
         "suppressed".to_owned()
@@ -1446,7 +1446,7 @@ fn describe_last_delivery(last: &LastDelivery) -> String {
 /// shows it. Unknown ids read as their words.
 fn tool_display_name(name: &str) -> String {
     let id = format!("tool.name.{name}");
-    let known = crate::i18n::tr(&id);
+    let known = lumen_i18n::tr(&id);
     if known != id {
         return known.to_string();
     }
@@ -1498,7 +1498,7 @@ mod tests {
 
     #[test]
     fn a_banner_handed_to_the_system_is_never_reported_as_sent() {
-        let dir = lumen_core::testutil::TestDir::new("notify-unconfirmed");
+        let dir = lumen_common::testutil::TestDir::new("notify-unconfirmed");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.attention.notifications = true;
         state.send_test_notification();

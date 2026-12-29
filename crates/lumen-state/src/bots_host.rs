@@ -149,7 +149,7 @@ impl Restarts {
 mod tests {
     use lumen_bots::BotStore;
     use lumen_bots::model::{ConnectorConfig, ConnectorKind};
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
     use crate::State;

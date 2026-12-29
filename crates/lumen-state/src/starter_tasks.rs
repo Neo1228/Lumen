@@ -2,8 +2,8 @@
 //! that fit the open folder, each started with one press.
 
 use crate::State;
-use crate::i18n::tr;
 use crate::model::RoleKind;
+use lumen_i18n::tr;
 
 /// A ready-made first task.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn onboarding_starters_fit_the_folder_and_leave_after_the_first_message() {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-starter", "folder");
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-starter", "folder");
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.new_session();
         state.files.tree.dir_children.clear();
@@ -137,7 +137,7 @@ mod tests {
 
     #[test]
     fn a_refused_starter_keeps_the_draft_and_the_images() {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-starter", "refused");
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-starter", "refused");
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.new_session();
         assert!(state.add_unavailable_model("off", "m"));

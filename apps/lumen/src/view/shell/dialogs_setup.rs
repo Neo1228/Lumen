@@ -3,7 +3,6 @@
 //! the right, the selected step with what the app sees and the button that does it.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
@@ -22,6 +21,7 @@ use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     spacer,
 };
+use lumen_i18n::Arg;
 
 const SETUP_W: f32 = 1080.0;
 const SETUP_H: f32 = 780.0;

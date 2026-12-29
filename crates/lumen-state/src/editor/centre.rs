@@ -157,7 +157,7 @@ impl State {
             .or_else(|| self.scm.diff.as_ref().map(|view| view.path.as_str()))
             .unwrap_or_default();
         let name = path.rsplit('/').next().unwrap_or(path);
-        crate::i18n::tr_args("tab.diff_of", &[("name", crate::i18n::Arg::Str(name))])
+        lumen_i18n::tr_args("tab.diff_of", &[("name", lumen_i18n::Arg::Str(name))])
     }
 
     /// The buffer behind an editor tab, as the strip paints it.

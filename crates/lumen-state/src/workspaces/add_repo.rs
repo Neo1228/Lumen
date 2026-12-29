@@ -204,7 +204,7 @@ pub fn parse_clone_progress(line: &str) -> Option<(String, u8)> {
 
 /// A catalog message by a computed id (the id-literal lint only reads literal ids).
 fn catalog_text(id: &str) -> String {
-    crate::i18n::tr(id)
+    lumen_i18n::tr(id)
 }
 
 /// The message for a failed `git clone`, from the last lines git printed.
@@ -233,7 +233,7 @@ fn clone_error(tail: &[String]) -> String {
             .rev()
             .find(|line| !line.trim().is_empty())
             .map_or_else(
-                || crate::i18n::tr("addrepo.err.failed"),
+                || lumen_i18n::tr("addrepo.err.failed"),
                 |line| line.trim().trim_start_matches("fatal: ").to_owned(),
             );
     };
@@ -264,15 +264,15 @@ fn clone_worker(
     // Own process group: cancelling must also stop `git-remote-https` or `ssh`, which would
     // otherwise keep the stderr pipe open and block the reader join below.
     let mut child = lumen_common::proc::spawn_group(&mut command).map_err(|error| {
-        crate::i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
+        lumen_i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
     })?;
     let started = std::time::Instant::now();
     let Some(mut stderr) = child.stderr.take() else {
-        return Err(crate::i18n::tr("addrepo.err.failed"));
+        return Err(lumen_i18n::tr("addrepo.err.failed"));
     };
     let (sender, receiver) = mpsc::channel::<String>();
     // Git rewrites its progress line with `\r`: split on both separators.
-    let reader = std::thread::spawn(crate::i18n::inherit(move || {
+    let reader = std::thread::spawn(lumen_i18n::inherit(move || {
         let mut chunk = [0u8; 2048];
         let mut line = Vec::new();
         while let Ok(count) = stderr.read(&mut chunk) {
@@ -304,7 +304,7 @@ fn clone_worker(
             if !existed {
                 let _ = std::fs::remove_dir_all(dest);
             }
-            return Err(crate::i18n::tr(if timed_out {
+            return Err(lumen_i18n::tr(if timed_out {
                 "addrepo.err.failed"
             } else {
                 "addrepo.err.cancelled"
@@ -434,7 +434,7 @@ impl State {
             target: target.map(|path| path.to_string_lossy().into_owned()),
             projects: self.ws.recent_workspaces.len(),
             hosts: std::iter::once((
-                crate::i18n::tr(if cfg!(target_os = "macos") {
+                lumen_i18n::tr(if cfg!(target_os = "macos") {
                     "addrepo.host_local_mac"
                 } else {
                     "addrepo.host_local"
@@ -520,7 +520,7 @@ impl State {
     }
 
     fn add_repo_fail(&mut self, id: &str) {
-        self.ws.nav.add_repo.error = Some(crate::i18n::tr(id));
+        self.ws.nav.add_repo.error = Some(lumen_i18n::tr(id));
     }
 
     /// The primary button of the current page.
@@ -593,9 +593,9 @@ impl State {
             return self.add_repo_fail("addrepo.err.exists");
         }
         if let Err(error) = std::fs::create_dir_all(&parent) {
-            self.ws.nav.add_repo.error = Some(crate::i18n::tr_args(
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr_args(
                 "addrepo.err.parent_create",
-                &[("reason", crate::i18n::Arg::Str(&error.to_string()))],
+                &[("reason", lumen_i18n::Arg::Str(&error.to_string()))],
             ));
             return;
         }
@@ -603,7 +603,7 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let (worker_progress, worker_cancel) = (Arc::clone(&progress), Arc::clone(&cancel));
         self.ws.nav.add_repo.run = Some(CloneRun {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 clone_worker(&url, &dest, &worker_progress, &worker_cancel)
             })),
             progress,
@@ -627,9 +627,9 @@ impl State {
             return self.add_repo_fail("addrepo.err.exists");
         }
         if let Err(error) = std::fs::create_dir_all(&dest) {
-            self.ws.nav.add_repo.error = Some(crate::i18n::tr_args(
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr_args(
                 "addrepo.err.parent_create",
-                &[("reason", crate::i18n::Arg::Str(&error.to_string()))],
+                &[("reason", lumen_i18n::Arg::Str(&error.to_string()))],
             ));
             return;
         }
@@ -654,7 +654,8 @@ impl State {
             }
             Err(error) => {
                 let _ = std::fs::remove_dir(&dest);
-                self.ws.nav.add_repo.error = Some(crate::error_text::localize(&error.to_string()));
+                self.ws.nav.add_repo.error =
+                    Some(lumen_i18n::error_text::localize(&error.to_string()));
             }
         }
     }
@@ -662,17 +663,17 @@ impl State {
     /// The project is on disk: switch to it and close the dialog.
     fn add_repo_finish(&mut self, path: &Path) {
         if !super::lineage::is_project_root(path) && !path.join(".git").exists() {
-            self.ws.nav.add_repo.error = Some(crate::i18n::tr("state_fix.project.home_or_root"));
+            self.ws.nav.add_repo.error = Some(lumen_i18n::tr("state_fix.project.home_or_root"));
             return;
         }
         self.close_nav_overlay();
         self.set_workspace(path);
         self.remember_folder_project(path);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "addrepo.added",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path.display())),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path.display())),
             )],
         ));
     }
@@ -688,7 +689,7 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(crate::settings::run_folder_chooser(command));
             }));
         if spawned.is_ok() {
@@ -756,7 +757,7 @@ impl State {
                 true
             }
             JobPoll::Done(Err(message)) => {
-                self.ws.nav.add_repo.error = Some(crate::error_text::localize(&message));
+                self.ws.nav.add_repo.error = Some(lumen_i18n::error_text::localize(&message));
                 true
             }
             JobPoll::Lost => {
@@ -910,9 +911,9 @@ mod tests {
     #[test]
     fn clone_failures_get_a_plain_message() {
         let auth = clone_error(&["fatal: Authentication failed for 'https://x/y.git/'".into()]);
-        assert_eq!(auth, crate::i18n::tr("addrepo.err.auth"));
+        assert_eq!(auth, lumen_i18n::tr("addrepo.err.auth"));
         let missing = clone_error(&["remote: Repository not found.".into()]);
-        assert_eq!(missing, crate::i18n::tr("addrepo.err.not_found"));
+        assert_eq!(missing, lumen_i18n::tr("addrepo.err.not_found"));
         let other = clone_error(&["fatal: something odd".into()]);
         assert_eq!(other, "something odd");
     }

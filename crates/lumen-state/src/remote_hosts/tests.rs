@@ -6,7 +6,7 @@ use std::path::Path;
 use std::path::PathBuf;
 
 #[cfg(unix)]
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::*;
 #[cfg(unix)]
@@ -664,7 +664,7 @@ fn a_remote_turn_is_counted_and_recorded_here_and_restored_on_the_host() {
     let session = state.active_session_id();
     assert!(state.send_prompt_text("edit files"));
     finish_turn(&mut state);
-    lumen_core::testutil::wait_for("the worker to be let go", || {
+    lumen_common::testutil::wait_for("the worker to be let go", || {
         state.tick();
         state.app.settings_ui.remote.live.is_empty()
     });
@@ -738,7 +738,7 @@ fn chat_texts(state: &State) -> Vec<String> {
 /// Tick until the running turn has ended.
 #[cfg(unix)]
 fn finish_turn(state: &mut State) {
-    lumen_core::testutil::wait_for("the turn to end", || {
+    lumen_common::testutil::wait_for("the turn to end", || {
         if !state.busy() {
             return true;
         }

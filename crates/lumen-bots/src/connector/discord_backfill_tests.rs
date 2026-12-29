@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::{ConnectorEnv, ConnectorHandle, Delivery};
 use crate::fakes::FakeDiscord;

@@ -4,7 +4,6 @@
 //! that opens a workspace from the item.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{ForgeTask, QueryState, TaskKind, TaskSourceFilter};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::i18n::{tr, tr_args};
@@ -23,6 +22,7 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface, spacer,
 };
+use lumen_i18n::Arg;
 
 const GUTTER: f32 = 24.0;
 const HEADER_H: f32 = 51.0;

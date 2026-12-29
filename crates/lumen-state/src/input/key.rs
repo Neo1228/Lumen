@@ -154,7 +154,7 @@ impl State {
             return false;
         }
         self.composer.preedit.clear();
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.split_session_is_read_only_open_in_primary_to_reply",
         ));
         true

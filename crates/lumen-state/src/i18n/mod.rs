@@ -1,8 +1,6 @@
-//! Localisation for application state: the `lumen-i18n` catalog and rendering, plus the parts
-//! that need state (opening a referenced settings pane, local time and the system language).
-//!
-//! New messages go to `crates/lumen-i18n/src/parts/<owner>.rs`, not here. Everything `lumen-i18n`
-//! exports is re-exported, so callers keep using `i18n::` paths.
+//! The parts of localisation that need application state: the system language, the settings
+//! pane a message refers to and local time. The catalog and rendering live in `lumen-i18n`,
+//! where new messages go (`crates/lumen-i18n/src/parts/<owner>.rs`).
 
 mod detect;
 #[cfg(test)]
@@ -14,7 +12,8 @@ mod tests;
 pub(crate) use detect::first_supported_quoted_tag;
 pub(crate) use detect::seed_os_language;
 pub use detect::{detect_system_language, preference, resolve};
-pub use lumen_i18n::*;
+
+use lumen_i18n::{Arg, Language, current, format_datetime_at, settings_path, tr_args, tr_source};
 
 /// The pane `text` sends the reader to as `Settings > Pane`, in the interface language or in
 /// English (lower layers write English). The longest path wins; the operating system's own

@@ -1,7 +1,7 @@
 //! The command table promises that every verb does its work or fails: no handler may answer
 //! success on its own.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use super::run_with_data_dir;
 use super::spec_more::EXTRA_COMMANDS;

@@ -5,7 +5,6 @@ use crate::view::theme::RADIUS_XS;
 use crate::view::theme::{FS_MD, FS_XL};
 use std::fmt::Write as _;
 
-use crate::state::i18n::Arg;
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
@@ -24,6 +23,7 @@ use crate::view::widgets::{
     is_hovered, modal_overlay, overlay_root, scrim, scroll_thumb, small_button, spacer, thumb_len,
 };
 use lumen_core::timeutil::now_secs;
+use lumen_i18n::Arg;
 
 /// Side of a CLI's brand mark in its row.
 const ICON_MARK: f32 = 16.0;

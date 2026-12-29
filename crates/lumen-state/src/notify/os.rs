@@ -58,7 +58,7 @@ pub(super) const fn desktop_supported() -> bool {
 
 pub(super) fn sound_supported() -> bool {
     static AVAILABLE: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
-        crate::os_ui::sound_players(crate::os_ui::DesktopOs::current())
+        crate::os_ui::sound_players(lumen_i18n::DesktopOs::current())
             .iter()
             .any(|name| crate::os::find_program(name).is_some())
     });

@@ -483,7 +483,7 @@ fn spawn_and_wait_command(
 #[cfg(unix)]
 mod end_tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn run(command: &str, timeout_secs: u64) -> String {
         let dir = TestDir::with_prefix("lumen-shell-end", "end");

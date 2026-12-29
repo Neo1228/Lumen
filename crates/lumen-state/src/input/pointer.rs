@@ -652,7 +652,7 @@ impl State {
                         && target_group != PRIMARY_GROUP
                         && self.tabs().tabs.len() <= 1
                     {
-                        self.status = StatusMessage::error(crate::i18n::tr(
+                        self.status = StatusMessage::error(lumen_i18n::tr(
                             "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
                         ));
                     } else if self.layout.bench.move_to(dragged, target_group) {
@@ -665,11 +665,11 @@ impl State {
                         && target_group != PRIMARY_GROUP
                         && self.tabs().tabs.len() <= 1
                     {
-                        self.status = StatusMessage::error(crate::i18n::tr(
+                        self.status = StatusMessage::error(lumen_i18n::tr(
                             "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
                         ));
                     } else if self.split_source_blocked(dragged, target_group) {
-                        self.status = StatusMessage::error(crate::i18n::tr(
+                        self.status = StatusMessage::error(lumen_i18n::tr(
                             "state.msg.cannot_split_a_single_tab_pane_by_itself",
                         ));
                     } else if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {

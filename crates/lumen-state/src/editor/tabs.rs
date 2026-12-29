@@ -750,11 +750,11 @@ impl State {
             self.show_editor_centre(&path);
         }
         if let Some(viewer) = self.preview.viewer.as_ref() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.viewing_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(viewer.path))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(viewer.path))),
                 )],
             ));
         }
@@ -963,7 +963,7 @@ impl State {
         self.code.tools.tabs.slots.retain(|slot| slot.id != 0);
         if self.code.tools.tabs.slots.is_empty() {
             self.reset_editor_tabs();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_buffer"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.closed_buffer"));
             self.save();
             return;
         }
@@ -973,7 +973,7 @@ impl State {
         if self.preview.viewer.is_none() {
             self.reset_editor_tabs();
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_buffer"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.closed_buffer"));
         self.save();
     }
 
@@ -1234,11 +1234,11 @@ impl State {
         }
         self.set_focus(FocusArea::Viewer);
         self.show_editor_centre(&path);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.reopened_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
             )],
         ));
         self.save();
@@ -1383,7 +1383,7 @@ impl State {
         let primary = self.preview.viewer_scroll;
         let max_split = self.max_split_scroll();
         let Some(split) = self.code.tools.tabs.split.as_mut() else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.open_the_split_editor_to_sync_scrolling",
             ));
             return;
@@ -1396,9 +1396,9 @@ impl State {
         };
         let on = split.scroll_sync;
         self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.split_scroll_sync_on")
+            lumen_i18n::tr("state.msg.split_scroll_sync_on")
         } else {
-            crate::i18n::tr("state.msg.split_scroll_sync_off")
+            lumen_i18n::tr("state.msg.split_scroll_sync_off")
         });
         self.mark_dirty();
     }
@@ -1430,12 +1430,12 @@ impl State {
     pub fn toggle_split_editor(&mut self) {
         if self.code.tools.tabs.split.is_some() {
             self.code.tools.tabs.split = None;
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_closed"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.split_closed"));
             self.mark_dirty();
             return;
         }
         let Some(viewer) = self.preview.viewer.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file_to_split"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_open_file_to_split"));
             return;
         };
         let mut copy = viewer.clone();
@@ -1452,7 +1452,7 @@ impl State {
             editor_right: false,
             view_h: std::cell::Cell::new(0.0),
         });
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_editor_two_panes"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.split_editor_two_panes"));
         self.mark_dirty();
     }
 
@@ -1505,7 +1505,7 @@ impl State {
                 });
             }
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.split_pane_switched_buffer"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.split_pane_switched_buffer"));
         self.mark_dirty();
         true
     }

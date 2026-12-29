@@ -193,7 +193,7 @@ fn export(program: &PasteProgram) -> Result<Option<Vec<u8>>, String> {
         Some(path)
     };
     let output = command.output().map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.clipboard_tool_failed_to_start",
             &[("err", &err)],
         )
@@ -249,7 +249,7 @@ impl State {
 
     fn start_clipboard_image_export(&mut self, terminal: bool) {
         if self.composer.clipboard_image.rx.is_some() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.reading_clipboard_image"));
             return;
         }
         #[cfg(all(test, unix))]
@@ -260,13 +260,11 @@ impl State {
         #[cfg(not(all(test, unix)))]
         let program = detect_program();
         let Some(program) = program else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_tool_install_one_for_image_paste_or_attach_an_image_file",
                 &[(
                     "NO_TOOL",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
-                        NO_TOOL,
-                    ))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&lumen_i18n::tr_source(NO_TOOL))),
                 )],
             ));
             return;
@@ -274,18 +272,18 @@ impl State {
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-clipboard-image".to_string())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(export(&program));
             }));
         if spawned.is_err() {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.could_not_start_clipboard_image_reader",
             ));
             return;
         }
         self.composer.clipboard_image.rx = Some(rx);
         self.composer.clipboard_image.terminal = terminal;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.reading_clipboard_image"));
     }
 
     /// Poll a finished clipboard image export; true when the result changed visible state.
@@ -298,7 +296,7 @@ impl State {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
                 self.composer.clipboard_image.rx = None;
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.clipboard_image_reader_stopped",
                 ));
                 return true;
@@ -313,13 +311,11 @@ impl State {
             }
             Ok(Some(bytes)) => {
                 if self.composer.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.at_most_max_images_per_message_images_per_message",
                         &[(
                             "MAX_IMAGES_PER_MESSAGE",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                &MAX_IMAGES_PER_MESSAGE,
-                            )),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&MAX_IMAGES_PER_MESSAGE)),
                         )],
                     ));
                     return true;
@@ -328,17 +324,17 @@ impl State {
                     Ok(image) => {
                         self.composer.pending_images.push(image);
                         self.set_focus(crate::types::FocusArea::Chat);
-                        self.status = StatusMessage::success(crate::i18n::tr(
+                        self.status = StatusMessage::success(lumen_i18n::tr(
                             "state.msg.pasted_image_from_clipboard",
                         ));
                         self.mark_dirty();
                     }
                     Err(reason) => {
-                        self.status = StatusMessage::info(crate::i18n::tr_args(
+                        self.status = StatusMessage::info(lumen_i18n::tr_args(
                             "state.msg.image_not_attached_reason",
                             &[(
                                 "reason",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                             )],
                         ));
                     }
@@ -347,15 +343,15 @@ impl State {
             }
             Ok(None) => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.clipboard_holds_no_image"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.clipboard_holds_no_image"));
                 true
             }
             Err(error) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.clipboard_image_paste_failed_error",
                     &[(
                         "error",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                     )],
                 ));
                 true
@@ -367,7 +363,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn path_detection_finds_trimmed_entry_that_is_a_file() {

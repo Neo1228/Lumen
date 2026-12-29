@@ -130,8 +130,8 @@ impl TokenCalibration {
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-calibration", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-calibration", tag)
     }
 
     #[test]

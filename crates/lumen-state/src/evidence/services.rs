@@ -158,7 +158,7 @@ impl ProviderHost for RegistryHost {
 mod tests {
     use std::sync::atomic::AtomicBool;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_orchestration::Verdict;
     use lumen_provider::ModelSpec;
 

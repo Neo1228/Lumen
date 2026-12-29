@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn rotation_keeps_the_active_file_bounded_and_old_generations() {
-        let dir = lumen_core::testutil::short_temp_dir().join("logs");
+        let dir = lumen_common::testutil::short_temp_dir().join("logs");
         fs::create_dir_all(&dir).expect("dir");
         let path = dir.join(LOG_FILE);
         fs::write(&path, vec![b'x'; MAX_BYTES as usize]).expect("seed");

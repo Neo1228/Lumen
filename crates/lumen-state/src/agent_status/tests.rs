@@ -391,8 +391,8 @@ fn golden_hooks_beat_osc_and_silence_yields_after_two_minutes() {
     assert_eq!(row.state(), Some(AgentStatusState::Done));
 }
 
-fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-agent-status", tag)
+fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-agent-status", tag)
 }
 
 #[test]

@@ -574,7 +574,7 @@ impl State {
                 JobPoll::Pending => None,
                 JobPoll::Done(result) => Some(result),
                 JobPoll::Lost => Some(Err(lumen_workspace::quick::SymbolSearchError::Failed(
-                    crate::i18n::tr("korean.palette.symbol_search_failed"),
+                    lumen_i18n::tr("korean.palette.symbol_search_failed"),
                 ))),
             };
             if let Some(result) = outcome
@@ -632,8 +632,7 @@ impl State {
             None => {
                 self.palette.quick_root = Some(done.root);
                 if indexing {
-                    self.status =
-                        StatusMessage::error(crate::i18n::tr("state.msg.indexing_failed"));
+                    self.status = StatusMessage::error(lumen_i18n::tr("state.msg.indexing_failed"));
                 }
             }
         }
@@ -724,10 +723,10 @@ impl State {
             .as_ref()
             .map(|error| match error {
                 lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
-                    crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
+                    lumen_i18n::tr("korean.palette.ripgrep_is_not_installed")
                 }
                 lumen_workspace::quick::SymbolSearchError::Failed(message) => {
-                    crate::error_text::localize(message)
+                    lumen_i18n::error_text::localize(message)
                 }
             })
     }
@@ -906,27 +905,25 @@ impl State {
             .map(SettingsPane::title)
             .or_else(|| alias_command(command.id).map(|&(_, title, _, _)| title));
         if let Some(title) = pane_title {
-            return crate::i18n::text_args(
+            return lumen_i18n::text_args(
                 self.lang(),
                 "fixup.palette.settings_pane",
                 &[(
                     "pane",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr_source(
-                        title,
-                    ))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&lumen_i18n::tr_source(title))),
                 )],
             );
         }
-        crate::i18n::id_for_source(command.label).map_or_else(
+        lumen_i18n::id_for_source(command.label).map_or_else(
             || command.label.to_owned(),
-            |id| crate::i18n::text(self.lang(), id),
+            |id| lumen_i18n::text(self.lang(), id),
         )
     }
 
     /// Why a palette command cannot run right now, or `None` when it can.
     pub fn palette_command_disabled_reason(&self, command: PaletteCommand) -> Option<String> {
         if !self.ws.cwd.as_os_str().is_empty() && !self.ws.cwd.is_dir() {
-            return Some(crate::i18n::text(
+            return Some(lumen_i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_workspace",
             ));
@@ -935,30 +932,31 @@ impl State {
         let no_file = self.code.editor.is_none() && self.preview.viewer.is_none();
         let no_session = self.active_session().is_none();
         match command.id {
-            "format" if no_editor => Some(crate::i18n::text(
+            "format" if no_editor => Some(lumen_i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_editor",
             )),
-            "edit_file" if no_file => Some(crate::i18n::text(
+            "edit_file" if no_file => Some(lumen_i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_file",
             )),
-            "close_viewer" if no_file => Some(crate::i18n::text(
+            "close_viewer" if no_file => Some(lumen_i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_file",
             )),
-            "export" | "rename_session" | "delete_session" if no_session => Some(
-                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_session"),
-            ),
-            "editor.save" if no_editor => Some(crate::i18n::text(
+            "export" | "rename_session" | "delete_session" if no_session => Some(lumen_i18n::text(
+                self.lang(),
+                "fixup.palette.disabled.no_session",
+            )),
+            "editor.save" if no_editor => Some(lumen_i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_editor",
             )),
             "editor.save" if self.code.editor.as_ref().is_some_and(|e| !e.dirty) => Some(
-                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_changes"),
+                lumen_i18n::text(self.lang(), "fixup.palette.disabled.no_changes"),
             ),
             "remove_workspace" | "rename_workspace" if !self.ws.workspace_attached => Some(
-                crate::i18n::text(self.lang(), "fixup.palette.disabled.no_workspace"),
+                lumen_i18n::text(self.lang(), "fixup.palette.disabled.no_workspace"),
             ),
             _ => None,
         }
@@ -1324,18 +1322,18 @@ impl State {
         let mut matches = Vec::new();
         quick_scan(&root, &root, &query, 0, &mut matches);
         if matches.is_empty() {
-            self.push_system(crate::i18n::tr_args(
+            self.push_system(lumen_i18n::tr_args(
                 "korean.palette.no_files_matching",
                 &[(
                     "rest",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rest)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rest)),
                 )],
             ));
         } else {
             matches.truncate(25);
-            self.push_system(crate::i18n::tr_args(
+            self.push_system(lumen_i18n::tr_args(
                 "korean.palette.matches_n",
-                &[("list", crate::i18n::Arg::Str(&matches.join("\n")))],
+                &[("list", lumen_i18n::Arg::Str(&matches.join("\n")))],
             ));
         }
     }

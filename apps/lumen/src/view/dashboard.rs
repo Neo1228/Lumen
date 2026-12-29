@@ -4,7 +4,6 @@
 mod agent_rows;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Board, DashboardCard, DashboardLane, State};
 use crate::theme_tokens::mix;
 use crate::view::i18n::{tr, tr_args};
@@ -18,6 +17,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const LANE_GAP: f32 = 10.0;
 const LANE_HEADER_H: f32 = 32.0;

@@ -3,7 +3,6 @@
 
 use crate::state::BotPage;
 use crate::state::bots::{Bot, ConnectorKind, ConnectorStatus};
-use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::gated_button;
@@ -14,6 +13,7 @@ use crate::view::settings::rows::{
     SettingsCols, controls_width, settings_action_row, settings_control_row,
     settings_group_marker_desc, settings_info_row,
 };
+use lumen_i18n::Arg;
 
 pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> Vec<El> {
     let mut rows = vec![settings_group_marker_desc(

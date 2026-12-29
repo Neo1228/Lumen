@@ -21,7 +21,6 @@ pub(super) mod tooltip;
 pub(super) mod window;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Msg, RoleKind, Session};
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::blocks::InChat;
@@ -46,6 +45,7 @@ use crate::view::widgets::{
 };
 use crate::view::worker::subagent_row;
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 pub(super) fn transcript_row(
     state: &State,

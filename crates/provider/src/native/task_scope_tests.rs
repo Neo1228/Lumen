@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use lumen_common::ToolStatus;
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 
 use super::agent_loop::send_native;

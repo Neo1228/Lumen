@@ -627,7 +627,7 @@ impl State {
         if tab == InspectorTab::SourceControl {
             self.scm_refresh();
             if !self.workspace_has_repo() {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr("scm.not_repo"));
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr("scm.not_repo"));
             }
         }
         self.save();

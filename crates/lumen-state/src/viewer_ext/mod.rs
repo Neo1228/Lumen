@@ -101,7 +101,7 @@ fn launch_default(command: &PlayerCommand) -> Result<(), String> {
         .spawn()
         .map_err(|err| err.to_string())?;
     // Reap the launcher so it never lingers as a zombie; the player itself is detached.
-    std::thread::spawn(crate::i18n::inherit(move || {
+    std::thread::spawn(lumen_i18n::inherit(move || {
         let _ = child.wait();
     }));
     Ok(())
@@ -207,7 +207,7 @@ impl State {
         match request {
             Request::PdfInfo { path, key } => {
                 self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfInfo {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfInfo {
                         info: pdf::read_info(&path),
                         key,
                     })),
@@ -221,7 +221,7 @@ impl State {
             } => {
                 let out = self.viewer_cache_dir("pdf");
                 self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::PdfPage {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::PdfPage {
                         result: pdf::render(&path, page, dpi, &out, &dirs),
                         key,
                         page,
@@ -231,7 +231,7 @@ impl State {
             }
             Request::Media { path, key } => {
                 self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Media {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Media {
                         info: media::read_info(&path),
                         key,
                     })),
@@ -243,7 +243,7 @@ impl State {
                 let sequence = self.code.tools.ext.mermaid.next_sequence();
                 let network = self.code.tools.ext.mermaid.network(&source);
                 self.code.tools.ext.job = Some(ExtJob {
-                    job: Job::spawn(crate::i18n::inherit(move || Outcome::Mermaid {
+                    job: Job::spawn(lumen_i18n::inherit(move || Outcome::Mermaid {
                         result: mermaid::render(&source, &dirs, &out, sequence, network),
                         source,
                     })),
@@ -305,22 +305,19 @@ impl State {
         );
         match (self.code.tools.ext.launcher)(&command) {
             Ok(()) => {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr_args(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.opened_in_default_app_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     )],
                 ));
                 true
             }
             Err(err) => {
-                self.status = crate::status::StatusMessage::error(crate::i18n::tr_args(
+                self.status = crate::status::StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.cannot_open_default_app_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }

@@ -155,7 +155,7 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             false
         }
         ChatEvent::Tool(tool) if tool.name == lumen_provider::SUBAGENT_BUDGET => {
-            run.detail = crate::i18n::tr("chat_agents.subagent.budget_stopped");
+            run.detail = lumen_i18n::tr("chat_agents.subagent.budget_stopped");
             false
         }
         // Its subagents' spend arrives as usage events too.
@@ -194,10 +194,10 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
                 run.output = text;
             }
             if run.output.trim().is_empty() {
-                run.output = crate::i18n::tr("korean.msg.empty_response");
+                run.output = lumen_i18n::tr("korean.msg.empty_response");
             }
             run.status = RunState::Done;
-            if run.detail != crate::i18n::tr("chat_agents.subagent.budget_stopped") {
+            if run.detail != lumen_i18n::tr("chat_agents.subagent.budget_stopped") {
                 run.detail = "Completed".into();
             }
             let elapsed = run.started.elapsed().as_secs() as u32;
@@ -206,10 +206,10 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
             true
         }
         ChatEvent::Error(error) => {
-            let error = crate::error_text::localize(&error.message);
-            let shown = crate::i18n::tr_args(
+            let error = lumen_i18n::error_text::localize(&error.message);
+            let shown = lumen_i18n::tr_args(
                 "state.msg.error_arg0",
-                &[("arg0", crate::i18n::Arg::Str(&error))],
+                &[("arg0", lumen_i18n::Arg::Str(&error))],
             );
             if run.output.trim().is_empty() {
                 run.output = shown;
@@ -263,15 +263,15 @@ impl State {
     pub(super) fn spawn_agent(&mut self, role: AgentRole, prompt: &str) -> Option<u32> {
         let prompt = prompt.trim();
         if prompt.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_spawn_role_prompt"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_spawn_role_prompt"));
             return None;
         }
         if self.active_agents() >= MAX_ACTIVE_AGENTS {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.too_many_running_agents_max_active_agents_stop_one_with_79cc074",
                 &[(
                     "MAX_ACTIVE_AGENTS",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&MAX_ACTIVE_AGENTS)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&MAX_ACTIVE_AGENTS)),
                 )],
             ));
             return None;
@@ -282,20 +282,20 @@ impl State {
             .find(&self.models.provider, &self.models.model)
         else {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.no_model_selected_for_agent"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.no_model_selected_for_agent"));
             return None;
         };
         if !spec.available {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.provider_unavailable_for_arg0_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(role.label()))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(role.label()))),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::error_text::localize(&spec.note)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::error_text::localize(&spec.note)),
                     ),
                 ],
             ));
@@ -318,9 +318,9 @@ impl State {
             .and_then(|folder| self.folder_writer(folder, &chat))
         {
             let title = shorten(self.chats.chat_title(&other).unwrap_or_default(), 42);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.agent_folder_busy",
-                &[("title", crate::i18n::Arg::Str(&title))],
+                &[("title", lumen_i18n::Arg::Str(&title))],
             ));
             return None;
         }
@@ -395,20 +395,17 @@ impl State {
         self.fleet.bind_folder(id, self.ws.cwd.clone());
         self.prune_finished_agents();
         self.fleet.selected_agent = Some(id);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_arg1_running_arg2",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(role.label()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(role.label()))),
                 ),
-                (
-                    "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)),
-                ),
+                ("arg1", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id))),
                 (
                     "arg2",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(shorten(prompt, 36)))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(shorten(prompt, 36)))),
                 ),
             ],
         ));
@@ -464,16 +461,16 @@ impl State {
         let elapsed = run.started.elapsed().as_secs() as u32;
         run.elapsed_secs = elapsed;
         run.finished_secs = Some(elapsed);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_arg1_stopped",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.role.label()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.role.label()))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.id))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.id))),
                 ),
             ],
         ));
@@ -511,7 +508,7 @@ impl State {
 
     fn agent_summary(&self) -> String {
         if self.fleet.agents.is_empty() {
-            return crate::i18n::tr("korean.msg.no_agents_running_use_spawn_scout_review");
+            return lumen_i18n::tr("korean.msg.no_agents_running_use_spawn_scout_review");
         }
         self.fleet
             .agents
@@ -596,15 +593,15 @@ impl State {
                         if self.fleet.agents[index].status.is_active() {
                             let run = &mut self.fleet.agents[index];
                             run.status = RunState::Failed;
-                            run.detail = crate::i18n::tr("korean.msg.provider_disconnected");
+                            run.detail = lumen_i18n::tr("korean.msg.provider_disconnected");
                             if run.output.trim().is_empty() {
-                                run.output = crate::i18n::tr("korean.msg.provider_disconnected");
+                                run.output = lumen_i18n::tr("korean.msg.provider_disconnected");
                             }
                             let elapsed = run.started.elapsed().as_secs() as u32;
                             run.elapsed_secs = elapsed;
                             run.finished_secs = Some(elapsed);
                             let title = format!("{} #{} Failed", run.role.label(), run.id);
-                            let body = crate::i18n::tr("korean.msg.provider_disconnected");
+                            let body = lumen_i18n::tr("korean.msg.provider_disconnected");
                             completed.push((run.id, title, body, RunState::Failed));
                             finished = true;
                             changed = true;
@@ -667,7 +664,7 @@ impl State {
         if rest == "clear" {
             self.clear_finished_agents();
             self.status =
-                StatusMessage::success(crate::i18n::tr("state.msg.cleared_finished_agents"));
+                StatusMessage::success(lumen_i18n::tr("state.msg.cleared_finished_agents"));
             return;
         }
         let mut parts = rest.split_whitespace();
@@ -675,16 +672,16 @@ impl State {
         match action {
             "stop" => {
                 let Some(id) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
-                    self.push_system(crate::i18n::tr("korean.msg.usage_agents_stop_id"));
+                    self.push_system(lumen_i18n::tr("korean.msg.usage_agents_stop_id"));
                     return;
                 };
                 if self.cancel_agent(id) {
-                    self.push_system(crate::i18n::tr_with(
+                    self.push_system(lumen_i18n::tr_with(
                         "korean.msg.stopped_agent",
                         &[("id", &id)],
                     ));
                 } else {
-                    self.push_system(crate::i18n::tr_with(
+                    self.push_system(lumen_i18n::tr_with(
                         "korean.msg.agent_is_not_running",
                         &[("id", &id)],
                     ));
@@ -692,7 +689,7 @@ impl State {
             }
             "show" => {
                 let Some(id) = parts.next().and_then(|v| v.parse::<u32>().ok()) else {
-                    self.push_system(crate::i18n::tr("korean.msg.usage_agents_show_id"));
+                    self.push_system(lumen_i18n::tr("korean.msg.usage_agents_show_id"));
                     return;
                 };
                 if let Some(run) = self.fleet.agents.iter().find(|run| run.id == id) {
@@ -708,7 +705,7 @@ impl State {
                         truncate_output(&run.output, 4000)
                     ));
                 } else {
-                    self.push_system(crate::i18n::tr_with("korean.msg.no_agent", &[("id", &id)]));
+                    self.push_system(lumen_i18n::tr_with("korean.msg.no_agent", &[("id", &id)]));
                 }
             }
             other => {

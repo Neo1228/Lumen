@@ -5,11 +5,11 @@ use crate::types::CenterTab;
 
 use std::fs;
 
-fn temp_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-forge-pages", tag);
+fn temp_state(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-forge-pages", tag);
     let workspace = dir.join("workspace");
     let _ = fs::create_dir_all(&workspace);
-    lumen_core::testutil::init_repo(&workspace);
+    lumen_common::testutil::init_repo(&workspace);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&dir.join("workspace"));
     state.models.provider = "missing-provider".into();
@@ -18,7 +18,7 @@ fn temp_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
 }
 
 fn settle(state: &mut State) {
-    lumen_core::testutil::wait_for("forge tasks to settle", || {
+    lumen_common::testutil::wait_for("forge tasks to settle", || {
         state.tick();
         !state.has_running_tasks()
     });
@@ -121,7 +121,7 @@ fn saving_an_untouched_editor_says_nothing_changed_and_runs_no_command() {
     assert!(!state.has_running_tasks());
     assert_eq!(
         state.forge_pr().action_error.as_deref(),
-        Some(crate::i18n::tr("git.forge.pr.edit.nothing").as_str())
+        Some(lumen_i18n::tr("git.forge.pr.edit.nothing").as_str())
     );
     // A second press on the pencil closes the editor.
     state.pr_edit_open(PrEditScope::Labels);

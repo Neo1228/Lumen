@@ -9,10 +9,10 @@ use super::acp::{AcpAgent, send_acp};
 use super::testkit::{collect, deltas, request};
 use crate::types::{ChatEvent, HarnessMode, ProviderError};
 
-fn script(name: &str, body: &str) -> (lumen_core::testutil::TestDir, PathBuf) {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-agent-spawn", name);
+fn script(name: &str, body: &str) -> (lumen_common::testutil::TestDir, PathBuf) {
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-agent-spawn", name);
     let path = dir.join("agent.sh");
-    lumen_core::testutil::write_script(&path, &format!("#!/bin/sh\n{body}\n"));
+    lumen_common::testutil::write_script(&path, &format!("#!/bin/sh\n{body}\n"));
     (dir, path)
 }
 

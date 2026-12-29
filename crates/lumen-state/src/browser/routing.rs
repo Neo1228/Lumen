@@ -107,7 +107,7 @@ pub(crate) fn with_local_port(url: &str, local: u16) -> String {
 
 /// Why a forward could not start, in words.
 pub(crate) fn forward_error_text(error: &ForwardError) -> String {
-    use crate::i18n::{Arg, tr, tr_args};
+    use lumen_i18n::{Arg, tr, tr_args};
     match error {
         ForwardError::RemotePortRange => tr("terminal_browser.ports.err_remote"),
         ForwardError::LocalPortRange => tr("terminal_browser.ports.err_local"),
@@ -163,7 +163,7 @@ impl State {
         if raw.trim().is_empty() {
             self.edit_pane_prefs(|p| p.browser_custom_user_agent.clear());
             self.browser_apply_identity();
-            self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.identity.cleared"));
+            self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.identity.cleared"));
             return;
         }
         match validate_custom_user_agent(&raw) {
@@ -172,12 +172,12 @@ impl State {
                 self.edit_pane_prefs(|p| p.browser_custom_user_agent = text);
                 self.browser_apply_identity();
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("terminal_browser.identity.saved"));
+                    StatusMessage::info(lumen_i18n::tr("terminal_browser.identity.saved"));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "terminal_browser.identity.invalid",
-                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
                 ));
             }
         }
@@ -283,8 +283,8 @@ impl State {
         let url = match normalize_address(url) {
             Ok(url) => url,
             Err(err) => {
-                self.preview.browser_ui.notice = Some(crate::error_text::localize(&err));
-                self.status = StatusMessage::info(crate::error_text::localize(&err));
+                self.preview.browser_ui.notice = Some(lumen_i18n::error_text::localize(&err));
+                self.status = StatusMessage::info(lumen_i18n::error_text::localize(&err));
                 return;
             }
         };
@@ -306,9 +306,9 @@ impl State {
             self.browser_open_tab_detached(url.clone(), background, new_window);
         }
         if !follow {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                 "terminal_browser.tab.opened_background",
-                &[("host", crate::i18n::Arg::Str(&host_of(&url)))],
+                &[("host", lumen_i18n::Arg::Str(&host_of(&url)))],
             ));
         }
     }
@@ -364,7 +364,7 @@ impl State {
             return;
         };
         if live_tabs.len() < 2 {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr("terminal_browser.tab.keep_one"));
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr("terminal_browser.tab.keep_one"));
             return;
         }
         let was_active = self.preview.browser_ui.active_tab.as_deref() == Some(id);
@@ -537,9 +537,9 @@ impl State {
             title: title.clone(),
         });
         super::apply::append_frozen(&mut self.preview.browser_ui);
-        self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
+        self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
             "terminal_browser.tab.unloaded",
-            &[("title", crate::i18n::Arg::Str(&title))],
+            &[("title", lumen_i18n::Arg::Str(&title))],
         ));
     }
 
@@ -595,7 +595,7 @@ impl State {
             self.set_browser_link_routing(u8::from(!in_lumen));
         }
         let opened = self.open_web_link_as(&ask.url, ask.opener, in_lumen);
-        self.status = StatusMessage::from(crate::i18n::tr_args(
+        self.status = StatusMessage::from(lumen_i18n::tr_args(
             if opened {
                 "state.msg.opened_target"
             } else {
@@ -603,7 +603,7 @@ impl State {
             },
             &[(
                 "target",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&ask.url)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&ask.url)),
             )],
         ));
     }
@@ -642,11 +642,11 @@ impl State {
         match self.ensure_port_forward(&origin, port) {
             Ok(local) => with_local_port(url, local),
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "terminal_browser.link.forward_failed",
                     &[
-                        ("port", crate::i18n::Arg::Str(&port.to_string())),
-                        ("err", crate::i18n::Arg::Str(&forward_error_text(&err))),
+                        ("port", lumen_i18n::Arg::Str(&port.to_string())),
+                        ("err", lumen_i18n::Arg::Str(&forward_error_text(&err))),
                     ],
                 ));
                 url.to_owned()
@@ -705,8 +705,8 @@ mod tests {
         assert!(idle_tabs(&tabs, None, &BTreeMap::new(), now, idle).is_empty());
     }
 
-    fn fresh_state(name: &str) -> (State, lumen_core::testutil::TestDir) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-browser-routing", name);
+    fn fresh_state(name: &str) -> (State, lumen_common::testutil::TestDir) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-browser-routing", name);
         super::super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
         (State::new_with_data_dir(dir.join("data")), dir)
     }

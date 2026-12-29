@@ -279,12 +279,11 @@ impl State {
         // An older chat's messages may still be on disk only.
         self.hydrate_session(session);
         if !self.can_save_as_skill(session) {
-            self.status =
-                StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.unfinished"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.unfinished"));
             return;
         }
         if self.pages.skills.drafting {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.working"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.working"));
             return;
         }
         let Some(chat) = self.chats.sessions.iter().find(|known| known.id == session) else {
@@ -348,7 +347,7 @@ impl State {
         let session = session.to_owned();
         self.pages.skills.drafting = true;
         self.spawn_task(
-            crate::i18n::tr("sidebar_home.save_skill.working"),
+            lumen_i18n::tr("sidebar_home.save_skill.working"),
             move || summarize_routed(&providers, &request, side.as_deref(), None),
             move |state, result: Result<SummaryOutcome, String>| {
                 state.pages.skills.drafting = false;
@@ -373,7 +372,7 @@ impl State {
     fn open_skill_draft(&mut self, workspace: &Path, name: &str, text: String, drafted: bool) {
         // The path below is relative to the folder the chat was drafted in.
         if workspace != self.ws.cwd {
-            self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.moved"));
+            self.status = StatusMessage::info(lumen_i18n::tr("sidebar_home.save_skill.moved"));
             return;
         }
         let root = workspace.join(lumen_core::paths::LUMEN_DIR).join("skills");
@@ -392,7 +391,7 @@ impl State {
                     && self.editor_tab_for_request(relative).is_none()
             });
         let Some((folder, relative)) = free else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.a_skill_with_that_name_already_exists",
             ));
             return;
@@ -405,24 +404,21 @@ impl State {
         );
         let dir = root.join(&folder);
         if let Err(err) = std::fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return;
         }
         self.open_unsaved_file(&relative, text);
         self.pages.skills.draft_target = Some(dir.join("SKILL.md"));
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             if drafted {
                 "sidebar_home.save_skill.review"
             } else {
                 "sidebar_home.save_skill.review_local"
             },
-            &[("key", crate::i18n::Arg::Str(crate::os::mod_name()))],
+            &[("key", lumen_i18n::Arg::Str(crate::os::mod_name()))],
         ));
         self.save();
     }

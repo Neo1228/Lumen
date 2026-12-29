@@ -9,7 +9,7 @@ use std::ops::Range;
 
 use lumen_core::jobs::Job;
 
-use crate::editor::{Carry, Syntax};
+use lumen_editor::code_scan::{Carry, Syntax};
 
 use super::notes::{NoteSide, ReviewNote};
 use crate::authorship::{AuthorFilter, LineAuthor};
@@ -74,12 +74,12 @@ impl DiffSource {
             Self::Staged => "Staged".to_owned(),
             Self::Unstaged => "Changes".to_owned(),
             Self::Untracked => "Untracked".to_owned(),
-            Self::Branch(base) => crate::i18n::tr_with("korean.labels.vs", &[("base", base)]),
+            Self::Branch(base) => lumen_i18n::tr_with("korean.labels.vs", &[("base", base)]),
             Self::Commit(id) => id.get(..7).unwrap_or(id).to_owned(),
-            Self::Compare(_) => crate::i18n::tr("korean.browser.disk_vs_buffer"),
-            Self::Turn(_) => crate::i18n::tr("git.scope.last_turn"),
+            Self::Compare(_) => lumen_i18n::tr("korean.browser.disk_vs_buffer"),
+            Self::Turn(_) => lumen_i18n::tr("git.scope.last_turn"),
             Self::All(scope) => match **scope {
-                Self::Unstaged => crate::i18n::tr("editor_files.diff.all_files"),
+                Self::Unstaged => lumen_i18n::tr("editor_files.diff.all_files"),
                 _ => scope.label(),
             },
             Self::Range { from, to } => format!(

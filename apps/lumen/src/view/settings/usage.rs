@@ -3,7 +3,6 @@
 
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
-use crate::state::i18n::Arg;
 use crate::state::{RoutedWork, SPEND_LIMIT_CHOICES, UsageParts, UsageSummary};
 use crate::view::chat::metrics::{
     five_numbers, five_numbers_line, format_usd, miss_cost, miss_reason,
@@ -18,6 +17,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::format_tokens;
 use crate::view::widgets::switch_control_with;
+use lumen_i18n::Arg;
 
 const LISTED_SESSIONS: usize = 12;
 

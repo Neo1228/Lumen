@@ -241,7 +241,7 @@ impl PluginStore {
 mod tests {
     use super::*;
     use crate::plugins::v2::contrib::SettingType;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     #[test]

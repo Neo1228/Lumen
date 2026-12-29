@@ -137,12 +137,12 @@ impl ThemeFile {
     pub fn parse(text: &str) -> Result<Self, String> {
         let mut theme: Self = serde_json::from_str(text).map_err(|err| err.to_string())?;
         if theme.name.trim().is_empty() {
-            return Err(crate::i18n::tr("korean.msg.theme_needs_a_name"));
+            return Err(lumen_i18n::tr("korean.msg.theme_needs_a_name"));
         }
         theme.name = theme.name.trim().to_owned();
         for (key, value) in &mut theme.colors {
             let Some(normalized) = normalize_hex(value) else {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.invalid_colour_for",
                     &[("key", &key), ("value", &value)],
                 ));
@@ -151,19 +151,19 @@ impl ThemeFile {
         }
         if let Some(terminal) = &mut theme.terminal {
             let Some(bg) = normalize_hex(&terminal.background) else {
-                return Err(crate::i18n::tr("korean.msg.invalid_terminal_background"));
+                return Err(lumen_i18n::tr("korean.msg.invalid_terminal_background"));
             };
             let Some(fg) = normalize_hex(&terminal.foreground) else {
-                return Err(crate::i18n::tr("korean.msg.invalid_terminal_foreground"));
+                return Err(lumen_i18n::tr("korean.msg.invalid_terminal_foreground"));
             };
             terminal.background = bg;
             terminal.foreground = fg;
             if !terminal.ansi.is_empty() && terminal.ansi.len() != 16 {
-                return Err(crate::i18n::tr("korean.msg.terminal_ansi_needs_16_colours"));
+                return Err(lumen_i18n::tr("korean.msg.terminal_ansi_needs_16_colours"));
             }
             for (index, value) in terminal.ansi.iter_mut().enumerate() {
                 let Some(normalized) = normalize_hex(value) else {
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.invalid_terminal_ansi_colour",
                         &[("index", &index), ("value", &value)],
                     ));
@@ -375,7 +375,7 @@ impl State {
     pub fn theme_slot_choices(&self, dark: bool) -> Vec<(String, bool)> {
         let current = &self.effective_theme_slot(dark);
         let mut out = vec![(
-            crate::i18n::tr("settings_a.appearance.builtin").to_owned(),
+            lumen_i18n::tr("settings_a.appearance.builtin").to_owned(),
             current == "built-in",
         )];
         out.extend(
@@ -468,9 +468,9 @@ impl State {
                 .iter()
                 .any(|loaded| loaded.id == id)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.theme_not_found_id",
-                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
             ));
             return;
         }
@@ -479,20 +479,17 @@ impl State {
             self.app.theme_dark = theme.dark;
             self.save();
         }
-        let message = crate::i18n::tr_args(
+        let message = lumen_i18n::tr_args(
             "state.msg.theme_name",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.active_theme_label()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.active_theme_label()))),
             )],
         );
         if let Err(err) = self.app.settings_ui.prefs.save(&self.host.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.prefs.save_failed",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return;
         }
@@ -589,18 +586,18 @@ impl State {
         let trimmed = path.trim();
         if trimmed.is_empty() {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.enter_a_colour_scheme_file_path"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.enter_a_colour_scheme_file_path"));
             return false;
         }
         let path = Path::new(trimmed);
         let text = match crate::persist::read_capped_at(path, MAX_IMPORT_BYTES) {
             Ok(text) => text,
             Err(_) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_read_trimmed_as_a_text_file",
                     &[(
                         "trimmed",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&trimmed)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&trimmed)),
                     )],
                 ));
                 return false;
@@ -620,17 +617,14 @@ impl State {
             match ThemeFile::parse(&text) {
                 Ok(theme) => theme,
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.invalid_theme_file_stem_err",
                         &[
                             (
                                 "stem",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&stem)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&stem)),
                             ),
-                            (
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            ),
+                            ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                         ],
                     ));
                     return false;
@@ -640,17 +634,14 @@ impl State {
             match parse_terminal_scheme(&text, Some(stem)) {
                 Ok(scheme) => theme_from_terminal_scheme(stem, &scheme),
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_import_stem_err",
                         &[
                             (
                                 "stem",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&stem)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&stem)),
                             ),
-                            (
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            ),
+                            ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                         ],
                     ));
                     return false;
@@ -659,12 +650,9 @@ impl State {
         };
         let dir = themes_dir(&self.host.data_dir);
         if let Err(err) = std::fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_themes_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return false;
         }
@@ -672,41 +660,35 @@ impl State {
         let pretty = match serde_json::to_string_pretty(&theme) {
             Ok(text) => text,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_write_theme_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return false;
             }
         };
         if let Err(err) = lumen_core::fsutil::write_atomic(&dir.join(format!("{id}.json")), pretty)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_write_theme_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return false;
         }
         self.app.settings_ui.themes = ThemesUi::load(&self.host.data_dir);
         self.set_theme_id(&id);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.imported_theme_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(theme.name))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(theme.name))),
             )],
         ));
         true
     }
     /// Import the Ghostty config at `~/.config/ghostty/config` as a custom theme.
     pub fn import_ghostty_config(&mut self) -> bool {
-        let path = crate::util::home_dir()
+        let path = lumen_common::host::home_dir()
             .unwrap_or_default()
             .join(".config")
             .join("ghostty")
@@ -716,7 +698,7 @@ impl State {
 
     /// Import the Kitty config at `~/.config/kitty/kitty.conf` as a custom theme.
     pub fn import_kitty_config(&mut self) -> bool {
-        let path = crate::util::home_dir()
+        let path = lumen_common::host::home_dir()
             .unwrap_or_default()
             .join(".config")
             .join("kitty")
@@ -756,7 +738,7 @@ pub struct TerminalScheme {
 impl TerminalScheme {
     fn complete(mut self) -> Result<Self, String> {
         if self.ansi.iter().all(|c| *c == (0, 0, 0)) {
-            return Err(crate::i18n::tr(
+            return Err(lumen_i18n::tr(
                 "korean.msg.colour_scheme_has_no_ansi_colours",
             ));
         }
@@ -891,7 +873,7 @@ pub fn parse_itermcolors(text: &str, name: &str) -> Result<TerminalScheme, Strin
     let root = PlistParser::new(text).parse()?;
     let dict = root
         .as_dict()
-        .ok_or(crate::i18n::tr("korean.msg.expected_a_plist_dict"))?;
+        .ok_or(lumen_i18n::tr("korean.msg.expected_a_plist_dict"))?;
     let color = |key: &str| -> Option<(u8, u8, u8)> {
         let entry = dict.iter().find(|(k, _)| k == key)?;
         let fields = entry.1.as_dict()?;
@@ -918,14 +900,14 @@ pub fn parse_itermcolors(text: &str, name: &str) -> Result<TerminalScheme, Strin
         }
     }
     if found == 0 {
-        return Err(crate::i18n::tr("korean.msg.no_ansi_colour_entries_found"));
+        return Err(lumen_i18n::tr("korean.msg.no_ansi_colour_entries_found"));
     }
     TerminalScheme {
         name: name.to_owned(),
         foreground: color("Foreground Color")
-            .ok_or(crate::i18n::tr("korean.msg.missing_foreground_color"))?,
+            .ok_or(lumen_i18n::tr("korean.msg.missing_foreground_color"))?,
         background: color("Background Color")
-            .ok_or(crate::i18n::tr("korean.msg.missing_background_color"))?,
+            .ok_or(lumen_i18n::tr("korean.msg.missing_background_color"))?,
         ansi,
     }
     .complete()
@@ -975,7 +957,7 @@ impl<'a> PlistParser<'a> {
         self.skip_before("<plist")?;
         let start = self.text[self.at..]
             .find('>')
-            .ok_or(crate::i18n::tr("korean.msg.unterminated_plist_tag"))?;
+            .ok_or(lumen_i18n::tr("korean.msg.unterminated_plist_tag"))?;
         self.at += start + 1;
         self.skip_ws_and_comments();
         let value = self.value()?;
@@ -1001,7 +983,7 @@ impl<'a> PlistParser<'a> {
         let found = self
             .text
             .find(needle)
-            .ok_or(crate::i18n::tr("korean.msg.not_a_plist_file"))?;
+            .ok_or(lumen_i18n::tr("korean.msg.not_a_plist_file"))?;
         self.at = found;
         Ok(())
     }
@@ -1044,7 +1026,7 @@ impl<'a> PlistParser<'a> {
     fn value(&mut self) -> Result<PlistValue, String> {
         let (tag, self_closing) = self
             .tag()
-            .ok_or(crate::i18n::tr("korean.msg.expected_a_plist_value"))?;
+            .ok_or(lumen_i18n::tr("korean.msg.expected_a_plist_value"))?;
         match tag.as_str() {
             "dict" => {
                 let mut entries = Vec::new();
@@ -1057,7 +1039,7 @@ impl<'a> PlistParser<'a> {
                         }
                         let (key_tag, key_close) = self
                             .tag()
-                            .ok_or(crate::i18n::tr("korean.msg.unterminated_dict"))?;
+                            .ok_or(lumen_i18n::tr("korean.msg.unterminated_dict"))?;
                         if key_tag == "/dict" {
                             break;
                         }
@@ -1087,7 +1069,7 @@ impl<'a> PlistParser<'a> {
                         if self.text[self.at..].starts_with("</") {
                             let (name, _) = self
                                 .tag()
-                                .ok_or(crate::i18n::tr("korean.msg.unterminated_array"))?;
+                                .ok_or(lumen_i18n::tr("korean.msg.unterminated_array"))?;
                             if name == "/array" {
                                 break;
                             }
@@ -1435,8 +1417,8 @@ fn parse_conf(text: &str, name: &str) -> Result<TerminalScheme, String> {
 mod tests {
     use super::*;
 
-    fn temp(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-theme", name)
+    fn temp(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-theme", name)
     }
 
     const ITERM: &str = r##"<?xml version="1.0" encoding="UTF-8"?>

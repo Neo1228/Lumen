@@ -26,22 +26,16 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
             .components()
             .all(|part| matches!(part, Component::Normal(_)));
     if !clean {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.path_must_be_inside_the_workspace_path",
-            &[(
-                "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-            )],
+            &[("path", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
         ));
     }
     let full = cwd.join(path);
     let root = lumen_common::paths::canonicalize(cwd).map_err(|err| {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.could_not_read_the_workspace_err",
-            &[(
-                "err",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-            )],
+            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
         )
     })?;
     // The nearest directory that exists decides where the path really lands. The last
@@ -53,12 +47,9 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
         .find_map(|dir| lumen_common::paths::canonicalize(dir).ok());
     match landing {
         Some(dir) if dir.starts_with(&root) => Ok(full),
-        _ => Err(crate::i18n::tr_args(
+        _ => Err(lumen_i18n::tr_args(
             "state.msg.path_leaves_the_workspace_through_a_link_rel",
-            &[(
-                "rel",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-            )],
+            &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
         )),
     }
 }
@@ -67,12 +58,9 @@ fn resolve_in(cwd: &Path, rel: &str) -> Result<PathBuf, String> {
 fn create_in(cwd: &Path, rel: &str, dir: bool) -> Result<(), String> {
     let path = resolve_in(cwd, rel)?;
     if fs::symlink_metadata(&path).is_ok() {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.rel_already_exists",
-            &[(
-                "rel",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-            )],
+            &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
         ));
     }
     let made = if dir {
@@ -89,17 +77,11 @@ fn create_in(cwd: &Path, rel: &str, dir: bool) -> Result<(), String> {
             })
     };
     made.map_err(|err| {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.could_not_create_rel_err",
             &[
-                (
-                    "rel",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                ),
-                (
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                ),
+                ("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel))),
+                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
             ],
         )
     })
@@ -110,35 +92,32 @@ fn move_in(cwd: &Path, from: &str, to: &str) -> Result<(), String> {
     let src = resolve_in(cwd, from)?;
     let dst = resolve_in(cwd, to)?;
     if fs::symlink_metadata(&src).is_err() {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.from_does_not_exist",
             &[(
                 "from",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
             )],
         ));
     }
     if fs::symlink_metadata(&dst).is_ok() {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.to_already_exists",
-            &[("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to)))],
+            &[("to", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&to)))],
         ));
     }
     if let Some(parent) = dst.parent() {
         fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     }
     fs::rename(&src, &dst).map_err(|err| {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.could_not_move_from_err",
             &[
                 (
                     "from",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
                 ),
-                (
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                ),
+                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
             ],
         )
     })
@@ -165,26 +144,23 @@ fn remove_in(cwd: &Path, trash: Option<&Path>, target: &str, recursive: bool) ->
     let meta = match fs::symlink_metadata(&path) {
         Ok(meta) => meta,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
-            return RmOutcome::Refused(crate::i18n::tr_args(
+            return RmOutcome::Refused(lumen_i18n::tr_args(
                 "state.msg.target_does_not_exist",
                 &[(
                     "target",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                 )],
             ));
         }
         Err(err) => {
-            return RmOutcome::Refused(crate::i18n::tr_args(
+            return RmOutcome::Refused(lumen_i18n::tr_args(
                 "state.msg.could_not_read_target_err",
                 &[
                     (
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     ),
-                    (
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                 ],
             ));
         }
@@ -193,11 +169,11 @@ fn remove_in(cwd: &Path, trash: Option<&Path>, target: &str, recursive: bool) ->
     let has_content =
         is_dir && fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_some());
     if has_content && !recursive {
-        return RmOutcome::Failed(crate::i18n::tr_args(
+        return RmOutcome::Failed(lumen_i18n::tr_args(
             "state.msg.could_not_delete_target_folders_with_content_need_rm_r",
             &[(
                 "target",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
             )],
         ));
     }
@@ -207,17 +183,14 @@ fn remove_in(cwd: &Path, trash: Option<&Path>, target: &str, recursive: bool) ->
     };
     match trashed {
         Ok(done) => RmOutcome::Trashed(done),
-        Err(crate::file_trash::TrashError::Failed(err)) => RmOutcome::Failed(crate::i18n::tr_args(
+        Err(crate::file_trash::TrashError::Failed(err)) => RmOutcome::Failed(lumen_i18n::tr_args(
             "state.msg.could_not_delete_target_err",
             &[
                 (
                     "target",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                 ),
-                (
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                ),
+                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
             ],
         )),
         Err(crate::file_trash::TrashError::Unavailable) => RmOutcome::NoTrash(path),
@@ -228,12 +201,9 @@ fn remove_in(cwd: &Path, trash: Option<&Path>, target: &str, recursive: bool) ->
 fn duplicate_target_in(cwd: &Path, rel: &str) -> Result<(PathBuf, PathBuf), String> {
     let src = resolve_in(cwd, rel)?;
     if fs::symlink_metadata(&src).is_ok_and(|meta| meta.file_type().is_symlink()) {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.cannot_duplicate_a_link_rel",
-            &[(
-                "rel",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-            )],
+            &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
         ));
     }
     let name = src
@@ -272,12 +242,9 @@ impl State {
             }
         };
         if rel.ends_with('/') {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.add_a_name_rel",
-                &[(
-                    "rel",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                )],
+                &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
             ));
             return;
         }
@@ -289,11 +256,11 @@ impl State {
             move |s, result| {
                 s.finish_file_op(
                     result,
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.created_shown",
                         &[(
                             "shown",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                         )],
                     ),
                     &shown,
@@ -333,14 +300,14 @@ impl State {
                 }
                 s.finish_file_op(
                     result,
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.moved_from_to_to",
                         &[
                             (
                                 "from",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&from)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&from)),
                             ),
-                            ("to", crate::i18n::Arg::Str(&crate::i18n::display_arg(&to))),
+                            ("to", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&to))),
                         ],
                     ),
                     &to,
@@ -396,7 +363,7 @@ impl State {
                 self.files.moved_to_trash(done);
                 self.finish_file_op(
                     Ok(()),
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         if recycled {
                             "platform.files.moved_to_recycle_bin"
                         } else {
@@ -404,7 +371,7 @@ impl State {
                         },
                         &[(
                             "target",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                         )],
                     ),
                     target,
@@ -418,11 +385,11 @@ impl State {
                 self.delete_for_good(path, target);
             }
             RmOutcome::NoTrash(_) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.workspace_changed_target_was_not_deleted",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 ));
             }
@@ -432,11 +399,11 @@ impl State {
     /// Permanent delete after a second `/rm` within the confirm window.
     fn delete_for_good(&mut self, path: PathBuf, shown: &str) {
         if !self.files.delete_confirmed(&path) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_trash_for_shown_run_the_same_rm_again_to_delete_it_pe_292e096",
                 &[(
                     "shown",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                 )],
             ));
             self.files.arm_delete(path);
@@ -453,7 +420,7 @@ impl State {
     /// `/undelete`: put the last path `/rm` moved to the Trash back.
     pub(crate) fn undelete_last(&mut self) {
         let Some(trashed) = self.files.take_trashed() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_restore"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_restore"));
             return;
         };
         let label = format!("Restoring {}", trashed.original.display());
@@ -465,11 +432,11 @@ impl State {
             },
             |s, (result, trashed)| match result {
                 Ok(()) => {
-                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                    s.status = StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.restored_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(trashed.original.display()),
                             )),
                         )],
@@ -477,12 +444,9 @@ impl State {
                     s.refresh_files();
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                    s.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_restore_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                     s.files.remember_trashed(trashed);
                 }
@@ -512,12 +476,9 @@ impl State {
                     );
                 }
                 Ok(_) => {
-                    s.status = StatusMessage::info(crate::i18n::tr_args(
+                    s.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.workspace_changed_rel_was_not_duplicated",
-                        &[(
-                            "rel",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                        )],
+                        &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
                     ));
                 }
                 Err(err) => s.finish_file_op(Err(err), String::new(), &rel, false),
@@ -530,11 +491,11 @@ impl State {
     fn finish_file_op(&mut self, result: Result<(), String>, done: String, path: &str, open: bool) {
         match result {
             Ok(()) if !self.task_workspace_is_current() => {
-                self.status = StatusMessage::from(crate::i18n::tr_args(
+                self.status = StatusMessage::from(lumen_i18n::tr_args(
                     "state.msg.done_in_the_previous_workspace",
                     &[(
                         "done",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&done)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&done)),
                     )],
                 ));
             }

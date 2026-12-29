@@ -53,7 +53,7 @@ impl WorkspacePr {
     /// The review state in the interface language.
     #[must_use]
     pub fn state_text(&self) -> String {
-        crate::i18n::tr(match self.state_label() {
+        lumen_i18n::tr(match self.state_label() {
             "draft" => "shell.workspaces.state_draft",
             "merged" => "shell.workspaces.state_merged",
             "closed" => "shell.workspaces.state_closed",
@@ -225,7 +225,7 @@ impl PrCache {
             self.attempted
                 .insert(root.to_string_lossy().into_owned(), now);
         }
-        self.job = Some(Job::spawn(crate::i18n::inherit(move || {
+        self.job = Some(Job::spawn(lumen_i18n::inherit(move || {
             due.into_iter()
                 .map(|root| {
                     let prs = fetch_repo(&root);
@@ -284,13 +284,13 @@ impl State {
                 })
                 .map_or_else(|| root.clone(), |item| item.entry.path.clone());
             let number = pr.number.to_string();
-            let title = crate::i18n::tr_args(
+            let title = lumen_i18n::tr_args(
                 if pr.checks_tone() == Some("failure") {
                     "state.msg.checks_failed_on_pr"
                 } else {
                     "state.msg.checks_passed_on_pr"
                 },
-                &[("n", crate::i18n::Arg::Str(&number))],
+                &[("n", lumen_i18n::Arg::Str(&number))],
             );
             let failed = pr.checks_tone() == Some("failure");
             let target = crate::pr_notice::pr_target(&folder.to_string_lossy(), pr.number, failed);
@@ -312,10 +312,10 @@ impl State {
 /// as `3 passed, 1 failed`; wording this does not know is shown as sent.
 fn checks_text(checks: &str) -> String {
     match checks {
-        "passing" => return crate::i18n::tr("korean.pr.ci_passing"),
-        "failing" => return crate::i18n::tr("korean.pr.ci_failing"),
-        "pending" => return crate::i18n::tr("korean.pr.ci_pending"),
-        "none" => return crate::i18n::tr("korean.pr.ci_none"),
+        "passing" => return lumen_i18n::tr("korean.pr.ci_passing"),
+        "failing" => return lumen_i18n::tr("korean.pr.ci_failing"),
+        "pending" => return lumen_i18n::tr("korean.pr.ci_pending"),
+        "none" => return lumen_i18n::tr("korean.pr.ci_none"),
         _ => {}
     }
     let parts: Vec<String> = checks
@@ -328,10 +328,10 @@ fn checks_text(checks: &str) -> String {
                 _ => return part.to_owned(),
             };
             let n = part.split(' ').next().unwrap_or_default();
-            crate::i18n::tr_with(id, &[("n", &n)])
+            lumen_i18n::tr_with(id, &[("n", &n)])
         })
         .collect();
-    crate::i18n::tr_with("korean.pr.ci", &[("checks", &parts.join(", "))])
+    lumen_i18n::tr_with("korean.pr.ci", &[("checks", &parts.join(", "))])
 }
 
 #[cfg(test)]

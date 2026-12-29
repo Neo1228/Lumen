@@ -7,7 +7,6 @@ use super::fit_path::text_width;
 use super::source_control_field::{field_height, field_rows, scm_text_field_rows};
 use super::source_control_icons as glyphs;
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     InspectorTab, NoticeKind, PrimaryKind, ScmArea, ScmField, ScmKind, ScmLoad, ScmMenu, ScmView,
 };
@@ -27,6 +26,7 @@ use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::panel_note;
 use crate::view::widgets::{hairline, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of the branch context block: the HEAD row and the status line.
 pub(super) const BRANCH_H: f32 = 52.0;
@@ -702,7 +702,7 @@ fn status_line(state: &State, inner: f32) -> El {
             ))
             .child(
                 El::text(
-                    crate::state::i18n::tr_source(operation),
+                    lumen_i18n::tr_source(operation),
                     FS_TINY,
                     git_color(ScmKind::Modified),
                 )

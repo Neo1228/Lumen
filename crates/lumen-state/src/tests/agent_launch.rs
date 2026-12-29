@@ -23,7 +23,7 @@ fn installed(path: &Path, version: &str) -> AgentCliStatus {
 #[cfg(unix)]
 fn fake_cli(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);
-    lumen_core::testutil::write_script(&path, body);
+    lumen_common::testutil::write_script(&path, body);
     path
 }
 
@@ -425,7 +425,7 @@ fn an_idle_background_agent_tab_sleeps_and_wakes_with_the_same_conversation() {
 
 #[test]
 fn ids_saved_by_an_earlier_version_migrate() {
-    let dir = lumen_core::testutil::temp_dir("agent-legacy-ids");
+    let dir = lumen_common::testutil::temp_dir("agent-legacy-ids");
     let data = dir.join("data");
     fs::create_dir_all(&data).expect("data");
     fs::write(

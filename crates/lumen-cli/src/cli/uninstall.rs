@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn uninstall_is_a_dry_run_without_yes_and_refuses_while_running() {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-uninstall-cli", "dry");
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-uninstall-cli", "dry");
         let (data, home) = (root.join("data"), root.join("home"));
         std::fs::create_dir_all(&data).expect("data");
         std::fs::write(data.join("preferences.json"), "{}").expect("prefs");
@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn uninstall_refuses_while_any_window_is_live_and_holds_the_lock() {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-uninstall-cli", "live");
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-uninstall-cli", "live");
         let data = root.join("data");
         std::fs::create_dir_all(&data).expect("data");
         let (lock, running) = hold_for_removal(&data);

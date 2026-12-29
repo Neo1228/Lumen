@@ -10,8 +10,8 @@ use serde_json::json;
 
 use crate::{State, UpdateStage, UpdateStatus};
 
-fn data(label: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::temp_dir(label)
+fn data(label: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::temp_dir(label)
 }
 
 fn host_asset(version: &str) -> String {
@@ -50,7 +50,7 @@ fn payload() -> Vec<u8> {
 }
 
 fn wait_until(state: &mut State, what: &str, mut done: impl FnMut(&State) -> bool) {
-    lumen_core::testutil::wait_for(what, || {
+    lumen_common::testutil::wait_for(what, || {
         state.app.platform.last_tick_reset();
         state.tick();
         done(state)
@@ -180,8 +180,8 @@ fn telemetry_is_off_until_opted_in_and_deletable() {
     assert!(!state.telemetry_pane().enabled);
 }
 
-fn with_ipc(label: &str) -> (lumen_core::testutil::TestDir, State) {
-    let dir = lumen_core::testutil::short_temp_dir();
+fn with_ipc(label: &str) -> (lumen_common::testutil::TestDir, State) {
+    let dir = lumen_common::testutil::short_temp_dir();
     let _ = label;
     let mut state = State::new_with_data_dir(dir.join("d"));
     state.ws.cwd = dir.to_path_buf();
@@ -206,7 +206,7 @@ fn drive<T: Send + 'static>(
 
 #[test]
 fn headless_daemon_can_start_the_control_endpoint() {
-    let dir = lumen_core::testutil::short_temp_dir();
+    let dir = lumen_common::testutil::short_temp_dir();
     let mut state = State::headless_with_data_dir(dir.join("d"));
     state.start_headless_control_endpoint();
     let reply = drive(&mut state, |data| {
@@ -220,7 +220,7 @@ fn headless_daemon_can_start_the_control_endpoint() {
 
 #[test]
 fn terminal_send_without_a_terminal_is_an_error() {
-    let dir = lumen_core::testutil::short_temp_dir();
+    let dir = lumen_common::testutil::short_temp_dir();
     let mut state = State::headless_with_data_dir(dir.join("d"));
     state.start_headless_control_endpoint();
     let err = drive(&mut state, |data| {

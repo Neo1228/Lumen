@@ -11,8 +11,8 @@ use lumen_share::{
     destination_from_settings, import_from, install_preview, publish_and_record, read_skill_folder,
 };
 
+use crate::State;
 use crate::status::StatusMessage;
-use crate::{State, util};
 
 /// How many links the Sharing pane lists.
 pub const SHARE_LINKS_LISTED: usize = 20;
@@ -75,7 +75,7 @@ impl State {
             link.url.clone()
         };
         self.copy_text(&text, "share link");
-        self.status = StatusMessage::success(crate::i18n::tr("state.msg.share_link_copied"));
+        self.status = StatusMessage::success(lumen_i18n::tr("state.msg.share_link_copied"));
         true
     }
 
@@ -112,7 +112,7 @@ impl State {
         match result {
             Ok(()) => {
                 self.status =
-                    StatusMessage::success(crate::i18n::tr("state.msg.share_link_revoked"));
+                    StatusMessage::success(lumen_i18n::tr("state.msg.share_link_revoked"));
                 true
             }
             Err(err) => {
@@ -139,15 +139,15 @@ impl State {
             !crate::settings::is_loopback_url(configured)
         };
         if !reachable {
-            self.status = StatusMessage::error(crate::i18n::tr("phone.share_unreachable"));
+            self.status = StatusMessage::error(lumen_i18n::tr("phone.share_unreachable"));
         }
         !reachable
     }
 
     fn share_error(&mut self, err: &ShareError) {
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "state.msg.share_failed_err",
-            &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+            &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
         ));
     }
 
@@ -158,9 +158,9 @@ impl State {
             link.url.clone()
         };
         self.copy_text(&shown, "share link");
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.share_ready_shown",
-            &[("shown", crate::i18n::Arg::Str(&shown))],
+            &[("shown", lumen_i18n::Arg::Str(&shown))],
         ));
     }
 
@@ -224,7 +224,7 @@ impl State {
             creator: "lumen".to_owned(),
             created_at: lumen_core::timeutil::now_secs(),
         };
-        let home = util::home_dir();
+        let home = lumen_common::host::home_dir();
         let packed = lumen_share::session_bundle(&name, &out, Vec::new(), meta, home.as_deref());
         self.publish_bundle(packed)
     }
@@ -232,7 +232,7 @@ impl State {
     /// Share the selected artifact file as a bundle.
     pub fn share_active_artifact(&mut self) -> Option<SharedLink> {
         if !self.pane_prefs().share_publish_links {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.share.publish_off"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.share.publish_off"));
             return None;
         }
         let artifacts = self.artifacts();
@@ -240,7 +240,7 @@ impl State {
         let path = artifact.abs_path;
         let meta = fs::metadata(&path).ok()?;
         if meta.len() > lumen_share::bundle::MAX_FILE_BYTES as u64 {
-            self.share_error(&ShareError::TooLarge(crate::i18n::tr_with(
+            self.share_error(&ShareError::TooLarge(lumen_i18n::tr_with(
                 "korean.msg.is_larger_than_the_artifact_share_limit",
                 &[("path", &path.display())],
             )));
@@ -264,7 +264,7 @@ impl State {
             creator: "lumen".to_owned(),
             created_at: lumen_core::timeutil::now_secs(),
         };
-        let home = util::home_dir();
+        let home = lumen_common::host::home_dir();
         let packed = lumen_share::artifact_bundle(&name, &file_name, data, meta, home.as_deref());
         self.publish_bundle(packed)
     }
@@ -329,9 +329,9 @@ impl State {
         };
         self.copy_text(&shown, "skill share link");
         self.pages.skills.share_path = Some(shown.clone());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.skill_share_ready_path",
-            &[("path", crate::i18n::Arg::Str(&shown))],
+            &[("path", lumen_i18n::Arg::Str(&shown))],
         ));
         Some(shown)
     }
@@ -382,13 +382,13 @@ impl State {
             Ok(preview) => {
                 self.pages.skills.import_preview = Some(preview);
                 self.pages.skills.import_error = None;
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_review"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.skill_import_review"));
                 true
             }
             Err(err) => {
                 self.pages.skills.import_preview = None;
                 self.pages.skills.import_error =
-                    Some(crate::error_text::localize(&err.to_string()));
+                    Some(lumen_i18n::error_text::localize(&err.to_string()));
                 self.share_error(&err);
                 false
             }
@@ -436,16 +436,16 @@ impl State {
                 self.skills_refresh();
                 let backups = lumen_share::backup_root(&dest_root).display().to_string();
                 self.status = StatusMessage::success(if kept.is_empty() {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.skill_imported_names",
-                        &[("names", crate::i18n::Arg::Str(&names))],
+                        &[("names", lumen_i18n::Arg::Str(&names))],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.skill_imported_names_kept",
                         &[
-                            ("names", crate::i18n::Arg::Str(&names)),
-                            ("path", crate::i18n::Arg::Str(&backups)),
+                            ("names", lumen_i18n::Arg::Str(&names)),
+                            ("path", lumen_i18n::Arg::Str(&backups)),
                         ],
                     )
                 });
@@ -476,7 +476,7 @@ impl State {
         self.pages.skills.import_preview = None;
         self.pages.skills.import_error = None;
         self.pages.skills.install_open = false;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.skill_import_cancelled"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.skill_import_cancelled"));
     }
 
     /// Installed-skill provenance records, sorted by name.
@@ -509,8 +509,8 @@ mod tests {
     use lumen_share::BundleKind;
     use std::fs;
 
-    fn temp_state(label: &str) -> (State, lumen_core::testutil::TestDir) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-share-state", label);
+    fn temp_state(label: &str) -> (State, lumen_common::testutil::TestDir) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-share-state", label);
         let ws = dir.join("ws");
         let _ = fs::create_dir_all(&ws);
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -588,7 +588,7 @@ mod tests {
 mod import_tests {
     #[test]
     fn importing_over_a_skill_of_the_same_name_warns_and_keeps_it() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skill", "replace");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skill", "replace");
         let (data, cwd, source) = (dir.join("d"), dir.join("w"), dir.join("src/review"));
         std::fs::create_dir_all(&data).expect("data");
         let mine = cwd.join(".lumen/skills/review");

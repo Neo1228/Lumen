@@ -577,8 +577,8 @@ mod tests {
 
     const FUTURE: &str = "4102444800"; // 2100-01-01
 
-    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-cookies", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-cookies", tag)
     }
 
     #[test]

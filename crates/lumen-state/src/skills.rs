@@ -202,7 +202,7 @@ fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .map_err(|err| crate::i18n::tr_with("korean.msg.could_not_run_git", &[("err", &err)]))?;
+        .map_err(|err| lumen_i18n::tr_with("korean.msg.could_not_run_git", &[("err", &err)]))?;
     let captured = capture(
         &mut child,
         CaptureLimits {
@@ -217,13 +217,13 @@ fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result
         WaitOutcome::Exited(_) => {
             let message = String::from_utf8_lossy(&captured.stderr).trim().to_owned();
             Err(if message.is_empty() {
-                crate::i18n::tr("korean.msg.git_failed")
+                lumen_i18n::tr("korean.msg.git_failed")
             } else {
                 message
             })
         }
-        WaitOutcome::TimedOut => Err(crate::i18n::tr("korean.msg.git_timed_out")),
-        WaitOutcome::Failed(err) => Err(crate::i18n::tr_with(
+        WaitOutcome::TimedOut => Err(lumen_i18n::tr("korean.msg.git_timed_out")),
+        WaitOutcome::Failed(err) => Err(lumen_i18n::tr_with(
             "korean.msg.git_failed_2",
             &[("err", &err)],
         )),
@@ -770,12 +770,9 @@ impl State {
             return;
         };
         if let Err(err) = lumen_core::fsutil::write_private(&self.skills_state_path(), text) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_skill_state_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
         }
     }
@@ -786,7 +783,7 @@ impl State {
         let home = if self.pages.skills.ignore_user {
             None
         } else {
-            crate::util::home_dir()
+            lumen_common::host::home_dir()
         };
         let mut entries = scan_all(&self.ws.cwd, home.as_deref());
         entries.extend(crate::chat_context::plugin_skill_entries());
@@ -904,9 +901,9 @@ impl State {
             .iter()
             .find(|entry| entry.path.to_string_lossy() == path)
             .cloned()
-            .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
+            .ok_or_else(|| lumen_i18n::tr("fixup.skills.remove_unknown"))?;
         if entry.scope == SkillScope::Plugin {
-            return Err(crate::i18n::tr("fixup.skills.remove_plugin"));
+            return Err(lumen_i18n::tr("fixup.skills.remove_plugin"));
         }
         let target = match entry.kind {
             SkillKind::Skill => entry.path.parent().map(Path::to_path_buf),
@@ -914,16 +911,16 @@ impl State {
             // Project instructions are the repository's own files, not something installed.
             SkillKind::Instructions => None,
         }
-        .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
+        .ok_or_else(|| lumen_i18n::tr("fixup.skills.remove_unknown"))?;
         let trash = self
             .files
             .trash_dir
             .clone()
-            .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_no_trash"))?;
+            .ok_or_else(|| lumen_i18n::tr("fixup.skills.remove_no_trash"))?;
         let trashed =
             crate::file_trash::move_to_trash(&target, &trash).map_err(|err| match err {
                 crate::file_trash::TrashError::Unavailable => {
-                    crate::i18n::tr("fixup.skills.remove_no_trash")
+                    lumen_i18n::tr("fixup.skills.remove_no_trash")
                 }
                 crate::file_trash::TrashError::Failed(reason) => reason,
             })?;
@@ -932,9 +929,9 @@ impl State {
         self.pages.skills.disabled.remove(path);
         self.skills_save_disabled();
         self.refresh_skills();
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "fixup.skills.removed",
-            &[("name", crate::i18n::Arg::Str(&entry.name))],
+            &[("name", lumen_i18n::Arg::Str(&entry.name))],
         ));
         Ok(target)
     }
@@ -1096,9 +1093,9 @@ impl State {
         }
         self.skills_save_disabled();
         self.status = StatusMessage::info(if enabled {
-            crate::i18n::tr("state.msg.skill_enabled")
+            lumen_i18n::tr("state.msg.skill_enabled")
         } else {
-            crate::i18n::tr("state.msg.skill_disabled")
+            lumen_i18n::tr("state.msg.skill_disabled")
         });
     }
 
@@ -1106,7 +1103,7 @@ impl State {
     pub fn skills_open_path(&mut self, path: &str) -> bool {
         let path = Path::new(path).to_path_buf();
         if !path.is_file() {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_file_is_missing"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.skill_file_is_missing"));
             return false;
         }
         let as_text = path.display().to_string();
@@ -1135,28 +1132,22 @@ impl State {
         if let Some(parent) = target.parent()
             && let Err(err) = fs::create_dir_all(parent)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
         if target.exists() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.a_skill_with_that_name_already_exists",
             ));
             return None;
         }
         if let Err(err) = lumen_core::fsutil::write_atomic(&target, text) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_file_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
@@ -1169,18 +1160,16 @@ impl State {
         {
             self.pages.skills.selected = index;
         }
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.created_arg0_arg1",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                        &(kind.label().to_lowercase()),
-                    )),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(kind.label().to_lowercase()))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(target
                             .strip_prefix(&self.ws.cwd)
                             .unwrap_or(&target)
@@ -1240,7 +1229,7 @@ impl State {
         let source = self.pages.skills.install_source.text().trim().to_owned();
         if source.is_empty() {
             self.pages.skills.import_error =
-                Some(crate::i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
+                Some(lumen_i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
             return;
         }
         self.skills_import_preview_task();
@@ -1251,7 +1240,7 @@ impl State {
         self.skills_ensure_disabled();
         let source = source.trim();
         if source.is_empty() {
-            return Err(crate::i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
+            return Err(lumen_i18n::tr("korean.msg.enter_a_source_path_or_git_url"));
         }
         let git_source = skills_is_git_source(source);
         let mut staging: Option<PathBuf> = None;
@@ -1267,7 +1256,7 @@ impl State {
         } else {
             let path = PathBuf::from(source);
             if !path.exists() {
-                return Err(crate::i18n::tr_with(
+                return Err(lumen_i18n::tr_with(
                     "korean.msg.source_does_not_exist",
                     &[("source", &source)],
                 ));
@@ -1280,9 +1269,7 @@ impl State {
                 if let Some(staging) = &staging {
                     let _ = fs::remove_dir_all(staging);
                 }
-                return Err(crate::i18n::tr(
-                    "korean.msg.no_skill_md_found_in_the_source",
-                ));
+                return Err(lumen_i18n::tr("korean.msg.no_skill_md_found_in_the_source"));
             }
         };
         let skill_file = skill_dir.join("SKILL.md");
@@ -1308,7 +1295,7 @@ impl State {
             if let Some(staging) = &staging {
                 let _ = fs::remove_dir_all(staging);
             }
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.could_not_create",
                 &[("dest", &dest.display()), ("err", &err)],
             ));
@@ -1410,9 +1397,9 @@ impl State {
                 entry.freshness = *fresh;
             }
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.skill_updates_found_n",
-            &[("n", crate::i18n::Arg::Usize(updates))],
+            &[("n", lumen_i18n::Arg::Usize(updates))],
         ));
         updates
     }
@@ -1488,7 +1475,7 @@ impl State {
         fetched: Option<SkillFetch>,
     ) -> bool {
         let Some(fetch) = fetched else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.skill_update_failed"));
             return false;
         };
         let staging = fetch.staging.clone();
@@ -1499,7 +1486,7 @@ impl State {
         };
         let Some(skill_dir) = find_skill_dir(&fetch.origin) else {
             cleanup();
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.skill_update_failed"));
             return false;
         };
         let Some(dest) = Path::new(path).parent().map(Path::to_path_buf) else {
@@ -1530,7 +1517,7 @@ impl State {
         let hash = skill_fingerprint(&dest.join("SKILL.md"));
         cleanup();
         if copied.is_err() {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.skill_update_failed"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.skill_update_failed"));
             return false;
         }
         if let Some(existing) = self
@@ -1553,12 +1540,12 @@ impl State {
         let held = Snapshot::of_dir(&dest)
             .is_none_or(|now| self.content_pins().check(pin_key, now, &dest).held());
         self.status = StatusMessage::success(match &backup {
-            Some(kept) => crate::i18n::tr_with(
+            Some(kept) => lumen_i18n::tr_with(
                 "state_fix.skill.updated_backup",
                 &[("path", &kept.display())],
             ),
-            None if held => crate::i18n::tr("sidebar_home.pins.updated_review"),
-            None => crate::i18n::tr("state.msg.skill_updated"),
+            None if held => lumen_i18n::tr("sidebar_home.pins.updated_review"),
+            None => lumen_i18n::tr("state.msg.skill_updated"),
         });
         self.save();
         true
@@ -1906,7 +1893,7 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
             return Ok(());
         }
         let entries = fs::read_dir(src).map_err(|err| {
-            crate::i18n::tr_with("korean.msg.could_not_read_source", &[("err", &err)])
+            lumen_i18n::tr_with("korean.msg.could_not_read_source", &[("err", &err)])
         })?;
         for entry in entries.flatten() {
             let name = entry.file_name();
@@ -1916,7 +1903,7 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
             let from = entry.path();
             let to = dst.join(&name);
             let meta = fs::symlink_metadata(&from).map_err(|err| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.could_not_stat",
                     &[("from", &from.display()), ("err", &err)],
                 )
@@ -1926,7 +1913,7 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
             }
             if meta.is_dir() {
                 fs::create_dir_all(&to).map_err(|err| {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.could_not_create_2",
                         &[("to", &to.display()), ("err", &err)],
                     )
@@ -1934,7 +1921,7 @@ fn copy_skill_dir(src: &Path, dst: &Path) -> Result<(), String> {
                 walk(&from, &to, copied, depth + 1)?;
             } else if meta.is_file() {
                 fs::copy(&from, &to).map_err(|err| {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.could_not_copy",
                         &[("from", &from.display()), ("err", &err)],
                     )
@@ -1954,8 +1941,8 @@ mod tests {
 
     #[test]
     fn skills_scan_user_and_workspace_with_workspace_shadowing() {
-        let home = lumen_core::testutil::TestDir::with_prefix("lumen-home", "skills-home");
-        let ws = lumen_core::testutil::TestDir::with_prefix("lumen-ws", "skills-ws");
+        let home = lumen_common::testutil::TestDir::with_prefix("lumen-home", "skills-home");
+        let ws = lumen_common::testutil::TestDir::with_prefix("lumen-ws", "skills-ws");
         let user_skill = home.join(".claude/skills/alpha/SKILL.md");
         fs::create_dir_all(user_skill.parent().unwrap_or(home.as_ref())).ok();
         fs::write(
@@ -2006,7 +1993,7 @@ mod tests {
 
     #[test]
     fn skills_install_from_path_checks_freshness_updates_and_shares() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "skills-install");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skills", "skills-install");
         let ws = dir.join("ws");
         let _ = fs::create_dir_all(&ws);
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -2053,7 +2040,7 @@ mod tests {
 
     #[test]
     fn skills_update_checks_run_on_a_worker_and_land_on_a_poll() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "skills-task");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skills", "skills-task");
         let ws = dir.join("ws");
         let _ = fs::create_dir_all(&ws);
         let mut state = State::new_with_data_dir(dir.join("data"));
@@ -2090,7 +2077,7 @@ mod tests {
 
     #[test]
     fn a_failed_skill_copy_keeps_the_installed_folder() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-skills", "replace");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-skills", "replace");
         let dest = dir.join("skill");
         let _ = fs::create_dir_all(&dest);
         let _ = fs::write(dest.join("SKILL.md"), "installed");

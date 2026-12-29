@@ -146,9 +146,8 @@ impl State {
         };
         if ensure_private_dir(&parent).is_err() {
             self.store.save_requested = None;
-            self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
-                "korean.msg.the_data_folder_is_not_writable",
-            ));
+            self.store.save_status =
+                SaveStatus::Failed(lumen_i18n::tr("korean.msg.the_data_folder_is_not_writable"));
             return;
         }
         let now = self.store.clock.now();
@@ -162,7 +161,7 @@ impl State {
                 .open(&lock_path);
             if openable.is_err() {
                 self.store.save_requested = None;
-                self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+                self.store.save_status = SaveStatus::Failed(lumen_i18n::tr(
                     "korean.msg.the_data_folder_is_not_writable",
                 ));
                 return;
@@ -278,7 +277,7 @@ impl State {
                 self.store.save_backoff =
                     (self.store.save_backoff * 2).clamp(SAVE_BACKOFF_MIN, SAVE_BACKOFF_MAX);
                 self.store.save_requested = Some(self.store.clock.now());
-                self.status = StatusMessage::save_failed(crate::i18n::tr_with(
+                self.status = StatusMessage::save_failed(lumen_i18n::tr_with(
                     "korean.msg.could_not_save",
                     &[("reason", &reason)],
                 ));
@@ -542,7 +541,7 @@ impl State {
     /// changes as seen, or no later journal line would carry them.
     fn refuse_save(&mut self) {
         self.forget_cached_changes();
-        self.store.save_status = SaveStatus::Failed(crate::i18n::tr(
+        self.store.save_status = SaveStatus::Failed(lumen_i18n::tr(
             "korean.msg.a_transcript_could_not_be_encoded_or_rea",
         ));
     }
@@ -566,7 +565,7 @@ impl State {
             } else {
                 self.store.writer = None;
                 self.store.save_status =
-                    SaveStatus::Failed(crate::i18n::tr("korean.msg.the_save_worker_stopped"));
+                    SaveStatus::Failed(lumen_i18n::tr("korean.msg.the_save_worker_stopped"));
             }
         } else {
             let done = writer::run(job);

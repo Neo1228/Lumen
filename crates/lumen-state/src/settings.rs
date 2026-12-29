@@ -81,9 +81,9 @@ use lumen_terminal::terminal::TerminalSession;
 
 use crate::State;
 use crate::approvals::ApprovalMode;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, PickerKind};
+use lumen_i18n::Arg;
 
 impl State {
     pub fn show_settings(&mut self) {
@@ -198,7 +198,7 @@ impl State {
                     .into_iter()
                     .filter(|model| only.is_none_or(|only| model.provider == only))
                     .map(|mut model| {
-                        model.label = crate::i18n::tr_args(
+                        model.label = lumen_i18n::tr_args(
                             "chat_agents.model.custom",
                             &[("id", Arg::Str(typed))],
                         );
@@ -218,7 +218,7 @@ impl State {
         self.models.model_auto = false;
         self.models.chat_only_picked = provider == "opengateway";
         let Some(spec) = self.models.providers.find(provider, model) else {
-            self.status = StatusMessage::error(crate::i18n::text_args(
+            self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.unknown_model",
                 &[("provider", Arg::Str(provider)), ("model", Arg::Str(model))],
@@ -235,7 +235,7 @@ impl State {
             };
         }
         self.status = StatusMessage::from(if spec.available {
-            crate::i18n::text_args(
+            lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.model_selected",
                 &[
@@ -244,7 +244,7 @@ impl State {
                 ],
             )
         } else {
-            crate::i18n::text_args(
+            lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.unavailable",
                 &[
@@ -265,17 +265,17 @@ impl State {
             .unwrap_or(true);
         if allowed {
             self.models.effort = effort;
-            self.status = StatusMessage::info(crate::i18n::text_args(
+            self.status = StatusMessage::info(lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.effort",
-                &[("value", Arg::Str(&crate::i18n::tr_source(effort.label())))],
+                &[("value", Arg::Str(&lumen_i18n::tr_source(effort.label())))],
             ));
         } else {
-            self.status = StatusMessage::info(crate::i18n::text_args(
+            self.status = StatusMessage::info(lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.effort_unsupported",
                 &[
-                    ("value", Arg::Str(&crate::i18n::tr_source(effort.label()))),
+                    ("value", Arg::Str(&lumen_i18n::tr_source(effort.label()))),
                     ("model", Arg::Str(&self.model_label())),
                 ],
             ));
@@ -291,7 +291,7 @@ impl State {
             return;
         }
         self.models.mode = mode;
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.mode",
             &[("value", Arg::Str(mode.label()))],
@@ -329,7 +329,7 @@ impl State {
             KeepAwakeMode::Always => KeepAwakeMode::Off,
         };
         self.sync_keepawake();
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.keep_awake",
             &[("value", Arg::Str(self.attention.keepawake_mode.label()))],
@@ -340,7 +340,7 @@ impl State {
     pub fn set_keepawake_mode(&mut self, mode: KeepAwakeMode) {
         self.attention.keepawake_mode = mode;
         self.sync_keepawake();
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.keep_awake",
             &[("value", Arg::Str(mode.label()))],
@@ -350,7 +350,7 @@ impl State {
 
     pub fn set_approval_mode(&mut self, mode: ApprovalMode) {
         self.chat.approval_mode = mode;
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.approvals",
             &[("value", Arg::Str(mode.label()))],
@@ -360,7 +360,7 @@ impl State {
 
     pub(super) fn handle_keepawake_command(&mut self, rest: &str) {
         if rest.is_empty() {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.keep_awake_active_usage_keepawake_off_bu",
                 &[
                     ("a1", &self.attention.keepawake_mode.label()),
@@ -372,7 +372,7 @@ impl State {
         if let Some(mode) = KeepAwakeMode::parse(rest) {
             self.attention.keepawake_mode = mode;
             self.sync_keepawake();
-            self.status = StatusMessage::info(crate::i18n::text_args(
+            self.status = StatusMessage::info(lumen_i18n::text_args(
                 self.lang(),
                 "state.settings.keep_awake",
                 &[("value", Arg::Str(mode.label()))],
@@ -390,7 +390,7 @@ impl State {
         } else {
             "state.settings.notifications_off"
         };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::info(lumen_i18n::text(self.lang(), id));
         self.save();
     }
 
@@ -401,7 +401,7 @@ impl State {
         } else {
             "state.settings.vim_off"
         };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::info(lumen_i18n::text(self.lang(), id));
         self.save();
     }
 
@@ -415,7 +415,7 @@ impl State {
     /// off; Settings turns it back on).
     pub fn set_turn_diffs_shown(&mut self, shown: bool) {
         self.transcript.hide_turn_diffs = !shown;
-        self.status = StatusMessage::info(crate::i18n::tr(if shown {
+        self.status = StatusMessage::info(lumen_i18n::tr(if shown {
             "state.settings.turn_diffs_on"
         } else {
             "state.settings.turn_diffs_off"
@@ -430,7 +430,7 @@ impl State {
         } else {
             "state.settings.format_on_save_off"
         };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::info(lumen_i18n::text(self.lang(), id));
         self.save();
     }
 
@@ -462,7 +462,7 @@ impl State {
             self.set_quiet_hours_range(start, end);
             self.set_quiet_hours(true);
         } else {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.usage_notify_quiet_on_off_hh_mm_hh_mm",
             ));
         }
@@ -474,7 +474,7 @@ impl State {
         if rest.is_empty() {
             let usage = {
                 let prefs = &self.app.settings_ui.prefs;
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.desktop_notifications_do_not_disturb_qui",
                     &[
                         (
@@ -507,7 +507,7 @@ impl State {
         match head.as_str() {
             "on" | "true" | "1" => {
                 self.attention.notifications = true;
-                self.status = StatusMessage::info(crate::i18n::text(
+                self.status = StatusMessage::info(lumen_i18n::text(
                     self.lang(),
                     "state.settings.notifications_on",
                 ));
@@ -515,7 +515,7 @@ impl State {
             }
             "off" | "false" | "0" => {
                 self.attention.notifications = false;
-                self.status = StatusMessage::info(crate::i18n::text(
+                self.status = StatusMessage::info(lumen_i18n::text(
                     self.lang(),
                     "state.settings.notifications_off",
                 ));
@@ -527,7 +527,7 @@ impl State {
                     "on" | "true" | "1" => true,
                     "off" | "false" | "0" => false,
                     _ => {
-                        self.push_system(crate::i18n::tr("korean.msg.usage_notify_dnd_on_off"));
+                        self.push_system(lumen_i18n::tr("korean.msg.usage_notify_dnd_on_off"));
                         return;
                     }
                 };
@@ -538,7 +538,7 @@ impl State {
                 if tail.is_empty() {
                     let key = self.ws.cwd.to_string_lossy().into_owned();
                     self.attention.mute(key);
-                    self.status = StatusMessage::info(crate::i18n::text(
+                    self.status = StatusMessage::info(lumen_i18n::text(
                         self.lang(),
                         "state.settings.workspace_muted",
                     ));
@@ -552,7 +552,7 @@ impl State {
                 if tail.is_empty() {
                     let key = self.ws.cwd.to_string_lossy().into_owned();
                     self.attention.set_muted(&key, false);
-                    self.status = StatusMessage::info(crate::i18n::text(
+                    self.status = StatusMessage::info(lumen_i18n::text(
                         self.lang(),
                         "state.settings.workspace_unmuted",
                     ));
@@ -562,7 +562,7 @@ impl State {
                     self.set_workspace_muted_path(&path, false);
                 }
             }
-            _ => self.push_system(crate::i18n::tr(
+            _ => self.push_system(lumen_i18n::tr(
                 "korean.msg.usage_notify_on_off_dnd_on_off_quiet_on",
             )),
         }
@@ -580,7 +580,7 @@ impl State {
         {
             self.models.mode = *next;
         }
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.settings.mode",
             &[("value", Arg::Str(self.models.mode.label()))],
@@ -607,7 +607,7 @@ impl State {
         );
         if (clamped - self.layout.sidebar_width).abs() > f32::EPSILON {
             self.layout.sidebar_width = clamped;
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.sidebar_width_px_px",
                 &[("px", Arg::Str(&format!("{:.0}", self.layout.sidebar_width)))],
             ));
@@ -659,7 +659,7 @@ impl State {
         } else {
             "state.settings.theme_light"
         };
-        self.status = StatusMessage::from(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::from(lumen_i18n::text(self.lang(), id));
         self.save();
         self.report_save(saved);
     }

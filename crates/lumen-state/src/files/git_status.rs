@@ -131,8 +131,8 @@ impl std::fmt::Display for GitStatusError {
 impl std::error::Error for GitStatusError {}
 
 fn git_text(cwd: &Path, command: &str, timeout: Duration) -> Result<String, GitStatusError> {
-    let (code, stdout, stderr) =
-        crate::git::run_posix_bounded(cwd, command, timeout).map_err(GitStatusError::Shell)?;
+    let (code, stdout, stderr) = lumen_common::proc::run_posix_bounded(cwd, command, timeout)
+        .map_err(GitStatusError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }

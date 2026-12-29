@@ -155,7 +155,7 @@ fn effort_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec<El>, usize)
             choice_row(
                 state.settings().effort == effort,
                 index == state.picker().index,
-                &crate::state::i18n::tr_source(effort.label()),
+                &lumen_i18n::tr_source(effort.label()),
                 "",
                 format!("effort.{effort:?}"),
                 inner_w,

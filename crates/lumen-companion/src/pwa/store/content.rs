@@ -96,7 +96,7 @@ mod tests {
 
     #[test]
     fn the_parts_of_a_long_diff_join_to_the_whole_and_retiring_keeps_what_waits() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-approval-content", "parts");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-approval-content", "parts");
         let text: String = (0..5_000).map(|n| format!("+line {n} é\n")).collect();
         let (mut from, mut joined, mut parts) = (0, String::new(), 0);
         loop {

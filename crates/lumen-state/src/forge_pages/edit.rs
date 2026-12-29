@@ -13,8 +13,8 @@ use lumen_integrations::forge::{
 use super::model::PrPage;
 use crate::State;
 use crate::composer_field::field::edit_field_key;
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Longest title, in graphemes.
 const TITLE_LIMIT: usize = 256;

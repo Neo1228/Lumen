@@ -5,10 +5,10 @@ use std::sync::Arc;
 use lumen_provider::{ApprovalDecision, ApprovalRequest};
 
 use super::support::*;
-use crate::approval_risk::ApprovalRisk;
 use crate::approvals::{MAIN_TURN_OWNER, Owner, PendingApproval};
 use crate::attention::folder_name;
 use crate::*;
+use lumen_provider::approval_risk::ApprovalRisk;
 
 fn pend(state: &mut State, id: u64, owner: Owner, detail: &str) {
     if let Ok(mut inner) = state.chat.approval.gate.inner.lock() {

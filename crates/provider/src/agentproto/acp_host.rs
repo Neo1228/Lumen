@@ -397,7 +397,7 @@ mod tests {
     #[test]
     fn an_acp_write_replaces_the_file_atomically() {
         use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-acp", "write");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-acp", "write");
         let file = dir.join("a.sh");
         std::fs::write(&file, "old").expect("write");
         std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).expect("mode");
@@ -411,8 +411,8 @@ mod tests {
 
     use super::*;
 
-    fn temp_root(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-acp-host", name)
+    fn temp_root(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-acp-host", name)
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! A11yI18n: this owner's state tests. Declare test modules here (`mod name;` is
 //! `a11y_i18n_parts/name.rs`); only the A11yI18n owner edits this file.
 
-use crate::i18n::Language;
+use lumen_i18n::Language;
 
 #[test]
 fn apple_languages_dump_picks_first_supported_tag() {
@@ -33,7 +33,7 @@ fn cjk_chat_timestamps_join_with_a_space() {
         (Language::Zh, true),
         (Language::En, false),
     ] {
-        let text = crate::i18n::message_time(language, stamp, now);
+        let text = lumen_i18n::message_time(language, stamp, now);
         assert_eq!(text.contains(", "), !joined, "{language:?}: {text}");
     }
 }
@@ -51,7 +51,7 @@ fn relative_time_uses_weeks_between_a_week_and_a_month() {
     ];
     for (age, language, want) in cases {
         assert_eq!(
-            crate::i18n::relative_time(language, now - age, now),
+            lumen_i18n::relative_time(language, now - age, now),
             want,
             "{language:?} {age}"
         );

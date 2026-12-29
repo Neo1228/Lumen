@@ -190,7 +190,7 @@ impl State {
             KeyInput::SelectAll => {
                 self.edit_buffer(TextField::select_all);
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.selected_all_editor_text"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.selected_all_editor_text"));
                 return true;
             }
             KeyInput::Cut => {
@@ -200,7 +200,7 @@ impl State {
                 match selected {
                     Some(text) if self.clipboard_set(&text) => {
                         self.edit_buffer(|field| field.cut());
-                        self.status = StatusMessage::success(crate::i18n::tr(
+                        self.status = StatusMessage::success(lumen_i18n::tr(
                             "state.msg.cut_editor_selection",
                         ));
                     }
@@ -208,7 +208,7 @@ impl State {
                         self.status = StatusMessage::info(crate::status::clipboard_selection_kept())
                     }
                     None => {
-                        self.status = StatusMessage::error(crate::i18n::tr(
+                        self.status = StatusMessage::error(lumen_i18n::tr(
                             "state.msg.nothing_selected_to_cut",
                         ))
                     }
@@ -220,22 +220,22 @@ impl State {
                     .edit_buffer(|field| field.copy().map(str::to_owned))
                     .flatten();
                 let (text, what) = match selected {
-                    Some(text) => (text, crate::i18n::tr("korean.msg.editor_selection")),
+                    Some(text) => (text, lumen_i18n::tr("korean.msg.editor_selection")),
                     None => (
                         self.code
                             .editor
                             .as_ref()
                             .map(|e| e.text.clone())
                             .unwrap_or_default(),
-                        crate::i18n::tr("korean.msg.editor_buffer"),
+                        lumen_i18n::tr("korean.msg.editor_buffer"),
                     ),
                 };
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.copied_what",
                         &[(
                             "what",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
                         )],
                     )
                 } else {

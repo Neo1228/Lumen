@@ -112,7 +112,7 @@ impl State {
             .and_then(|last| keys.iter().position(|key| key == last))
             .map_or(0, |at| (at + 1) % keys.len().max(1));
         let Some(place) = places.get(next) else {
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.nothing_waiting"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.nothing_waiting"));
             return;
         };
         self.attention.notify.last_waiting = keys.get(next).cloned();

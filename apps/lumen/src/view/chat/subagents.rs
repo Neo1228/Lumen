@@ -7,13 +7,13 @@ use std::borrow::Cow;
 use lumen_provider::{SUBAGENT_MESSAGE, SUBAGENT_USAGE};
 
 use crate::state::ToolNote;
-use crate::state::i18n::Arg;
 use crate::view::chat::tool_card::{tool_card, tool_card_height};
 use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
 use crate::view::theme::{FS_SMALL, control_border, dim, edges};
+use lumen_i18n::Arg;
 
 /// Height of one tool row.
 const ROW_H: f32 = 26.0;

@@ -12,8 +12,8 @@ use lumen_core::jobs::{Job, JobPoll};
 use lumen_provider::ProviderRegistry;
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// Whether a registry agent can be added here.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -257,6 +257,6 @@ impl State {
         self.rebuild_registry_rows();
         self.models.providers = Arc::new(ProviderRegistry::discover_in(&self.host.data_dir));
         self.status =
-            StatusMessage::info(crate::i18n::tr_args(message, &[("name", Arg::Str(name))]));
+            StatusMessage::info(lumen_i18n::tr_args(message, &[("name", Arg::Str(name))]));
     }
 }

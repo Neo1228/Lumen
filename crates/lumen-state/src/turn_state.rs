@@ -5,10 +5,10 @@ use std::path::{Path, PathBuf};
 use lumen_provider::HarnessMode;
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
 use crate::turn_machine::{Blocked, MAX_CONCURRENT_TURNS, folders_overlap};
 use crate::util::shorten;
+use lumen_i18n::Arg;
 
 impl State {
     /// The id of the chat on screen (empty when there is none).
@@ -135,7 +135,7 @@ impl State {
     /// waits for its own chat.
     pub(crate) fn blocked_reason(&self, blocked: &Blocked) -> Option<String> {
         match blocked {
-            Blocked::Folder(other) => Some(crate::i18n::tr_args(
+            Blocked::Folder(other) => Some(lumen_i18n::tr_args(
                 "state.msg.queued_after_chat",
                 &[(
                     "title",
@@ -145,7 +145,7 @@ impl State {
                     )),
                 )],
             )),
-            Blocked::Full => Some(crate::i18n::tr_args(
+            Blocked::Full => Some(lumen_i18n::tr_args(
                 "state.msg.queued_turn_cap",
                 &[("n", Arg::Usize(MAX_CONCURRENT_TURNS))],
             )),
@@ -156,14 +156,14 @@ impl State {
     /// Show why chat `id` cannot start a turn now; true when it cannot.
     pub(crate) fn refuse_new_turn(&mut self, id: &str, folder: Option<&Path>) -> bool {
         if self.chat.context.compacting {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.compacting_context"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.compacting_context"));
             return true;
         }
         let Err(blocked) = self.turn_admission(id, folder) else {
             return false;
         };
         let text = self.blocked_reason(&blocked).unwrap_or_else(|| {
-            crate::i18n::tr(match blocked {
+            lumen_i18n::tr(match blocked {
                 Blocked::Stopping => "state.msg.stopping_the_previous_turn",
                 _ => "state.msg.busy_press_esc_or_stop_first",
             })

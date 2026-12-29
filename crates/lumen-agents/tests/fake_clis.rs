@@ -11,7 +11,7 @@ use std::time::Duration;
 use lumen_agents::detect::{Detected, Search, detect_all};
 use lumen_agents::launch::{Delivery, LaunchRequest, Permission, plan};
 use lumen_agents::{Platform, index_of, spec};
-use lumen_core::testutil::temp_dir;
+use lumen_common::testutil::temp_dir;
 
 fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
     let path = dir.join(name);

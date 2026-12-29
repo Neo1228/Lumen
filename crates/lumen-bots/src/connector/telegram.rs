@@ -561,7 +561,7 @@ mod tests {
 
     #[test]
     fn old_downloads_are_pruned() {
-        let dir = lumen_core::testutil::TestDir::new("telegram-media");
+        let dir = lumen_common::testutil::TestDir::new("telegram-media");
         for n in 0..5 {
             std::fs::write(dir.join(format!("{n}.bin")), "x").expect("write");
         }

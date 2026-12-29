@@ -310,7 +310,7 @@ pub fn encode_event(event: &WebhookEvent) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     fn event(provider: WebhookProvider, name: &str) -> WebhookEvent {

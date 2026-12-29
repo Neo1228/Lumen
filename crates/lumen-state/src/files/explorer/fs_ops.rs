@@ -37,39 +37,39 @@ pub(super) enum FileOpError {
 impl std::fmt::Display for FileOpError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Outside(rel) => f.write_str(&crate::i18n::tr_with(
+            Self::Outside(rel) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.path_must_be_inside_the_workspace",
                 &[("rel", &rel)],
             )),
-            Self::Workspace(err) => f.write_str(&crate::i18n::tr_with(
+            Self::Workspace(err) => f.write_str(&lumen_i18n::tr_with(
                 "state.msg.could_not_read_the_workspace_err",
                 &[("err", &err)],
             )),
-            Self::LinkEscapes(rel) => f.write_str(&crate::i18n::tr_with(
+            Self::LinkEscapes(rel) => f.write_str(&lumen_i18n::tr_with(
                 "state.msg.path_leaves_the_workspace_through_a_link_rel",
                 &[("rel", &rel)],
             )),
-            Self::Exists(rel) => f.write_str(&crate::i18n::tr_with(
+            Self::Exists(rel) => f.write_str(&lumen_i18n::tr_with(
                 "state.msg.rel_already_exists",
                 &[("rel", &rel)],
             )),
-            Self::Missing(rel) => f.write_str(&crate::i18n::tr_with(
+            Self::Missing(rel) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.does_not_exist",
                 &[("rel", &rel)],
             )),
-            Self::Create(rel, err) => f.write_str(&crate::i18n::tr_with(
+            Self::Create(rel, err) => f.write_str(&lumen_i18n::tr_with(
                 "state.msg.could_not_create_rel_err",
                 &[("rel", &rel), ("err", &err)],
             )),
-            Self::Move(rel, err) => f.write_str(&crate::i18n::tr_with(
+            Self::Move(rel, err) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.could_not_move",
                 &[("rel", &rel), ("err", &err)],
             )),
-            Self::NotEmpty(rel) => f.write_str(&crate::i18n::tr_with(
+            Self::NotEmpty(rel) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.is_not_empty",
                 &[("rel", &rel)],
             )),
-            Self::UndoCreate(rel, err) => f.write_str(&crate::i18n::tr_with(
+            Self::UndoCreate(rel, err) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.could_not_undo_create_of",
                 &[("rel", &rel), ("err", &err)],
             )),
@@ -206,13 +206,13 @@ pub(super) fn work_delete(cwd: &Path, trash: &Path, paths: &[String]) -> DeleteO
         match move_to_trash(&path, trash) {
             Ok(done) => outcome.trashed.push(done),
             Err(crate::file_trash::TrashError::Failed(err)) => {
-                outcome.failed.push(crate::i18n::tr_with(
+                outcome.failed.push(lumen_i18n::tr_with(
                     "korean.msg.could_not_delete",
                     &[("rel", &rel), ("err", &err)],
                 ));
             }
             Err(crate::file_trash::TrashError::Unavailable) => {
-                outcome.failed.push(crate::i18n::tr_with(
+                outcome.failed.push(lumen_i18n::tr_with(
                     "korean.msg.no_trash_for_rm_deletes_it_permanently",
                     &[("rel", &rel)],
                 ));
@@ -282,7 +282,7 @@ pub(super) fn redo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
                     fs::create_dir_all(parent).map_err(|err| FileOpError::Io(err.to_string()))?;
                 }
                 fs::rename(&item.original, &item.in_trash).map_err(|err| {
-                    FileOpError::Io(crate::i18n::tr_with(
+                    FileOpError::Io(lumen_i18n::tr_with(
                         "korean.msg.could_not_delete_2",
                         &[("a1", &item.original.display()), ("err", &err)],
                     ))
@@ -311,7 +311,7 @@ mod undo_create_tests {
 
     #[test]
     fn undoing_a_create_keeps_a_file_written_since() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-explorer", "undo-create");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-explorer", "undo-create");
         work_create(&dir, "note.txt", false).expect("create");
         fs::write(dir.join("note.txt"), "typed since").expect("write");
         let op = FileOp::Created {

@@ -38,7 +38,7 @@ impl State {
     /// Save or remove a bookmark for the page in the address bar.
     pub fn browser_toggle_bookmark(&mut self) {
         let Some(url) = self.preview.browser_ui.current_url().map(str::to_owned) else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.browser"));
             return;
         };
         if let Some(index) = self
@@ -51,7 +51,7 @@ impl State {
             self.preview.browser_ui.bookmarks.remove(index);
             let saved = self.browser_save_bookmarks();
             self.status = match saved {
-                Ok(()) => StatusMessage::success(crate::i18n::tr("state.msg.bookmark_removed")),
+                Ok(()) => StatusMessage::success(lumen_i18n::tr("state.msg.bookmark_removed")),
                 Err(err) => StatusMessage::error(err),
             };
             return;
@@ -67,7 +67,7 @@ impl State {
             .push(BrowserBookmark { url, title });
         let saved = self.browser_save_bookmarks();
         self.status = match saved {
-            Ok(()) => StatusMessage::success(crate::i18n::tr("state.msg.bookmark_saved")),
+            Ok(()) => StatusMessage::success(lumen_i18n::tr("state.msg.bookmark_saved")),
             Err(err) => StatusMessage::error(err),
         };
     }
@@ -80,7 +80,7 @@ impl State {
         self.preview.browser_ui.bookmarks.remove(index);
         let saved = self.browser_save_bookmarks();
         self.status = match saved {
-            Ok(()) => StatusMessage::success(crate::i18n::tr("state.msg.bookmark_removed")),
+            Ok(()) => StatusMessage::success(lumen_i18n::tr("state.msg.bookmark_removed")),
             Err(err) => StatusMessage::error(err),
         };
     }
@@ -184,9 +184,9 @@ impl State {
     /// setting.
     pub fn browser_zoom_step(&mut self, delta: i32) {
         let next = self.browser_zoom_apply_step(delta);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.zoom_arg0",
-            &[("arg0", crate::i18n::Arg::I64(i64::from(next)))],
+            &[("arg0", lumen_i18n::Arg::I64(i64::from(next)))],
         ));
         self.preview.browser_ui.menu_open = true;
     }
@@ -199,9 +199,9 @@ impl State {
         let opened = crate::os::open_in_browser(&url);
         self.preview.browser_ui.menu_open = false;
         self.status = StatusMessage::info(if opened {
-            crate::i18n::tr("state.msg.browser_opened_external")
+            lumen_i18n::tr("state.msg.browser_opened_external")
         } else {
-            crate::i18n::tr("state.msg.browser_open_external_failed")
+            lumen_i18n::tr("state.msg.browser_open_external_failed")
         });
     }
 
@@ -219,7 +219,7 @@ impl State {
         self.preview.browser_ui.address.clear();
         self.preview.browser_ui.page_focused = false;
         self.preview.browser_ui.notice = None;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.browser_new_tab"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.browser_new_tab"));
     }
 
     /// Reorder the open page list, keeping the active page selected.

@@ -460,19 +460,19 @@ impl State {
         let key = HostKey::of(&host);
         match self.ensure_port_forward(&key, port) {
             Ok(local) => {
-                self.status = StatusMessage::success(crate::i18n::tr_with(
+                self.status = StatusMessage::success(lumen_i18n::tr_with(
                     "terminal_browser.ports.forwarded_to",
                     &[("port", &port), ("local", &local), ("host", &host.label)],
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "terminal_browser.link.forward_failed",
                     &[
-                        ("port", crate::i18n::Arg::Str(&port.to_string())),
+                        ("port", lumen_i18n::Arg::Str(&port.to_string())),
                         (
                             "err",
-                            crate::i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
+                            lumen_i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
                         ),
                     ],
                 ));
@@ -504,16 +504,16 @@ impl State {
             form.host = Some(key.clone());
             form.local_port = self.free_port_near(forward.local_port).to_string();
             if let Err(err) = self.start_port_forward(&form) {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "terminal_browser.link.forward_failed",
                     &[
                         (
                             "port",
-                            crate::i18n::Arg::Str(&forward.remote_port.to_string()),
+                            lumen_i18n::Arg::Str(&forward.remote_port.to_string()),
                         ),
                         (
                             "err",
-                            crate::i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
+                            lumen_i18n::Arg::Str(&crate::browser::forward_error_text(&err)),
                         ),
                     ],
                 ));
@@ -579,7 +579,7 @@ impl State {
     /// Copy `localhost:<port>` of the listening `port`.
     pub fn ports_copy_address(&mut self, port: u16) {
         self.clipboard_set(&format!("localhost:{port}"));
-        self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.ports.copied"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.ports.copied"));
     }
 
     /// Copy the multi-line details of the open details dialog.
@@ -592,7 +592,7 @@ impl State {
             view.port, view.port, view.address, view.port, view.process, view.pid, view.workspace
         );
         self.clipboard_set(&text);
-        self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.ports.copied"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.ports.copied"));
     }
 
     /// Reap forwards whose `ssh` exited and say why. True when the list changed.
@@ -620,11 +620,11 @@ impl State {
         for (at, text) in gone.iter().rev() {
             let entry = self.parts.terminal_browser.ports.forwards.remove(*at);
             let reason = crate::remote_hosts::classify_ssh_error(text, &entry.host);
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "terminal_browser.ports.fwd_ended",
                 &[
-                    ("port", crate::i18n::Arg::Str(&entry.local_port.to_string())),
-                    ("err", crate::i18n::Arg::Str(&reason)),
+                    ("port", lumen_i18n::Arg::Str(&entry.local_port.to_string())),
+                    ("err", lumen_i18n::Arg::Str(&reason)),
                 ],
             ));
         }

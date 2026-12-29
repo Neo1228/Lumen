@@ -2,7 +2,6 @@
 //! create worktrees, choose a remote chat's model, and test or set up the host.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{RemoteChange, RemotePanel, RemoteTab, ScmKind, State};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
@@ -17,6 +16,7 @@ use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
 };
+use lumen_i18n::Arg;
 
 const PANEL_W: f32 = 640.0;
 const PANEL_H: f32 = 560.0;
@@ -706,7 +706,7 @@ fn model_rows(state: &State, panel: &RemotePanel, width: f32, rows: &mut Vec<El>
                     button(
                         state,
                         &format!("remote.panel.effort.{}", effort.as_str()),
-                        &crate::state::i18n::tr_source(effort.label()),
+                        &lumen_i18n::tr_source(effort.label()),
                         picked == Some(effort),
                         true,
                         move |s: &mut State| s.remote_panel_pick_effort(effort),

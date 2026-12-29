@@ -236,8 +236,8 @@ pub(crate) fn read_detail(
         timeout,
     )
     .map_err(|e| e.to_string())?;
-    let (full, author, email, time, message) = parse_detail_header(&head)
-        .ok_or_else(|| crate::i18n::tr("korean.msg.unreadable_commit"))?;
+    let (full, author, email, time, message) =
+        parse_detail_header(&head).ok_or_else(|| lumen_i18n::tr("korean.msg.unreadable_commit"))?;
     let base = [
         "diff-tree",
         "--no-commit-id",
@@ -306,7 +306,7 @@ impl State {
         let timeout = self.ws.shell_timeout;
         self.scm.depth.jobs.push(DepthJob {
             cwd: self.ws.cwd.clone(),
-            job: Job::spawn(crate::i18n::inherit(move || work(&root, timeout))),
+            job: Job::spawn(lumen_i18n::inherit(move || work(&root, timeout))),
         });
     }
 
@@ -445,7 +445,7 @@ impl State {
                 depth.history_load = HistoryLoad::Ready;
             }
             DepthRead::History(Err(e)) => {
-                depth.history_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+                depth.history_load = HistoryLoad::Failed(lumen_i18n::error_text::localize(&e))
             }
             DepthRead::Detail(id, result) => {
                 if depth.selected_commit.as_deref() == Some(id.as_str()) {
@@ -458,7 +458,7 @@ impl State {
                             time: 0,
                             message: String::new(),
                             files: Vec::new(),
-                            load: HistoryLoad::Failed(crate::error_text::localize(&e)),
+                            load: HistoryLoad::Failed(lumen_i18n::error_text::localize(&e)),
                         },
                     });
                 }
@@ -475,14 +475,14 @@ impl State {
                 depth.stashes_load = HistoryLoad::Ready;
             }
             DepthRead::Stashes(Err(e)) => {
-                depth.stashes_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+                depth.stashes_load = HistoryLoad::Failed(lumen_i18n::error_text::localize(&e))
             }
             DepthRead::Branches(Ok(list)) => {
                 depth.branches = list;
                 depth.branches_load = HistoryLoad::Ready;
             }
             DepthRead::Branches(Err(e)) => {
-                depth.branches_load = HistoryLoad::Failed(crate::error_text::localize(&e))
+                depth.branches_load = HistoryLoad::Failed(lumen_i18n::error_text::localize(&e))
             }
             DepthRead::PrFacts(result) => self.apply_pr_facts(result),
             DepthRead::Scope(scope, result) => self.apply_scope_read(scope, result),
@@ -506,7 +506,7 @@ impl State {
     /// Copy a commit's full hash.
     pub fn scm_copy_commit_id(&mut self, id: &str) {
         self.status = crate::status::StatusMessage::from(if self.clipboard_set(id) {
-            crate::i18n::tr("git.commit.copied")
+            lumen_i18n::tr("git.commit.copied")
         } else {
             crate::status::copy_failed().to_owned()
         });

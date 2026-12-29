@@ -15,7 +15,7 @@ use crate::State;
 use crate::agent_launch::AgentCli;
 use crate::pane_prefs::AgentPermission;
 use crate::status::StatusMessage;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// Output kept for the failure card's Copy button.
 const FULL_OUTPUT_LINES: usize = 200;
@@ -125,15 +125,15 @@ impl State {
         req.is_root = permission == Permission::Yolo && running_as_root();
         let planned = plan(&req);
         if planned.notes.contains(&PlanNote::RestrictedByAdmin) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "admin.launch_limited",
-                &[("name", crate::i18n::Arg::Str(row.name))],
+                &[("name", lumen_i18n::Arg::Str(row.name))],
             ));
         }
         if planned.notes.contains(&PlanNote::RootBypassDropped) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.name_does_not_use_full_access_as_root",
-                &[("name", crate::i18n::Arg::Str(row.name))],
+                &[("name", lumen_i18n::Arg::Str(row.name))],
             ));
         }
         planned
@@ -167,14 +167,11 @@ impl State {
         match trust::grant_for(row.spec, &self.ws.cwd, &ctx) {
             Ok(Outcome::Granted(_) | Outcome::Unchanged | Outcome::Skipped(_)) => {}
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_mark_the_folder_trusted_for_name_err",
                     &[
-                        ("name", crate::i18n::Arg::Str(row.name)),
-                        (
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
+                        ("name", lumen_i18n::Arg::Str(row.name)),
+                        ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     ],
                 ));
             }
@@ -306,11 +303,11 @@ impl State {
             FailureAction::OpenHomepage(_) => self.open_agent_homepage(&failure.agent_id),
             FailureAction::SignIn(argv) => self.run_agent_sign_in(&failure.agent_id, &argv.clone()),
             FailureAction::SignInSlash(slash) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "a11y_i18n.josa.type_slash_to_sign_in",
                     &[
-                        ("slash", crate::i18n::Arg::Str(slash)),
-                        ("name", crate::i18n::Arg::Str(&failure.name)),
+                        ("slash", lumen_i18n::Arg::Str(slash)),
+                        ("name", lumen_i18n::Arg::Str(&failure.name)),
                     ],
                 ));
             }
@@ -329,7 +326,7 @@ impl State {
                 };
                 let ok = self.clipboard_set(&text);
                 self.status = StatusMessage::from(if ok {
-                    crate::i18n::tr("state.msg.copied_the_agent_output")
+                    lumen_i18n::tr("state.msg.copied_the_agent_output")
                 } else {
                     crate::status::copy_failed().to_owned()
                 });

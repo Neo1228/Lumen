@@ -4,7 +4,7 @@ use super::config::{McpConfig, McpServerConfig};
 use super::deferred::TOOL_SEARCH;
 use super::manager::McpManager;
 use super::pins::{TEST_STORE, approve_mcp_tool, mcp_server_stats, mcp_tool_changes};
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;

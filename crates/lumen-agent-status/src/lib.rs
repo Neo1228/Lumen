@@ -6,4 +6,5 @@
 #![warn(missing_debug_implementations, redundant_imports)]
 
 // Wired ahead of the code that moves here; drop a line once the crate uses it.
-use lumen_terminal as _;
+use lumen_core as _;
+use lumen_i18n as _;

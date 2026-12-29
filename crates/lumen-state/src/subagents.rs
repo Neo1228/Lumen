@@ -18,7 +18,7 @@ impl State {
             .agent_sessions
             .request_stop(&session, call)
         {
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.subagent.stopping"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.subagent.stopping"));
             self.deny_subagent_approvals(&session, call);
         }
     }

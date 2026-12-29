@@ -3,7 +3,6 @@
 //! model pill, context ring and the banner with its auto-continue clock and More menu.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -19,6 +18,7 @@ use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
     is_hovered, spacer,
 };
+use lumen_i18n::Arg;
 use lumen_provider::HarnessMode;
 
 /// Banner row: `min-h-8` with `py-[5px]`, then a 1 px rule.

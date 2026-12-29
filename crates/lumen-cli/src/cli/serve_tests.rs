@@ -1,6 +1,6 @@
 //! `lumen serve`: argument rules, the single-instance lock and the daemon loop over a real socket.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 
 use lumen_state::ApprovalMode;
 

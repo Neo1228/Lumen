@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::link::{LinkKind, parse_selector};
-use crate::i18n::{Arg, tr, tr_args};
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// Most references one workspace keeps.
 pub(crate) const MAX_LINKS: usize = 40;

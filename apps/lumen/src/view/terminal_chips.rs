@@ -103,7 +103,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
                     "terminal.chips.open",
                     &[(
                         "path",
-                        crate::state::i18n::Arg::Str(&chip.path.display().to_string()),
+                        lumen_i18n::Arg::Str(&chip.path.display().to_string()),
                     )],
                 ),
             )

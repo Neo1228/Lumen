@@ -428,7 +428,7 @@ fn read_config(config: &Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(config) {
         Ok(text) => Ok(Some(text)),
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(err) => Err(crate::i18n::tr_with(
+        Err(err) => Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse",
             &[("config", &config.display()), ("err", &err)],
         )),
@@ -458,7 +458,7 @@ fn write_sidecar(
     let path = sidecar_path(data_dir, agent);
     let parent = path
         .parent()
-        .ok_or_else(|| crate::i18n::tr("korean.msg.sidecar_path_has_no_parent"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.sidecar_path_has_no_parent"))?;
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     let original = prior
         .original
@@ -641,7 +641,7 @@ fn json_status(
         return Ok((0, json!({})));
     };
     let value: Value = serde_json::from_str(&text).map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_parse",
             &[("config", &config.display()), ("err", &err)],
         )
@@ -760,7 +760,7 @@ fn install_in(
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(crate::i18n::tr_with(
+            detail: Some(lumen_i18n::tr_with(
                 "korean.msg.unknown_agent",
                 &[("agent", &agent)],
             )),
@@ -834,7 +834,7 @@ fn install_json(
 ) -> Result<String, String> {
     let mut root: Value = match &prior.current {
         Some(text) => serde_json::from_str(text).map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_parse",
                 &[("config", &config.display()), ("err", &err)],
             )
@@ -842,7 +842,7 @@ fn install_json(
         None => json!({}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_not_a_json_object",
             &[("config", &config.display())],
         ));
@@ -854,7 +854,7 @@ fn install_json(
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_hooks_is_not_an_object",
             &[("config", &config.display())],
         ));
@@ -866,7 +866,7 @@ fn install_json(
             .entry((*event).to_owned())
             .or_insert_with(|| json!([]));
         if !entry.is_array() {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.could_not_parse_hooks_is_not_an_array",
                 &[("config", &config.display()), ("event", &event)],
             ));
@@ -896,7 +896,7 @@ fn install_cursor_json(
 ) -> Result<String, String> {
     let mut root: Value = match &prior.current {
         Some(text) => serde_json::from_str(text).map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_parse",
                 &[("config", &config.display()), ("err", &err)],
             )
@@ -904,7 +904,7 @@ fn install_cursor_json(
         None => json!({"version": 1}),
     };
     let Some(root_object) = root.as_object_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_not_a_json_object",
             &[("config", &config.display())],
         ));
@@ -916,7 +916,7 @@ fn install_cursor_json(
         .entry("hooks".to_owned())
         .or_insert_with(|| json!({}));
     let Some(hooks_object) = hooks.as_object_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_hooks_is_not_an_object",
             &[("config", &config.display())],
         ));
@@ -927,7 +927,7 @@ fn install_cursor_json(
             .entry((*event).to_owned())
             .or_insert_with(|| json!([]));
         if !entry.is_array() {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.could_not_parse_hooks_is_not_an_array",
                 &[("config", &config.display()), ("event", &event)],
             ));
@@ -953,7 +953,7 @@ fn install_codex_toml(
 ) -> Result<(String, Option<String>), String> {
     let mut doc: DocumentMut = match &prior.current {
         Some(text) => text.parse().map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_parse",
                 &[("config", &config.display()), ("err", &err)],
             )
@@ -982,7 +982,7 @@ fn install_kimi_toml(
 ) -> Result<String, String> {
     let mut doc: DocumentMut = match &prior.current {
         Some(text) => text.parse().map_err(|err| {
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.could_not_parse",
                 &[("config", &config.display()), ("err", &err)],
             )
@@ -994,7 +994,7 @@ fn install_kimi_toml(
         .entry("hooks")
         .or_insert_with(|| Item::ArrayOfTables(ArrayOfTables::new()));
     let Some(tables) = hooks.as_array_of_tables_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_hooks_must_be_hooks_tabl",
             &[("config", &config.display())],
         ));
@@ -1046,7 +1046,7 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(crate::i18n::tr_with(
+            detail: Some(lumen_i18n::tr_with(
                 "korean.msg.unknown_agent",
                 &[("agent", &agent)],
             )),
@@ -1094,7 +1094,7 @@ pub fn remove(agent: &str, home: &Path, data_dir: &Path) -> InstallStatus {
                     &config,
                     &script,
                     0,
-                    Some(crate::i18n::tr(
+                    Some(lumen_i18n::tr(
                         "korean.msg.could_not_restore_original_config",
                     )),
                 );
@@ -1131,13 +1131,13 @@ fn strip_json(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
         return Ok(());
     };
     let mut root: Value = serde_json::from_str(&text).map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_parse",
             &[("config", &config.display()), ("err", &err)],
         )
     })?;
     let Some(root_object) = root.as_object_mut() else {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.could_not_parse_not_a_json_object",
             &[("config", &config.display())],
         ));
@@ -1185,7 +1185,7 @@ fn strip_codex_toml(
         return Ok(());
     };
     let mut doc: DocumentMut = text.parse().map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_parse",
             &[("config", &config.display()), ("err", &err)],
         )
@@ -1211,7 +1211,7 @@ fn strip_kimi_toml(spec: &InstallerSpec, config: &Path) -> Result<(), String> {
         return Ok(());
     };
     let mut doc: DocumentMut = text.parse().map_err(|err| {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_parse",
             &[("config", &config.display()), ("err", &err)],
         )
@@ -1246,7 +1246,7 @@ fn status_in(agent: &str, home: &Path, data_dir: &Path, env: Env<'_>) -> Install
         status.detail = Some(format!(
             "{}: {}",
             program.display(),
-            crate::i18n::tr("korean.msg.not_found")
+            lumen_i18n::tr("korean.msg.not_found")
         ));
     }
     status
@@ -1259,7 +1259,7 @@ fn entries_status(agent: &str, home: &Path, data_dir: &Path, env: Env<'_>) -> In
             state: InstallState::Error,
             config_path: String::new(),
             script_path: String::new(),
-            detail: Some(crate::i18n::tr_with(
+            detail: Some(lumen_i18n::tr_with(
                 "korean.msg.unknown_agent",
                 &[("agent", &agent)],
             )),
@@ -1301,7 +1301,7 @@ fn entries_status(agent: &str, home: &Path, data_dir: &Path, env: Env<'_>) -> In
                     &config,
                     &script,
                     0,
-                    Some(crate::i18n::tr_with(
+                    Some(lumen_i18n::tr_with(
                         "korean.msg.could_not_parse_2",
                         &[("config", &config.display())],
                     )),
@@ -1337,7 +1337,7 @@ fn entries_status(agent: &str, home: &Path, data_dir: &Path, env: Env<'_>) -> In
                     &config,
                     &script,
                     0,
-                    Some(crate::i18n::tr_with(
+                    Some(lumen_i18n::tr_with(
                         "korean.msg.could_not_parse_2",
                         &[("config", &config.display())],
                     )),
@@ -1372,15 +1372,15 @@ pub fn status_all(home: &Path, data_dir: &Path) -> Vec<InstallStatus> {
 
 /// Default home directory for live installs.
 pub fn user_home() -> Option<PathBuf> {
-    crate::util::home_dir()
+    lumen_common::host::home_dir()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn tempdir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-hooks-install", tag)
+    fn tempdir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-hooks-install", tag)
     }
 
     #[test]

@@ -49,11 +49,11 @@ impl State {
             self.files.tree.loading_dirs.remove(&result.dir);
             if let Some(error) = result.error {
                 if result.dir.is_empty() {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_list_workspace_error",
                         &[(
                             "error",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                         )],
                     ));
                 }
@@ -119,11 +119,11 @@ impl State {
     /// Put a freshly read file into the viewer and focus it.
     fn show_opened_file(&mut self, result: crate::files::OpenResult) {
         self.begin_opened_tab();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.viewing_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(result.path))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(result.path))),
             )],
         ));
         self.remember_file(&result.path);
@@ -210,19 +210,19 @@ impl State {
                 let summary = diagnostics_summary(&diagnostics);
                 self.code.diagnostics = diagnostics;
                 self.status = StatusMessage::from(if count == 0 {
-                    crate::i18n::tr("state.msg.no_diagnostics")
+                    lumen_i18n::tr("state.msg.no_diagnostics")
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.count_diagnostics",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     )
                 });
                 if print {
                     self.push_system(if count == 0 {
-                        crate::i18n::tr("korean.msg.diagnostics_clean_0_findings")
+                        lumen_i18n::tr("korean.msg.diagnostics_clean_0_findings")
                     } else {
                         format!("Diagnostics ({count}):\n{}", summary)
                     });
@@ -236,7 +236,7 @@ impl State {
             }
             Err(TryRecvError::Disconnected) => {
                 self.code.diag.running = false;
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.diagnostics_failed_worker_stopped_without_results",
                 ));
                 true

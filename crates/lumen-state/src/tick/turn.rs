@@ -290,7 +290,7 @@ impl State {
         drain.thought.push_str(thought);
         self.turn_status(
             id,
-            StatusMessage::info(crate::i18n::tr("state.msg.thinking")),
+            StatusMessage::info(lumen_i18n::tr("state.msg.thinking")),
         );
     }
 
@@ -311,7 +311,7 @@ impl State {
                     drain.delta.push_str(&delta);
                     self.turn_status(
                         id,
-                        StatusMessage::info(crate::i18n::tr("state.msg.streaming")),
+                        StatusMessage::info(lumen_i18n::tr("state.msg.streaming")),
                     );
                     drain.changed = true;
                 }
@@ -404,7 +404,7 @@ impl State {
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    drain.error = Some(Failure::from(crate::i18n::tr(
+                    drain.error = Some(Failure::from(lumen_i18n::tr(
                         "korean.msg.provider_ended_without_a_response",
                     )));
                     drain.finished = true;
@@ -438,7 +438,7 @@ impl State {
                 } else {
                     msg.text.clear();
                     if cut {
-                        msg.text = crate::i18n::tr("chat_agents.detached.truncated");
+                        msg.text = lumen_i18n::tr("chat_agents.detached.truncated");
                         msg.text.push_str("\n\n");
                         msg.lead = None;
                     }
@@ -517,7 +517,7 @@ impl State {
         }
         self.turn_status(
             id,
-            StatusMessage::info(crate::i18n::tr("state.msg.compacted_context")),
+            StatusMessage::info(lumen_i18n::tr("state.msg.compacted_context")),
         );
     }
 
@@ -675,12 +675,15 @@ impl State {
             }
             msg.worked_secs = Some(elapsed);
         });
-        StatusMessage::error(crate::i18n::tr_args(
+        StatusMessage::error(lumen_i18n::tr_args(
             "state.msg.error_arg0",
             &[(
                 "arg0",
                 // Localized before shortening: a cut message matches no template.
-                crate::i18n::Arg::Str(&shorten(&crate::error_text::localize(&error.message), 60)),
+                lumen_i18n::Arg::Str(&shorten(
+                    &lumen_i18n::error_text::localize(&error.message),
+                    60,
+                )),
             )],
         ))
     }
@@ -728,11 +731,11 @@ impl State {
             self.complete_attention_in(
                 session_id,
                 &turn_cwd,
-                &crate::i18n::tr_args(
+                &lumen_i18n::tr_args(
                     "state.msg.turn_complete_title",
                     &[(
                         "title",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(shorten(session_title, 42)),
                         )),
                     )],
@@ -743,13 +746,13 @@ impl State {
             self.save();
         } else if !turn_ok {
             let title = turn_session.as_ref().map_or_else(
-                || crate::i18n::tr("state.msg.turn_failed"),
+                || lumen_i18n::tr("state.msg.turn_failed"),
                 |(_, session_title)| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.turn_failed_title",
                         &[(
                             "title",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(shorten(session_title, 42)),
                             )),
                         )],

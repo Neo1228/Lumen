@@ -14,7 +14,7 @@ fn render(root: &std::path::Path, scene: &str, size: (f32, f32)) -> Runtime<Stat
     let _ = std::fs::remove_dir_all(&data);
     let ws = root.join("ws");
     std::fs::create_dir_all(&ws).expect("create workspace");
-    crate::state::i18n::set_current(crate::state::i18n::Language::En);
+    lumen_i18n::set_current(lumen_i18n::Language::En);
     let state = State::desktop_in(data, Some(ws), true);
     lumen_framework::render_scene(&crate::app_spec(), state, Some(scene), size, 1.0)
         .unwrap_or_else(|err| panic!("scene {scene}: {err}"))
@@ -46,7 +46,7 @@ fn filled_plugin_buttons_keep_a_readable_label() {
 
 #[test]
 fn shortcut_sheet_chips_show_their_whole_label() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let runtime = render(&root, "shortcuts-sheet", SIZE);
     let scene = runtime.scene();
     let chips: Vec<_> = scene
@@ -81,13 +81,13 @@ fn shortcut_sheet_chips_show_their_whole_label() {
 
 #[test]
 fn korean_chrome_has_no_english_menu_or_page_titles() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let data = root.join("data");
     let ws = root.join("ws");
     std::fs::create_dir_all(&ws).expect("create workspace");
     let mut state = State::desktop_in(data, Some(ws), true);
     state.set_language(crate::state::Lang::Ko);
-    crate::state::i18n::set_current(crate::state::i18n::Language::Ko);
+    lumen_i18n::set_current(lumen_i18n::Language::Ko);
     for source in [
         "File",
         "Edit",
@@ -102,14 +102,14 @@ fn korean_chrome_has_no_english_menu_or_page_titles() {
         "Agent finished",
         "New browser profile",
     ] {
-        assert_ne!(crate::state::i18n::tr_source(source), source, "{source}");
+        assert_ne!(lumen_i18n::tr_source(source), source, "{source}");
     }
-    crate::state::i18n::set_current(crate::state::i18n::Language::En);
+    lumen_i18n::set_current(lumen_i18n::Language::En);
 }
 
 #[test]
 fn scenes_that_have_their_own_subject_differ_from_home() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let home = render(&root, "home", SIZE).tree_text().to_owned();
     for scene in [
         "update-pill",

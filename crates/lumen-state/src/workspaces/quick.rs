@@ -347,9 +347,9 @@ impl State {
         if command.trim().is_empty() {
             quick.error = Some(
                 if quick.action == QuickAction::AgentPrompt {
-                    crate::i18n::tr("korean.msg.prompt_is_required")
+                    lumen_i18n::tr("korean.msg.prompt_is_required")
                 } else {
-                    crate::i18n::tr("korean.msg.command_is_required")
+                    lumen_i18n::tr("korean.msg.command_is_required")
                 }
                 .to_owned(),
             );
@@ -357,7 +357,7 @@ impl State {
             return;
         }
         if quick.commands.len() >= MAX_QUICK_COMMANDS {
-            quick.error = Some(crate::i18n::tr_with(
+            quick.error = Some(lumen_i18n::tr_with(
                 "korean.msg.at_most_quick_commands",
                 &[("MAX_QUICK_COMMANDS", &MAX_QUICK_COMMANDS)],
             ));
@@ -410,12 +410,9 @@ impl State {
     fn save_quick_commands(&mut self) {
         if let Err(err) = self.ws.nav.quick.save() {
             self.ws.nav.quick.error = Some(format!("Could not save: {err}"));
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_quick_commands_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
         }
     }
@@ -441,11 +438,11 @@ impl State {
             }
             if self.launch_agent_preset(agent, &saved.model, saved.permission, &saved.command) {
                 self.terms.term.title = Some(saved.label.clone());
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.ran_quick_command_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&saved.label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&saved.label)),
                     )],
                 ));
             }
@@ -467,18 +464,18 @@ impl State {
         }
         if self.terms.term.session.is_none() {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_to_type_into"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.no_terminal_to_type_into"));
             return;
         }
         self.terminal_text(&saved.command);
         if saved.enter {
             self.terminal_send(b"\r");
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.ran_quick_command_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(saved.label))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(saved.label))),
             )],
         ));
     }
@@ -604,7 +601,7 @@ mod tests {
 
     #[test]
     fn an_unreadable_file_is_kept_aside_before_the_default_replaces_it() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-quick", "corrupt");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-quick", "corrupt");
         let path = dir.join(FILE);
         let _ = std::fs::write(&path, "not json");
         assert!(QuickState::load(&dir).commands.is_empty());

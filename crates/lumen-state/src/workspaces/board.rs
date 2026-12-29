@@ -96,9 +96,9 @@ fn agent_state(row: &super::WorkspaceRowView) -> (String, bool) {
     } else if row.archived {
         ("Archived".to_owned(), false)
     } else if row.sleeping {
-        (crate::i18n::tr("state.lane.sleeping"), false)
+        (lumen_i18n::tr("state.lane.sleeping"), false)
     } else {
-        (crate::i18n::tr("state.lane.idle"), false)
+        (lumen_i18n::tr("state.lane.idle"), false)
     }
 }
 
@@ -253,7 +253,7 @@ impl State {
     pub fn board_run_prompt_path(&mut self, path: &str) {
         let prompt = self.ws.nav.board.prompt.text().trim().to_owned();
         if prompt.is_empty() {
-            self.ws.nav.board.error = Some(crate::i18n::tr("korean.msg.type_a_prompt_to_run"));
+            self.ws.nav.board.error = Some(lumen_i18n::tr("korean.msg.type_a_prompt_to_run"));
             return;
         }
         let target = PathBuf::from(path);
@@ -267,11 +267,11 @@ impl State {
         let current =
             lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current != wanted {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_switch_to_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
             return;
@@ -281,7 +281,7 @@ impl State {
         if sent {
             self.ws.nav.board.prompt.set_text("");
             self.ws.nav.board.prompt.move_doc_end(false);
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.prompt_sent_from_the_workspace_board",
             ));
         }

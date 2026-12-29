@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use super::SettingsField;
 use super::window_chrome::MenuBarMode;
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
 pub use lumen_core::prefs::{EditorEndOfLine, EditorLigatures, TerminalFontFamily};
+use lumen_i18n::Arg;
 pub use lumen_platform::NotifySound;
 
 const FILE: &str = lumen_core::paths::PREFERENCES_FILE;
@@ -723,7 +723,7 @@ impl Prefs {
 impl State {
     pub(crate) fn save_prefs(&mut self) {
         if let Err(err) = self.app.settings_ui.prefs.save(&self.host.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::text_args(
+            self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),
                 "state.prefs.save_failed",
                 &[("err", Arg::Str(&err))],
@@ -845,11 +845,11 @@ impl State {
         self.save_prefs();
         let value = match density {
             Density::Comfortable => {
-                crate::i18n::text(self.lang(), "state.prefs.density.comfortable")
+                lumen_i18n::text(self.lang(), "state.prefs.density.comfortable")
             }
-            Density::Compact => crate::i18n::text(self.lang(), "state.prefs.density.compact"),
+            Density::Compact => lumen_i18n::text(self.lang(), "state.prefs.density.compact"),
         };
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.prefs.density",
             &[("value", Arg::Str(&value))],
@@ -870,7 +870,7 @@ impl State {
         self.code.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
         self.save_prefs();
         let size_text = format!("{size}");
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.prefs.editor_font",
             &[("size", Arg::Str(&size_text))],
@@ -888,7 +888,7 @@ impl State {
         self.app.settings_ui.prefs.terminal_font_size = size;
         self.save_prefs();
         let size_text = format!("{size}");
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "state.prefs.terminal_font",
             &[("size", Arg::Str(&size_text))],
@@ -904,9 +904,9 @@ impl State {
     pub fn set_terminal_font_family(&mut self, family: TerminalFontFamily) {
         self.app.settings_ui.prefs.terminal_font_family = family;
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.terminal_font_arg0",
-            &[("arg0", Arg::Str(&crate::i18n::display_arg(&family.label())))],
+            &[("arg0", Arg::Str(&lumen_i18n::display_arg(&family.label())))],
         ));
     }
 
@@ -920,7 +920,7 @@ impl State {
         self.app.settings_ui.prefs.terminal_line_height = height;
         self.save_prefs();
         let px = self.app.settings_ui.prefs().terminal_row_height();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.terminal_line_height_px_px",
             &[("px", Arg::Str(&format!("{px:.0}")))],
         ));
@@ -951,7 +951,7 @@ impl State {
         } else {
             "state.prefs.word_wrap_off"
         };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::info(lumen_i18n::text(self.lang(), id));
     }
 
     pub fn set_terminal_scrollback(&mut self, rows: u32) {
@@ -960,7 +960,7 @@ impl State {
         self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
         self.apply_terminal_preferences();
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::text_args(
+        self.status = StatusMessage::info(lumen_i18n::text_args(
             self.lang(),
             "a11y_i18n.plural.state.prefs.scrollback",
             &[("n", Arg::Usize(usize::try_from(rows).unwrap_or(0)))],
@@ -1013,11 +1013,11 @@ impl State {
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = match known {
-            Some(scheme) => StatusMessage::info(crate::i18n::tr_args(
+            Some(scheme) => StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.terminal_scheme_arg0",
-                &[("arg0", Arg::Str(&crate::i18n::display_arg(&scheme.label)))],
+                &[("arg0", Arg::Str(&lumen_i18n::display_arg(&scheme.label)))],
             )),
-            None => StatusMessage::info(crate::i18n::tr("state.msg.terminal_scheme_default")),
+            None => StatusMessage::info(lumen_i18n::tr("state.msg.terminal_scheme_default")),
         };
     }
 
@@ -1036,12 +1036,9 @@ impl State {
         self.app.settings_ui.prefs.terminal_follows_app_theme = false;
         self.apply_terminal_preferences();
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.terminal_palette_arg0",
-            &[(
-                "arg0",
-                Arg::Str(&crate::i18n::display_arg(&palette.label())),
-            )],
+            &[("arg0", Arg::Str(&lumen_i18n::display_arg(&palette.label())))],
         ));
     }
 
@@ -1053,14 +1050,14 @@ impl State {
         } else {
             "state.prefs.copy_on_select_off"
         };
-        self.status = StatusMessage::info(crate::i18n::text(self.lang(), id));
+        self.status = StatusMessage::info(lumen_i18n::text(self.lang(), id));
     }
 
     /// SetPanesC43: record the telemetry opt-in choice (off by default; nothing is sent).
     pub fn set_telemetry_opt_in(&mut self, on: bool) {
         self.save_prefs();
         self.set_telemetry_choice(on);
-        self.status = StatusMessage::info(crate::i18n::tr(if on {
+        self.status = StatusMessage::info(lumen_i18n::tr(if on {
             "state.msg.telemetry_opted_in_saved"
         } else {
             "state.msg.telemetry_opted_out_saved"
@@ -1099,9 +1096,9 @@ impl State {
     pub fn set_reduce_motion(&mut self, mode: ReduceMotion) {
         self.app.settings_ui.prefs.reduce_motion = mode;
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.motion_arg0",
-            &[("arg0", Arg::Str(&crate::i18n::display_arg(&mode.label())))],
+            &[("arg0", Arg::Str(&lumen_i18n::display_arg(&mode.label())))],
         ));
     }
 
@@ -1177,7 +1174,7 @@ impl State {
 
     pub fn set_language(&mut self, lang: Lang) {
         self.app.settings_ui.prefs.lang = lang;
-        crate::i18n::set_current(lang.resolve());
+        lumen_i18n::set_current(lang.resolve());
         self.relocalize_status();
         self.save_prefs();
     }
@@ -1201,16 +1198,16 @@ impl State {
             NotifyEvent::BackgroundJob => self.app.settings_ui.prefs.notify_job = on,
             NotifyEvent::TerminalBell => self.app.settings_ui.prefs.notify_terminal_bell = on,
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_notifications_arg1",
             &[
-                ("arg0", Arg::Str(&crate::i18n::display_arg(&event.label()))),
+                ("arg0", Arg::Str(&lumen_i18n::display_arg(&event.label()))),
                 (
                     "arg1",
-                    Arg::Str(&crate::i18n::display_arg(&if on {
-                        crate::i18n::tr("state.msg.on")
+                    Arg::Str(&lumen_i18n::display_arg(&if on {
+                        lumen_i18n::tr("state.msg.on")
                     } else {
-                        crate::i18n::tr("state.msg.off")
+                        lumen_i18n::tr("state.msg.off")
                     })),
                 ),
             ],
@@ -1257,9 +1254,9 @@ impl State {
     pub fn set_dnd(&mut self, on: bool) {
         self.app.settings_ui.prefs.dnd = on;
         self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.do_not_disturb_on")
+            lumen_i18n::tr("state.msg.do_not_disturb_on")
         } else {
-            crate::i18n::tr("state.msg.do_not_disturb_off")
+            lumen_i18n::tr("state.msg.do_not_disturb_off")
         });
         self.save_prefs();
     }
@@ -1267,9 +1264,9 @@ impl State {
     pub fn set_quiet_hours(&mut self, on: bool) {
         self.app.settings_ui.prefs.quiet_hours = on;
         self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.quiet_hours_on")
+            lumen_i18n::tr("state.msg.quiet_hours_on")
         } else {
-            crate::i18n::tr("state.msg.quiet_hours_off")
+            lumen_i18n::tr("state.msg.quiet_hours_off")
         });
         self.save_prefs();
     }
@@ -1278,12 +1275,12 @@ impl State {
     pub fn set_quiet_hours_range(&mut self, start: u16, end: u16) {
         self.app.settings_ui.prefs.quiet_start = start % 1440;
         self.app.settings_ui.prefs.quiet_end = end % 1440;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.quiet_hours_arg0_to_arg1",
             &[
                 (
                     "arg0",
-                    Arg::Str(&crate::i18n::display_arg(
+                    Arg::Str(&lumen_i18n::display_arg(
                         &crate::notify::format_minutes_of_day(
                             self.app.settings_ui.prefs.quiet_start,
                         ),
@@ -1291,7 +1288,7 @@ impl State {
                 ),
                 (
                     "arg1",
-                    Arg::Str(&crate::i18n::display_arg(
+                    Arg::Str(&lumen_i18n::display_arg(
                         &crate::notify::format_minutes_of_day(self.app.settings_ui.prefs.quiet_end),
                     )),
                 ),
@@ -1329,9 +1326,9 @@ impl State {
         self.app.settings_ui.prefs.indent_width = width;
         self.save_prefs();
         self.status = StatusMessage::info(if width == 0 {
-            crate::i18n::text(self.lang(), "state.prefs.indent_auto")
+            lumen_i18n::text(self.lang(), "state.prefs.indent_auto")
         } else {
-            crate::i18n::text_args(
+            lumen_i18n::text_args(
                 self.lang(),
                 "a11y_i18n.plural.state.prefs.indent_width",
                 &[("n", Arg::Usize(usize::from(width)))],
@@ -1344,7 +1341,7 @@ impl State {
     pub fn set_terminal_shell(&mut self, shell: &str) {
         let shell = shell.trim();
         if !shell.is_empty() && !Path::new(shell).is_file() {
-            self.status = StatusMessage::error(crate::i18n::text_args(
+            self.status = StatusMessage::error(lumen_i18n::text_args(
                 self.lang(),
                 "state.prefs.shell_missing",
                 &[("shell", Arg::Str(shell))],
@@ -1357,9 +1354,9 @@ impl State {
         }
         self.save_prefs();
         self.status = StatusMessage::info(if shell.is_empty() {
-            crate::i18n::text(self.lang(), "state.prefs.shell_default")
+            lumen_i18n::text(self.lang(), "state.prefs.shell_default")
         } else {
-            crate::i18n::text_args(
+            lumen_i18n::text_args(
                 self.lang(),
                 "state.prefs.shell_custom",
                 &[("shell", Arg::Str(shell))],
@@ -1549,8 +1546,8 @@ fn workspace_history_env(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
 
-    fn fresh(name: &str) -> (lumen_core::testutil::TestDir, State) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-prefs", name);
+    fn fresh(name: &str) -> (lumen_common::testutil::TestDir, State) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-prefs", name);
         let state = State::new_with_data_dir(dir.to_path_buf());
         (dir, state)
     }

@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lumen_common::admin_policy::{AdminPolicy, scoped};
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::json;
 
 use crate::native::{ToolOutcome, execute_tool, request_approval};

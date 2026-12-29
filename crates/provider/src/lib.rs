@@ -104,8 +104,8 @@ pub use model_table::{
 };
 pub use native::routing::{self, Purpose, Routing};
 pub use native::{
-    head_tail, line_counts, run_posix_bounded, run_shell_bounded, run_user_shell_bounded,
-    serve_agent_tools, text_diff_preview,
+    head_tail, line_counts, run_shell_bounded, run_user_shell_bounded, serve_agent_tools,
+    text_diff_preview,
 };
 pub use openai_compat::{EndpointError, endpoint_error};
 pub use prefix::{CacheBreakCause, in_conversation};

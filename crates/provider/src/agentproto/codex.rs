@@ -2010,7 +2010,7 @@ mod unseen_change_tests {
     use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     use super::run;

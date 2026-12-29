@@ -568,7 +568,7 @@ mod env_secret_tests {
         if rerun_with_secrets("a_precheck_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "precheck");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "precheck");
         let automation: Automation = serde_json::from_value(serde_json::json!({
             "id": "a", "name": "a", "schedule": "", "prompt": "", "enabled": true,
             "workspace": dir.to_path_buf(),

@@ -12,12 +12,12 @@ impl State {
     /// Put `text` on the clipboard and report it in the status line as "Copied `what`".
     pub fn copy_text(&mut self, text: &str, what: &str) {
         self.status = StatusMessage::from(if self.clipboard_set(text) {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.copied_what",
-                &[("what", crate::i18n::Arg::Str(&crate::i18n::tr_source(what)))],
+                &[("what", lumen_i18n::Arg::Str(&lumen_i18n::tr_source(what)))],
             )
         } else {
-            crate::i18n::tr("state.msg.clipboard_unavailable")
+            lumen_i18n::tr("state.msg.clipboard_unavailable")
         });
     }
 }
@@ -49,12 +49,12 @@ pub(super) fn notification_sound_path(
     sound: crate::settings::NotifySound,
     custom: &str,
 ) -> Option<String> {
-    crate::os_ui::sound_file(crate::os_ui::DesktopOs::current(), sound, custom)
+    crate::os_ui::sound_file(lumen_i18n::DesktopOs::current(), sound, custom)
 }
 
 /// Play `path` at `volume` percent and wait for it to finish.
 pub(super) fn play_sound_blocking(path: &str, volume: u8) {
-    let os = crate::os_ui::DesktopOs::current();
+    let os = lumen_i18n::DesktopOs::current();
     let has = |name: &str| find_program(name).is_some();
     if let Some(mut command) = crate::os_ui::sound_command(os, path, volume, has) {
         let _ = command

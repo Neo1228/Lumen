@@ -7,8 +7,8 @@ use super::super::git_status::{GitMark, GitRead};
 use super::view::{OpenInApp, SelectMode};
 use crate::State;
 
-fn scratch(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-    let root = lumen_core::testutil::TestDir::with_prefix("lumen-explorer", tag);
+fn scratch(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+    let root = lumen_common::testutil::TestDir::with_prefix("lumen-explorer", tag);
     let workspace = root.join("workspace");
     fs::create_dir_all(&workspace).expect("workspace dir");
     let mut state = State::new_with_data_dir(root.join("data"));
@@ -18,7 +18,7 @@ fn scratch(tag: &str) -> (State, lumen_core::testutil::TestDir) {
 }
 
 fn wait(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-    lumen_core::testutil::wait_for("the explorer", || {
+    lumen_common::testutil::wait_for("the explorer", || {
         state.tick();
         done(state)
     });

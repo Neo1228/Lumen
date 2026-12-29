@@ -425,7 +425,7 @@ fn clip(text: String, max: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn items_add_move_edit_remove_and_persist() {

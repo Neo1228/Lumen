@@ -7,11 +7,11 @@ use std::rc::Rc;
 
 use lumen_editor::minimap::{BarKind, MinimapBar, bars, viewport};
 
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::theme::{accent, divider};
+use lumen_i18n::Arg;
 
 /// Width of the map.
 pub(super) const MINIMAP_W: f32 = 64.0;

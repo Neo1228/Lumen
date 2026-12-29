@@ -9,7 +9,7 @@ use std::time::Duration;
 use super::{BranchCompare, LIST_CAP, ScmArea, ScmEntry, ScmKind, ScmSnapshot, SubmoduleState};
 use crate::git::GitError;
 use crate::git::notes::ReviewNote;
-use crate::git::shell_quote;
+use lumen_common::proc::shell_word;
 
 /// What one read of the repository found.
 pub(crate) struct ScmRead {
@@ -53,7 +53,7 @@ pub(crate) fn git_line(args: &[&str]) -> String {
     line.push_str(lumen_core::git::SAFE_FLAGS);
     for arg in args {
         line.push(' ');
-        line.push_str(&shell_quote(arg));
+        line.push_str(&shell_word(arg));
     }
     line
 }
@@ -61,7 +61,8 @@ pub(crate) fn git_line(args: &[&str]) -> String {
 /// Run `git <args>` in `cwd` and return its standard output; a failure is what git said.
 pub(crate) fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
     let (code, stdout, stderr) =
-        crate::git::run_posix_bounded(cwd, &git_line(args), timeout).map_err(GitError::Shell)?;
+        lumen_common::proc::run_posix_bounded(cwd, &git_line(args), timeout)
+            .map_err(GitError::Shell)?;
     if code == Some(0) {
         return Ok(stdout);
     }
@@ -88,7 +89,7 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
         Ok(text) => text.trim().to_owned(),
         Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
         Err(err) => {
-            return Err(ScmReadError::Failed(crate::error_text::localize(
+            return Err(ScmReadError::Failed(lumen_i18n::error_text::localize(
                 &err.to_string(),
             )));
         }
@@ -103,7 +104,7 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
         request.compare_upstream,
         timeout,
     )
-    .map_err(|err| ScmReadError::Failed(crate::error_text::localize(&err.to_string())))?;
+    .map_err(|err| ScmReadError::Failed(lumen_i18n::error_text::localize(&err.to_string())))?;
     let part = |index: usize| {
         sections
             .get(index)
@@ -128,7 +129,7 @@ pub(crate) fn read_repository(request: &ScmReadRequest) -> Result<ScmRead, ScmRe
             Ok(status) => Cow::Owned(status),
             Err(err) if is_not_repository(&err.to_string()) => return Err(ScmReadError::NotRepo),
             Err(err) => {
-                return Err(ScmReadError::Failed(crate::error_text::localize(
+                return Err(ScmReadError::Failed(lumen_i18n::error_text::localize(
                     &err.to_string(),
                 )));
             }
@@ -442,7 +443,7 @@ fn run_batch(
     timeout: Duration,
 ) -> Result<Vec<(i32, String)>, GitError> {
     let mark = format!("printf '\\n%s %s\\n' '{SPLIT}' \"$?\"");
-    let pick = shell_quote(base_pick.unwrap_or(""));
+    let pick = shell_word(base_pick.unwrap_or(""));
     // A failed lookup (no upstream) leaves `base` empty, so the default below applies.
     let upstream = if compare_upstream {
         "[ -n \"$base\" ] || base=$(g rev-parse --abbrev-ref '@{u}' 2>/dev/null) || base=''"
@@ -479,10 +480,10 @@ fi
 "#
     );
     let (code, stdout, stderr) =
-        crate::git::run_posix_bounded(root, &script, timeout).map_err(GitError::Shell)?;
+        lumen_common::proc::run_posix_bounded(root, &script, timeout).map_err(GitError::Shell)?;
     if code != Some(0) && stdout.is_empty() {
         return Err(GitError::Command(if stderr.trim().is_empty() {
-            crate::i18n::tr("korean.msg.git_could_not_be_run")
+            lumen_i18n::tr("korean.msg.git_could_not_be_run")
         } else {
             stderr.trim().to_owned()
         }));
@@ -516,7 +517,7 @@ fn compare_from(base: &str, sections: &[(i32, String)]) -> BranchCompare {
                     .map(|(_, said)| said.trim().to_owned())
                     .filter(|said| !said.is_empty())
                     .unwrap_or_else(|| {
-                        crate::i18n::tr("korean.msg.the_comparison_could_not_be_read")
+                        lumen_i18n::tr("korean.msg.the_comparison_could_not_be_read")
                     }),
             ),
             ..BranchCompare::default()

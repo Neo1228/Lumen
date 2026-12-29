@@ -294,7 +294,7 @@ mod tests {
             let Ok((mut stream, _)) = listener.accept() else {
                 return;
             };
-            if lumen_core::testutil::read_http_request(&mut stream).is_empty() {
+            if lumen_common::testutil::read_http_request(&mut stream).is_empty() {
                 return;
             }
             let _ = stream.write_all(

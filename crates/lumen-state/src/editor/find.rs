@@ -149,7 +149,7 @@ impl State {
             }
             BarAction::Close => {
                 self.close_bar();
-                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
+                self.status = StatusMessage::info(lumen_i18n::tr("settings.editing"));
             }
         }
     }
@@ -196,18 +196,18 @@ impl State {
         self.refresh_bar_matches();
         self.status = StatusMessage::from(match kind {
             BarKind::Find => {
-                crate::i18n::tr("state.msg.find_enter_next_shift_enter_previous_esc_closes")
+                lumen_i18n::tr("state.msg.find_enter_next_shift_enter_previous_esc_closes")
             }
-            BarKind::Replace => crate::i18n::tr_args(
+            BarKind::Replace => lumen_i18n::tr_args(
                 "state.msg.replace_enter_replaces_modifier_enter_replaces_all",
                 &[(
                     "modifier",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::os::mod_name()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(crate::os::mod_name()))),
                 )],
             ),
-            BarKind::GotoLine => crate::i18n::tr("state.msg.go_to_line_type_a_number_enter_jumps"),
+            BarKind::GotoLine => lumen_i18n::tr("state.msg.go_to_line_type_a_number_enter_jumps"),
             BarKind::Rename => {
-                crate::i18n::tr("state.msg.rename_symbol_type_the_new_name_enter_applies")
+                lumen_i18n::tr("state.msg.rename_symbol_type_the_new_name_enter_applies")
             }
         });
     }
@@ -342,7 +342,7 @@ impl State {
     fn refresh_bar_matches(&mut self) {
         let error = self.matches().error.clone();
         if let Some(bar) = self.code.tools.bar.as_mut() {
-            bar.error = error.map(|text| crate::error_text::localize(&text));
+            bar.error = error.map(|text| lumen_i18n::error_text::localize(&text));
         }
     }
 
@@ -400,21 +400,21 @@ impl State {
             Some((found, wrapped)) => {
                 self.select_match(found.range());
                 self.status = StatusMessage::from(if wrapped {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.find_wrapped_around_position",
                         &[(
                             "position",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(self.match_position_text()),
                             )),
                         )],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.find_position",
                         &[(
                             "position",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(self.match_position_text()),
                             )),
                         )],
@@ -422,11 +422,11 @@ impl State {
                 });
             }
             None => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.find_no_match_for_query",
                     &[(
                         "query",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&query)),
                     )],
                 ))
             }
@@ -462,21 +462,21 @@ impl State {
             (cache.ranges.clone(), cache.error.clone())
         };
         if let Some(error) = error {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.find_error",
                 &[(
                     "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                 )],
             ));
             return;
         }
         if ranges.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.find_no_match_for_query",
                 &[(
                     "query",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&query)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&query)),
                 )],
             ));
             return;
@@ -495,16 +495,16 @@ impl State {
             })
             .collect();
         self.mark_dirty();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.total_matches_selected_as_cursors_arg0",
             &[
                 (
                     "total",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if total > MAX_CURSORS {
                             format!(" (first {MAX_CURSORS})")
                         } else {
@@ -549,11 +549,11 @@ impl State {
         };
         self.replace_range(start..end, &replacement);
         self.find_step(true);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.replaced_status",
             &[(
                 "status",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.status))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.status))),
             )],
         ));
     }
@@ -627,16 +627,16 @@ impl State {
             .map(|(start, end, insert, _)| (start..end, insert))
             .collect();
         self.multi_commit(edits, new_primary, Vec::new());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.replaced_count_selection_arg0",
             &[
                 (
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if count == 1 { "" } else { "s" }),
                     )),
                 ),
@@ -658,27 +658,27 @@ impl State {
         let (new_text, count) =
             finder.replace_within(&editor.text, 0..editor.text.len(), &bar.replacement);
         if count == 0 {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.replace_no_match_for_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(bar.query))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(bar.query))),
                 )],
             ));
             return;
         }
         let len = editor.text.len();
         self.replace_range(0..len, &new_text);
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.replaced_count_match_arg0",
             &[
                 (
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 ),
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if count == 1 { "" } else { "es" }),
                     )),
                 ),
@@ -705,11 +705,11 @@ impl State {
     pub(super) fn goto_line(&mut self, text: &str) {
         let (line_part, col_part) = text.split_once(':').unwrap_or((text, ""));
         let Ok(line) = line_part.trim().parse::<usize>() else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.go_to_line_text_is_not_a_line_number",
                 &[(
                     "text",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&text)),
                 )],
             ));
             return;
@@ -729,16 +729,16 @@ impl State {
         let at = boundary::at_column(&editor.text, start, col - 1);
         self.note_navigation_point();
         self.move_caret_to(at);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.line_line_of_total",
             &[
                 (
                     "line",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&line)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&line)),
                 ),
                 (
                     "total",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                 ),
             ],
         ));
@@ -767,7 +767,7 @@ impl State {
         match key {
             KeyInput::Escape => {
                 self.close_bar();
-                self.status = StatusMessage::info(crate::i18n::tr("settings.editing"));
+                self.status = StatusMessage::info(lumen_i18n::tr("settings.editing"));
             }
             KeyInput::Text(text) => {
                 let clean: String = text.chars().filter(|c| !c.is_control()).collect();
@@ -848,11 +848,11 @@ impl State {
         if let Some((found, _)) = finder.next(&editor.text, start) {
             self.select_match(found.range());
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.find_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.match_position_text()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.match_position_text()))),
             )],
         ));
     }

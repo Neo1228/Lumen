@@ -1,6 +1,6 @@
 //! `lumen plugin ...` end to end through the real dispatcher, in temporary folders.
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use std::path::Path;
 
 use super::run_with_data_dir;

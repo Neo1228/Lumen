@@ -231,7 +231,7 @@ mod tests {
 
     #[test]
     fn unregistered_keys_do_not_start_a_drag_and_reset_forgets_a_board() {
-        let dir = lumen_core::testutil::temp_dir("kanban");
+        let dir = lumen_common::testutil::temp_dir("kanban");
         let mut state = State::new_with_data_dir(dir.join("data"));
         assert!(!state.kanban_press("nothing", (0.0, 0.0)));
         state.kanban_card("c.1", Board::Items, "open", "i1");

@@ -4,8 +4,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use lumen_common::testutil::TestDir;
 use lumen_core::paths::COMPANION_STATE_FILE;
-use lumen_core::testutil::TestDir;
 use serde_json::Value;
 
 use crate::State;

@@ -15,8 +15,8 @@ use lumen_core::timeutil::now_secs;
 use lumen_integrations::oauth::{Loopback, Pkce};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// How long the browser sign-in may take.
 const SIGN_IN_TIMEOUT: Duration = Duration::from_secs(300);
@@ -226,8 +226,8 @@ impl State {
     }
 
     fn mcp_auth_failed(&mut self, name: &str, reason: &str) {
-        let reason = crate::error_text::localize(reason);
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        let reason = lumen_i18n::error_text::localize(reason);
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "chat_agents.mcp.sign_in_failed",
             &[("name", Arg::Str(name)), ("reason", Arg::Str(&reason))],
         ));
@@ -277,7 +277,7 @@ impl State {
                     let auth = &mut self.app.settings_ui.mcp.auth;
                     auth.sign_in = None;
                     auth.status.insert(name.clone(), McpAuth::SignedIn);
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "chat_agents.mcp.signed_in_to",
                         &[("name", Arg::Str(&name))],
                     ));

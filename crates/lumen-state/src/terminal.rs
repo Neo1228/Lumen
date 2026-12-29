@@ -236,7 +236,7 @@ impl State {
             return false;
         }
         self.terms.term.close_armed = Some(Instant::now());
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.terminal_has_a_running_command_close_the_tab_again_to_stop_it",
         ));
         true
@@ -446,7 +446,7 @@ impl State {
         self.palette.picker = PickerKind::None;
         self.chats.searching = false;
         if self.spawn_terminal_session() {
-            self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
+            self.status = StatusMessage::info(lumen_i18n::tr("terminal.title"));
         }
     }
 
@@ -481,12 +481,9 @@ impl State {
             }
             Err(err) => {
                 self.terms.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.terminal_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }
@@ -575,7 +572,7 @@ impl State {
         {
             let started = self.spawn_terminal_session();
             if started {
-                self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
+                self.status = StatusMessage::info(lumen_i18n::tr("terminal.title"));
             }
             return started;
         }
@@ -590,18 +587,15 @@ impl State {
                 self.terms.term.dirty = true;
                 self.terms.terminal_error = None;
                 self.set_focus(FocusArea::Terminal);
-                self.status = StatusMessage::info(crate::i18n::tr("terminal.new_tab"));
+                self.status = StatusMessage::info(lumen_i18n::tr("terminal.new_tab"));
                 self.mark_dirty();
                 true
             }
             Err(err) => {
                 self.terms.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.terminal_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }
@@ -719,7 +713,7 @@ impl State {
         self.terms.term.dirty = true;
         self.terms.terminal_error = None;
         self.normalize_terminal_focus();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_terminal_tab"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.closed_terminal_tab"));
         self.mark_dirty();
     }
 
@@ -782,16 +776,13 @@ impl State {
                 self.terms.term.run_of = None;
                 self.terms.term.grid = (rows, cols);
                 self.terms.term.dirty = true;
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_restarted"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_restarted"));
             }
             Err(err) => {
                 self.terms.terminal_error = Some(err.clone());
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.terminal_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -825,21 +816,21 @@ impl State {
             .and_then(TerminalSession::last_command_output);
         let Some(output) = output else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.no_finished_command_output_yet"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.no_finished_command_output_yet"));
             return;
         };
         if output.is_empty() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.last_command_produced_no_output"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.last_command_produced_no_output"));
             return;
         }
         let count = output.chars().count();
         self.status = StatusMessage::from(if self.clipboard_set(&output) {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.copied_last_command_output_count_characters",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 )],
             )
         } else {
@@ -926,7 +917,7 @@ impl State {
         };
         let ok = self.clipboard_set(&text);
         self.status = StatusMessage::from(if ok {
-            crate::i18n::tr("state.msg.copied_terminal_output")
+            lumen_i18n::tr("state.msg.copied_terminal_output")
         } else {
             crate::status::copy_failed().to_owned()
         });
@@ -946,11 +937,11 @@ impl State {
                 let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 self.status = StatusMessage::from(if self.clipboard_set(&text) {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     )
                 } else {
@@ -1075,12 +1066,12 @@ impl State {
     /// says what happened.
     pub(super) fn terminal_close_command(&mut self) {
         if !self.terminal_tab_open() {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_terminal_is_open"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_terminal_is_open"));
             return;
         }
         self.close_tab(crate::tabs::TERMINAL_TAB);
         if self.terms.term.session.is_none() && !self.terminal_tab_open() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_closed"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_closed"));
         }
     }
 
@@ -1094,7 +1085,7 @@ impl State {
             .map(|session| session.id.clone())
             .unwrap_or_default();
         let cwd = self.ws.cwd.clone();
-        let title = crate::i18n::tr("state.msg.terminal_bell_2");
+        let title = lumen_i18n::tr("state.msg.terminal_bell_2");
         self.push_inbox(&title, detail, "bell", &session_id);
         self.push_toast(
             crate::notify::ToastKind::Test,
@@ -1129,21 +1120,21 @@ impl State {
     /// Status line and bell record for a terminal bell.
     fn announce_terminal_bell(&mut self, focused: bool) {
         if !focused {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_bell"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.terminal_bell"));
         }
         if !focused || !self.window_focused() {
             let detail = self
                 .terminal_cwd_label()
                 .map(|cwd| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.bell_in_cwd",
                         &[(
                             "cwd",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(cwd))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(cwd))),
                         )],
                     )
                 })
-                .unwrap_or_else(|| crate::i18n::tr("state.msg.bell_in_terminal"));
+                .unwrap_or_else(|| lumen_i18n::tr("state.msg.bell_in_terminal"));
             self.record_terminal_bell(&detail);
         }
     }
@@ -1234,13 +1225,11 @@ impl State {
             for text in terminal.take_clipboard() {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
                 if allow_osc52 && self.host.clipboard.set_text(&text) {
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                &(text.chars().count()),
-                            )),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(text.chars().count()))),
                         )],
                     ));
                 }

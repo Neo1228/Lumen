@@ -118,7 +118,7 @@ impl State {
         match polled {
             JobPoll::Pending => false,
             JobPoll::Lost => {
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.could_not_read_the_workspace_plugins",
                 ));
                 true
@@ -207,15 +207,12 @@ impl State {
                     Ok((seq, _)) => {
                         s.host.external.plugin_snapshot_seq = seq;
                         s.status =
-                            StatusMessage::info(crate::i18n::tr("state.msg.plugin_state_updated"));
+                            StatusMessage::info(lumen_i18n::tr("state.msg.plugin_state_updated"));
                     }
                     Err(err) => {
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.plugin_error_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ))
                     }
                 }
@@ -271,7 +268,7 @@ impl State {
     fn plugin_audit_text(&mut self, id: &str) -> String {
         let rows = self.plugin_audit_tail(id, 20);
         if rows.is_empty() {
-            crate::i18n::tr("korean.msg.no_audit_entries")
+            lumen_i18n::tr("korean.msg.no_audit_entries")
         } else {
             rows.iter()
                 .map(|row| {
@@ -323,9 +320,9 @@ impl State {
                         self.open_plugin_surface(&surface.plugin, surface.page, &surface.id)
                     }
                     None => {
-                        self.status = StatusMessage::error(crate::i18n::tr_args(
+                        self.status = StatusMessage::error(lumen_i18n::tr_args(
                             "plugins.msg.no_surface",
-                            &[("id", crate::i18n::Arg::Str(&id))],
+                            &[("id", lumen_i18n::Arg::Str(&id))],
                         ))
                     }
                 }
@@ -335,9 +332,9 @@ impl State {
         }
         let known = self.ext.plugins.iter().any(|plugin| plugin.id == id);
         if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.plugin_error_no_plugin_id_run_plugins_list",
-                &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
             ));
             return;
         }
@@ -368,18 +365,18 @@ impl State {
             }
             "reload" => Box::new(|_| Ok(())),
             other => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.plugin_error_unknown_plugin_subcommand_other_use_list_tr_914dd1d",
                     &[(
                         "other",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                     )],
                 ));
                 return;
             }
         };
         let label = if sub == "reload" {
-            crate::i18n::tr("korean.msg.reloading_plugins")
+            lumen_i18n::tr("korean.msg.reloading_plugins")
         } else {
             format!("Plugin {id}: {sub}")
         };
@@ -390,7 +387,7 @@ impl State {
                     lumen_provider::count_noun(plugins.len(), "plugin", "plugins")
                 )
             } else {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.plugin_state_updated",
                     &[("work_sub", &work_sub), ("id", &id)],
                 )

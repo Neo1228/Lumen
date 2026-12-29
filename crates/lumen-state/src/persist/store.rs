@@ -38,7 +38,7 @@ pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
         // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
         persisted.approval = Cow::Borrowed("ask");
         note =
-            Some(crate::i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
+            Some(lumen_i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
     }
     persisted.version = PERSIST_VERSION;
     note

@@ -14,8 +14,8 @@ use lumen_orchestration::{Decider, Orchestrator, PermissionStatus, Store};
 
 use crate::State;
 use crate::approvals::{Owner, PendingApproval, surface};
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 mod scenes;
 
@@ -132,8 +132,8 @@ pub(crate) fn push_text(owner: &AttentionOwner) -> Option<(String, String)> {
         AttentionOwner::Chat { .. } | AttentionOwner::Agent(_) => return None,
     };
     Some((
-        crate::i18n::tr("surfaces.push.title").to_string(),
-        crate::i18n::tr(body).to_string(),
+        lumen_i18n::tr("surfaces.push.title").to_string(),
+        lumen_i18n::tr(body).to_string(),
     ))
 }
 
@@ -150,7 +150,7 @@ fn card(item: &AttentionItem) -> Option<AttentionCard> {
     Some(AttentionCard {
         id: item.id,
         owner: owner.to_owned(),
-        title: crate::i18n::tr_args(key, &[("who", Arg::Str(who))]),
+        title: lumen_i18n::tr_args(key, &[("who", Arg::Str(who))]),
         tool: item.tool.clone(),
         detail: item.detail.clone(),
         expires: item.expires,
@@ -367,19 +367,19 @@ impl State {
             && self.still_waits(&waiter)
         {
             release_approval(&self.host.data_dir, id);
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "surfaces.approval.not_saved",
-                &[("err", Arg::Str(&crate::i18n::display_arg(&err)))],
+                &[("err", Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return Some(false);
         }
         if !answered {
             let (allowed, by) = self.outcome(&waiter);
             settle_approval(&self.host.data_dir, id, allowed, by, true);
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.approval.gone"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.approval.gone"));
         } else if overtaken {
             self.status =
-                StatusMessage::info(crate::i18n::tr("surfaces.approval.answered_elsewhere"));
+                StatusMessage::info(lumen_i18n::tr("surfaces.approval.answered_elsewhere"));
         }
         let gate = Arc::clone(&self.chat.approval.gate);
         gate.external
@@ -585,7 +585,7 @@ mod tests {
     use std::thread::JoinHandle;
     use std::time::Instant;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_core::timeutil::now_secs;
     use lumen_orchestration::model::{PermissionStatus, TaskSpec};
     use lumen_provider::{ApprovalDecision, ApprovalRequest};
@@ -653,7 +653,7 @@ mod tests {
                 ApprovalRequest::tool("run_command", "cargo build"),
             )
         });
-        lumen_core::testutil::wait_for("the card", || gate.pending_count() == 1);
+        lumen_common::testutil::wait_for("the card", || gate.pending_count() == 1);
         (gate.pending()[0].id, waiter)
     }
 
@@ -798,7 +798,7 @@ mod tests {
             Duration::from_secs(20),
         );
         let asking = std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "ls")));
-        lumen_core::testutil::wait_for("the bot", || !lumen_bots::open_approvals().is_empty());
+        lumen_common::testutil::wait_for("the bot", || !lumen_bots::open_approvals().is_empty());
         state.poll_companion_approvals();
         let listed: Vec<u64> = state.attention().iter().map(|item| item.id).collect();
         assert_eq!(listed.first(), Some(&first), "{listed:?}");

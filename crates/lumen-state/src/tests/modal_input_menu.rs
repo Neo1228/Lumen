@@ -177,7 +177,7 @@ fn a_text_field_gets_edit_rows_and_other_controls_get_no_app_menu() {
 
 #[test]
 fn a_missing_transcription_endpoint_names_the_pane_that_has_the_field() {
-    use crate::i18n::{Arg, Language, text, text_args};
+    use lumen_i18n::{Arg, Language, text, text_args};
     for lang in Language::ALL {
         let said = text_args(
             lang,
@@ -191,7 +191,7 @@ fn a_missing_transcription_endpoint_names_the_pane_that_has_the_field() {
 
 #[test]
 fn open_as_an_action_reads_as_a_verb() {
-    use crate::i18n::{Language, text};
+    use lumen_i18n::{Language, text};
     for (lang, verb) in [
         (Language::Ru, "Открыть"),
         (Language::Es, "Abrir"),

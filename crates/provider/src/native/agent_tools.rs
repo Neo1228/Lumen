@@ -813,8 +813,8 @@ mod tests {
     use super::*;
     use std::fs;
 
-    fn temp(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-agent-tools", label)
+    fn temp(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-agent-tools", label)
     }
 
     #[test]

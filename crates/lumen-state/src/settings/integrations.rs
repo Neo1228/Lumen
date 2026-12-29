@@ -245,7 +245,7 @@ fn status_to_state(status: &Result<AuthStatus, String>) -> (Chip, ProviderState)
             Chip::Rejected,
             ProviderState {
                 checked: Some(Chip::Rejected),
-                detail: crate::i18n::tr("korean.msg.the_host_rejected_the_token"),
+                detail: lumen_i18n::tr("korean.msg.the_host_rejected_the_token"),
                 ..ProviderState::default()
             },
         ),
@@ -297,7 +297,7 @@ impl State {
         let store = ui.store.clone();
         let book = ui.book.clone();
         self.spawn_task(
-            crate::i18n::tr("korean.msg.checking_integrations"),
+            lumen_i18n::tr("korean.msg.checking_integrations"),
             move || {
                 let mut found: Vec<(Provider, ProviderState)> = Vec::new();
                 for provider in [Provider::GitHub, Provider::GitLab] {
@@ -321,7 +321,7 @@ impl State {
                     }
                     let status = match credentials.credential(provider, "") {
                         Some(cred) => connect::test_connection(&cred.account, &cred.secret),
-                        None => Err(crate::i18n::tr(
+                        None => Err(lumen_i18n::tr(
                             "korean.msg.the_saved_token_is_missing_enter_it_agai",
                         )),
                     };
@@ -471,8 +471,7 @@ impl State {
         let ui = &mut self.app.settings_ui.integrations;
         let editing = ui.editing.is_some();
         if typed.is_empty() && !editing {
-            ui.note =
-                crate::i18n::tr_with("korean.msg.needs_a_token", &[("a1", &provider.label())]);
+            ui.note = lumen_i18n::tr_with("korean.msg.needs_a_token", &[("a1", &provider.label())]);
             return;
         }
         if !typed.is_empty()
@@ -502,7 +501,7 @@ impl State {
                                 provider,
                                 book: None,
                                 store,
-                                status: Err(crate::i18n::tr(
+                                status: Err(lumen_i18n::tr(
                                     "korean.msg.the_saved_token_is_missing_enter_it_agai",
                                 )),
                                 discarded: true,
@@ -563,7 +562,7 @@ impl State {
         }
         if outcome.discarded {
             ui.note = match &outcome.status {
-                Ok(_) => crate::i18n::tr_with(
+                Ok(_) => lumen_i18n::tr_with(
                     "korean.msg.rejected_the_token_nothing_was_saved",
                     &[("a1", &provider.label())],
                 ),
@@ -580,11 +579,11 @@ impl State {
             ui.editing = editing;
         }
         ui.note = match chip {
-            Chip::Connected => crate::i18n::tr_with(
+            Chip::Connected => lumen_i18n::tr_with(
                 "korean.msg.connected_as",
                 &[("a1", &provider.label()), ("a2", &next.user)],
             ),
-            _ => crate::i18n::tr_with(
+            _ => lumen_i18n::tr_with(
                 "korean.msg.saved_but_could_not_be_verified",
                 &[("a1", &provider.label()), ("a2", &next.detail)],
             ),
@@ -598,7 +597,7 @@ impl State {
         let dir = self.host.data_dir.clone();
         let ui = &mut self.app.settings_ui.integrations;
         let Some(account) = ui.book.selected(provider).cloned() else {
-            ui.note = crate::i18n::tr_with(
+            ui.note = lumen_i18n::tr_with(
                 "korean.msg.has_no_saved_account",
                 &[("a1", &provider.label())],
             );
@@ -618,10 +617,10 @@ impl State {
                     Some(cred) if cred.account.id == account.id => {
                         connect::test_connection(&cred.account, &cred.secret)
                     }
-                    Some(_) => Err(crate::i18n::tr(
+                    Some(_) => Err(lumen_i18n::tr(
                         "korean.msg.the_saved_token_is_missing_enter_it_agai",
                     )),
-                    None => Err(crate::i18n::tr(
+                    None => Err(lumen_i18n::tr(
                         "korean.msg.the_saved_token_is_missing_enter_it_agai",
                     )),
                 };
@@ -660,7 +659,7 @@ impl State {
         ui.editing = ui.book.selected(provider).map(|a| a.id.clone());
         ui.note = match result {
             Ok(()) => format!("{} disconnected.", provider.label()),
-            Err(err) => crate::i18n::tr_with(
+            Err(err) => lumen_i18n::tr_with(
                 "korean.msg.disconnected_but_the_token_could_not_be",
                 &[("a1", &provider.label()), ("err", &err)],
             ),
@@ -677,7 +676,7 @@ impl State {
         };
         if provider != Provider::GitHub {
             self.app.settings_ui.integrations.note =
-                crate::i18n::tr("korean.msg.glab_keeps_its_own_token_paste_a_persona").to_owned();
+                lumen_i18n::tr("korean.msg.glab_keeps_its_own_token_paste_a_persona").to_owned();
             return;
         }
         let host = lumen_integrations::accounts::host_of(
@@ -702,7 +701,7 @@ impl State {
             .trim_end_matches('/')
             .to_owned();
         self.spawn_task(
-            crate::i18n::tr("korean.msg.reading_the_gh_token"),
+            lumen_i18n::tr("korean.msg.reading_the_gh_token"),
             move || {
                 let store = open_store(store, &dir);
                 let token = match cli_token(cli, &host) {
@@ -722,9 +721,9 @@ impl State {
                     id,
                     provider: provider.id().to_owned(),
                     label: if host.is_empty() {
-                        crate::i18n::tr("korean.msg.github_gh")
+                        lumen_i18n::tr("korean.msg.github_gh")
                     } else {
-                        crate::i18n::tr_with("korean.msg.github_gh_2", &[("host", &host)])
+                        lumen_i18n::tr_with("korean.msg.github_gh_2", &[("host", &host)])
                     },
                     base_url: base,
                     auth: AuthKind::Cli,
@@ -791,7 +790,7 @@ impl State {
             .to_owned();
         let ui = &mut self.app.settings_ui.integrations;
         if client_id.is_empty() {
-            ui.note = crate::i18n::tr("korean.msg.enter_the_oauth_app_s_client_id_first_th");
+            ui.note = lumen_i18n::tr("korean.msg.enter_the_oauth_app_s_client_id_first_th");
             return;
         }
         if ui.device.is_some() || ui.busy.is_some() {
@@ -814,7 +813,7 @@ impl State {
             },
         };
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.starting_sign_in", &[("a1", &provider.label())]),
+            lumen_i18n::tr_with("korean.msg.starting_sign_in", &[("a1", &provider.label())]),
             move || {
                 flow.start()
                     .map(|code| (flow, code))
@@ -853,7 +852,7 @@ impl State {
             uri: target.clone(),
             cancel: Arc::clone(&cancel),
         });
-        ui.note = crate::i18n::tr_with(
+        ui.note = lumen_i18n::tr_with(
             "korean.msg.open_and_enter",
             &[("a1", &code.verification_uri), ("a2", &code.user_code)],
         );
@@ -862,7 +861,7 @@ impl State {
         self.integrations_open_url(&target);
         let dir = self.host.data_dir.clone();
         self.spawn_task(
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.waiting_for_sign_in",
                 &[("a1", &provider.label())],
             ),
@@ -904,7 +903,7 @@ impl State {
                         },
                     ),
                     provider: provider.id().to_owned(),
-                    label: crate::i18n::tr_with(
+                    label: lumen_i18n::tr_with(
                         "korean.msg.device_sign_in",
                         &[("a1", &provider.label())],
                     ),
@@ -989,7 +988,7 @@ impl State {
             .to_owned();
         if client_id.is_empty() {
             self.app.settings_ui.integrations.note =
-                crate::i18n::tr("korean.msg.enter_the_linear_oauth_app_s_client_id_f");
+                lumen_i18n::tr("korean.msg.enter_the_linear_oauth_app_s_client_id_f");
             return;
         }
         self.integrations_oauth_with(CodeFlow::linear(&client_id), String::new());
@@ -1005,7 +1004,7 @@ impl State {
         let listener = match Loopback::bind() {
             Ok(listener) => listener,
             Err(err) => {
-                ui.note = crate::error_text::localize(&err.to_string());
+                ui.note = lumen_i18n::error_text::localize(&err.to_string());
                 return;
             }
         };
@@ -1019,7 +1018,7 @@ impl State {
         self.integrations_open_url(&url);
         let ui = &mut self.app.settings_ui.integrations;
         ui.busy = Some(Provider::Linear);
-        ui.note = crate::i18n::tr("korean.msg.finish_signing_in_to_linear_in_your_brow");
+        ui.note = lumen_i18n::tr("korean.msg.finish_signing_in_to_linear_in_your_brow");
         let cancel = Arc::new(AtomicBool::new(false));
         ui.device = Some(DeviceUi {
             provider: Provider::Linear,
@@ -1031,7 +1030,7 @@ impl State {
         let store = ui.store.clone();
         let mut book = ui.book.clone();
         self.spawn_task(
-            crate::i18n::tr("korean.msg.waiting_for_linear_sign_in"),
+            lumen_i18n::tr("korean.msg.waiting_for_linear_sign_in"),
             move || {
                 let store = open_store(store, &dir);
                 let provider = Provider::Linear;
@@ -1056,7 +1055,7 @@ impl State {
                 let account = Account {
                     id: book.fresh_id(provider, "oauth"),
                     provider: provider.id().to_owned(),
-                    label: crate::i18n::tr("korean.msg.linear_oauth"),
+                    label: lumen_i18n::tr("korean.msg.linear_oauth"),
                     base_url: api_base,
                     client_id,
                     auth: AuthKind::OAuth,

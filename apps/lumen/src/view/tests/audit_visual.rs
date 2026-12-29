@@ -2,11 +2,11 @@
 //! upload dialog, localised tool names, vector zoom, dialog actions and failing scenes.
 
 use super::*;
-use crate::state::i18n::Language;
 use crate::theme_tokens::{contrast_ratio, set_dark};
 use crate::view::image_lightbox::{ON_SCRIM, ON_SCRIM_MUTED, SCRIM_A};
 use crate::view::theme::over;
 use lumen_framework::{Color, Runtime};
+use lumen_i18n::Language;
 
 const SIZE: (f32, f32) = (1512.0, 948.0);
 
@@ -20,12 +20,12 @@ fn fresh_state(root: &std::path::Path, language: Language) -> State {
     let _ = std::fs::remove_dir_all(&data);
     let ws = root.join("ws");
     std::fs::create_dir_all(&ws).expect("create workspace");
-    crate::state::i18n::set_current(language);
+    lumen_i18n::set_current(language);
     State::desktop_in(data, Some(ws), true)
 }
 
 fn tree(scene: &str, language: Language) -> String {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     render_in(fresh_state(&root, language), scene)
         .tree_text()
         .to_owned()
@@ -69,7 +69,7 @@ fn every_permission_surface_uses_the_same_words() {
 
 #[test]
 fn an_upload_offers_the_file_dialog_and_types_paths_only_without_one() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     for chooser in [true, false] {
         let mut runtime = render_in(fresh_state(&root, Language::En), "browser-prompt-file");
         runtime.state_mut().scene_set_file_chooser(chooser);
@@ -98,7 +98,7 @@ fn tool_names_follow_the_interface_language() {
 
 #[test]
 fn the_image_description_says_each_thing_once() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let state = fresh_state(&root, Language::En);
     let fixtures = root.join("ws/crates/lumen-editor/tests/fixtures");
     std::fs::create_dir_all(&fixtures).expect("fixtures dir");
@@ -130,7 +130,7 @@ fn the_notification_card_names_no_backend() {
 
 #[test]
 fn a_vector_image_fills_the_pane_and_is_rastered_at_its_shown_size() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let state = fresh_state(&root, Language::En);
     std::fs::create_dir_all(root.join("ws/assets")).expect("assets dir");
     std::fs::write(
@@ -160,7 +160,7 @@ fn a_vector_image_fills_the_pane_and_is_rastered_at_its_shown_size() {
 
 #[test]
 fn a_scene_whose_file_never_opens_reports_why() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let runtime = render_in(fresh_state(&root, Language::En), "viewer-image-anim");
     let failure = runtime.state().scene_failure().expect("a failure");
     assert!(failure.contains("tiles.gif"), "{failure}");
@@ -168,7 +168,7 @@ fn a_scene_whose_file_never_opens_reports_why() {
 
 #[test]
 fn deleting_a_quick_command_is_drawn_as_destructive() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let runtime = render_in(fresh_state(&root, Language::En), "quick-delete");
     let destructive = t().destructive;
     let scene = runtime.scene();
@@ -187,7 +187,7 @@ fn deleting_a_quick_command_is_drawn_as_destructive() {
 
 #[test]
 fn long_bot_template_summaries_wrap_instead_of_ending_early() {
-    let root = lumen_core::testutil::short_temp_dir();
+    let root = lumen_common::testutil::short_temp_dir();
     let mut state = fresh_state(&root, Language::De);
     state.set_language(crate::state::Lang::De);
     let tree = render_in(state, "dialog-bot-templates")

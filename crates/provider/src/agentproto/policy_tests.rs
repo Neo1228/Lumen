@@ -235,7 +235,7 @@ fn headless_surfaces_are_refused_at_the_start_or_not_at_all() {
             false,
         ),
     ];
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-headless", "registry");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-headless", "registry");
     for provider in ["codex-cli", "claude-cli", "acp-fake"] {
         let mut registry = ProviderRegistry::discover_in(&dir);
         let spec = ModelSpec {
@@ -338,7 +338,7 @@ fn the_installed_codex_app_server_still_accepts_untrusted() {
         eprintln!("skipped: no codex on PATH");
         return;
     };
-    let out = lumen_core::testutil::TestDir::with_prefix("lumen-codex", "schema");
+    let out = lumen_common::testutil::TestDir::with_prefix("lumen-codex", "schema");
     let status = lumen_common::proc::command(codex)
         .args(["app-server", "generate-json-schema", "--out"])
         .arg(out.to_path_buf())

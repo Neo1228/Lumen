@@ -5,7 +5,6 @@
 //! action on the `State`; `view.rs` shapes the Shortcuts pane and `/keys` rows.
 
 mod actions;
-pub(crate) mod chord;
 mod disable;
 mod file;
 mod parts;
@@ -13,6 +12,7 @@ mod surface_actions;
 pub(crate) mod table;
 mod view;
 
+use lumen_input::chord;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -21,7 +21,6 @@ use lumen_input::{Chord, ChordKey, HoldChord};
 
 use crate::dictation::hold_key;
 
-pub(crate) use self::chord::normalize as normalize_chord;
 pub(crate) use self::table::action;
 pub use self::table::{ACTIONS, ActionDef, Category, Kind, Scope};
 pub use self::view::{ShortcutConflict, ShortcutGroup, ShortcutRow};
@@ -209,7 +208,7 @@ impl Keymap {
                         .iter()
                         .any(|y| overlap((*x, a.digits), (*y, b.digits)))
                     {
-                        out.push(crate::i18n::tr_with(
+                        out.push(lumen_i18n::tr_with(
                             "korean.msg.conflict_is_bound_to_both_and",
                             &[
                                 ("a1", &(chord::display(*x, mac))),
@@ -233,7 +232,7 @@ impl Keymap {
                     .iter()
                     .any(|y| hold_key::overlaps_chord(*x, *y, mac));
                 if claimed && table::scopes_overlap(Scope::Global, other.scope) {
-                    out.push(crate::i18n::tr_with(
+                    out.push(lumen_i18n::tr_with(
                         "korean.msg.conflict_is_bound_to_both_and",
                         &[
                             ("a1", &(hold_key::display(*x, mac))),
@@ -438,7 +437,7 @@ impl Keymap {
     pub fn conflict_for(&self, id: &str, chord: Chord) -> Option<String> {
         let other = self.conflicting_def(id, chord)?;
         let mac = cfg!(target_os = "macos");
-        Some(crate::i18n::tr_with(
+        Some(lumen_i18n::tr_with(
             "korean.msg.is_already_used_by",
             &[
                 ("a1", &(chord::display(chord::normalize(chord), mac))),
@@ -460,9 +459,9 @@ impl Keymap {
         swap: bool,
     ) -> Result<(), String> {
         let def = action(id)
-            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
+            .ok_or_else(|| lumen_i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.cannot_be_rebound",
                 &[("a1", &def.title)],
             ));
@@ -481,7 +480,7 @@ impl Keymap {
                     false
                 };
                 if taken {
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.is_already_used_by",
                         &[
                             ("a1", &(chord::display(chord, cfg!(target_os = "macos")))),
@@ -554,15 +553,15 @@ impl Keymap {
     /// The action cannot be rebound, or the chord is taken.
     pub fn bind(&mut self, id: &str, slot: usize, chord: Chord) -> Result<(), String> {
         let def = action(id)
-            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
+            .ok_or_else(|| lumen_i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.cannot_be_rebound",
                 &[("a1", &def.title)],
             ));
         }
         if table::is_hold_action(id) {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.takes_a_hold_key_combination",
                 &[("a1", &def.title)],
             ));
@@ -602,7 +601,7 @@ impl Keymap {
                     .any(|c| hold_key::overlaps_chord(chord, *c, mac))
             };
             if taken {
-                return Some(crate::i18n::tr_with(
+                return Some(lumen_i18n::tr_with(
                     "korean.msg.is_already_used_by",
                     &[
                         ("a1", &(hold_key::display(chord, mac))),
@@ -620,9 +619,9 @@ impl Keymap {
     /// The action cannot be rebound, or the combination is taken.
     pub fn bind_hold(&mut self, id: &str, slot: usize, chord: HoldChord) -> Result<(), String> {
         let def = action(id)
-            .ok_or_else(|| crate::i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
+            .ok_or_else(|| lumen_i18n::tr_with("korean.msg.unknown_action", &[("id", &id)]))?;
         if def.kind == Kind::Fixed || !table::is_hold_action(id) {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.does_not_take_a_hold_key_combination",
                 &[("a1", &def.title)],
             ));

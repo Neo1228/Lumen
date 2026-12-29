@@ -465,8 +465,8 @@ mod tests {
         }
     }
 
-    fn temp_dir(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-open", label)
+    fn temp_dir(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-open", label)
     }
 
     fn url(path: &str, line: Option<usize>) -> String {
@@ -621,7 +621,7 @@ mod os_document_tests {
         for denied in ["main.rs", "photo.png", "Makefile", "notes.md.bak"] {
             assert!(!is_os_document(Path::new(denied)), "{denied}");
         }
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         let md = dir.join("note.md");
         let rs = dir.join("main.rs");
         std::fs::write(&md, "# hi\n").expect("md");

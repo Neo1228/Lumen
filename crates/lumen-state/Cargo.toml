@@ -17,7 +17,6 @@ workspace = true
 [dependencies]
 lumen-agent-status.workspace = true
 lumen-git.workspace = true
-lumen-turn.workspace = true
 lumen-store.workspace = true
 lumen-keymap.workspace = true
 lumen-dictation.workspace = true
@@ -47,17 +46,17 @@ cpal.workspace = true
 unicode-segmentation.workspace = true
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 lumen-provider = { workspace = true, features = ["test-support"] }
 lumen-bots = { workspace = true, features = ["test-support"] }
 lumen-dictation = { workspace = true, features = ["test-support"] }
 lumen-keymap = { workspace = true, features = ["test-support"] }
 lumen-store = { workspace = true, features = ["test-support"] }
-lumen-turn = { workspace = true, features = ["test-support"] }
 lumen-git = { workspace = true, features = ["test-support"] }
 lumen-agent-status = { workspace = true, features = ["test-support"] }
 lumen-platform = { workspace = true, features = ["test-support"] }
 
 [features]
 # Test hooks (`State::raw`, `apply_scene`, `seed_*`) for the app's view tests. Additive; never enable in release builds.
-test-support = ["lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-turn/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support"]
+test-support = ["lumen-provider/test-support", "lumen-bots/test-support", "lumen-agent-status/test-support", "lumen-git/test-support", "lumen-store/test-support", "lumen-keymap/test-support", "lumen-dictation/test-support"]

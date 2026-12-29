@@ -227,7 +227,7 @@ fn copy_tree_bounded(src: &Path, dst: &Path, copied: &mut usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn destination_is_a_sibling_of_the_repository() {
@@ -273,7 +273,7 @@ mod tests {
 #[cfg(all(test, unix))]
 mod include_tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn an_include_that_passes_through_a_symlinked_directory_is_not_copied() {

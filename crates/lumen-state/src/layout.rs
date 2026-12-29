@@ -177,18 +177,18 @@ impl State {
         }
         if changed {
             self.status = StatusMessage::from(match seam {
-                FocusedSeam::Sidebar => crate::i18n::tr_args(
+                FocusedSeam::Sidebar => lumen_i18n::tr_args(
                     "state.msg.sidebar_width_px_px",
                     &[(
                         "px",
-                        crate::i18n::Arg::Str(&format!("{:.0}", self.layout.sidebar_width)),
+                        lumen_i18n::Arg::Str(&format!("{:.0}", self.layout.sidebar_width)),
                     )],
                 ),
-                FocusedSeam::Inspector => crate::i18n::tr_args(
+                FocusedSeam::Inspector => lumen_i18n::tr_args(
                     "state.msg.inspector_width_px_px",
                     &[(
                         "px",
-                        crate::i18n::Arg::Str(&format!("{:.0}", self.layout.inspector_width)),
+                        lumen_i18n::Arg::Str(&format!("{:.0}", self.layout.inspector_width)),
                     )],
                 ),
                 FocusedSeam::Split(id) => {
@@ -196,9 +196,9 @@ impl State {
                         .dock()
                         .split_ratio(id)
                         .unwrap_or_else(|| self.dock().root_ratio());
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.split_ratio_ratio",
-                        &[("ratio", crate::i18n::Arg::Str(&format!("{:.2}", ratio)))],
+                        &[("ratio", lumen_i18n::Arg::Str(&format!("{:.2}", ratio)))],
                     )
                 }
             });
@@ -580,7 +580,8 @@ mod layout_invariants_tests {
 
     #[test]
     fn a_narrow_window_opens_the_inspector_as_a_drawer() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-layout", "drawer").canonical();
+        let dir =
+            lumen_common::testutil::TestDir::with_prefix("lumen-layout", "drawer").canonical();
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.layout.viewport = (800.0, 600.0);
         assert!(!state.inspector_shown(), "closed until asked for");

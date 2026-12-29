@@ -1,6 +1,5 @@
 //! About dialog opened from Help > About Lumen and the palette command.
 
-use crate::state::i18n::Arg;
 use crate::state::{SettingsPane, UpdateStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -9,6 +8,7 @@ use crate::view::theme::{FS_CAPTION, FS_SMALL, SCRIM_ALPHA, fg_body, fg_text, mu
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
 };
+use lumen_i18n::Arg;
 
 const PANEL_PAD: f32 = 24.0;
 const PANEL_W: f32 = 488.0;

@@ -189,7 +189,7 @@ pub(super) fn run(job: WriteJob) -> WriteDone {
                             job.lock.is_some(),
                         )) =>
             {
-                return WriteDone::Failed(crate::i18n::tr(
+                return WriteDone::Failed(lumen_i18n::tr(
                     "korean.msg.the_data_folder_is_not_writable",
                 ));
             }
@@ -217,7 +217,7 @@ impl SaveWorker {
     pub(super) fn spawn() -> Self {
         let (tx, jobs) = mpsc::channel::<WriteJob>();
         let (done_tx, rx) = mpsc::channel::<WriteDone>();
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             while let Ok(job) = jobs.recv() {
                 let outcome = run(job);
                 if done_tx.send(outcome).is_err() {
@@ -252,7 +252,7 @@ impl SaveWorker {
             Err(mpsc::TryRecvError::Empty) => None,
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.in_flight = false;
-                Some(WriteDone::Failed(crate::i18n::tr(
+                Some(WriteDone::Failed(lumen_i18n::tr(
                     "korean.msg.the_save_worker_stopped",
                 )))
             }
@@ -282,7 +282,7 @@ mod tests {
     /// copy of the newest turns once the app quits.
     #[test]
     fn a_failed_snapshot_write_keeps_the_small_delta() {
-        let dir = lumen_core::testutil::TestDir::new("writer-delta");
+        let dir = lumen_common::testutil::TestDir::new("writer-delta");
         // A folder in the way of the store: the snapshot cannot be written.
         let (store, log) = (dir.join("sessions.json"), dir.join("sessions.log.jsonl"));
         std::fs::create_dir_all(store.join("in-the-way")).expect("dir");
@@ -321,7 +321,7 @@ mod tests {
 
     #[test]
     fn a_store_write_starts_only_after_the_writes_it_depends_on() {
-        let dir = lumen_core::testutil::TestDir::new("writer-after");
+        let dir = lumen_common::testutil::TestDir::new("writer-after");
         let (store, log) = (dir.join("sessions.json"), dir.join("sessions.log"));
         let (done, after) = mpsc::channel::<()>();
         let job = WriteJob {

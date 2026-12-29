@@ -74,33 +74,30 @@ impl State {
             if let (Some(id), Some(session)) = (reply.as_ref(), state.code.tools.lsp.as_mut()) {
                 session.reply_apply_edit(id, false, Some(&why));
             }
-            state.status = StatusMessage::error(crate::i18n::tr_args(
+            state.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.label_failed_why",
                 &[
                     (
                         "label",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
                     ),
-                    (
-                        "why",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
-                    ),
+                    ("why", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&why))),
                 ],
             ));
         };
         if self.code.tools.lsp_x.apply.is_some() {
             return refuse(
                 self,
-                crate::i18n::tr("state.msg.another_edit_is_still_being_applied"),
+                lumen_i18n::tr("state.msg.another_edit_is_still_being_applied"),
             );
         }
         let ops = match parse_workspace_edit(edit) {
             Ok(ops) if ops.is_empty() => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.label_nothing_to_change",
                     &[(
                         "label",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
                     )],
                 ));
                 if let (Some(id), Some(session)) = (reply.as_ref(), self.code.tools.lsp.as_mut()) {
@@ -139,11 +136,11 @@ impl State {
             then,
         });
         self.code.tools.lsp_job = Some(crate::lsp::LspJob);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.label",
             &[(
                 "label",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
             )],
         ));
     }
@@ -156,7 +153,7 @@ impl State {
         let outcome = match pending.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(outcome) => outcome,
-            JobPoll::Lost => Err(crate::i18n::tr(
+            JobPoll::Lost => Err(lumen_i18n::tr(
                 "state.msg.the_edit_worker_stopped_unexpectedly",
             )),
         };
@@ -173,17 +170,14 @@ impl State {
         }
         match outcome {
             Err(why) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.label_failed_why",
                     &[
                         (
                             "label",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
                         ),
-                        (
-                            "why",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
-                        ),
+                        ("why", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&why))),
                     ],
                 ))
             }
@@ -206,7 +200,7 @@ impl State {
             if job.open == open_now && job.rev == self.rev_token() {
                 self.apply_buffer_text(new_text);
             } else {
-                notes.push(crate::i18n::tr(
+                notes.push(lumen_i18n::tr(
                     "state.msg.the_open_file_changed_meanwhile_so_its_edits_were_not_applied",
                 ));
             }
@@ -220,30 +214,30 @@ impl State {
         let mut parts = Vec::new();
         if planned.edits > 0 {
             let files = planned.files.max(1);
-            parts.push(crate::i18n::tr_with(
+            parts.push(lumen_i18n::tr_with(
                 "korean.msg.in_2",
                 &[
                     ("edits", &planned.edits),
                     (
                         "edit_word",
-                        &crate::i18n::tr_source(if planned.edits == 1 { "edit" } else { "edits" }),
+                        &lumen_i18n::tr_source(if planned.edits == 1 { "edit" } else { "edits" }),
                     ),
                     ("files", &files),
                     (
                         "file_word",
-                        &crate::i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
+                        &lumen_i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
                     ),
                 ],
             ));
         }
         if planned.operations > 0 {
-            parts.push(crate::i18n::tr_with(
+            parts.push(lumen_i18n::tr_with(
                 "korean.msg.file",
                 &[
                     ("count", &planned.operations),
                     (
                         "operation_word",
-                        &crate::i18n::tr_source(if planned.operations == 1 {
+                        &lumen_i18n::tr_source(if planned.operations == 1 {
                             "operation"
                         } else {
                             "operations"
@@ -254,18 +248,18 @@ impl State {
         }
         let mut text = format!(
             "{}: {}",
-            crate::i18n::tr_source(&job.label),
+            lumen_i18n::tr_source(&job.label),
             parts.join(" · ")
         );
         if job.label == "Rename" && planned.operations == 0 {
             let files = planned.files.max(1);
-            text = crate::i18n::tr_with(
+            text = lumen_i18n::tr_with(
                 "korean.msg.renamed_in",
                 &[
                     ("edits", &planned.edits),
                     (
                         "occurrence_word",
-                        &crate::i18n::tr_source(if planned.edits == 1 {
+                        &lumen_i18n::tr_source(if planned.edits == 1 {
                             "occurrence"
                         } else {
                             "occurrences"
@@ -274,17 +268,17 @@ impl State {
                     ("files", &files),
                     (
                         "file_word",
-                        &crate::i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
+                        &lumen_i18n::tr_source(if planned.files <= 1 { "file" } else { "files" }),
                     ),
                 ],
             );
         }
         if parts.is_empty() {
-            text = crate::i18n::tr_args(
+            text = lumen_i18n::tr_args(
                 "state.msg.label_nothing_changed",
                 &[(
                     "label",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(job.label))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(job.label))),
                 )],
             );
         }
@@ -334,10 +328,10 @@ impl State {
                 self.code.tools.reenter_edit = self.code.edit_mode;
                 self.code.tools.goto_after_open = Some((line, character));
                 self.open_file(&relative);
-                notes.push(crate::i18n::tr("state.msg.the_open_file_moved_with_it"));
+                notes.push(lumen_i18n::tr("state.msg.the_open_file_moved_with_it"));
             }
         } else if planned.deletes(path) {
-            notes.push(crate::i18n::tr(
+            notes.push(lumen_i18n::tr(
                 "state.msg.the_open_file_was_deleted_the_buffer_is_still_open",
             ));
         }
@@ -362,11 +356,11 @@ impl State {
             caps.commands.is_empty() || caps.commands.contains(&command.command)
         });
         if !allowed {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.the_language_server_does_not_offer_the_command_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(command.command))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(command.command))),
                 )],
             ));
             return;
@@ -384,7 +378,7 @@ impl State {
 
     /// The server's own `workspace/applyEdit`.
     pub(crate) fn lsp_server_apply_edit(&mut self, id: Value, label: Option<String>, edit: &Value) {
-        let label = label.unwrap_or_else(|| crate::i18n::tr("korean.msg.language_server_edit"));
+        let label = label.unwrap_or_else(|| lumen_i18n::tr("korean.msg.language_server_edit"));
         self.lsp_apply_edit(edit, &label, Some(id), None);
     }
 }

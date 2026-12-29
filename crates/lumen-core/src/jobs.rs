@@ -131,8 +131,8 @@ mod tests {
             WOKEN.fetch_add(1, Ordering::SeqCst);
         });
         let job = Job::spawn(|| 3);
-        crate::testutil::wait_for("the result", || matches!(job.poll(), JobPoll::Done(3)));
-        crate::testutil::wait_for("the waker to run", || WOKEN.load(Ordering::SeqCst) > 0);
+        lumen_common::testutil::wait_for("the result", || matches!(job.poll(), JobPoll::Done(3)));
+        lumen_common::testutil::wait_for("the waker to run", || WOKEN.load(Ordering::SeqCst) > 0);
     }
 
     #[test]
@@ -171,7 +171,7 @@ mod tests {
     #[test]
     fn panicking_worker_reports_lost() {
         let job: Job<u8> = Job::spawn(|| std::panic::panic_any("boom"));
-        crate::testutil::wait_for("the job to be reported lost", || {
+        lumen_common::testutil::wait_for("the job to be reported lost", || {
             matches!(job.poll(), JobPoll::Lost)
         });
     }

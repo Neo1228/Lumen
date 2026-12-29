@@ -557,7 +557,7 @@ impl Follow {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_provider::{ChatEvent, FileChange, FileContent};
 
     use super::*;
@@ -676,7 +676,7 @@ mod unseen_tests {
 
     #[test]
     fn a_remote_yes_to_unviewed_content_says_so() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-stdio", "unseen");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-stdio", "unseen");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         assert!(state.apply_scene("approval-binary"));
         let id = state.pending_approvals()[0].id;

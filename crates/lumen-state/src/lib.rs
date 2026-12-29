@@ -14,11 +14,11 @@
 )]
 
 // Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_agent_status as _;
 use lumen_dictation as _;
 use lumen_git as _;
 use lumen_keymap as _;
 use lumen_store as _;
-use lumen_turn as _;
 
 pub mod a11y_i18n_parts;
 mod accounts;
@@ -46,7 +46,7 @@ mod app_menu;
 mod app_menu_native;
 pub mod approval_reading;
 mod approval_reply;
-pub mod approval_risk;
+pub use lumen_provider::approval_risk;
 mod approval_rules;
 mod approval_steer;
 mod approval_summary;
@@ -108,7 +108,6 @@ mod cost;
 mod editor;
 pub mod editor_files_parts;
 mod emulator_screen;
-mod error_text;
 mod errors;
 mod evidence;
 mod extents;
@@ -383,7 +382,6 @@ pub use self::git::{
 };
 pub use self::history::{HistoryRange, HistoryRow};
 pub use self::history_cli::CliSessionRow;
-pub use self::i18n::Language;
 pub use self::image_lightbox::LightboxView;
 pub use self::kanban::{Board, CardDragView};
 pub use self::keymap::{
@@ -407,12 +405,13 @@ pub use self::notify::{
 pub use self::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use self::panes::PeekView;
 pub use connections::{Connection, ConnectionStatus, ProviderFix};
-pub use editor::{Carry, Syntax, indent_guides, indent_unit};
+pub use lumen_editor::code_scan::{Carry, Syntax, indent_guides, indent_unit};
+pub use lumen_i18n::Language;
 /// Lower-crate error or reason text in the UI language, for a field a view shows directly.
 /// The stored text stays English.
 #[must_use]
 pub fn localized_error(raw: &str) -> String {
-    error_text::localize(raw)
+    lumen_i18n::error_text::localize(raw)
 }
 pub use self::emulator_screen::{EmulatorScreen, ScreenFrame};
 pub use self::evidence::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
@@ -423,8 +422,7 @@ pub use self::orchestration::{
 };
 pub use self::os::shift_prefix;
 pub use self::os_ui::{
-    DesktopOs, localize_keys, machine_name_hint_id, privacy_card_ids, settings_page,
-    sound_volume_supported, unread_badge_id,
+    machine_name_hint_id, privacy_card_ids, settings_page, sound_volume_supported, unread_badge_id,
 };
 pub use self::overlay_dialogs::{
     ConfirmFocus, ConfirmKind, ConfirmState, ExportDialog, LargePaste, NotificationCard,
@@ -535,6 +533,7 @@ pub use lumen_companion::tailnet::{Diagnosis as TailnetDiagnosis, TailnetPeer};
 pub use lumen_companion::tailscale::TailscaleStatus;
 pub use lumen_editor::image_info::ImageInfo;
 pub use lumen_editor::table::Table;
+pub use lumen_i18n::{DesktopOs, localize_keys};
 pub use lumen_integrations::forge::{ForgeTask, TaskKind};
 pub use lumen_platform::updater::{Assurance, Channel, Mode};
 pub use lumen_share::ImportPreview as SkillImportPreview;
@@ -570,7 +569,8 @@ use crate::sample::seed_sample_data;
 use crate::types::FocusArea;
 #[cfg(test)]
 use crate::types::{ContextMenuState, ViewerState};
-use crate::util::{home_dir, tilde_display};
+use crate::util::tilde_display;
+use lumen_common::host::home_dir;
 
 pub const DEFAULT_SIZE: (f32, f32) = (1568.0, 1005.0);
 
@@ -912,7 +912,7 @@ impl State {
     fn finish_startup(&mut self) {
         self.ensure_session_ids();
         self.accounts_ensure_loaded_at();
-        i18n::set_current(self.lang());
+        lumen_i18n::set_current(self.lang());
         self.relocalize_status();
         if !self.host.headless {
             self.load_crash_report();
@@ -986,7 +986,7 @@ impl State {
     #[must_use]
     pub fn display_session_title(title: &str) -> String {
         if title == NEW_SESSION_TITLE {
-            i18n::tr("shell.tabs.new_session")
+            lumen_i18n::tr("shell.tabs.new_session")
         } else {
             title.to_owned()
         }

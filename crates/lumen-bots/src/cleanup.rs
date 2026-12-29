@@ -174,7 +174,7 @@ pub fn sweep(bots: &[Bot], _store: &BotStore, now: u64, idle_days: u32) -> Sweep
 mod tests {
     use super::*;
     use crate::model::BotScope;
-    use lumen_core::testutil::{TestDir, git as run_git, init_repo};
+    use lumen_common::testutil::{TestDir, git as run_git, init_repo};
 
     fn repo_with_worktree(dir: &TestDir) -> (PathBuf, Bot) {
         let root = dir.join("repo");

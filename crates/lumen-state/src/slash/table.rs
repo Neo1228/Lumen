@@ -64,7 +64,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/undelete"], "/undelete", |s, _| s.undelete_last()),
     slash(&["/cancel"], "/cancel", |s, _| {
         if !s.cancel_file_jobs() {
-            s.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_cancel"));
+            s.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_cancel"));
         }
     }),
     slash(&["/rm"], "/rm [-r] <path>", State::slash_rm),
@@ -279,7 +279,7 @@ pub(super) fn parse_toggle(rest: &str, current: bool) -> Option<bool> {
 
 pub(crate) fn help_text() -> String {
     let usages: Vec<&str> = SLASH_COMMANDS.iter().map(|cmd| cmd.usage).collect();
-    crate::i18n::tr_with(
+    lumen_i18n::tr_with(
         "korean.msg.commands_cmd_runs_a_shell_command_path_a",
         &[("a1", &(usages.join(" · ")))],
     )

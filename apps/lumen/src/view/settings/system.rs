@@ -2,7 +2,6 @@
 
 use crate::state::Confirm;
 use crate::state::data_removal::Category;
-use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
@@ -18,6 +17,7 @@ use crate::view::settings::rows::{
 use crate::view::text::{fit_text, format_bytes, text_width_px};
 use crate::view::theme::{FS_BODY, FS_LABEL, RADIUS_MD, dim, fg_body, green, yellow};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use lumen_i18n::Arg;
 
 /// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
 /// competes with the row's own title, and its name says which permission it opens.
@@ -193,7 +193,7 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
     if !notify.permission_note.is_empty() {
         rows.push(settings_info_row(
             "settings.notification_backend",
-            crate::state::i18n::tr_source(notify.permission_note),
+            lumen_i18n::tr_source(notify.permission_note),
         ));
     }
     if has_page("microphone") {

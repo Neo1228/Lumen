@@ -8,9 +8,9 @@ use super::{GeneralFile, Prefs, SettingsField, SettingsUi};
 use crate::State;
 use crate::data_removal::{self, Inventory};
 use crate::editor_import::{self, EditorPlan, EditorSource, Locations, Setting};
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::profile_backup::{self, AppFlags, ApplyError, ImportPlan, ProfileError};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Previews and lists the settings panes keep between frames.
 #[derive(Debug, Default)]
@@ -76,7 +76,7 @@ fn value_text(setting: &Setting) -> String {
 
 /// Where an export goes: Downloads, so it is easy to carry to another computer.
 fn export_dir(data_dir: &Path, headless: bool) -> PathBuf {
-    crate::util::home_dir()
+    lumen_common::host::home_dir()
         .filter(|_| !headless)
         .map(|home| home.join("Downloads"))
         .filter(|dir| dir.is_dir())
@@ -134,7 +134,7 @@ impl State {
             self.status = StatusMessage::info(tr("platform_cli.backup.choose_first"));
             return;
         }
-        let path = match (text.strip_prefix("~/"), crate::util::home_dir()) {
+        let path = match (text.strip_prefix("~/"), lumen_common::host::home_dir()) {
             (Some(rest), Some(home)) => home.join(rest),
             _ => PathBuf::from(&text),
         };
@@ -204,7 +204,7 @@ impl State {
         self.sync_agent_tools();
         self.reload_catalog();
         self.app.keys.map = crate::keymap::Keymap::load(&dir);
-        crate::i18n::set_current(self.lang());
+        lumen_i18n::set_current(self.lang());
         // Providers come from provider.json and acp_agents.json.
         self.accounts_reload();
         self.rebuild_registry_rows();
@@ -352,7 +352,7 @@ impl State {
         }
         transfer.listing = true;
         let dir = self.host.data_dir.clone();
-        let home = crate::util::home_dir().filter(|_| !self.host.headless);
+        let home = lumen_common::host::home_dir().filter(|_| !self.host.headless);
         self.spawn_task(
             tr("korean.msg.measuring_data"),
             move || {
@@ -470,8 +470,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn state(name: &str) -> (lumen_core::testutil::TestDir, State) {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-transfer", name);
+    fn state(name: &str) -> (lumen_common::testutil::TestDir, State) {
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-transfer", name);
         let state = State::headless_with_data_dir(root.join("data"));
         (root, state)
     }

@@ -7,7 +7,6 @@ use super::source_control_field::{
 };
 use super::source_control_widgets::{PILL_H, PillTone, divider, pill};
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{PrField, ScmField};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
@@ -20,6 +19,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const FIELD_H: f32 = 28.0;
 

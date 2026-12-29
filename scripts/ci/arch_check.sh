@@ -2,7 +2,8 @@
 # Architecture ratchet (compiles nothing, needs no network):
 #   1. forbidden dependency directions between the workspace packages (every dependency kind);
 #   2. docs/architecture/crates.md draws exactly the normal dependency edges in its mermaid
-#      graphs, and states the real number of workspace members.
+#      graphs, and states the real number of workspace members;
+#   3. no state library reaches a package it is denied (DENY below).
 #
 #   scripts/ci/arch_check.sh
 set -euo pipefail
@@ -49,6 +50,31 @@ for name, _, deps in packages:
         if dep in apps:
             errors.append(f"forbidden: {label}: nothing depends on an app")
 
+# Boundaries between the state libraries: neither a normal chain nor a direct dev-dependency
+# may join them. agent-status and store also stay below state and the owners of UI records.
+DENY = {
+    "lumen-git": {"lumen-provider", "lumen-state"},
+    "lumen-agent-status": {"lumen-terminal", "lumen-provider", "lumen-state"},
+    "lumen-store": {
+        "lumen-state", "lumen-workspace", "lumen-editor", "lumen-terminal", "lumen-provider",
+        "lumen-companion", "lumen-platform", "lumen-integrations", "lumen-agent-status",
+    },
+}
+normal = {}
+for name, _, deps in packages:
+    normal[name] = {dep for dep, kind in deps if kind == "normal" and dep in names}
+for name, _, deps in packages:
+    if name not in DENY:
+        continue
+    reached = {dep: name for dep, kind in deps if kind != "normal" and dep in names}
+    queue = [name]
+    for current in queue:
+        for dep in sorted(normal[current]):
+            if dep not in queue:
+                queue.append(dep)
+                reached[dep] = current
+    for dep in sorted(DENY[name] & reached.keys()):
+        errors.append(f"denied: {name} must not reach {dep} (through {reached[dep]})")
 doc = Path("docs/architecture/crates.md").read_text(encoding="utf-8")
 section = re.search(r"^## Dependency graph$(.*?)(?=^## |\Z)", doc, re.M | re.S)
 drawn = set()

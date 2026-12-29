@@ -1,7 +1,6 @@
 //! The agent catalog's ACP registry section, and the dialog for an agent executable that changed
 //! since it was allowed.
 
-use crate::state::i18n::Arg;
 use crate::state::{RegistryRow, RegistryStatus};
 use crate::view::agents_catalog::primary_button;
 use crate::view::i18n::{tr, tr_args};
@@ -14,6 +13,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
 };
+use lumen_i18n::Arg;
 
 const HEADER_H: f32 = 32.0;
 const NOTE_H: f32 = 28.0;

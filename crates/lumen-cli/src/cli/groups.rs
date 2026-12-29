@@ -1495,7 +1495,7 @@ fn clipboard(sub: &str, parsed: &spec::Parsed, out: Out) -> Result<i32, CliError
 #[cfg(test)]
 mod skill_target_tests {
     use super::{skill_entries, skill_target};
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn dot_sources_never_target_the_skills_folder_or_its_parent() {

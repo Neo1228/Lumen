@@ -51,13 +51,13 @@ impl State {
         }
         self.save_nav_prefs();
         self.status = StatusMessage::info(if title.is_empty() {
-            crate::i18n::tr("state.msg.workspace_name_reset")
+            lumen_i18n::tr("state.msg.workspace_name_reset")
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.workspace_renamed_to_title",
                 &[(
                     "title",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&title)),
                 )],
             )
         });
@@ -173,11 +173,11 @@ impl State {
     pub(crate) fn open_workspace_terminal(&mut self, path: &str) {
         let target = PathBuf::from(path);
         if !target.is_dir() {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.folder_missing_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
             return;
@@ -361,11 +361,11 @@ impl State {
         let name = busy
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "checkpoint.removal.busy",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
         true
@@ -377,7 +377,7 @@ impl State {
         let target = match self.removal_target(path) {
             Ok(target) => target,
             Err(refusal) => {
-                self.status = StatusMessage::info(crate::i18n::tr(refusal.key()));
+                self.status = StatusMessage::info(lumen_i18n::tr(refusal.key()));
                 return;
             }
         };
@@ -423,26 +423,23 @@ impl State {
                     s.forget_removed_workspace(&removed_path);
                     s.save_nav_prefs();
                     s.request_workspace_scan();
-                    s.status = StatusMessage::success(crate::i18n::tr_args(
+                    s.status = StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.removed_workspace_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     ));
                 }
                 Err(err) => {
-                    s.status = StatusMessage::error(crate::i18n::tr_args(
+                    s.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.could_not_remove_name_err",
                         &[
                             (
                                 "name",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                             ),
-                            (
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            ),
+                            ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                         ],
                     ));
                 }
@@ -468,7 +465,7 @@ impl State {
                 // A link to a worktree that is already gone has nothing to remove.
                 Err(RemovalRefusal::Unlisted) if member != path => {}
                 Err(refusal) => {
-                    self.status = StatusMessage::info(crate::i18n::tr(refusal.key()));
+                    self.status = StatusMessage::info(lumen_i18n::tr(refusal.key()));
                     return;
                 }
             }
@@ -549,14 +546,14 @@ impl State {
                 s.request_workspace_scan();
                 match failure {
                     None => {
-                        s.status = StatusMessage::success(crate::i18n::tr_args(
+                        s.status = StatusMessage::success(lumen_i18n::tr_args(
                             "sidebar_home.workspaces.removed_tree",
                             &[
                                 (
                                     "name",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                                 ),
-                                ("n", crate::i18n::Arg::Usize(done.saturating_sub(1))),
+                                ("n", lumen_i18n::Arg::Usize(done.saturating_sub(1))),
                             ],
                         ));
                     }
@@ -564,17 +561,14 @@ impl State {
                         let stuck = paths
                             .get(done)
                             .map_or_else(|| name.clone(), |(_, stuck)| stuck.clone());
-                        s.status = StatusMessage::error(crate::i18n::tr_args(
+                        s.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.could_not_remove_name_err",
                             &[
                                 (
                                     "name",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&stuck)),
+                                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&stuck)),
                                 ),
-                                (
-                                    "err",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                                ),
+                                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                             ],
                         ));
                     }

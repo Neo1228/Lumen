@@ -31,6 +31,7 @@ blake2 = "0.11"
 flate2 = "1"
 
 [dev-dependencies]
+lumen-common = { workspace = true, features = ["test-support"] }
 lumen-core = { workspace = true, features = ["test-support"] }
 
 [features]

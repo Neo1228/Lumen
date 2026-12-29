@@ -131,9 +131,9 @@ impl State {
         }
         self.attention.pet.prefs.pet_enabled = on;
         self.save_pet_prefs(if on {
-            crate::i18n::tr("state.msg.pet_enabled")
+            lumen_i18n::tr("state.msg.pet_enabled")
         } else {
-            crate::i18n::tr("state.msg.pet_disabled")
+            lumen_i18n::tr("state.msg.pet_disabled")
         });
     }
 
@@ -148,21 +148,18 @@ impl State {
         self.attention.pet.prefs.pet_visible = !self.attention.pet.prefs.pet_visible;
         let visible = self.attention.pet.prefs.pet_visible;
         self.save_pet_prefs(if visible {
-            crate::i18n::tr("state.msg.pet_shown")
+            lumen_i18n::tr("state.msg.pet_shown")
         } else {
-            crate::i18n::tr("state.msg.pet_hidden")
+            lumen_i18n::tr("state.msg.pet_hidden")
         });
     }
 
     fn save_pet_prefs(&mut self, message: String) {
         self.status = match self.attention.pet.save() {
             Ok(()) => StatusMessage::info(message),
-            Err(err) => StatusMessage::error(crate::i18n::tr_args(
+            Err(err) => StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_pet_preferences_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             )),
         };
     }
@@ -239,7 +236,7 @@ impl State {
         self.scene_multi_agent();
         self.set_pet_enabled(true);
         self.status =
-            StatusMessage::info(crate::i18n::tr("state.msg.reviewing_sidebar_ordering_race"));
+            StatusMessage::info(lumen_i18n::tr("state.msg.reviewing_sidebar_ordering_race"));
         // The pet's frame follows the store clock: stopped, the scene shows one fixed frame
         // (the poll that follows lands on the fourth) however long the snapshot takes, instead
         // of one more frame per interval.
@@ -252,8 +249,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-pet", name)
+    fn dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-pet", name)
     }
 
     #[test]

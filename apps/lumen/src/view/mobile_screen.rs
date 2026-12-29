@@ -8,12 +8,12 @@ use lumen_framework::Image;
 use lumen_platform::emulator::Backend;
 use lumen_state::ScreenFrame;
 
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, divider, fg_text, muted, red};
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 /// The element whose place on screen turns a click into a point of the device.
 pub(in crate::view) const SCREEN_KEY: &str = "emulator.screen";

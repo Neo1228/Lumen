@@ -107,7 +107,7 @@ impl ViewerState {
                 })
                 .collect();
             if lines.is_empty() {
-                out.push(crate::i18n::tr("korean.msg.no_matches"));
+                out.push(lumen_i18n::tr("korean.msg.no_matches"));
             } else {
                 out.push(format!("{}\r\n", lines.join("\r\n")));
             }
@@ -119,7 +119,7 @@ impl ViewerState {
             out.push(format!("{:>4}  {}\r\n", index + 1, safe));
         }
         if self.lines.len() > count || self.truncated {
-            out.push(crate::i18n::tr(
+            out.push(lumen_i18n::tr(
                 "korean.msg.truncated_use_find_query_or_open_the_des",
             ));
         }

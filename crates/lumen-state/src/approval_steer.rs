@@ -86,12 +86,12 @@ mod tests {
         State,
         u64,
         mpsc::Receiver<ApprovalDecision>,
-        lumen_core::testutil::TestDir,
+        lumen_common::testutil::TestDir,
     );
 
     /// A turn on `provider` with a tool call waiting; the channel yields the answer.
     fn asked(provider: &str) -> Asked {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-steer", provider);
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-steer", provider);
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.new_session();
         let mut run = crate::turn_machine::Run::new(

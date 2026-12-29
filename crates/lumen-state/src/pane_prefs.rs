@@ -695,7 +695,7 @@ impl State {
     /// Choose how new worktree branches are named; one of [`BRANCH_TEMPLATES`] or empty.
     pub fn set_branch_template(&mut self, template: &str) {
         if !valid_branch_template(template) {
-            self.status = crate::status::StatusMessage::error(crate::i18n::tr(
+            self.status = crate::status::StatusMessage::error(lumen_i18n::tr(
                 "state.msg.not_a_valid_branch_template",
             ));
             return;
@@ -841,9 +841,8 @@ impl State {
     /// http, https or socks proxy URL.
     pub fn set_http_proxy_url(&mut self, value: &str) -> bool {
         if lumen_common::net_proxy::validate_url(value).is_err() {
-            self.status = crate::status::StatusMessage::error(crate::i18n::tr(
-                "settings_b.proxy.url_invalid",
-            ));
+            self.status =
+                crate::status::StatusMessage::error(lumen_i18n::tr("settings_b.proxy.url_invalid"));
             return false;
         }
         self.set_pref(|p| p.http_proxy_url = value.trim().to_owned());
@@ -922,7 +921,7 @@ impl State {
         let dir = self.fleet.agent_launch.data_dir.clone();
         match lumen_computer::engage_kill_switch(&dir) {
             Ok(()) => {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr(
                     "state.msg.computer_use_stopped",
                 ));
             }
@@ -934,7 +933,7 @@ impl State {
         let dir = self.fleet.agent_launch.data_dir.clone();
         match lumen_computer::release_kill_switch(&dir) {
             Ok(()) => {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr(
                     "state.msg.computer_use_released",
                 ));
             }
@@ -966,7 +965,7 @@ impl State {
         let computer = lumen_computer::Computer::new(lumen_computer::TargetOs::current());
         match computer.open_permission_settings(step_id) {
             Ok(()) => {
-                self.status = crate::status::StatusMessage::info(crate::i18n::tr(
+                self.status = crate::status::StatusMessage::info(lumen_i18n::tr(
                     "state.msg.opened_permission_settings",
                 ));
             }
@@ -1161,7 +1160,7 @@ mod tests {
 
     #[test]
     fn proxy_url_is_validated_and_saved_trimmed() {
-        let dir = lumen_core::testutil::TestDir::new("prefs-proxy");
+        let dir = lumen_common::testutil::TestDir::new("prefs-proxy");
         let mut state = State::headless_with_data_dir(dir.to_path_buf());
         assert!(!state.set_http_proxy_url("ftp://proxy:21"));
         assert!(!state.set_http_proxy_url("proxy-without-scheme"));
@@ -1177,7 +1176,7 @@ mod tests {
 
     #[test]
     fn scrollback_custom_follows_the_stored_rows() {
-        let dir = lumen_core::testutil::TestDir::new("prefs-scrollback");
+        let dir = lumen_common::testutil::TestDir::new("prefs-scrollback");
         let mut state = State::headless_with_data_dir(dir.to_path_buf());
         state.set_terminal_scrollback(10_000);
         assert!(!state.terminal_scrollback_is_custom());
@@ -1195,7 +1194,7 @@ mod tests {
     #[test]
     fn predictive_echo_settings_reach_remote_sessions_only() {
         use lumen_terminal::terminal::{PredictMode, PredictStyle};
-        let dir = lumen_core::testutil::TestDir::new("prefs-predict");
+        let dir = lumen_common::testutil::TestDir::new("prefs-predict");
         let mut state = State::headless_with_data_dir(dir.to_path_buf());
         assert_eq!(
             state.terminal_prediction(),

@@ -216,7 +216,7 @@ pub fn env_for(data_dir: &Path, cwd: &Path) -> Vec<(String, String)> {
 mod tests {
     use super::*;
     use crate::repo_config::RepoSettings;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn checkout(dir: &TestDir, name: &str) -> PathBuf {
         let root = dir.join(name);

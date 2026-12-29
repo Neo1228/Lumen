@@ -103,7 +103,7 @@ impl State {
             self.close_app_menu();
         }
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr(match mode {
+        self.status = StatusMessage::info(lumen_i18n::tr(match mode {
             MenuBarMode::Native => "state.msg.menu_bar_native",
             MenuBarMode::InWindow => "state.msg.menu_bar_shown",
             MenuBarMode::Hidden => {
@@ -156,7 +156,7 @@ impl State {
         }
         self.app.settings_ui.prefs.window_translucency = on;
         self.save_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr(if on {
+        self.status = StatusMessage::info(lumen_i18n::tr(if on {
             "state.msg.window_translucency_on"
         } else {
             "state.msg.window_translucency_off"

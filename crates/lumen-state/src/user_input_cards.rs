@@ -100,11 +100,11 @@ impl State {
     /// Answer secret card `id` with `value`, from the field or from a paired phone.
     pub fn provide_secret(&mut self, id: u64, value: Secret) {
         let Some(ask) = self.approval_secret(id) else {
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.approval.gone"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.approval.gone"));
             return;
         };
         if value.expose().chars().count() < MIN_SECRET_CHARS {
-            self.status = StatusMessage::info(crate::i18n::tr("chat_agents.secret.too_short"));
+            self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.secret.too_short"));
             return;
         }
         ask.slot.fill(value);
@@ -128,8 +128,7 @@ impl State {
                 if ask.slot.is_filled() {
                     return Some(ApprovalDecision::Approve);
                 }
-                self.status =
-                    StatusMessage::info(crate::i18n::tr("chat_agents.secret.enter_first"));
+                self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.secret.enter_first"));
                 self.layout.pending_focus_key = Some(secret_field_key(id));
                 None
             }

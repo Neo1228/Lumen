@@ -22,7 +22,7 @@ mod store;
 mod tailnet;
 mod upload;
 
-pub(crate) use lumen_common::proc::shell_quote;
+use lumen_common::proc::shell_quote;
 use lumen_core::jobs::{Job, JobPoll};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -347,42 +347,42 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
     let host = host_address(host);
     // A changed key also prints "Host key verification failed", so it is checked first.
     if text.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.the_host_key_for_changed_verify_the_new",
             &[("host", &host)],
         )
     } else if text.contains("Host key verification failed") {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.host_key_verification_failed_for_confirm",
             &[("host", &host), ("target", &target)],
         )
     } else if let Some(url) = tailscale_check_url(text) {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "platform_cli.tailscale.ssh.check",
             &[("host", &host), ("url", &url)],
         )
     } else if text.contains(TAILSCALE_SSH_DENIED) {
-        crate::i18n::tr_with("platform_cli.tailscale.ssh.policy", &[("host", &host)])
+        lumen_i18n::tr_with("platform_cli.tailscale.ssh.policy", &[("host", &host)])
     } else if text.contains("Permission denied") {
         match login {
-            Some(login) => crate::i18n::tr_with(
+            Some(login) => lumen_i18n::tr_with(
                 "korean.msg.ssh_authentication_failed_for_allow_your",
                 &[("host", &host), ("login", &login)],
             ),
-            None => crate::i18n::tr_with("terminal_browser.ssh.err_auth", &[("host", &host)]),
+            None => lumen_i18n::tr_with("terminal_browser.ssh.err_auth", &[("host", &host)]),
         }
     } else if text.contains("Connection refused") {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.ssh_connection_refused_by_check_the_host",
             &[("host", &host)],
         )
     } else if text.contains("Could not resolve hostname") {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.could_not_resolve_host_name_add_it_to_ss",
             &[("host", &host)],
         )
     } else if text.contains("Connection timed out") || text.contains("Operation timed out") {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.ssh_connection_to_timed_out_check_the_ne",
             &[("host", &host)],
         )
@@ -390,12 +390,12 @@ pub(crate) fn classify_ssh_error(stderr: &str, host: &str) -> String {
         || text.contains("lumen: not found")
         || text.contains("No such file or directory")
     {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.the_remote_host_did_not_run_lumen_remote",
             &[("host", &host)],
         )
     } else if text.is_empty() {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.the_ssh_session_to_closed_before_answeri",
             &[("host", &host)],
         )
@@ -444,7 +444,7 @@ fn line_reader(pipe: impl Read + Send + 'static) -> Result<Receiver<String>, Str
     let (sender, lines) = mpsc::channel();
     std::thread::Builder::new()
         .name("lumen-remote-stdout".to_owned())
-        .spawn(crate::i18n::inherit(move || {
+        .spawn(lumen_i18n::inherit(move || {
             for line in BufReader::new(pipe).lines().map_while(Result::ok) {
                 if sender.send(line).is_err() {
                     break;
@@ -510,7 +510,7 @@ impl RemoteLink {
             let buffer = Arc::clone(&stderr);
             let _ = std::thread::Builder::new()
                 .name("lumen-remote-stderr".to_owned())
-                .spawn(crate::i18n::inherit(move || {
+                .spawn(lumen_i18n::inherit(move || {
                     for line in BufReader::new(pipe).lines().map_while(Result::ok) {
                         let Ok(mut guard) = buffer.lock() else {
                             return;
@@ -560,10 +560,7 @@ impl RemoteLink {
         writeln!(self.stdin, "{line}")
             .and_then(|()| self.stdin.flush())
             .map_err(|err| RequestError {
-                message: crate::i18n::tr_with(
-                    "korean.msg.the_ssh_session_closed",
-                    &[("err", &err)],
-                ),
+                message: lumen_i18n::tr_with("korean.msg.the_ssh_session_closed", &[("err", &err)]),
                 session_closed: true,
             })?;
         Ok(id)
@@ -602,7 +599,7 @@ impl RemoteLink {
         loop {
             let remaining = deadline.saturating_duration_since(Instant::now());
             if remaining.is_zero() {
-                return Err(RequestError::failed(crate::i18n::tr_with(
+                return Err(RequestError::failed(lumen_i18n::tr_with(
                     "korean.msg.timed_out_waiting_for_the_remote_host",
                     &[("op", &op)],
                 )));
@@ -622,7 +619,7 @@ impl RemoteLink {
                         return Ok(reply);
                     }
                     let error = reply.get("error").and_then(Value::as_str).map_or_else(
-                        || crate::i18n::tr_source("the remote host refused the request"),
+                        || lumen_i18n::tr_source("the remote host refused the request"),
                         str::to_owned,
                     );
                     return Err(RequestError::failed(error));
@@ -631,7 +628,7 @@ impl RemoteLink {
                     // The greeting (the first request) waits on a Tailscale sign-in the user
                     // cannot see from here: stop and show the link instead.
                     if id == 1 && tailscale_check_url(&self.stderr_text()).is_some() {
-                        return Err(RequestError::failed(crate::i18n::tr_with(
+                        return Err(RequestError::failed(lumen_i18n::tr_with(
                             "korean.msg.timed_out_waiting_for_the_remote_host",
                             &[("op", &op)],
                         )));
@@ -639,7 +636,7 @@ impl RemoteLink {
                 }
                 Err(RecvTimeoutError::Disconnected) => {
                     return Err(RequestError {
-                        message: crate::i18n::tr("korean.msg.the_ssh_session_closed_2"),
+                        message: lumen_i18n::tr("korean.msg.the_ssh_session_closed_2"),
                         session_closed: true,
                     });
                 }
@@ -657,7 +654,7 @@ impl Drop for RemoteLink {
         let _ = child.kill();
         let _ = std::thread::Builder::new()
             .name("lumen-remote-reap".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = child.wait();
             }));
     }
@@ -994,13 +991,13 @@ impl RemoteWorker {
     ) -> Result<Value, RequestError> {
         let left = self.deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(RequestError::failed(crate::i18n::tr_with(
+            return Err(RequestError::failed(lumen_i18n::tr_with(
                 "korean.msg.timed_out_waiting_for_the_remote_host",
                 &[("op", &op)],
             )));
         }
         let Some(transport) = self.transport.as_mut() else {
-            return Err(RequestError::failed(crate::i18n::tr(
+            return Err(RequestError::failed(lumen_i18n::tr(
                 "korean.msg.not_connected",
             )));
         };
@@ -1179,7 +1176,7 @@ impl State {
             return false;
         }
         let program = self.app.settings_ui.remote.program();
-        self.app.settings_ui.remote.lock_job = Some(Job::spawn(crate::i18n::inherit(move || {
+        self.app.settings_ui.remote.lock_job = Some(Job::spawn(lumen_i18n::inherit(move || {
             asked
                 .into_iter()
                 .map(|(key, args)| (key, policy.check_ssh_with(&program, &args).is_err()))
@@ -1244,7 +1241,7 @@ impl State {
         done: impl FnOnce(&mut State, usize, T) + 'static,
     ) {
         let Some(host) = self.remote_target(index) else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         if !self.can_spawn_task() {
@@ -1314,7 +1311,7 @@ impl State {
                     Err(err) => state.status = StatusMessage::error(err),
                 }
                 if let Some(folder) = gone {
-                    state.status = StatusMessage::error(crate::i18n::tr_with(
+                    state.status = StatusMessage::error(lumen_i18n::tr_with(
                         "terminal_browser.remote.folder_gone",
                         &[("path", &folder)],
                     ));
@@ -1371,7 +1368,7 @@ impl State {
             session.reconnect_attempts = 0;
         } else if let Some(err) = failure {
             session.status = RemoteStatus::Failed;
-            session.error = Some(crate::error_text::localize(err));
+            session.error = Some(lumen_i18n::error_text::localize(err));
             if session.wanted && !permanent_ssh_error(err, &session.config) {
                 session.retry_at = Some(Instant::now() + backoff(session.reconnect_attempts));
                 session.status = RemoteStatus::Reconnecting;
@@ -1435,7 +1432,7 @@ impl State {
                     .map(|session| session.label.clone())
                     .unwrap_or_default();
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(crate::i18n::tr_with(
+                state.settings_note(lumen_i18n::tr_with(
                     "korean.msg.connected_to",
                     &[("label", &label)],
                 ));
@@ -1464,7 +1461,7 @@ impl State {
                 session.label.clone()
             });
         if let Some(label) = label {
-            self.settings_note(crate::i18n::tr_with(
+            self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.disconnected_from",
                 &[("label", &label)],
             ));
@@ -1490,7 +1487,7 @@ impl State {
                     .map(|session| session.label.clone())
                     .unwrap_or_default();
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(crate::i18n::tr_with(
+                state.settings_note(lumen_i18n::tr_with(
                     "korean.msg.reconnected_to",
                     &[("label", &label)],
                 ));
@@ -1562,7 +1559,7 @@ impl State {
     /// Restart a remote tab: a new `ssh` session to the same host, never a local shell.
     pub(crate) fn reconnect_remote_terminal(&mut self, remote: &RemoteTerminal) {
         let Some(host) = self.saved_host(remote).cloned() else {
-            self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
+            self.status = StatusMessage::error(lumen_i18n::tr("settings_a.remote.host_gone"));
             return;
         };
         if let Some(mut session) = self.terms.term.session.take() {
@@ -1592,7 +1589,7 @@ impl State {
                     session.retry_at = Some(Instant::now() + backoff(session.reconnect_attempts));
                     session.status = RemoteStatus::Reconnecting;
                 }
-                session.error = Some(crate::error_text::localize(&error));
+                session.error = Some(lumen_i18n::error_text::localize(&error));
                 changed = true;
             }
             if let Some(forward) = session.forward.as_mut()
@@ -1662,7 +1659,7 @@ impl State {
                     state.edit_remote_store(|store| store.remember_folder(&key, folder));
                 }
                 state.settings_remote_apply_tree(index, tree);
-                state.settings_note(crate::i18n::tr_with(
+                state.settings_note(lumen_i18n::tr_with(
                     "korean.msg.opened_remotely",
                     &[("a1", &(short_path(&workspace)))],
                 ));
@@ -1731,7 +1728,7 @@ impl State {
         let env = self.askpass_env();
         let _ = self.app.settings_ui.remote.slot(index, &host, &program);
         let Some(local_port) = free_local_port() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_free_ssh_port"));
             return;
         };
         let args = forward_args(&host, local_port, REMOTE_COMPANION_PORT);
@@ -1749,11 +1746,11 @@ impl State {
         {
             Ok(child) => child,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.program_failed_to_run",
                     &[
-                        ("program", crate::i18n::Arg::Str(&program)),
-                        ("err", crate::i18n::Arg::Str(&err.to_string())),
+                        ("program", lumen_i18n::Arg::Str(&program)),
+                        ("err", lumen_i18n::Arg::Str(&err.to_string())),
                     ],
                 ));
                 return;
@@ -1768,7 +1765,7 @@ impl State {
                 url: format!("http://127.0.0.1:{local_port}"),
             });
         }
-        self.settings_note(crate::i18n::tr_with(
+        self.settings_note(lumen_i18n::tr_with(
             "korean.msg.ssh_forward_http_127_0_0_1",
             &[
                 ("local_port", &local_port),
@@ -1812,7 +1809,7 @@ impl State {
             .and_then(|session| session.forward_url().map(str::to_owned));
         if let Some(url) = url {
             self.clipboard_set(&url);
-            self.settings_note(crate::i18n::tr("korean.msg.forward_address_copied"));
+            self.settings_note(lumen_i18n::tr("korean.msg.forward_address_copied"));
         }
     }
 }

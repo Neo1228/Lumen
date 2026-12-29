@@ -1,7 +1,6 @@
 //! Pickers (models, modes, efforts, commands, quick open, jump): panel and dialog layout, header hint, row metrics.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{JumpFilter, PickerKind};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -22,6 +21,7 @@ use crate::view::widgets::{
     fixed_label, fixed_label_medium, hairline, is_hovered, keycap, modal_overlay, scrim, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
+use lumen_i18n::Arg;
 use lumen_provider::Effort;
 
 mod composer_popover;

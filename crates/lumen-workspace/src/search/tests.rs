@@ -3,7 +3,7 @@
 use std::fs;
 
 use super::*;
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 
 fn write(root: &Path, rel: &str, body: &str) {
     let path = root.join(rel);

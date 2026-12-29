@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 #[cfg(unix)]
 use lumen_common::secrets::Secret;
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 #[cfg(unix)]
 use lumen_workspace::hooks;
 use serde_json::json;

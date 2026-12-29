@@ -36,7 +36,7 @@ pub use scm::{
     ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
-pub(crate) use lumen_common::proc::{run_posix_bounded, shell_word as shell_quote};
+use lumen_common::proc::{run_posix_bounded, shell_word};
 
 #[cfg(all(test, unix))]
 pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_includes;
@@ -46,7 +46,7 @@ pub(crate) const WORKSPACE_SHELL_TIMEOUT: Duration = Duration::from_secs(30);
 
 fn git_command(args: &[&str]) -> String {
     let mut parts = vec!["git".to_owned()];
-    parts.extend(args.iter().map(|arg| shell_quote(arg)));
+    parts.extend(args.iter().map(|arg| shell_word(arg)));
     parts.join(" ")
 }
 
@@ -69,9 +69,9 @@ impl std::fmt::Display for GitError {
             Self::Shell(message) | Self::Command(message) | Self::Local(message) => {
                 f.write_str(message)
             }
-            Self::Step(label, cause) => f.write_str(&crate::i18n::tr_with(
+            Self::Step(label, cause) => f.write_str(&lumen_i18n::tr_with(
                 "korean.msg.failed",
-                &[("label", &crate::i18n::tr_source(label)), ("cause", cause)],
+                &[("label", &lumen_i18n::tr_source(label)), ("cause", cause)],
             )),
         }
     }

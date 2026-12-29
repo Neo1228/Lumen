@@ -126,14 +126,14 @@ fn note_header_line(parsed: &mut ParsedDiff, text: &str) {
     } else if text.starts_with("deleted file mode") {
         parsed
             .summary
-            .push(crate::i18n::tr("korean.msg.deleted_file"));
+            .push(lumen_i18n::tr("korean.msg.deleted_file"));
     } else if let Some(from) = text.strip_prefix("rename from ") {
-        parsed.summary.push(crate::i18n::tr_with(
+        parsed.summary.push(lumen_i18n::tr_with(
             "korean.msg.renamed_from",
             &[("from", &from)],
         ));
     } else if let Some(from) = text.strip_prefix("copy from ") {
-        parsed.summary.push(crate::i18n::tr_with(
+        parsed.summary.push(lumen_i18n::tr_with(
             "korean.msg.copied_from",
             &[("from", &from)],
         ));

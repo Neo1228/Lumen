@@ -241,8 +241,8 @@ fn session_rows(
     let mut rows = vec![settings_group_marker(&crate::view::i18n::tr_args(
         "korean.settings.remote_session",
         &[
-            ("name", crate::state::i18n::Arg::Str(&host.label)),
-            ("host", crate::state::i18n::Arg::Str(&host.host)),
+            ("name", lumen_i18n::Arg::Str(&host.label)),
+            ("host", lumen_i18n::Arg::Str(&host.host)),
         ],
     ))];
     let mut status = tr(session.status.label()).to_string();
@@ -258,10 +258,7 @@ fn session_rows(
                 "{status} · {}",
                 crate::view::i18n::tr_args(
                     "settings_a.remote.version_differs",
-                    &[(
-                        "version",
-                        crate::state::i18n::Arg::Str(env!("CARGO_PKG_VERSION"))
-                    )],
+                    &[("version", lumen_i18n::Arg::Str(env!("CARGO_PKG_VERSION")))],
                 )
             );
         }
@@ -331,8 +328,8 @@ fn session_rows(
             rows.push(settings_group_marker(&crate::view::i18n::tr_args(
                 "korean.settings.remote_workspaces",
                 &[
-                    ("name", crate::state::i18n::Arg::Str(&host.label)),
-                    ("host", crate::state::i18n::Arg::Str(&host.host)),
+                    ("name", lumen_i18n::Arg::Str(&host.label)),
+                    ("host", lumen_i18n::Arg::Str(&host.host)),
                 ],
             )));
             for (ws_index, workspace) in session.workspaces.iter().take(WORKSPACE_ROWS).enumerate()
@@ -368,9 +365,7 @@ fn session_rows(
                         "terminal_browser.remote.more",
                         &[(
                             "n",
-                            crate::state::i18n::Arg::Usize(
-                                session.workspaces.len() - WORKSPACE_ROWS,
-                            ),
+                            lumen_i18n::Arg::Usize(session.workspaces.len() - WORKSPACE_ROWS),
                         )],
                     ),
                 ));
@@ -383,8 +378,8 @@ fn session_rows(
         rows.push(settings_group_marker(&crate::view::i18n::tr_args(
             "korean.settings.remote_workspace",
             &[
-                ("name", crate::state::i18n::Arg::Str(&host.label)),
-                ("host", crate::state::i18n::Arg::Str(&host.host)),
+                ("name", lumen_i18n::Arg::Str(&host.label)),
+                ("host", lumen_i18n::Arg::Str(&host.host)),
             ],
         )));
         rows.push(settings_action_row(
@@ -398,10 +393,7 @@ fn session_rows(
                 "Reload",
                 crate::view::i18n::tr_args(
                     "korean.misc.reload",
-                    &[(
-                        "what",
-                        crate::state::i18n::Arg::Str(&tr("Remote workspace")),
-                    )],
+                    &[("what", lumen_i18n::Arg::Str(&tr("Remote workspace")))],
                 ),
                 move |s| s.settings_remote_refresh_tree(index),
             )],
@@ -618,7 +610,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
                 "terminal_browser.ssh.port_desc",
                 &[(
                     "port",
-                    crate::state::i18n::Arg::Str(&DEFAULT_REMOTE_PORT.to_string()),
+                    lumen_i18n::Arg::Str(&DEFAULT_REMOTE_PORT.to_string()),
                 )],
             ),
         ))

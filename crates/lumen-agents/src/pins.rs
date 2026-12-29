@@ -272,7 +272,7 @@ fn version_of(resolved: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn a_changed_executable_is_reported_until_allowed() {

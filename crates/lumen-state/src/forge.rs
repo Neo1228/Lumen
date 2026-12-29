@@ -84,17 +84,14 @@ impl State {
         match result {
             Ok(text) => self.push_system(&text),
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.label_error_err",
                     &[
                         (
                             "label",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&label)),
                         ),
-                        (
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        ),
+                        ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     ],
                 ))
             }
@@ -186,7 +183,7 @@ fn forge_status(cwd: &Path, remote: Option<ForgeRemote>) -> Result<String, Strin
     } else {
         "CLI not installed"
     };
-    let state = crate::i18n::tr_source(state);
+    let state = lumen_i18n::tr_source(state);
     if project.is_empty() {
         Ok(format!("{kind} ({cli}): {state}"))
     } else {
@@ -269,7 +266,7 @@ fn forge_result(cwd: &Path, sub: &str, args: &str) -> Result<String, String> {
                 "request-changes" | "request_changes" | "changes" => ReviewVerdict::RequestChanges,
                 "comment" => ReviewVerdict::Comment,
                 other => {
-                    return Err(crate::i18n::tr_with(
+                    return Err(lumen_i18n::tr_with(
                         "korean.msg.unknown_review_verdict_use_approve_reque",
                         &[("other", &other)],
                     ));
@@ -292,7 +289,7 @@ fn forge_result(cwd: &Path, sub: &str, args: &str) -> Result<String, String> {
             let forge = forge_for_cwd(cwd)?;
             forge.merge(cwd, &selector, method)
         }
-        other => Err(crate::i18n::tr_with(
+        other => Err(lumen_i18n::tr_with(
             "korean.msg.unknown_forge_subcommand_use_status_prs",
             &[("other", &other)],
         )),
@@ -301,7 +298,7 @@ fn forge_result(cwd: &Path, sub: &str, args: &str) -> Result<String, String> {
 
 fn format_checks(checks: &[CheckItem]) -> String {
     if checks.is_empty() {
-        crate::i18n::tr("korean.msg.no_checks")
+        lumen_i18n::tr("korean.msg.no_checks")
     } else {
         checks
             .iter()
@@ -321,9 +318,9 @@ fn linear_result(sub: &str, args: &str) -> Result<String, String> {
         "" | "status" => Ok(format!(
             "Linear: {}",
             if lumen_integrations::forge::linear_configured() {
-                crate::i18n::tr("korean.msg.configured_linear_api_key")
+                lumen_i18n::tr("korean.msg.configured_linear_api_key")
             } else {
-                crate::i18n::tr("korean.msg.not_configured_set_linear_api_key")
+                lumen_i18n::tr("korean.msg.not_configured_set_linear_api_key")
             }
         )),
         "search" | "ls" | "issues" => {
@@ -344,14 +341,14 @@ fn linear_result(sub: &str, args: &str) -> Result<String, String> {
             let description = flags.text;
             lumen_integrations::forge::linear_create_issue(&title, &description, &team).map(
                 |item| {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.created_linear_issue",
                         &[("a1", &item.id), ("a2", &item.title), ("a3", &item.url)],
                     )
                 },
             )
         }
-        other => Err(crate::i18n::tr_with(
+        other => Err(lumen_i18n::tr_with(
             "korean.msg.unknown_linear_subcommand_use_status_sea",
             &[("other", &other)],
         )),
@@ -392,13 +389,13 @@ fn jira_result(sub: &str, args: &str) -> Result<String, String> {
                 &issue_type,
             )
             .map(|item| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.created_jira_issue",
                     &[("a1", &item.id), ("a2", &item.title), ("a3", &item.url)],
                 )
             })
         }
-        other => Err(crate::i18n::tr_with(
+        other => Err(lumen_i18n::tr_with(
             "korean.msg.unknown_jira_subcommand_use_status_searc",
             &[("other", &other)],
         )),

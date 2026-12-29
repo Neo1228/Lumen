@@ -219,8 +219,8 @@ pub fn remove(inventory: &Inventory, home: &Path, secrets: &SecretStore) -> Vec<
 mod tests {
     use super::*;
 
-    fn layout(name: &str) -> (lumen_core::testutil::TestDir, PathBuf, PathBuf) {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-uninstall", name);
+    fn layout(name: &str) -> (lumen_common::testutil::TestDir, PathBuf, PathBuf) {
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-uninstall", name);
         let (data, home) = (root.join("data"), root.join("home"));
         fs::create_dir_all(data.join("worktrees/app/feature")).expect("worktree");
         fs::create_dir_all(home.join("project/.git")).expect("project");

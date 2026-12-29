@@ -131,7 +131,7 @@ impl Audit {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn records_filters_and_sanitises() {

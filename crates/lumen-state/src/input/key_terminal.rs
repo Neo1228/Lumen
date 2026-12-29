@@ -127,7 +127,7 @@ impl State {
             if matches!(key, KeyInput::Enter) {
                 self.terminal_restart();
             } else {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.terminal_exited_press_enter_to_restart",
                 ));
             }
@@ -154,7 +154,7 @@ impl State {
             KeyInput::Stop => self.terminal_send(b"\x03"),
             KeyInput::Cut | KeyInput::Undo | KeyInput::Redo => {
                 self.status =
-                    StatusMessage::error(crate::i18n::tr("state.msg.not_available_in_terminal"));
+                    StatusMessage::error(lumen_i18n::tr("state.msg.not_available_in_terminal"));
             }
             KeyInput::Copy => self.terminal_copy_or_interrupt(),
             // Paste arrives as `Text`; the chord itself does nothing.

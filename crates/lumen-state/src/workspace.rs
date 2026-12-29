@@ -35,22 +35,22 @@ impl State {
     /// case this would have to become a two-step switch.
     pub fn set_workspace(&mut self, path: &Path) {
         if !path.is_dir() {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.not_a_directory_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(path.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(path.display()))),
                 )],
             ));
             return;
         }
         if let Some(owner) = self.ws.windows.owner_of(path) {
             let _ = self.ws.windows.request_focus(&owner.id);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.window.already_open",
                 &[(
                     "workspace",
-                    crate::i18n::Arg::Str(&path.display().to_string()),
+                    lumen_i18n::Arg::Str(&path.display().to_string()),
                 )],
             ));
             return;
@@ -122,11 +122,11 @@ impl State {
         let workspace = self.ws.cwd.clone();
         self.remember_workspace(&workspace);
         self.palette.forget_quick_root();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.workspace_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.cwd_display()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(self.cwd_display()))),
             )],
         ));
         self.announce_pending_hooks();
@@ -176,7 +176,7 @@ impl State {
                     .iter()
                     .map(|path| format!("  {path}")),
             );
-            lines.push(crate::i18n::tr_with(
+            lines.push(lumen_i18n::tr_with(
                 "korean.msg.switch_with_workspace_path_or_j",
                 &[("a1", &crate::os::mod_name())],
             ));
@@ -192,7 +192,7 @@ impl State {
         };
         let expanded = match rest.strip_prefix('~') {
             Some(tail) if tail.is_empty() || tail.starts_with(['/', '\\']) => {
-                match crate::util::home_dir() {
+                match lumen_common::host::home_dir() {
                     Some(home) => home.join(tail.trim_start_matches(['/', '\\'])),
                     None => PathBuf::from(rest),
                 }
@@ -275,7 +275,7 @@ fn run_local(cwd: &Path, command: &str) -> Result<String, String> {
                 text.push_str(&stderr);
             }
             if text.trim().is_empty() {
-                text = crate::i18n::tr_with(
+                text = lumen_i18n::tr_with(
                     "korean.msg.exit_no_output",
                     &[(
                         "a1",
@@ -292,7 +292,7 @@ fn run_local(cwd: &Path, command: &str) -> Result<String, String> {
                 Err(shown)
             }
         }
-        Err(err) => Err(crate::i18n::tr_with(
+        Err(err) => Err(lumen_i18n::tr_with(
             "korean.msg.failed_to_run",
             &[("command", &command), ("err", &err)],
         )),

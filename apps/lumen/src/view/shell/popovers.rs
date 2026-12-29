@@ -3,7 +3,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::metrics::{five_numbers, miss_cost, miss_reason};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -24,6 +23,7 @@ use crate::view::widgets::{
     ElExt, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, is_hovered,
     modal_overlay, popover_surface, scrim, spacer,
 };
+use lumen_i18n::Arg;
 
 /// The open popover (quick menu or ports panel), if one is.
 pub(in crate::view) fn nav_popover_overlay(state: &State, width: f32, height: f32) -> Option<El> {

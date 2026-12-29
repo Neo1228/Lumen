@@ -510,8 +510,8 @@ pub fn discover_agent_sessions(home: &Path, workspace: &Path) -> Vec<AgentSessio
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-agent-sessions", tag)
+    fn temp_dir(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-agent-sessions", tag)
     }
 
     /// `path` as a JSON string, the way Codex writes it: Windows separators need escaping.

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::Lang;
+use lumen_i18n::*;
 
 #[test]
 fn settings_references_name_their_pane_and_skip_system_settings() {

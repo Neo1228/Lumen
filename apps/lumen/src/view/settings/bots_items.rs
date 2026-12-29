@@ -2,7 +2,6 @@
 //! pane with its note, status, assignee, due day, links, comments and activity.
 
 use crate::state::bots::{Item, ItemStatus};
-use crate::state::i18n::Arg;
 use crate::state::{Board, SettingsField};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::i18n::{lang, tr_args};
@@ -20,6 +19,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_text, muted,
 };
 use crate::view::widgets::spacer;
+use lumen_i18n::Arg;
 
 pub(super) fn status_label(status: ItemStatus) -> String {
     tr(&format!("bots.item_status.{}", status.slug()))

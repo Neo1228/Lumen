@@ -1,6 +1,5 @@
 //! Editor tab strip, breadcrumb trail, split pane shell and Go to Symbol overlay.
 
-use crate::state::i18n::Arg;
 use crate::state::{SplitView, SymbolRow};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -15,6 +14,7 @@ use crate::view::theme::{
     sidebar_surface,
 };
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 /// Height of the tab strip row (reference `--workspace-tab-row-height`).
 pub(super) const TAB_STRIP_H: f32 = 32.0;

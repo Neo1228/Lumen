@@ -4,7 +4,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::ApprovalMode;
-use crate::state::i18n::Arg;
 use crate::state::{PickerKind, ProviderFix};
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
@@ -19,6 +18,7 @@ use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
 };
 use lumen_framework::{AccessInfo, Live};
+use lumen_i18n::Arg;
 use lumen_provider::{Effort, HarnessMode, ModelSpec};
 
 /// Model popover: wide enough for a model name beside its badge, `rounded-xl` border.
@@ -714,10 +714,7 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     let named = |effort: Effort| {
         tr_args(
             "ui_polish.effort_value",
-            &[(
-                "level",
-                Arg::Str(&crate::state::i18n::tr_source(effort.label())),
-            )],
+            &[("level", Arg::Str(&lumen_i18n::tr_source(effort.label())))],
         )
     };
     let label_w = stops
@@ -820,7 +817,7 @@ fn slider(state: &State, stops: &[Effort], current: Effort, track_w: f32, spacin
             row()
                 .key(format!("effort.{effort:?}"))
                 .role("radio")
-                .label(crate::state::i18n::tr_source(effort.label()))
+                .label(lumen_i18n::tr_source(effort.label()))
                 .checked(effort == current)
                 .size(Size::Fixed(right - left), Size::Fixed(SLIDER_H))
                 .absolute(left, 0.0)
@@ -932,7 +929,7 @@ fn mode_text(state: &State, mode: HarnessMode) -> (String, String) {
 
 #[cfg(test)]
 mod connect_tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, KeyInput, Runtime};
 
     use super::*;

@@ -441,12 +441,9 @@ impl State {
         if let Err(err) = self.write_evidence(session, &path, &record) {
             // Once is enough; a full disk would otherwise report every tool call.
             if !std::mem::replace(&mut self.chat.evidence.write_failed, true) {
-                self.host.note(crate::i18n::tr_args(
+                self.host.note(lumen_i18n::tr_args(
                     "chat_agents.evidence.write_failed",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
             return;
@@ -902,7 +899,7 @@ impl State {
         let (session, records) = self.chat.evidence.page.as_ref()?;
         if records.is_empty() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("chat_agents.evidence.nothing_recorded"));
+                StatusMessage::info(lumen_i18n::tr("chat_agents.evidence.nothing_recorded"));
             return None;
         }
         let dir = self.host.data_dir.join("exports");
@@ -927,22 +924,19 @@ impl State {
         match written {
             Ok(()) => {
                 let shown = report.display().to_string();
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "chat_agents.evidence.exported",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
                     )],
                 ));
                 Some(report)
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "chat_agents.evidence.export_failed",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 None
             }
@@ -1124,7 +1118,7 @@ mod torn_tests;
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 
@@ -1193,7 +1187,7 @@ mod tests {
 #[cfg(test)]
 mod surface_tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn rows_say_who_answered_and_which_files_no_tool_reported() {

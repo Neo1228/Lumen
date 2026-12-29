@@ -195,8 +195,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-safe-mode", name)
+    fn dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-safe-mode", name)
     }
 
     #[test]

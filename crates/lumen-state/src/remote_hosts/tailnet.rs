@@ -111,9 +111,9 @@ mod tests {
     #[test]
     fn a_pending_tailscale_check_is_shown_without_waiting_out_the_greeting() -> Result<(), String> {
         use super::super::RemoteConnect;
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-state", "tailscale-check");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-state", "tailscale-check");
         let ssh = dir.join("ssh");
-        lumen_core::testutil::write_script(
+        lumen_common::testutil::write_script(
             &ssh,
             &format!("#!/bin/sh\nprintf '%s' '{BANNER}' >&2\nexec sleep 30\n"),
         );

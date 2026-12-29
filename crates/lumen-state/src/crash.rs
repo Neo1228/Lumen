@@ -213,19 +213,19 @@ impl State {
     pub fn open_crash_folder(&mut self) {
         let dir = self.host.data_dir.clone();
         if open_folder(&dir) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.opened_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(dir.display()))),
                 )],
             ));
         } else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_open_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(dir.display()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(dir.display()))),
                 )],
             ));
         }
@@ -247,8 +247,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-crash", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-crash", name)
     }
 
     #[test]

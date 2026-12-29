@@ -56,11 +56,11 @@ impl State {
                 } else if editor.changed_on_disk(&cwd) {
                     editor.conflict = true;
                     payload.autosave_seen = None;
-                    notice = Some(StatusMessage::info(crate::i18n::tr_args(
+                    notice = Some(StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.arg0_changed_on_disk_overwrite_or_reload",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&editor.path)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&editor.path)),
                         )],
                     )));
                     Step::Changed
@@ -80,11 +80,11 @@ impl State {
                                         Step::Changed
                                     }
                                     Err(err) => {
-                                        notice = Some(StatusMessage::error(crate::i18n::tr_args(
+                                        notice = Some(StatusMessage::error(lumen_i18n::tr_args(
                                             "state.msg.save_failed_err",
                                             &[(
                                                 "err",
-                                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                                     &err,
                                                 )),
                                             )],

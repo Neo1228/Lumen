@@ -4,7 +4,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::json;
 
 use crate::connector::ConnectorStatus;

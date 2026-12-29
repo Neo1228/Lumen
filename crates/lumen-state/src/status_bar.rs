@@ -191,7 +191,7 @@ impl State {
                 let pid = session?.process_id()?;
                 let title = title
                     .cloned()
-                    .unwrap_or_else(|| crate::i18n::tr("sidebar_home.resources.terminal"));
+                    .unwrap_or_else(|| lumen_i18n::tr("sidebar_home.resources.terminal"));
                 Some((pid, title))
             })
             .collect()
@@ -310,7 +310,7 @@ impl State {
                 items.push(AttentionItemView {
                     key: format!("attention.ws.{}", row.path),
                     title: row.name.clone(),
-                    detail: crate::i18n::tr("shell.workspaces.needs_you"),
+                    detail: lumen_i18n::tr("shell.workspaces.needs_you"),
                     workspace: Some(row.path.clone()),
                     inbox_index: None,
                 });

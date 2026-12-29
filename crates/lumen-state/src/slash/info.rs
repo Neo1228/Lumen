@@ -55,7 +55,7 @@ impl State {
                 })
                 .collect();
             if list.is_empty() {
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.no_diagnostics_for_run_diagnostics_to_re",
                     &[("rest", &rest)],
                 ));
@@ -81,7 +81,7 @@ impl State {
             // An empty sum is -0.0, which prints as "$-0.0000".
             + 0.0;
         let context = self.context_summary();
-        self.push_system(crate::i18n::tr_with(
+        self.push_system(lumen_i18n::tr_with(
             "korean.msg.usage_this_session_tokens_cached_cost_al",
             &[
                 ("session_tokens", &session_tokens),
@@ -97,12 +97,9 @@ impl State {
                     "window",
                     &crate::context_info::format_context_tokens(context.usage.window_tokens),
                 ),
-                ("quality", &crate::i18n::tr_source(&context.usage.quality())),
+                ("quality", &lumen_i18n::tr_source(&context.usage.quality())),
                 ("model", &self.model_label()),
-                (
-                    "effort",
-                    &crate::i18n::tr_source(self.models.effort.label()),
-                ),
+                ("effort", &lumen_i18n::tr_source(self.models.effort.label())),
             ],
         ));
     }
@@ -175,7 +172,7 @@ impl State {
             .map(|(index, _)| index)
             .collect();
         match hits.as_slice() {
-            [] => self.push_system(crate::i18n::tr_with(
+            [] => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.no_session_matching_sessions_lists_them",
                 &[("query", &query)],
             )),
@@ -186,7 +183,7 @@ impl State {
                     .take(SESSIONS_MATCH_SHOWN)
                     .map(|index| format!(" {index:02} {}", self.chats.sessions[*index].title))
                     .collect();
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.sessions_match_pick_one_with_sessions_n",
                     &[
                         ("count", &many.len()),

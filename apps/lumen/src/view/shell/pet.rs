@@ -4,12 +4,12 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::PetMood;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::theme::{ICON_MD, RADIUS_CHIP, RADIUS_LG, RADIUS_SM, RADIUS_XXS};
 use crate::view::theme::{cyan, dim, green, muted, yellow};
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 /// Size of the square pet hit area.
 const PET_SIZE: f32 = 56.0;

@@ -67,7 +67,7 @@ impl State {
         let language = lumen_editor::lsp::language_id(&path);
         if self.code.tools.lsp_disabled {
             if explicit {
-                self.code.tools.lsp_note = Some(crate::i18n::tr(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr(
                     "state.msg.the_language_server_is_stopped_lsp_start",
                 ));
             }
@@ -153,11 +153,11 @@ impl State {
                 let language = plan.language.clone();
                 self.code.tools.lsp_plan = Some(plan);
                 self.lsp_send_open(open, &language);
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.starting_language_server_arg0",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(self.code.tools.lsp_command.clone().unwrap_or_default()),
                         )),
                     )],
@@ -263,19 +263,19 @@ impl State {
                 self.code.tools.lsp_note = None;
                 let restarted = std::mem::take(&mut self.code.tools.lsp_x.restart_pending);
                 self.status = StatusMessage::info(if restarted {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.language_server_restarted_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 } else {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.language_server_ready_name",
                         &[(
                             "name",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                         )],
                     )
                 });
@@ -312,16 +312,16 @@ impl State {
         match self.code.tools.lsp_backoff.crashed(self.store.clock.now()) {
             Some(due) => {
                 let wait = due.saturating_duration_since(self.store.clock.now());
-                self.code.tools.lsp_note = Some(crate::i18n::tr_args(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr_args(
                     "state.msg.language_server_stopped_reason_restarting_in_secs_s",
                     &[
                         (
                             "reason",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                         ),
                         (
                             "secs",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(wait.as_secs().max(1)),
                             )),
                         ),
@@ -329,11 +329,11 @@ impl State {
                 ));
             }
             None => {
-                self.code.tools.lsp_note = Some(crate::i18n::tr_args(
+                self.code.tools.lsp_note = Some(lumen_i18n::tr_args(
                     "state.msg.language_server_stopped_reason_gave_up_after_repeated_cr_5d3a361",
                     &[(
                         "reason",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                     )],
                 ));
             }
@@ -396,7 +396,7 @@ impl State {
                 if self.code.tools.lsp.is_none() {
                     self.status =
                         StatusMessage::from(self.code.tools.lsp_note.clone().unwrap_or_else(
-                            || crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"),
+                            || lumen_i18n::tr("state.msg.open_a_file_in_the_editor_first"),
                         ));
                 }
             }
@@ -411,33 +411,33 @@ impl State {
             "diagnostics",
         );
         let state = match self.code.tools.lsp.as_ref() {
-            Some(session) if session.is_ready() => crate::i18n::tr_args(
+            Some(session) if session.is_ready() => lumen_i18n::tr_args(
                 "state.msg.lsp_connected_command",
                 &[(
                     "command",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(self.code.tools.lsp_command.clone().unwrap_or_default()),
                     )),
                 )],
             ),
-            Some(_) => crate::i18n::tr("state.msg.lsp_starting"),
+            Some(_) => lumen_i18n::tr("state.msg.lsp_starting"),
             None => self
                 .code
                 .tools
                 .lsp_note
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr("state.msg.lsp_not_started")),
+                .unwrap_or_else(|| lumen_i18n::tr("state.msg.lsp_not_started")),
         };
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.state_diagnostics",
             &[
                 (
                     "state",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&state)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&state)),
                 ),
                 (
                     "diagnostics",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&diagnostics)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&diagnostics)),
                 ),
             ],
         ));
@@ -446,13 +446,13 @@ impl State {
     fn lsp_servers_status(&mut self) {
         let names = self.lsp_server_names();
         self.status = StatusMessage::info(if names.is_empty() {
-            crate::i18n::tr("state.msg.no_language_server_is_running")
+            lumen_i18n::tr("state.msg.no_language_server_is_running")
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.language_servers_names",
                 &[(
                     "names",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(names.join(", ")))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(names.join(", ")))),
                 )],
             )
         });
@@ -466,7 +466,7 @@ impl State {
         self.code.tools.lsp_caps = None;
         self.code.tools.lsp_command = None;
         self.code.lsp_diagnostics.clear();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.lsp_stopped"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.lsp_stopped"));
     }
 
     fn lsp_manual_restart(&mut self) {
@@ -478,7 +478,7 @@ impl State {
         };
         let Some(path) = self.editor_abs_path() else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.open_a_file_in_the_editor_first"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.open_a_file_in_the_editor_first"));
             return;
         };
         self.lsp_start(plan, &path);
@@ -489,7 +489,7 @@ impl State {
 
     fn lsp_show_diagnostics(&mut self) {
         if self.code.lsp_diagnostics.is_empty() {
-            self.push_system(crate::i18n::tr("korean.msg.no_lsp_diagnostics"));
+            self.push_system(lumen_i18n::tr("korean.msg.no_lsp_diagnostics"));
         } else {
             let lines: Vec<String> = self
                 .code
@@ -515,11 +515,11 @@ impl State {
             lumen_editor::lsp::servers::find_executable(command, &search, &[], &self.ws.cwd)
         };
         let Some(binary) = binary else {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.lsp_start_failed_command_was_not_found_on_path",
                 &[(
                     "command",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&command)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&command)),
                 )],
             ));
             return;
@@ -569,10 +569,10 @@ impl State {
         self.code.diag.rx = Some(rx);
         self.code.diag.running = true;
         self.code.diag.requested = print_when_done;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.running_diagnostics"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.running_diagnostics"));
         let cwd = self.ws.cwd.clone();
         let check = self.code.diag.check.unwrap_or(cargo_diagnostics);
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let diagnostics = check(&cwd, DIAGNOSTICS_TIMEOUT);
             let _ = tx.send(diagnostics);
         }));

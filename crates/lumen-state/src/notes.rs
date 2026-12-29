@@ -326,7 +326,7 @@ impl State {
     /// Show the Notes tab of the inspector (closing a clean viewer so the list is visible).
     pub fn show_notes(&mut self) {
         if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_leaving_the_file_viewer",
             ));
             self.set_inspector_tab(InspectorTab::Notes);
@@ -348,28 +348,25 @@ impl State {
     pub fn set_notes_split(&mut self, on: bool) {
         self.ws.notes.split = on;
         self.status = StatusMessage::info(if on {
-            crate::i18n::tr("state.msg.notes_preview_split_on")
+            lumen_i18n::tr("state.msg.notes_preview_split_on")
         } else {
-            crate::i18n::tr("state.msg.notes_preview_split_off")
+            lumen_i18n::tr("state.msg.notes_preview_split_off")
         });
     }
 
     /// Create a new markdown note in `.lumen/notes` and open it in the editor.
     pub fn new_note(&mut self) -> Option<String> {
         if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_creating_another_note",
             ));
             return None;
         }
         let dir = self.notes_dir();
         if let Err(err) = fs::create_dir_all(&dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_notes_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
@@ -382,12 +379,9 @@ impl State {
         }
         let path = dir.join(&name);
         if let Err(err) = lumen_core::fsutil::write_atomic(&path, NEW_NOTE_BODY) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_note_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
@@ -401,7 +395,7 @@ impl State {
     pub fn rename_note(&mut self, file: &str) {
         self.ws.notes.pending_title = true;
         if self.open_note(file) {
-            self.status = StatusMessage::info(crate::i18n::tr("fixup.notes.rename_hint"));
+            self.status = StatusMessage::info(lumen_i18n::tr("fixup.notes.rename_hint"));
         } else {
             self.ws.notes.pending_title = false;
         }
@@ -410,15 +404,15 @@ impl State {
     /// Open an existing note from the notes folder by file name.
     pub fn open_note(&mut self, file: &str) -> bool {
         let Some(clean) = clean_note_file(file) else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.unknown_note"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.unknown_note"));
             return false;
         };
         if !fs::symlink_metadata(self.notes_dir().join(clean)).is_ok_and(|meta| meta.is_file()) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.note_not_found_clean",
                 &[(
                     "clean",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&clean)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&clean)),
                 )],
             ));
             return false;
@@ -436,7 +430,7 @@ impl State {
                 .as_ref()
                 .is_some_and(|viewer| viewer.path != rel)
         {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.save_or_discard_the_editor_buffer_before_opening_another_note",
             ));
             return;
@@ -457,8 +451,8 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-notes", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-notes", name)
     }
 
     #[test]

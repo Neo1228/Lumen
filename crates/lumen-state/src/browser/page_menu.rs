@@ -157,9 +157,9 @@ impl State {
             BrowserMenuAction::OpenLinkExternal(url) => {
                 let opened = crate::os::open_in_browser(&url);
                 self.status = crate::status::StatusMessage::info(if opened {
-                    crate::i18n::tr("state.msg.browser_opened_external")
+                    lumen_i18n::tr("state.msg.browser_opened_external")
                 } else {
-                    crate::i18n::tr("state.msg.browser_open_external_failed")
+                    lumen_i18n::tr("state.msg.browser_open_external_failed")
                 });
             }
             BrowserMenuAction::CopyLink(url) => self.copy_text(&url, "link"),

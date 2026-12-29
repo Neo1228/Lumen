@@ -73,7 +73,7 @@ impl State {
         if self.browser_send(LiveCommand::Reload {
             ignore_cache: false,
         }) {
-            self.preview.browser_ui.notice = Some(crate::i18n::tr("state.msg.reloading"));
+            self.preview.browser_ui.notice = Some(lumen_i18n::tr("state.msg.reloading"));
         } else {
             self.browser_reload();
         }

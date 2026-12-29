@@ -38,7 +38,7 @@ impl State {
                 return false;
             }
             flight.again = Some(force || flight.again == Some(true));
-            self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
+            self.status = StatusMessage::info(lumen_i18n::tr("editor_files.save.saving"));
             return true;
         }
         let Some(editor) = self.code.editor.as_ref() else {
@@ -51,17 +51,14 @@ impl State {
         let request = match editor.save_request(&self.ws.cwd, force) {
             Ok(request) => request,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.save_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return true;
             }
         };
-        self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
+        self.status = StatusMessage::info(lumen_i18n::tr("editor_files.save.saving"));
         let tracker = self.authorship_tracker();
         let typed = self.take_typed_before_format(&path);
         let (cwd, saved_path) = (self.ws.cwd.clone(), path.clone());
@@ -112,7 +109,7 @@ impl State {
         let result = match flight.job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(result) => result,
-            JobPoll::Lost => Err(crate::i18n::tr("korean.msg.save_stopped_unexpectedly")),
+            JobPoll::Lost => Err(lumen_i18n::tr("korean.msg.save_stopped_unexpectedly")),
         };
         let Some(done) = self.code.tools.save_job.take() else {
             return false;
@@ -139,13 +136,11 @@ impl State {
                         viewer.truncated = false;
                         viewer.size = size;
                     }
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "state.msg.saved_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&path_label(
-                                &done.path,
-                            ))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path_label(&done.path))),
                         )],
                     ));
                     self.notify_lsp_saved();
@@ -168,21 +163,18 @@ impl State {
                     return true;
                 }
                 if conflict {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&done.path)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&done.path)),
                         )],
                     ));
                     self.code.tools.prompt = Some(EditPrompt::Conflict);
                 } else {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.save_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ));
                 }
                 return true;

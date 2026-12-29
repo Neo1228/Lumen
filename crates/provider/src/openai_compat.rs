@@ -253,7 +253,7 @@ mod endpoint_error_tests {
         let base = format!("http://{}", listener.local_addr().expect("address"));
         let server = std::thread::spawn(move || {
             if let Some(mut stream) = listener.incoming().flatten().next() {
-                let _ = lumen_core::testutil::read_http_request(&mut stream);
+                let _ = lumen_common::testutil::read_http_request(&mut stream);
                 let _ = stream.write_all(
                     b"HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
                 );

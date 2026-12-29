@@ -44,11 +44,11 @@ impl State {
         let prompts = list_mcp_prompts(&cwd, &extra);
         if prompts.is_empty() {
             self.push_system(
-                crate::i18n::tr("korean.msg.no_mcp_prompts_available_configure_an_mc").to_string(),
+                lumen_i18n::tr("korean.msg.no_mcp_prompts_available_configure_an_mc").to_string(),
             );
             return;
         }
-        let mut lines = vec![crate::i18n::tr_with(
+        let mut lines = vec![lumen_i18n::tr_with(
             "korean.msg.mcp_prompts",
             &[("count", &prompts.len())],
         )];
@@ -88,11 +88,11 @@ impl State {
         let resources = list_mcp_resources(&cwd, &extra);
         if resources.is_empty() {
             self.push_system(
-                crate::i18n::tr("korean.msg.no_mcp_resources_available_configure_an").to_string(),
+                lumen_i18n::tr("korean.msg.no_mcp_resources_available_configure_an").to_string(),
             );
             return;
         }
-        let mut lines = vec![crate::i18n::tr_with(
+        let mut lines = vec![lumen_i18n::tr_with(
             "korean.msg.mcp_resources",
             &[("count", &resources.len())],
         )];
@@ -112,7 +112,7 @@ impl State {
                 resource.uri, resource.server
             ));
         }
-        lines.push(crate::i18n::tr(
+        lines.push(lumen_i18n::tr(
             "korean.msg.use_mcp_read_uri_to_read_a_resource",
         ));
         self.push_system(lines.join("\n"));
@@ -135,15 +135,15 @@ impl State {
         match read_mcp_resource(&cwd, &extra, server.as_deref(), &uri) {
             Ok(text) => {
                 let header = match &server {
-                    Some(server) => crate::i18n::tr_with(
+                    Some(server) => lumen_i18n::tr_with(
                         "korean.msg.mcp_resource_from",
                         &[("uri", &uri), ("server", &server)],
                     ),
-                    None => crate::i18n::tr_with("korean.msg.mcp_resource", &[("uri", &uri)]),
+                    None => lumen_i18n::tr_with("korean.msg.mcp_resource", &[("uri", &uri)]),
                 };
                 self.push_system(format!("{header}{text}"));
             }
-            Err(error) => self.push_system(crate::i18n::tr_with(
+            Err(error) => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.mcp_resource_read_failed",
                 &[("error", &error)],
             )),
@@ -157,7 +157,7 @@ impl State {
         let Some(prompt) = prompts.iter().find(|prompt| {
             prompt.server.eq_ignore_ascii_case(server) && prompt.name.eq_ignore_ascii_case(name)
         }) else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_mcp_prompt_mcp_run_mcp_prompts_t",
                 &[("server", &server), ("name", &name)],
             ));
@@ -166,7 +166,7 @@ impl State {
         let arguments = map_prompt_arguments(prompt, rest);
         match get_mcp_prompt(&cwd, &extra, &prompt.server, &prompt.name, &arguments) {
             Ok(text) if text.trim().is_empty() => {
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.mcp_prompt_returned_no_text",
                     &[("server", &server), ("name", &name)],
                 ));
@@ -174,7 +174,7 @@ impl State {
             Ok(text) => {
                 self.send_prompt_text(&text);
             }
-            Err(error) => self.push_system(crate::i18n::tr_with(
+            Err(error) => self.push_system(lumen_i18n::tr_with(
                 "korean.msg.mcp_prompt_failed",
                 &[("error", &error)],
             )),

@@ -1,7 +1,6 @@
 //! General, Appearance and Notifications panes.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsField,
     SettingsSub, TabOrder,
@@ -20,6 +19,7 @@ use crate::view::settings::rows::{
 use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM};
 use crate::view::theme::{fg_text, muted};
 use crate::view::widgets::disclosure_chevron;
+use lumen_i18n::Arg;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]

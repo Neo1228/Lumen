@@ -12,7 +12,7 @@ use super::install::GitRunner;
 use super::lock;
 use super::semver::Version;
 use super::zip;
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::io::{Read as _, Write as _};
@@ -47,7 +47,7 @@ impl Server {
                     continue;
                 };
                 let _ = stream.set_nonblocking(false);
-                let head = lumen_core::testutil::read_http_request(&mut stream);
+                let head = lumen_common::testutil::read_http_request(&mut stream);
                 let text = String::from_utf8_lossy(&head).into_owned();
                 let path = text
                     .lines()

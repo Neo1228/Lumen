@@ -1,7 +1,7 @@
 //! Session tests: PTY I/O, resize, exit handling and process-tree kill.
 
 use super::*;
-use crate::testutil::{is_pid_alive as pid_alive, wait_for};
+use lumen_common::testutil::{is_pid_alive as pid_alive, wait_for};
 
 /// Spawn `/bin/sh` on a PTY. A missing PTY is an environment error, not a pass.
 #[cfg(unix)]
@@ -43,7 +43,7 @@ fn a_pane_keeps_the_users_environment_but_not_an_outer_lumens_token() {
 #[test]
 #[cfg(unix)]
 fn a_pane_shell_gets_lumens_credentials_only_from_the_users_profile() {
-    let home = crate::testutil::short_temp_dir();
+    let home = lumen_common::testutil::short_temp_dir();
     std::fs::write(
         home.join(".profile"),
         "export LUMEN_GITEA_TOKEN=from-profile\n",

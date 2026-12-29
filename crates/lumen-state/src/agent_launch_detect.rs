@@ -93,7 +93,7 @@ pub(crate) fn detect_clis_in(
 /// Detect `specs` against the process PATH, the login shell's PATH and the usual install
 /// folders; each status comes back with the id it belongs to.
 pub(crate) fn detect_clis(specs: &[&'static AgentCliSpec]) -> Vec<(&'static str, AgentCliStatus)> {
-    let home = crate::util::home_dir();
+    let home = lumen_common::host::home_dir();
     let search = Search::from_environment(home.as_deref());
     detect_specs(specs, &search, PROBE_TIMEOUT)
         .into_iter()
@@ -113,7 +113,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn detection_finds_scripts_on_path_and_reads_their_version() {
-        let dir = lumen_core::testutil::temp_dir("lumen-agent-detect");
+        let dir = lumen_common::testutil::temp_dir("lumen-agent-detect");
         let bin = dir.join("bin");
         std::fs::create_dir_all(&bin).expect("temp bin");
         for (name, body) in [
@@ -122,7 +122,7 @@ mod tests {
             ("aider", "#!/bin/sh\nexit 2\n"),
         ] {
             let path = bin.join(name);
-            lumen_core::testutil::write_script(&path, body);
+            lumen_common::testutil::write_script(&path, body);
         }
         let found = detect_clis_in(&bin.to_string_lossy(), &[], Duration::from_secs(60));
         assert_eq!(

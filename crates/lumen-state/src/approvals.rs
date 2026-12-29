@@ -10,9 +10,9 @@ use lumen_provider::{
 };
 
 use crate::State;
-use crate::approval_risk::{ApprovalRisk, classify_request};
 use crate::status::StatusMessage;
 pub use lumen_provider::ApprovalMode;
+use lumen_provider::approval_risk::{ApprovalRisk, classify_request};
 
 impl State {
     /// What happens to a tool call that needs permission.
@@ -653,23 +653,23 @@ impl State {
         self.status = StatusMessage::from(if applied {
             match decision {
                 ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => {
-                    crate::i18n::tr("chat_agents.approval.approved")
+                    lumen_i18n::tr("chat_agents.approval.approved")
                 }
-                ApprovalDecision::Answers(_) => crate::i18n::tr("chat_agents.approval.answered"),
+                ApprovalDecision::Answers(_) => lumen_i18n::tr("chat_agents.approval.answered"),
                 ApprovalDecision::Deny | ApprovalDecision::DenyWith(_) => {
-                    crate::i18n::tr("chat_agents.approval.denied")
+                    lumen_i18n::tr("chat_agents.approval.denied")
                 }
-                ApprovalDecision::ApproveHunks(ids) => crate::i18n::tr_args(
+                ApprovalDecision::ApproveHunks(ids) => lumen_i18n::tr_args(
                     "chat_agents.approval.approved_parts",
-                    &[("n", crate::i18n::Arg::Usize(ids.len()))],
+                    &[("n", lumen_i18n::Arg::Usize(ids.len()))],
                 ),
             }
         } else {
-            crate::i18n::tr("chat_agents.approval.gone")
+            lumen_i18n::tr("chat_agents.approval.gone")
         });
         if overtaken {
             self.status =
-                StatusMessage::info(crate::i18n::tr("surfaces.approval.answered_elsewhere"));
+                StatusMessage::info(lumen_i18n::tr("surfaces.approval.answered_elsewhere"));
         }
         self.save();
     }
@@ -998,7 +998,7 @@ impl State {
                 .iter()
                 .any(|approval| approval.id == id);
             if !pending {
-                self.status = StatusMessage::info(crate::i18n::tr("chat_agents.approval.gone"));
+                self.status = StatusMessage::info(lumen_i18n::tr("chat_agents.approval.gone"));
                 changed = true;
                 continue;
             }
@@ -1111,8 +1111,8 @@ impl ApprovalState {
 mod audit_tests {
     use super::*;
 
-    fn state_with_reply(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-audit", tag);
+    fn state_with_reply(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-audit", tag);
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.new_session();
         if let Some(session) = state.active_session_mut() {
@@ -1157,7 +1157,7 @@ mod audit_tests {
             std::thread::spawn(move || hook(request))
         };
         let wait = |state: &State| {
-            lumen_core::testutil::wait_for("a card", || !state.pending_approvals().is_empty());
+            lumen_common::testutil::wait_for("a card", || !state.pending_approvals().is_empty());
             state.pending_approvals()[0].id
         };
         let mut plan = ApprovalRequest::tool("exit_plan_mode", "1. edit");

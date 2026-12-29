@@ -1,7 +1,6 @@
 //! The Inbox page: notification rows with read/clear actions.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{InboxFilter, ScrollRegion, SettingsField};
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -21,6 +20,7 @@ use crate::view::widgets::{
     segment_group, segment_group_height, sized_label, small_button, spacer,
 };
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
     let (mut page, content_w) = page_column(state, main_w, height);
@@ -74,7 +74,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     page = page.child(hairline(divider(), 1.0));
     if !state.inbox().is_empty() {
         let active = state.inbox_filter();
-        let labels = InboxFilter::ALL.map(|filter| crate::state::i18n::tr_source(filter.label()));
+        let labels = InboxFilter::ALL.map(|filter| lumen_i18n::tr_source(filter.label()));
         let options: Vec<(&str, &str, bool, InboxFilter)> = InboxFilter::ALL
             .iter()
             .zip(&labels)
@@ -987,7 +987,7 @@ pub(in crate::view) fn shown_title(title: &str) -> String {
     let failed_job = "Background command failed"; // i18n-ignore
     if built_in || title == failed_job {
         // i18n-ignore
-        crate::state::i18n::tr_source(title)
+        lumen_i18n::tr_source(title)
     } else {
         title.to_owned()
     }

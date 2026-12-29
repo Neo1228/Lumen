@@ -728,7 +728,7 @@ pub(in crate::view) const OVERFLOW_W: f32 = 28.0;
 pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El {
     let label = crate::view::i18n::tr_args(
         "ui_polish.row_more",
-        &[("name", crate::state::i18n::Arg::Str(name))],
+        &[("name", lumen_i18n::Arg::Str(name))],
     );
     let spec = IconButtonSpec::new(key, &label, icons::svg(AppIcon::Ellipsis))
         .size(OVERFLOW_W)

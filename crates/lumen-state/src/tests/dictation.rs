@@ -14,7 +14,7 @@ use crate::*;
 use std::sync::Arc;
 
 fn write_script(path: &Path, body: &str) {
-    lumen_core::testutil::write_script(path, body);
+    lumen_common::testutil::write_script(path, body);
 }
 
 fn recorder_script(dir: &Path, sidecar: &Path) -> PathBuf {
@@ -145,7 +145,7 @@ fn spawn_endpoint_server(
             Err(_) => return,
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
-        let buf = lumen_core::testutil::read_http_request(&mut stream);
+        let buf = lumen_common::testutil::read_http_request(&mut stream);
         let _ = tx.send(buf);
         let response = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}",

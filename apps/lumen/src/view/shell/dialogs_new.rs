@@ -4,7 +4,6 @@
 //! with Cancel and Create.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -26,6 +25,7 @@ use crate::view::widgets::{
     checkbox, dialog_surface, fixed_label, fixed_label_medium, hairline, is_hovered, spacer,
     switch_control,
 };
+use lumen_i18n::Arg;
 
 const FOLDER_PLUS: &str = include_str!("../../../../../assets/icons/folder-plus.svg");
 const SMILE: &str = include_str!("../../../../../assets/icons/smile.svg");

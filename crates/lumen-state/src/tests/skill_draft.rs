@@ -58,7 +58,7 @@ fn finished_chat(tag: &str, draft: Option<&'static str>) -> (State, TestDir, Ask
     state.models.provider = "fake".into();
     state.models.model = "main".into();
     state.new_session();
-    let home = crate::util::home_dir().expect("home");
+    let home = lumen_common::host::home_dir().expect("home");
     state.composer.draft = format!(
         "Retry uploads with key {SECRET}, notes in {}",
         home.join("notes.txt").display()
@@ -76,7 +76,10 @@ fn draft_text(state: &State) -> (String, String) {
 #[test]
 fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() {
     let (mut state, _dir, asked) = finished_chat("save-skill", Some(DRAFT));
-    let home = crate::util::home_dir().expect("home").display().to_string();
+    let home = lumen_common::host::home_dir()
+        .expect("home")
+        .display()
+        .to_string();
     state.handle_command("/save-skill Upload retry");
     wait_for(&mut state, |state| state.code.editor.is_some());
 
@@ -157,7 +160,10 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
 #[test]
 fn without_a_model_answer_the_draft_comes_from_the_record() {
     let (mut state, _dir, _asked) = finished_chat("save-skill-local", None);
-    let home = crate::util::home_dir().expect("home").display().to_string();
+    let home = lumen_common::host::home_dir()
+        .expect("home")
+        .display()
+        .to_string();
     let session = state.active_session_id();
     state.open_evidence_of(&session);
     state.save_shown_chat_as_skill();

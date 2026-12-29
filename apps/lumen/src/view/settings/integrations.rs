@@ -347,7 +347,7 @@ fn account_row(
         )
         .label(crate::view::i18n::tr_args(
             "korean.settings.use",
-            &[("account", crate::state::i18n::Arg::Str(&account.label))],
+            &[("account", lumen_i18n::Arg::Str(&account.label))],
         ))
     };
     row()

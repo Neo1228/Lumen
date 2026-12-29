@@ -4,7 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-pub use lumen_i18n::{DesktopOs, localize_keys};
+use lumen_i18n::DesktopOs;
 
 use crate::settings::NotifySound;
 

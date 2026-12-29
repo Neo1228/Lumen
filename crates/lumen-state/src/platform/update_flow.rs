@@ -102,12 +102,12 @@ fn running(version: &str) -> Running {
 
 fn block_text(block: &Block) -> String {
     match block {
-        Block::NotInstalled => crate::i18n::tr("platform.update.not_installed"),
-        Block::ExternallyManaged(_) => crate::i18n::tr("platform.update.managed"),
-        Block::NoPayload => crate::i18n::tr("platform.update.no_download"),
-        Block::OsTooOld { required } => crate::i18n::tr_args(
+        Block::NotInstalled => lumen_i18n::tr("platform.update.not_installed"),
+        Block::ExternallyManaged(_) => lumen_i18n::tr("platform.update.managed"),
+        Block::NoPayload => lumen_i18n::tr("platform.update.no_download"),
+        Block::OsTooOld { required } => lumen_i18n::tr_args(
             "platform.update.os_too_old",
-            &[("required", crate::i18n::Arg::Str(required))],
+            &[("required", lumen_i18n::Arg::Str(required))],
         ),
     }
 }
@@ -265,18 +265,18 @@ impl State {
             && !artifact.kind.installable()
         {
             self.app.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform.update.no_download"));
+                UpdateStage::Blocked(lumen_i18n::tr("platform.update.no_download"));
             return;
         }
         let allow_unsigned = self.app.updates.settings.allow_unsigned;
         if lumen_platform::updater::require_trusted(&release, allow_unsigned).is_err() {
             self.app.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.unsigned_blocked"));
+                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.unsigned_blocked"));
             return;
         }
         if self.app.updates.settings.is_replayed(&release) {
             self.app.platform.flow.stage =
-                UpdateStage::Blocked(crate::i18n::tr("platform_cli.update.older_than_seen"));
+                UpdateStage::Blocked(lumen_i18n::tr("platform_cli.update.older_than_seen"));
             return;
         }
         let os_version = install::current_os_version(target);
@@ -360,7 +360,7 @@ impl State {
                 JobPoll::Lost => {
                     self.app.platform.flow.job = None;
                     self.app.platform.flow.stage =
-                        UpdateStage::Failed(crate::i18n::tr("platform.update.download_lost"));
+                        UpdateStage::Failed(lumen_i18n::tr("platform.update.download_lost"));
                     changed = true;
                 }
             }

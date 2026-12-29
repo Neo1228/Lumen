@@ -127,7 +127,7 @@ pub(super) fn scan_dir_job(
                 entries: Vec::new(),
                 offset,
                 has_more: false,
-                error: Some(crate::error_text::localize(&message)),
+                error: Some(lumen_i18n::error_text::localize(&message)),
             }
         }
     }
@@ -177,7 +177,7 @@ pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<Sc
                                 entries: Vec::new(),
                                 offset: request.offset,
                                 has_more: false,
-                                error: Some(crate::error_text::localize(&message)),
+                                error: Some(lumen_i18n::error_text::localize(&message)),
                             }
                         }
                     }
@@ -214,7 +214,7 @@ impl State {
     pub fn reload_files(&mut self) {
         self.refresh_files();
         self.layout.files_scroll = 0;
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.refreshing_files"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.refreshing_files"));
     }
 
     pub(crate) fn refresh_files(&mut self) {
@@ -505,7 +505,7 @@ impl State {
             retry: false,
         };
         let more_row = |dir: &str, depth: usize| FileTreeEntry {
-            name: crate::i18n::tr("inspector.files.load_more"),
+            name: lumen_i18n::tr("inspector.files.load_more"),
             path: dir.to_owned(),
             is_dir: false,
             depth,
@@ -516,7 +516,7 @@ impl State {
             retry: false,
         };
         let error_row = |dir: &str, depth: usize| FileTreeEntry {
-            name: crate::i18n::tr("editor_files.files.read_error"),
+            name: lumen_i18n::tr("editor_files.files.read_error"),
             path: dir.to_owned(),
             is_dir: false,
             depth,
@@ -657,7 +657,7 @@ mod tests {
 
     #[test]
     fn directory_scan_pages_past_five_hundred_entries_in_natural_order() {
-        let dir = lumen_core::testutil::TestDir::new("tree-paging");
+        let dir = lumen_common::testutil::TestDir::new("tree-paging");
         for index in 0..1200 {
             let name = format!("f{index}.txt");
             if let Err(err) = fs::write(dir.join(&name), b"") {
@@ -693,7 +693,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn links_are_leaves_and_unreadable_folders_report_an_error() {
-        let dir = lumen_core::testutil::TestDir::new("tree-links");
+        let dir = lumen_common::testutil::TestDir::new("tree-links");
         fs::create_dir(dir.join("real")).expect("dir");
         fs::write(dir.join("real").join("a.txt"), b"x").expect("file");
         std::os::unix::fs::symlink(dir.join("real"), dir.join("alias")).expect("link");

@@ -4,12 +4,12 @@ use std::ops::Deref;
 use std::path::Path;
 
 /// A directory under the system temp dir, removed when the guard drops (also when a test panics).
-pub(crate) struct TestDir(lumen_core::testutil::TestDir);
+pub(crate) struct TestDir(lumen_common::testutil::TestDir);
 
 impl TestDir {
     /// Fresh empty directory named after `label`, the pid and a counter.
     pub(crate) fn new(label: &str) -> Result<Self, String> {
-        Ok(Self(lumen_core::testutil::TestDir::with_prefix(
+        Ok(Self(lumen_common::testutil::TestDir::with_prefix(
             "lumen-companion",
             label,
         )))

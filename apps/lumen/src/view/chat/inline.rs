@@ -1,7 +1,6 @@
 //! Inline Markdown text: width measurement, word wrapping and `rich_line` painting of styled runs (emphasis, inline code, links).
 
 use crate::markdown::inline_spans;
-use crate::state::i18n::Arg;
 use crate::view::chat::code::stable_key;
 use crate::view::chat::metrics::{
     BODY_LINE_HEIGHT_RATIO, INLINE_BOLD_SLACK_PX, INLINE_CODE_EXTRA_W_PX, INLINE_CODE_MIN_W_PX,
@@ -12,6 +11,7 @@ use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::{looks_like_file_path, mono_width, text_width};
 use crate::view::theme::{RADIUS_SM, code_text, inline_code};
+use lumen_i18n::Arg;
 
 /// Width of one styled run: inline code is monospace with its chip padding, prose is measured at
 /// its weight (`rich_line` paints exactly these widths).

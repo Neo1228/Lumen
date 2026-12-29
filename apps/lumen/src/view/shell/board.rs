@@ -1,7 +1,6 @@
 //! The workspace board: a wide modal board listing every workspace of every repository with its
 //! agent state, branch, pull request and CI status, last activity and quick actions.
 
-use crate::state::i18n::Arg;
 use crate::state::{BoardRowView, FieldBox};
 use crate::theme_tokens::fg_u8;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -18,6 +17,7 @@ use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
 };
+use lumen_i18n::Arg;
 
 const BOARD_W: f32 = 920.0;
 const BOARD_PAD: f32 = 20.0;

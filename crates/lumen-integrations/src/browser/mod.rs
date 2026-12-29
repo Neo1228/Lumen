@@ -74,7 +74,7 @@ pub use ws_client::{WsClient, WsServerConn, close_code};
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     pub(super) fn temp_dir(label: &str) -> Result<TestDir, String> {
         Ok(TestDir::with_prefix("lumen-browser-test", label))

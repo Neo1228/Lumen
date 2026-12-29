@@ -629,7 +629,7 @@ pub fn prompt_block(memory: &Memory) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn parse_render_round_trip_keeps_anchors() {

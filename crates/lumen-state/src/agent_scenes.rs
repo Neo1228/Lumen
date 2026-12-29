@@ -37,7 +37,7 @@ impl State {
             }));
         }
         self.simulate_turn(None);
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.thinking"));
     }
 
     /// An edit one of several running subagents asks about.
@@ -153,7 +153,7 @@ impl State {
 
     /// A saved "always allow" that no longer applies, on the card that asks again.
     pub(crate) fn scene_approval_rule_stale(&mut self) {
-        let reason = crate::approval_rules::stale_reason(&[
+        let reason = lumen_provider::approval_rules::stale_reason(&[
             lumen_workspace::command_binding::Change::File("scripts/build.sh".into()),
             lumen_workspace::command_binding::Change::Destination,
         ]);
@@ -162,7 +162,7 @@ impl State {
             "run_command sh scripts/build.sh --release",
             ApprovalExtra {
                 kind: ApprovalKind::Tool,
-                always_label: Some(crate::i18n::tr("chat_agents.approval.always_command")),
+                always_label: Some(lumen_i18n::tr("chat_agents.approval.always_command")),
                 context: lumen_provider::ApprovalContext {
                     reason: Some(reason),
                     ..Default::default()

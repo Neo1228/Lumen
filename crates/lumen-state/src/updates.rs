@@ -152,13 +152,13 @@ impl State {
         self.app.updates.status = UpdateStatus::Idle;
         self.app.updates.persist(&self.host.data_dir);
         self.status = StatusMessage::info(if trimmed.is_empty() {
-            crate::i18n::tr("state.msg.update_channel_cleared")
+            lumen_i18n::tr("state.msg.update_channel_cleared")
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.releases_url_url",
                 &[(
                     "url",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&trimmed)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&trimmed)),
                 )],
             )
         });
@@ -194,7 +194,7 @@ impl State {
         }
         let url = self.feed_url();
         if lumen_platform::http::check_endpoint(&url).is_err() {
-            let message = crate::i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
+            let message = lumen_i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
             self.app.updates.status = UpdateStatus::Failed(message.clone());
             if !automatic {
                 self.status = StatusMessage::error(message);
@@ -204,9 +204,9 @@ impl State {
         let key = match lumen_platform::updater::trust_key(&self.app.updates.settings.public_key) {
             Ok(key) => key,
             Err(err) => {
-                let message = crate::i18n::tr_args(
+                let message = lumen_i18n::tr_args(
                     "platform.update.key_invalid",
-                    &[("reason", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("reason", lumen_i18n::Arg::Str(&err.to_string()))],
                 );
                 self.app.updates.status = UpdateStatus::Failed(message.clone());
                 if !automatic {
@@ -276,11 +276,11 @@ impl State {
                 self.app.updates.delayed_until = None;
                 let latest = release.version.to_string();
                 if !automatic {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.update_available_lumen_arg0",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&latest)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&latest)),
                         )],
                     ));
                 }
@@ -301,11 +301,11 @@ impl State {
                 self.app.platform.flow.failures = 0;
                 self.app.platform.flow.release = None;
                 if !automatic {
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.lumen_current_is_up_to_date",
                         &[(
                             "current",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&current)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&current)),
                         )],
                     ));
                 }
@@ -335,8 +335,8 @@ mod tests {
     use std::net::TcpListener;
     use std::time::Duration;
 
-    fn temp_dir(name: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-updates", name)
+    fn temp_dir(name: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-updates", name)
     }
 
     #[test]
@@ -398,9 +398,9 @@ mod tests {
         let dir = temp_dir("local");
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
         let addr = listener.local_addr().expect("addr");
-        let server = std::thread::spawn(crate::i18n::inherit(move || {
+        let server = std::thread::spawn(lumen_i18n::inherit(move || {
             if let Ok((mut stream, _)) = listener.accept() {
-                let _ = lumen_core::testutil::read_http_request(&mut stream);
+                let _ = lumen_common::testutil::read_http_request(&mut stream);
                 let body = r#"{"tag_name":"v9.0.0","html_url":"https://updates.invalid/9"}"#;
                 let response = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",

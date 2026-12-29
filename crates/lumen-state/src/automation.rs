@@ -43,17 +43,17 @@ impl State {
             .and_then(|()| lumen_workspace::automations::save(&self.automation.automations))
         {
             Ok(()) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.automation_id_arg0",
                     &[
-                        ("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id))),
+                        ("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id))),
                         (
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                                 &(if next {
-                                    crate::i18n::tr("settings.enabled")
+                                    lumen_i18n::tr("settings.enabled")
                                 } else {
-                                    crate::i18n::tr("skills.disabled")
+                                    lumen_i18n::tr("skills.disabled")
                                 }),
                             )),
                         ),
@@ -61,12 +61,9 @@ impl State {
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -76,12 +73,9 @@ impl State {
         match self.run_automation(id) {
             Ok(message) => self.status = StatusMessage::from(message),
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -92,18 +86,15 @@ impl State {
             .and_then(|()| lumen_workspace::automations::save(&self.automation.automations))
         {
             Ok(()) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.removed_automation_id",
-                    &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                    &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
                 ))
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -113,7 +104,7 @@ impl State {
     /// `poll_automation_job`, so the UI never blocks on it; an empty precheck finishes at once.
     pub(super) fn run_automation(&mut self, selector: &str) -> Result<String, String> {
         if self.automation.automation_job.is_some() {
-            return Err(crate::i18n::tr(
+            return Err(lumen_i18n::tr(
                 "state.msg.another_automation_is_still_running_its_precheck",
             ));
         }
@@ -126,25 +117,21 @@ impl State {
             let (status, detail) = match kind {
                 crate::workspaces::HiddenKind::Sleeping => (
                     RunStatus::SkippedSleeping,
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.workspace_workspace_is_sleeping_wake_it_to_run_this_automation",
                         &[(
                             "workspace",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                &(automation.workspace),
-                            )),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(automation.workspace))),
                         )],
                     ),
                 ),
                 crate::workspaces::HiddenKind::Archived => (
                     RunStatus::SkippedArchived,
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.msg.workspace_workspace_is_archived_restore_it_to_run_this_a_6cf8b63",
                         &[(
                             "workspace",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                &(automation.workspace),
-                            )),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(automation.workspace))),
                         )],
                     ),
                 ),
@@ -157,20 +144,20 @@ impl State {
                 &self.host.data_dir,
                 now_secs(),
             )?;
-            return Ok(crate::i18n::tr_args(
+            return Ok(lumen_i18n::tr_args(
                 "state.msg.automation_id_status_workspace_workspace",
                 &[
                     (
                         "id",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.automation_id))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.automation_id))),
                     ),
                     (
                         "status",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.status))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.status))),
                     ),
                     (
                         "workspace",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(kind.label()))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(kind.label()))),
                     ),
                 ],
             ));
@@ -185,9 +172,9 @@ impl State {
             Job::spawn(move || lumen_workspace::automations::run_precheck(&worker)),
             automation,
         ));
-        Ok(crate::i18n::tr_args(
+        Ok(lumen_i18n::tr_args(
             "state.msg.automation_id_checking",
-            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+            &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
         ))
     }
 
@@ -235,20 +222,20 @@ impl State {
                 saw_activity: false,
             });
         }
-        Ok(crate::i18n::tr_args(
+        Ok(lumen_i18n::tr_args(
             "state.msg.automation_id_status_detail",
             &[
                 (
                     "id",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.automation_id))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.automation_id))),
                 ),
                 (
                     "status",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(run.status))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(run.status))),
                 ),
                 (
                     "detail",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if run.detail.is_empty() {
                             String::new()
                         } else {
@@ -271,22 +258,22 @@ impl State {
             &run.detail,
         ));
         if !workspace.is_dir() {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.automation_workspace_is_not_a_directory_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(automation.workspace))),
                 )],
             ));
         }
         let target = lumen_common::paths::canonicalize(&workspace).unwrap_or(workspace);
         // Another window owns that folder; two writers in one tree would collide.
         if target != self.ws.cwd && self.ws.windows.owner_of(&target).is_some() {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.automation_workspace_could_not_be_activated_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(automation.workspace))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(automation.workspace))),
                 )],
             ));
         }
@@ -312,23 +299,23 @@ impl State {
         prompt: &str,
     ) -> Result<(), String> {
         if !self.has_connection() {
-            return Err(crate::i18n::tr("sidebar_home.connect.send_blocked"));
+            return Err(lumen_i18n::tr("sidebar_home.connect.send_blocked"));
         }
         let Some(spec) = self
             .models
             .providers
             .find(&self.models.provider, &self.models.model)
         else {
-            return Err(crate::i18n::tr(
+            return Err(lumen_i18n::tr(
                 "korean.msg.no_model_selected_pick_a_model_from_the",
             ));
         };
         if !spec.available {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.provider_unavailable",
                 &[
                     ("a1", &spec.provider_label),
-                    ("a2", &crate::error_text::localize(&spec.note)),
+                    ("a2", &lumen_i18n::error_text::localize(&spec.note)),
                 ],
             ));
         }
@@ -421,7 +408,7 @@ impl State {
         let outcome = match job.poll() {
             JobPoll::Pending => return false,
             JobPoll::Done(outcome) => outcome,
-            JobPoll::Lost => Err(crate::i18n::tr(
+            JobPoll::Lost => Err(lumen_i18n::tr(
                 "state.msg.precheck_worker_stopped_unexpectedly",
             )),
         };
@@ -431,12 +418,9 @@ impl State {
         match self.finish_automation(&automation, outcome) {
             Ok(message) => self.status = StatusMessage::from(message),
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -465,21 +449,18 @@ impl State {
                 .and_then(|()| lumen_workspace::automations::save(&self.automation.automations))
                 {
                     Ok(()) => {
-                        self.status = StatusMessage::success(crate::i18n::tr_args(
+                        self.status = StatusMessage::success(lumen_i18n::tr_args(
                             "state.msg.removed_automation_arg0",
                             &[(
                                 "arg0",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(args.trim()))),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(args.trim()))),
                             )],
                         ))
                     }
                     Err(err) => {
-                        self.status = StatusMessage::error(crate::i18n::tr_args(
+                        self.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.automation_error_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ))
                     }
                 }
@@ -487,22 +468,19 @@ impl State {
             "run" | "run-now" => match self.run_automation(args.trim()) {
                 Ok(message) => self.status = StatusMessage::from(message),
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.automation_error_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ))
                 }
             },
             "history" => self.show_automation_history(),
             other => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.unknown_automate_subcommand_other_use_list_add_enable_di_fad9706",
                     &[(
                         "other",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                     )],
                 ));
             }
@@ -512,7 +490,7 @@ impl State {
     fn list_automations(&mut self) {
         let mut out = Vec::new();
         if self.automation.automations.items.is_empty() {
-            out.push(crate::i18n::tr(
+            out.push(lumen_i18n::tr(
                 "korean.msg.no_automations_add_automate_add_name_sch",
             ));
         }
@@ -578,21 +556,18 @@ impl State {
             lumen_workspace::automations::save(&self.automation.automations).map(|()| item)
         }) {
             Ok(item) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.added_automation_arg0_disabled",
                     &[(
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(item.id))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(item.id))),
                     )],
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -608,28 +583,25 @@ impl State {
         {
             Ok(()) => {
                 let verb = if enabled {
-                    crate::i18n::tr("state.msg.enabled")
+                    lumen_i18n::tr("state.msg.enabled")
                 } else {
-                    crate::i18n::tr("settings.disabled_2")
+                    lumen_i18n::tr("settings.disabled_2")
                 };
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.verb_automation_id",
                     &[
                         (
                             "verb",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&verb)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&verb)),
                         ),
-                        ("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id))),
+                        ("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id))),
                     ],
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -649,7 +621,7 @@ impl State {
             })
             .collect();
         let text = if lines.is_empty() {
-            crate::i18n::tr("korean.msg.no_automation_runs")
+            lumen_i18n::tr("korean.msg.no_automation_runs")
         } else {
             lines.join("\n")
         };
@@ -687,12 +659,9 @@ impl State {
             match self.run_automation(&id) {
                 Ok(message) => self.status = StatusMessage::from(message),
                 Err(err) => {
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.automation_error_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     ))
                 }
             }

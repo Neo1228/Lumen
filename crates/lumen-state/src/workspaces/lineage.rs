@@ -62,7 +62,8 @@ pub(crate) fn is_project_root(path: &Path) -> bool {
         lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
     };
     let path = canonical(path);
-    path.parent().is_some() && crate::util::home_dir().is_none_or(|home| canonical(&home) != path)
+    path.parent().is_some()
+        && lumen_common::host::home_dir().is_none_or(|home| canonical(&home) != path)
 }
 
 impl State {
@@ -126,7 +127,7 @@ impl State {
                 if child == parent || is_descendant(&self.ws.nav.list.prefs.parents, parent, child)
                 {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("sidebar_home.msg.parent_cycle"));
+                        StatusMessage::info(lumen_i18n::tr("sidebar_home.msg.parent_cycle"));
                     return;
                 }
                 self.nest_workspace(child, parent);
@@ -144,7 +145,7 @@ impl State {
         let hide = !self.ws.nav.list.prefs.hide_children;
         self.ws.nav.list.prefs.hide_children = hide;
         self.save_nav_prefs();
-        self.status = StatusMessage::info(crate::i18n::tr(if hide {
+        self.status = StatusMessage::info(lumen_i18n::tr(if hide {
             "sidebar_home.msg.children_hidden"
         } else {
             "sidebar_home.msg.children_shown"
@@ -325,7 +326,7 @@ impl State {
         // A home or root folder saved by an earlier build can always be removed.
         let removable = !is_project_root(&canonical) && self.is_folder_project(Path::new(root));
         if holds_cwd && !removable {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.switch_to_another_workspace_first",
             ));
             return;
@@ -346,11 +347,11 @@ impl State {
             .repos
             .retain(|repo| repo.root.to_string_lossy() != root);
         self.save_nav_prefs();
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "sidebar_home.msg.project_removed",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
     }
@@ -504,7 +505,7 @@ mod tests {
 
     #[test]
     fn starting_in_a_folder_lists_it_once_and_respects_a_removal() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-lineage", "adopt");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-lineage", "adopt");
         let folder = dir.join("notes");
         std::fs::create_dir_all(&folder).expect("folder");
         // A broken gitfile keeps git from answering for a checkout above the temp directory.

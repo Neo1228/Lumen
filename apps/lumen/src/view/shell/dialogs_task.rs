@@ -1,7 +1,6 @@
 //! The grouped view of a task across several projects: one card per repository with its changes,
 //! a shared commit message, and commit, push, pull request and removal for all of them.
 
-use crate::state::i18n::Arg;
 use crate::state::{FieldBox, TaskAction, TaskGroupView, TaskMemberView};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
@@ -17,6 +16,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, fixed_label_semibold, hairline, spacer,
 };
+use lumen_i18n::Arg;
 
 const TASK_W: f32 = 640.0;
 /// A card's title, summary and action rows.

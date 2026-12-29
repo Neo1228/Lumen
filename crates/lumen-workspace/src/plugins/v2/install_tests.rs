@@ -8,7 +8,7 @@ use super::semver::Version;
 use super::zip;
 #[cfg(unix)]
 use crate::plugins::discover;
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::json;
 use std::cell::RefCell;
 use std::fs;

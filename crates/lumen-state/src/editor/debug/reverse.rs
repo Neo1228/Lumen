@@ -14,9 +14,7 @@ pub(super) fn terminal_command_line(arguments: &Value, dialect: Dialect) -> Resu
         .map(|a| a.iter().filter_map(Value::as_str).collect())
         .unwrap_or_default();
     if words.is_empty() {
-        return Err(crate::i18n::tr(
-            "korean.msg.runinterminal_without_a_command",
-        ));
+        return Err(lumen_i18n::tr("korean.msg.runinterminal_without_a_command"));
     }
     let shell = arguments["argsCanBeInterpretedByShell"].as_bool() == Some(true);
     let mut line = String::new();
@@ -80,7 +78,7 @@ impl State {
         let result = match command {
             "runInTerminal" => self.debug_run_in_terminal(arguments),
             "startDebugging" => self.debug_start_child_request(arguments),
-            other => Err(crate::i18n::tr_with(
+            other => Err(lumen_i18n::tr_with(
                 "korean.msg.is_not_supported_by_this_client",
                 &[("other", &other)],
             )),
@@ -95,7 +93,7 @@ impl State {
     fn debug_run_in_terminal(&mut self, arguments: &Value) -> Result<Value, String> {
         let line = terminal_command_line(arguments, self.terminal_dialect())?;
         if !self.ensure_terminal_session() {
-            return Err(crate::i18n::tr(
+            return Err(lumen_i18n::tr(
                 "korean.msg.the_integrated_terminal_could_not_start",
             ));
         }

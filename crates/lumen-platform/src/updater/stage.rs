@@ -348,8 +348,8 @@ mod tests {
     use super::*;
     use crate::testing::{Entry, tar_gz, zip};
 
-    fn dir(label: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::temp_dir(label)
+    fn dir(label: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::temp_dir(label)
     }
 
     #[test]

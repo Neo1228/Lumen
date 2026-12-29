@@ -553,8 +553,8 @@ pub(crate) fn parse_codex_models(value: &Value) -> Option<Vec<CliModel>> {
 mod tests {
     use super::*;
 
-    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-catalog", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-catalog", tag)
     }
 
     #[test]
@@ -700,7 +700,7 @@ mod env_secret_tests {
             return;
         }
         for claude in [true, false] {
-            let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "probe");
+            let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "probe");
             let program = env_dumper(&dir);
             if claude {
                 probe_claude(&program, &dir);

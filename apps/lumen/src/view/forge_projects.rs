@@ -2,7 +2,6 @@
 //! compact roadmap timeline.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{Board, ProjectCellEdit, ProjectInputFocus, State};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::brand as rt;
@@ -23,6 +22,7 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     ghost_hover_fill, hairline, is_hovered, loading_pane, popover_surface, spacer,
 };
+use lumen_i18n::Arg;
 use lumen_integrations::forge::{
     ProjectField, ProjectFieldValue, ProjectRow, ProjectTable as Table, picker_filter_projects,
 };

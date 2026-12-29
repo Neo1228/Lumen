@@ -11,9 +11,9 @@ use lumen_provider::ChatEvent;
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::model::Msg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// Amounts the settings rows offer, in cents; 0 turns a pause off.
 pub const SPEND_LIMIT_CHOICES: [u32; 5] = [0, 100, 500, 2_000, 10_000];
@@ -250,7 +250,7 @@ impl State {
             } else {
                 "sidebar_home.spend.paused"
             };
-            let text = crate::i18n::tr_args(
+            let text = lumen_i18n::tr_args(
                 key,
                 &[
                     ("spent", Arg::Str(&dollars(over.spent))),
@@ -348,7 +348,7 @@ impl State {
             .warned
             .insert(format!("{}@{}", near.key, near.allowed))
         {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "shake.spend.near",
                 &[
                     ("spent", Arg::Str(&dollars(near.spent))),
@@ -363,8 +363,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn state(name: &str) -> (lumen_core::testutil::TestDir, State, usize) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-spend", name);
+    fn state(name: &str) -> (lumen_common::testutil::TestDir, State, usize) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-spend", name);
         let mut state = State::new_with_data_dir(dir.join("data"));
         if state.chats.sessions.is_empty() {
             state.new_session();

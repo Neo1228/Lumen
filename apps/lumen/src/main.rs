@@ -399,7 +399,7 @@ fn app_spec() -> AppSpec<State> {
 mod restart_tests {
     #[test]
     fn safe_mode_record_is_written_at_boot_and_cleared_by_the_exit_hook() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-safe-mode", "wiring");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-safe-mode", "wiring");
         super::start_boot(&dir, &[], false);
         assert!(dir.join("startup.json").is_file());
         let mut state = crate::state::State::headless_with_data_dir(dir.join("state"));

@@ -255,8 +255,8 @@ pub(crate) fn day_label(date: &str) -> String {
     let day: u32 = parts.next().and_then(|d| d.parse().ok()).unwrap_or(0);
     let name = MONTHS
         .get(month.wrapping_sub(1))
-        .map_or_else(|| "—".to_owned(), |name| crate::i18n::tr_source(name));
-    crate::i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
+        .map_or_else(|| "—".to_owned(), |name| lumen_i18n::tr_source(name));
+    lumen_i18n::tr_with("korean.stats.x", &[("month", &name), ("day", &day)])
 }
 
 /// Route of the ledger file under `data_dir`.
@@ -395,7 +395,7 @@ impl State {
             self.pages.stats.entries.drain(..cut);
         }
         if let Err(err) = append_ledger(&self.host.data_dir, &entry, &self.pages.stats.entries) {
-            self.host.note(crate::i18n::tr_with(
+            self.host.note(lumen_i18n::tr_with(
                 "korean.msg.could_not_write_the_usage_ledger",
                 &[("err", &err)],
             ));
@@ -600,22 +600,19 @@ impl State {
         if let Err(err) = fs::create_dir_all(&dir)
             .and_then(|()| lumen_core::fsutil::write_atomic(&path, out.as_bytes()))
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_export_usage_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return None;
         }
         let shown = path.display().to_string();
         self.pages.stats.last_export = Some(shown.clone());
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.exported_usage_to_shown",
             &[(
                 "shown",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&shown)),
             )],
         ));
         Some(shown)
@@ -694,7 +691,7 @@ impl State {
                 Msg::assistant(format!("Updated module {index} and checked its tests.")),
             ];
             if error {
-                messages.push(Msg::assistant(crate::i18n::tr(
+                messages.push(Msg::assistant(lumen_i18n::tr(
                     "korean.msg.opengateway_is_rate_limited_wait_a_littl",
                 )));
                 if let Some(last) = messages.last_mut() {

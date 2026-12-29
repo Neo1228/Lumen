@@ -39,7 +39,7 @@ fn link_row(
         "Copy",
         crate::view::i18n::tr_args(
             "korean.settings.copy_link_for",
-            &[("name", crate::state::i18n::Arg::Str(&link.name))],
+            &[("name", lumen_i18n::Arg::Str(&link.name))],
         ),
         move |s| {
             s.sharing_copy_link(&copy_id);
@@ -60,7 +60,7 @@ fn link_row(
             },
             crate::view::i18n::tr_args(
                 "korean.settings.revoke_link_for",
-                &[("name", crate::state::i18n::Arg::Str(&link.name))],
+                &[("name", lumen_i18n::Arg::Str(&link.name))],
             ),
             move |s| {
                 if s.settings_confirm(crate::state::Confirm::ShareRevoke(revoke_id.clone())) {

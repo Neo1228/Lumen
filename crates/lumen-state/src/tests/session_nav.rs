@@ -1,9 +1,9 @@
 //! The destination model: one route at a time, and one back/forward history over all of them.
 
 use super::support::*;
-use crate::i18n::{Language, text};
 use crate::session_nav::Place;
 use crate::*;
+use lumen_i18n::{Language, text};
 
 fn state_with_sessions(name: &str, count: usize) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(name);

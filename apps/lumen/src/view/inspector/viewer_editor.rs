@@ -3,7 +3,6 @@
 //! popups.
 
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::state::{
     BarAction, BarKind, BarView, CompletionView, EDITOR_BAR_ERROR_H, EDITOR_BAR_H, EDITOR_FOOTER_H,
     EditorStatusPicker, HoverPopup, PROBLEM_ROW_H, PROBLEM_ROWS, ProblemRow, SemanticClass,
@@ -22,6 +21,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::{is_hovered, small_button, spacer};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 use super::viewer_editor_lsp::{layout, markdown_row, popup_shell, rows_height, rows_width};
 

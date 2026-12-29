@@ -5,7 +5,7 @@ use super::bridge::SharedBridge;
 use super::host::{HostContext, HostParts, NetClient, NetRequest, NetResponse};
 use super::live::LiveUi;
 use super::manifest::{ManifestV2, parse_value};
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::{Value, json};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex};

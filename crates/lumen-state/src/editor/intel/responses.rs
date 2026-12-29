@@ -39,12 +39,12 @@ impl State {
                     line,
                     col,
                 });
-                self.status = StatusMessage::info(crate::i18n::tr("inspector.editor.hover"));
+                self.status = StatusMessage::info(lumen_i18n::tr("inspector.editor.hover"));
             }
             None => {
                 self.code.tools.hover = None;
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.no_hover_information_here"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.no_hover_information_here"));
             }
         }
     }
@@ -157,7 +157,7 @@ impl State {
                     | Kind::TypeDefinition
             ) {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.language_server_indexing"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.language_server_indexing"));
             }
             return;
         }
@@ -196,11 +196,11 @@ impl State {
             (Kind::Rename, Ok(value)) => {
                 if value.is_null() {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_rename_here"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_rename_here"));
                 } else if current {
                     self.lsp_apply_edit(&value, "Rename", None, None);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.rename_discarded_the_buffer_changed_meanwhile",
                     ));
                 }
@@ -208,12 +208,9 @@ impl State {
             (Kind::Format, Ok(value)) => self.finish_lsp_format(token, &value),
             (Kind::Format, Err(err)) => {
                 let wait = self.code.tools.lsp_format_wait.take();
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.lsp_format_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 if let Some(wait) = wait {
                     self.start_external_format(wait.save_after);
@@ -224,17 +221,14 @@ impl State {
             (Kind::Hover | Kind::Completion | Kind::CompletionResolve, Err(err))
                 if lumen_editor::lsp::is_transient_error(&err) => {}
             (_, Err(err)) if lumen_editor::lsp::is_transient_error(&err) => {
-                self.status = StatusMessage::info(crate::i18n::tr(
+                self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.language_server_is_busy_try_again",
                 ));
             }
             (_, Err(err)) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.language_server_error_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
             _ => {}
@@ -290,7 +284,7 @@ impl State {
                 load.answered = true;
                 if load.indexing_since.take().is_some() {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.language_server_ready"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.language_server_ready"));
                 }
             }
             Readiness::Loading => {

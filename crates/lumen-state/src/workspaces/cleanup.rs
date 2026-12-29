@@ -264,7 +264,7 @@ fn ignored_lines(candidates: &[Candidate]) -> Vec<String> {
             let unknown = candidate
                 .evidence
                 .ignored_unknown
-                .then(|| crate::i18n::tr("git.ignored.unknown"));
+                .then(|| lumen_i18n::tr("git.ignored.unknown"));
             let prefix = name.clone();
             unknown
                 .map(|text| format!("{name}: {text}"))
@@ -284,26 +284,26 @@ fn ignored_lines(candidates: &[Candidate]) -> Vec<String> {
 pub(crate) fn age_label(now: u64, then: u64) -> String {
     let secs = now.saturating_sub(then);
     let (id, n) = match secs {
-        0..=59 => return crate::i18n::tr("time.just_now"),
+        0..=59 => return lumen_i18n::tr("time.just_now"),
         60..=3599 => ("time.compact.minutes", secs / 60),
         3600..=86_399 => ("time.compact.hours", secs / 3600),
         86_400..=2_591_999 => ("time.compact.days", secs / 86_400),
         2_592_000..=31_535_999 => ("time.compact.months", secs / 2_592_000),
         _ => ("time.compact.years", secs / 31_536_000),
     };
-    crate::i18n::tr_args(id, &[("n", crate::i18n::Arg::Str(&n.to_string()))])
+    lumen_i18n::tr_args(id, &[("n", lumen_i18n::Arg::Str(&n.to_string()))])
 }
 
 /// What the worktree holds that git ignores, if anything.
 fn ignored_tag(evidence: &Evidence) -> Option<EvidenceTag> {
     let text = if evidence.ignored_unknown {
-        crate::i18n::tr("git.ignored.unknown")
+        lumen_i18n::tr("git.ignored.unknown")
     } else if evidence.ignored.is_empty() {
         return None;
     } else {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "git.ignored.tag",
-            &[("n", crate::i18n::Arg::Usize(evidence.ignored.len()))],
+            &[("n", lumen_i18n::Arg::Usize(evidence.ignored.len()))],
         )
     };
     Some(EvidenceTag {
@@ -318,12 +318,12 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
     let mut tags = Vec::new();
     if candidate.archived {
         tags.push(tag(
-            crate::i18n::tr("cleanup.tag.archived"),
+            lumen_i18n::tr("cleanup.tag.archived"),
             EvidenceTone::Neutral,
         ));
     } else if candidate.sleeping {
         tags.push(tag(
-            crate::i18n::tr("state.lane.sleeping"),
+            lumen_i18n::tr("state.lane.sleeping"),
             EvidenceTone::Neutral,
         ));
     }
@@ -335,39 +335,39 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
     };
     match merge {
         MergeKind::None if evidence.no_commits => tags.push(tag(
-            crate::i18n::tr("cleanup.tag.no_commits"),
+            lumen_i18n::tr("cleanup.tag.no_commits"),
             EvidenceTone::Neutral,
         )),
         MergeKind::Ancestor => tags.push(tag(
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "cleanup.tag.merged_into",
-                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+                &[("base", lumen_i18n::Arg::Str(&candidate.base))],
             ),
             EvidenceTone::Good,
         )),
         MergeKind::Cherry => tags.push(tag(
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "cleanup.tag.rebased_into",
-                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+                &[("base", lumen_i18n::Arg::Str(&candidate.base))],
             ),
             EvidenceTone::Good,
         )),
         MergeKind::Squash => tags.push(tag(
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "cleanup.tag.squashed_into",
-                &[("base", crate::i18n::Arg::Str(&candidate.base))],
+                &[("base", lumen_i18n::Arg::Str(&candidate.base))],
             ),
             EvidenceTone::Good,
         )),
         MergeKind::None => tags.push(tag(
-            crate::i18n::tr("cleanup.tag.not_merged"),
+            lumen_i18n::tr("cleanup.tag.not_merged"),
             EvidenceTone::Neutral,
         )),
     }
     if evidence.remote == RemoteBranch::Missing {
         // Gone from the remote after a merge is routine; gone with local-only commits is a risk.
         tags.push(tag(
-            crate::i18n::tr("cleanup.tag.no_remote"),
+            lumen_i18n::tr("cleanup.tag.no_remote"),
             if evidence.merged {
                 EvidenceTone::Good
             } else {
@@ -379,26 +379,23 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
         && candidate.idle(now)
     {
         tags.push(tag(
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "cleanup.tag.idle_days",
                 &[(
                     "n",
-                    crate::i18n::Arg::Str(&(now.saturating_sub(time) / 86_400).to_string()),
+                    lumen_i18n::Arg::Str(&(now.saturating_sub(time) / 86_400).to_string()),
                 )],
             ),
             EvidenceTone::Neutral,
         ));
     }
     if evidence.dirty == 0 {
-        tags.push(tag(
-            crate::i18n::tr("cleanup.tag.clean"),
-            EvidenceTone::Good,
-        ));
+        tags.push(tag(lumen_i18n::tr("cleanup.tag.clean"), EvidenceTone::Good));
     } else {
         tags.push(tag(
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "cleanup.tag.uncommitted",
-                &[("n", crate::i18n::Arg::Str(&evidence.dirty.to_string()))],
+                &[("n", lumen_i18n::Arg::Str(&evidence.dirty.to_string()))],
             ),
             EvidenceTone::Warn,
         ));
@@ -408,23 +405,23 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
         (Some(ahead), behind) => {
             if ahead > 0 {
                 tags.push(tag(
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "cleanup.tag.unpushed",
-                        &[("n", crate::i18n::Arg::Str(&ahead.to_string()))],
+                        &[("n", lumen_i18n::Arg::Str(&ahead.to_string()))],
                     ),
                     EvidenceTone::Warn,
                 ));
             }
             if let Some(behind) = behind.filter(|n| *n > 0) {
                 tags.push(tag(
-                    crate::i18n::tr_with("korean.git.behind", &[("n", &behind)]),
+                    lumen_i18n::tr_with("korean.git.behind", &[("n", &behind)]),
                     EvidenceTone::Neutral,
                 ));
             }
         }
         (None, _) if !evidence.merged && evidence.remote != RemoteBranch::Missing => {
             tags.push(tag(
-                crate::i18n::tr_source("No upstream"),
+                lumen_i18n::tr_source("No upstream"),
                 EvidenceTone::Warn,
             ));
         }
@@ -558,9 +555,9 @@ impl State {
                     safe: candidate.safe(),
                     blocked: candidate.locked.then(|| {
                         if candidate.in_use {
-                            crate::i18n::tr("cleanup.tag.in_use")
+                            lumen_i18n::tr("cleanup.tag.in_use")
                         } else {
-                            crate::i18n::tr_source("Locked")
+                            lumen_i18n::tr_source("Locked")
                         }
                     }),
                     tags: tags_for(candidate, now),
@@ -738,7 +735,7 @@ impl State {
             cleanup.searching = false;
             cleanup.cursor = 0;
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.select_a_workspace_to_remove_first",
             ));
         }
@@ -800,7 +797,7 @@ impl State {
             }
             cleanup.phase = CleanupPhase::Pick;
             cleanup.cursor = 0;
-            self.status = StatusMessage::error(crate::i18n::tr("cleanup.msg.now_in_use"));
+            self.status = StatusMessage::error(lumen_i18n::tr("cleanup.msg.now_in_use"));
             return;
         }
         let jobs: Vec<Candidate> = cleanup
@@ -809,12 +806,12 @@ impl State {
             .filter(|candidate| candidate.selected)
             .cloned()
             .collect();
-        let progress = Arc::new(Mutex::new(crate::i18n::tr("state_fix.cleanup.starting")));
+        let progress = Arc::new(Mutex::new(lumen_i18n::tr("state_fix.cleanup.starting")));
         let worker_progress = Arc::clone(&progress);
         cleanup.phase = CleanupPhase::Removing;
         let data_dir = self.host.data_dir.clone();
         cleanup.run = Some(RemoveRun {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 remove_worker(&data_dir, &jobs, &worker_progress)
             })),
             progress,
@@ -836,19 +833,19 @@ impl State {
                     .filter(|result| result.outcome != CleanupOutcome::Removed)
                     .count();
                 self.status = if failed == 0 {
-                    StatusMessage::success(crate::i18n::tr_args(
+                    StatusMessage::success(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.removed_arg0_workspaces",
                         &[(
                             "arg0",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&(results.len()))),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(results.len()))),
                         )],
                     ))
                 } else {
-                    StatusMessage::error(crate::i18n::tr_args(
+                    StatusMessage::error(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.failed_workspaces_could_not_be_removed",
                         &[(
                             "failed",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&failed)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&failed)),
                         )],
                     ))
                 };
@@ -888,7 +885,7 @@ impl State {
                 self.ws.nav.cleanup.results = vec![CleanupResult {
                     outcome: CleanupOutcome::Failed,
                     name: String::new(),
-                    text: crate::i18n::tr("korean.msg.failed_the_removal_stopped_unexpectedly"),
+                    text: lumen_i18n::tr("korean.msg.failed_the_removal_stopped_unexpectedly"),
                 }];
                 self.ws.nav.cleanup.phase = CleanupPhase::Done;
                 true
@@ -977,7 +974,7 @@ fn remove_worker(
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
         if let Ok(mut slot) = progress.lock() {
-            *slot = crate::i18n::tr_with(
+            *slot = lumen_i18n::tr_with(
                 "korean.msg.removing_of",
                 &[
                     ("name", &name),
@@ -997,7 +994,7 @@ fn remove_worker(
         if new_dirty > 0 || new_ahead > 0 {
             results.push(CleanupResult {
                 outcome: CleanupOutcome::Skipped,
-                text: crate::i18n::tr_with(
+                text: lumen_i18n::tr_with(
                     "korean.msg.skipped_it_changed_after_the_review_unco",
                     &[
                         ("name", &name),
@@ -1018,7 +1015,7 @@ fn remove_worker(
         if unreviewed {
             results.push(CleanupResult {
                 outcome: CleanupOutcome::Skipped,
-                text: crate::i18n::tr_with("git.ignored.skipped", &[("name", &name)]),
+                text: lumen_i18n::tr_with("git.ignored.skipped", &[("name", &name)]),
                 name,
             });
             continue;
@@ -1039,16 +1036,16 @@ fn remove_worker(
         results.push(match outcome {
             Ok(()) => CleanupResult {
                 outcome: CleanupOutcome::Removed,
-                text: crate::i18n::tr_with("state_fix.cleanup.removed", &[("name", &name)]),
+                text: lumen_i18n::tr_with("state_fix.cleanup.removed", &[("name", &name)]),
                 name,
             },
             Err(reason) => CleanupResult {
                 outcome: CleanupOutcome::Failed,
-                text: crate::i18n::tr_with(
+                text: lumen_i18n::tr_with(
                     "state_fix.cleanup.failed",
                     &[
                         ("name", &name),
-                        ("reason", &crate::error_text::localize(&reason)),
+                        ("reason", &lumen_i18n::error_text::localize(&reason)),
                     ],
                 ),
                 name,

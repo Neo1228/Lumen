@@ -12,7 +12,6 @@ use lumen_framework::Image;
 use super::viewer::{IMAGE_BAR_H, IMAGE_TOOL_H, image_tool, image_tool_icon, image_tool_row};
 use crate::icons::{self, AppIcon};
 use crate::state::PdfZoom;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -23,6 +22,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{hairline, small_button, spacer};
+use lumen_i18n::Arg;
 
 /// Width of the thumbnail strip (tile 76px + 8px padding on both sides).
 const THUMB_STRIP_W: f32 = 92.0;

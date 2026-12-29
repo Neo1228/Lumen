@@ -13,9 +13,9 @@ use crate::forge_pages::edit::{MAX_DIFF_BYTES, ai_pr_prompt, parse_ai_pr_reply};
 use crate::git::scm::ScmArea;
 use crate::git::scm::depth::{DepthRead, PrDialog, PrField};
 use crate::git::scm::read::git_text;
-use crate::git::shell_quote;
-use crate::i18n::tr;
 use crate::status::StatusMessage;
+use lumen_common::proc::shell_word;
+use lumen_i18n::tr;
 
 /// Files named in a generated description before it says "and N more".
 const BODY_FILES: usize = 20;
@@ -117,26 +117,23 @@ pub(crate) fn create_command(
     let mut cmd = if gitlab {
         format!(
             "glab mr create --yes --title {} --description {} --target-branch {}",
-            shell_quote(title),
-            shell_quote(body),
-            shell_quote(base)
+            shell_word(title),
+            shell_word(body),
+            shell_word(base)
         )
     } else {
         format!(
             "gh pr create --title {} --body {} --base {}",
-            shell_quote(title),
-            shell_quote(body),
-            shell_quote(base)
+            shell_word(title),
+            shell_word(body),
+            shell_word(base)
         )
     };
     if draft {
         cmd.push_str(" --draft");
     }
     if !reviewers.is_empty() {
-        cmd.push_str(&format!(
-            " --reviewer {}",
-            shell_quote(&reviewers.join(","))
-        ));
+        cmd.push_str(&format!(" --reviewer {}", shell_word(&reviewers.join(","))));
     }
     cmd
 }
@@ -298,7 +295,7 @@ impl State {
                 dialog.files = files;
                 dialog.loaded = true;
             }
-            Err(e) => dialog.error = Some(crate::error_text::localize(&e)),
+            Err(e) => dialog.error = Some(lumen_i18n::error_text::localize(&e)),
         }
         if !dialog.generated {
             dialog.generated = true;
@@ -385,7 +382,7 @@ impl State {
         let diff = match diff {
             Ok(diff) if diff.trim().is_empty() => Err(tr("git.forge.pr.ai.no_changes")),
             Ok(diff) => Ok(diff),
-            Err(err) => Err(crate::error_text::localize(&err)),
+            Err(err) => Err(lumen_i18n::error_text::localize(&err)),
         };
         let diff = match diff {
             Ok(diff) => diff,
@@ -635,7 +632,7 @@ impl State {
                 self.scm_refresh_now();
             }
             Err(e) => {
-                dialog.error = Some(crate::error_text::localize(&e));
+                dialog.error = Some(lumen_i18n::error_text::localize(&e));
                 self.status = StatusMessage::error(tr("git.pr.failed"));
             }
         }
@@ -786,7 +783,7 @@ mod tests {
 
     #[test]
     fn an_agent_reply_fills_the_title_and_description() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-pr-ai", "reply");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-pr-ai", "reply");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.new_session();
         let index = state.active_index();

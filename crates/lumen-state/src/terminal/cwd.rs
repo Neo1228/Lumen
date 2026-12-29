@@ -10,7 +10,8 @@ use std::time::{Duration, Instant};
 use lumen_core::jobs::{Job, JobPoll};
 
 use crate::State;
-use crate::util::{home_dir, tilde_display};
+use crate::util::tilde_display;
+use lumen_common::host::home_dir;
 
 /// Lookups are at least this far apart.
 const LOOKUP_EVERY: Duration = Duration::from_secs(1);

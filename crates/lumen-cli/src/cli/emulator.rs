@@ -358,7 +358,7 @@ pub(super) fn run(
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_platform::emulator::EmulatorSettings;
 
     use super::*;

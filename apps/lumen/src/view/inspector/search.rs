@@ -3,7 +3,6 @@
 //! per-match/per-file/all apply, and streaming results grouped by file with highlighted matches.
 
 use super::fit_path::fit_middle;
-use crate::state::i18n::Arg;
 use crate::state::{FieldBox, SearchField, SearchPhase, SearchRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::field::{FieldLook, key_rects, single_line_body};
@@ -22,6 +21,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
+use lumen_i18n::Arg;
 
 const FIELD_H: f32 = 28.0;
 const GLOB_H: f32 = 28.0;
@@ -133,7 +133,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
             SearchField::Query if structural => tr("editor_files.search.structural_placeholder"),
             SearchField::Include => tr("editor_files.search.include_placeholder"),
             SearchField::Exclude => tr("editor_files.search.exclude_placeholder"),
-            _ => crate::state::i18n::tr_source(field.placeholder()),
+            _ => lumen_i18n::tr_source(field.placeholder()),
         },
         budget,
         FieldLook {
@@ -147,7 +147,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
     row()
         .key(field.key())
         .role("textbox")
-        .label(crate::state::i18n::tr_source(field.label()))
+        .label(lumen_i18n::tr_source(field.label()))
         .focusable(true)
         .access(
             lumen_framework::AccessInfo::default()

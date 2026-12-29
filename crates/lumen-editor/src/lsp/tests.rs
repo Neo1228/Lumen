@@ -25,7 +25,7 @@ fn python() -> Option<&'static str> {
 
 struct Rig {
     session: Session,
-    dir: lumen_core::testutil::TestDir,
+    dir: lumen_common::testutil::TestDir,
     file: PathBuf,
     log: PathBuf,
 }
@@ -37,7 +37,7 @@ impl Rig {
 
     fn start_with(tag: &str, options: &[&str]) -> Option<Self> {
         let python = python()?;
-        let dir = lumen_core::testutil::temp_dir(tag);
+        let dir = lumen_common::testutil::temp_dir(tag);
         let log = dir.join("server.log");
         let mut args = vec![STUB.to_owned(), log.to_string_lossy().into_owned()];
         args.extend(options.iter().map(|o| (*o).to_owned()));
@@ -137,7 +137,7 @@ fn json_and_yaml_servers_download_no_schemas_unless_allowed() {
     let Some(python) = python() else {
         return;
     };
-    let dir = lumen_core::testutil::temp_dir("schemas");
+    let dir = lumen_common::testutil::temp_dir("schemas");
     let initialize = |name: &str, remote: bool| {
         let server = dir.join(name);
         std::fs::write(&server, format!("#!/bin/sh\nexec {python} \"$@\"\n")).expect("script");

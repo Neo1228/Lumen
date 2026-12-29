@@ -18,7 +18,6 @@ workspace = true
 lumen-common.workspace = true
 lumen-core.workspace = true
 lumen-i18n.workspace = true
-lumen-terminal.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }

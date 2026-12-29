@@ -9,8 +9,8 @@ use lumen_editor::notebook_kernel::{CellRequest, KernelEvent, KernelHost};
 use serde_json::Value;
 
 use crate::State;
-use crate::i18n::{self, Arg};
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 #[derive(Debug)]
 struct Kernel {
@@ -59,7 +59,8 @@ impl State {
             })
             .collect();
         if cells.is_empty() {
-            self.status = StatusMessage::info(i18n::tr("editor_files.notebook.nothing_to_run"));
+            self.status =
+                StatusMessage::info(lumen_i18n::tr("editor_files.notebook.nothing_to_run"));
             return;
         }
         let reusable = self
@@ -97,7 +98,7 @@ impl State {
                 kernel.host.run(request);
             }
         }
-        self.status = StatusMessage::info(i18n::tr("editor_files.notebook.running"));
+        self.status = StatusMessage::info(lumen_i18n::tr("editor_files.notebook.running"));
     }
 
     /// Run the code cell the editor's caret is in.
@@ -117,7 +118,7 @@ impl State {
     /// Stop the kernel: the running cell is abandoned and the next run starts clean.
     pub fn notebook_stop_kernel(&mut self) {
         if self.code.tools.ext.kernel.kernel.take().is_some() {
-            self.status = StatusMessage::info(i18n::tr("editor_files.notebook.stopped"));
+            self.status = StatusMessage::info(lumen_i18n::tr("editor_files.notebook.stopped"));
         }
     }
 
@@ -156,11 +157,11 @@ impl State {
 
     fn notebook_kernel_failed(&mut self, detail: &str) {
         self.status = StatusMessage::error(if detail == "jupyter_client" {
-            i18n::tr("editor_files.notebook.no_jupyter")
+            lumen_i18n::tr("editor_files.notebook.no_jupyter")
         } else {
-            i18n::tr_args(
+            lumen_i18n::tr_args(
                 "editor_files.notebook.kernel_failed",
-                &[("detail", Arg::Str(&i18n::display_arg(&detail)))],
+                &[("detail", Arg::Str(&lumen_i18n::display_arg(&detail)))],
             )
         });
     }
@@ -190,7 +191,8 @@ impl State {
                 } => self.apply_cell_outputs(&path, index, &source, outputs, count),
                 KernelEvent::NoPython => {
                     self.code.tools.ext.kernel.kernel = None;
-                    self.status = StatusMessage::error(i18n::tr("editor_files.notebook.no_python"));
+                    self.status =
+                        StatusMessage::error(lumen_i18n::tr("editor_files.notebook.no_python"));
                 }
                 KernelEvent::Failed(detail) => {
                     self.code.tools.ext.kernel.kernel = None;
@@ -199,7 +201,7 @@ impl State {
             }
         }
         if !self.code.tools.ext.kernel.pending() && self.code.tools.ext.kernel.kernel.is_some() {
-            self.status = StatusMessage::success(i18n::tr("editor_files.notebook.done"));
+            self.status = StatusMessage::success(lumen_i18n::tr("editor_files.notebook.done"));
         }
         true
     }
@@ -240,9 +242,9 @@ impl State {
         };
         file.notebook = Some(json.clone());
         if let Err(err) = file.save(&self.ws.cwd) {
-            self.status = StatusMessage::error(i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.save_failed_err",
-                &[("err", Arg::Str(&i18n::display_arg(&err)))],
+                &[("err", Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return;
         }

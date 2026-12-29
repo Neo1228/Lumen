@@ -9,7 +9,6 @@
 
 use crate::view::widgets::menu::MenuItem;
 
-use crate::state::i18n::Arg;
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
 use crate::theme_tokens::dense;
 use crate::view::i18n::{lang, tr, tr_args};
@@ -20,6 +19,7 @@ use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{
     ScrollThumb, drop_shadow, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// `menuSeparatorVariants`: `h-px` with `my-[6px]` (`my-[5px]` compact).
 fn group_gap() -> f32 {
@@ -148,10 +148,8 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
 /// owns the translations keyed by that text. Text without a catalog entry (app names, paths)
 /// stays as it is.
 fn row_label(label: &str) -> String {
-    crate::state::i18n::id_for_source(label).map_or_else(
-        || label.to_owned(),
-        |id| crate::state::i18n::text(lang(), id),
-    )
+    lumen_i18n::id_for_source(label)
+        .map_or_else(|| label.to_owned(), |id| lumen_i18n::text(lang(), id))
 }
 
 /// Label of the row that opens the next level (its submenu's accessible name).

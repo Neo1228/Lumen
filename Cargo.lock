@@ -2717,6 +2717,7 @@ dependencies = [
  "lumen-core",
  "lumen-editor",
  "lumen-framework",
+ "lumen-i18n",
  "lumen-integrations",
  "lumen-platform",
  "lumen-provider",
@@ -2747,7 +2748,6 @@ dependencies = [
  "lumen-common",
  "lumen-core",
  "lumen-i18n",
- "lumen-terminal",
 ]
 
 [[package]]
@@ -3071,7 +3071,6 @@ dependencies = [
  "lumen-share",
  "lumen-store",
  "lumen-terminal",
- "lumen-turn",
  "lumen-workspace",
  "rand",
  "serde",
@@ -3085,14 +3084,9 @@ dependencies = [
 name = "lumen-store"
 version = "0.1.0"
 dependencies = [
- "lumen-agent-status",
  "lumen-common",
- "lumen-companion",
  "lumen-core",
  "lumen-i18n",
- "lumen-input",
- "lumen-platform",
- "lumen-workspace",
 ]
 
 [[package]]
@@ -3110,17 +3104,6 @@ dependencies = [
  "serde_json",
  "tokio",
  "unicode-width",
-]
-
-[[package]]
-name = "lumen-turn"
-version = "0.1.0"
-dependencies = [
- "lumen-common",
- "lumen-core",
- "lumen-i18n",
- "lumen-provider",
- "lumen-workspace",
 ]
 
 [[package]]

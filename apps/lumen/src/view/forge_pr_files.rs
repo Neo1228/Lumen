@@ -13,7 +13,6 @@ use lumen_integrations::forge::{ReviewThread, ThreadComment};
 
 use super::forge_pages::{LINE_H, error_box, line, short_stamp};
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{DiffLayout, PrDraftTarget, PrFileView, PrLoad, ReactSpot, ScmKind};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::fit_path::{fit_middle, text_width};
@@ -25,6 +24,7 @@ use crate::view::theme::{
     green, muted, over, yellow,
 };
 use crate::view::widgets::{ElExt, fixed_label, hairline, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 const FILE_HEAD_H: f32 = 36.0;
 const THREAD_HEAD_H: f32 = 28.0;

@@ -77,11 +77,11 @@ impl State {
         };
         let language = language_id_for_path(Path::new(&editor.path));
         let Some(leader) = indent::line_comment(language) else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_line_comment_syntax_for_language_files",
                 &[(
                     "language",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&language)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&language)),
                 )],
             ));
             return;
@@ -127,9 +127,9 @@ impl State {
             });
         }
         self.status = StatusMessage::from(if new.contains(&format!("{leader} ")) {
-            crate::i18n::tr("state.msg.commented_lines")
+            lumen_i18n::tr("state.msg.commented_lines")
         } else {
-            crate::i18n::tr("state.msg.uncommented_lines")
+            lumen_i18n::tr("state.msg.uncommented_lines")
         });
     }
 
@@ -173,21 +173,21 @@ impl State {
             let Some(editor) = self.code.editor.as_ref() else {
                 return false;
             };
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_overwrite_or_reload",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(editor.path))),
                 )],
             ));
             self.code.tools.prompt = Some(EditPrompt::Conflict);
         } else {
             self.reload_editor();
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_changed_on_disk_reloaded",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(self
                             .code
                             .editor
@@ -254,11 +254,11 @@ impl State {
         viewer.search.clear();
         viewer.search_matches.clear();
         viewer.search_index = 0;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.arg0_changed_on_disk_reloaded",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
             )],
         ));
         true

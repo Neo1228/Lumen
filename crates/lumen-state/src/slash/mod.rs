@@ -90,10 +90,10 @@ impl State {
                 return self.send_prompt_text(raw);
             }
             let hint = match suggest_command(&other) {
-                Some(name) => crate::i18n::tr_with("korean.msg.did_you_mean", &[("name", &name)]),
-                None => crate::i18n::tr("fixup.depth.slash.try_help"),
+                Some(name) => lumen_i18n::tr_with("korean.msg.did_you_mean", &[("name", &name)]),
+                None => lumen_i18n::tr("fixup.depth.slash.try_help"),
             };
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_command",
                 &[("other", &other), ("hint", &hint)],
             ));
@@ -107,7 +107,7 @@ impl State {
         };
         (entry.run)(self, rest);
         if command.eq_ignore_ascii_case("/checkpoint") {
-            self.push_system(crate::i18n::tr("fixup.depth.note.checkpoint_alias"));
+            self.push_system(lumen_i18n::tr("fixup.depth.note.checkpoint_alias"));
         }
         true
     }

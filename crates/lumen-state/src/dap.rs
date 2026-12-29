@@ -40,7 +40,7 @@ impl State {
         }
         if let Ok(mut writer) = stdin.lock() {
             if writer.write_all(&bytes).is_err() {
-                self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_write_failed"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.msg.dap_write_failed"));
             } else {
                 let _ = writer.flush();
             }
@@ -57,7 +57,7 @@ impl State {
         let worker_slot = Arc::clone(&slot);
         let spawned = std::thread::Builder::new()
             .name("dap-shutdown".into())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 if let Some(shutdown) = worker_slot.lock().ok().and_then(|mut slot| slot.take()) {
                     shutdown.run();
                 }
@@ -130,7 +130,7 @@ impl State {
         let rest = rest.trim();
         if rest == "stop" {
             self.stop_dap();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stopped"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.dap_stopped"));
             return;
         }
         let parts: Vec<&str> = rest.split_whitespace().collect();
@@ -142,11 +142,11 @@ impl State {
                 }
             }
             let adapters = if available.is_empty() {
-                crate::i18n::tr("korean.msg.none_found_on_path_install_lldb_dap_debu")
+                lumen_i18n::tr("korean.msg.none_found_on_path_install_lldb_dap_debu")
             } else {
                 available.join(", ")
             };
-            let mut body = crate::i18n::tr_with(
+            let mut body = lumen_i18n::tr_with(
                 "korean.msg.dap_adapters_usage_dap_adapter_program_a",
                 &[("adapters", &adapters)],
             );
@@ -184,14 +184,11 @@ impl State {
         let mut child = match command.spawn() {
             Ok(child) => child,
             Err(err) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.dap_spawn_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
-                self.push_system(crate::i18n::tr_with(
+                self.push_system(lumen_i18n::tr_with(
                     "korean.msg.dap_adapter_failed_to_start",
                     &[("adapter", &adapter), ("err", &err)],
                 ));
@@ -200,12 +197,12 @@ impl State {
         };
         let Some(stdin) = child.stdin.take() else {
             let _ = child.kill();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stdin_unavailable"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.dap_stdin_unavailable"));
             return;
         };
         let Some(stdout) = child.stdout.take() else {
             let _ = child.kill();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.dap_stdout_unavailable"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.dap_stdout_unavailable"));
             return;
         };
         let (tx, rx) = mpsc::sync_channel::<serde_json::Value>(DAP_QUEUE_CAP);
@@ -214,7 +211,7 @@ impl State {
         self.code.dap.rx = Some(rx);
         self.code.dap.session = Some(DapSession::new());
         self.code.dap.launch = Some(((*program).to_owned(), args));
-        let reader_thread = std::thread::spawn(crate::i18n::inherit(move || {
+        let reader_thread = std::thread::spawn(lumen_i18n::inherit(move || {
             use std::io::BufReader;
             let mut reader = BufReader::new(stdout);
             let mut buffer: Vec<u8> = Vec::new();
@@ -243,16 +240,16 @@ impl State {
             self.code.dap.log.push("→ initialize".into());
             self.write_dap_request(&init);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "a11y_i18n.josa.dap_starting_program",
             &[
                 (
                     "program",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&program)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&program)),
                 ),
                 (
                     "adapter",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&adapter)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&adapter)),
                 ),
             ],
         ));
@@ -313,19 +310,18 @@ impl State {
                             }
                             Some(DapEvent::Stopped { reason }) => {
                                 self.code.dap.log.push(format!("← stopped: {reason}"));
-                                self.status = StatusMessage::info(crate::i18n::tr_args(
+                                self.status = StatusMessage::info(lumen_i18n::tr_args(
                                     "state.msg.dap_stopped_reason",
                                     &[(
                                         "reason",
-                                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&reason)),
+                                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&reason)),
                                     )],
                                 ));
                             }
                             Some(DapEvent::Terminated) => {
                                 self.code.dap.log.push("← terminated".into());
-                                self.status = StatusMessage::info(crate::i18n::tr(
-                                    "state.msg.dap_terminated",
-                                ));
+                                self.status =
+                                    StatusMessage::info(lumen_i18n::tr("state.msg.dap_terminated"));
                                 // The debuggee ended: release the adapter the way DAP asks.
                                 if let Some(session) = self.code.dap.session.as_mut() {
                                     outgoing.push(session.disconnect_request());

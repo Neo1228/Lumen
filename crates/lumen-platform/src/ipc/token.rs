@@ -246,7 +246,7 @@ mod tests {
 
     #[test]
     fn master_token_persists_is_private_and_rotates() {
-        let dir = lumen_core::testutil::temp_dir("ipc-master");
+        let dir = lumen_common::testutil::temp_dir("ipc-master");
         let store = TokenStore::new(&dir);
         let first = store.master().expect("master");
         assert_eq!(first.len(), 64);
@@ -273,7 +273,7 @@ mod tests {
 
     #[test]
     fn scoped_tokens_carry_caps_expire_and_store_only_a_hash() {
-        let dir = lumen_core::testutil::temp_dir("ipc-scoped");
+        let dir = lumen_common::testutil::temp_dir("ipc-scoped");
         let store = TokenStore::new(&dir);
         let (scoped, secret) = store
             .issue("ci bot", &[Cap::Read, Cap::Prompt], Some(100), 1000)
@@ -314,7 +314,7 @@ mod tests {
 
     #[test]
     fn labels_are_clean_and_bounded() {
-        let dir = lumen_core::testutil::temp_dir("ipc-label");
+        let dir = lumen_common::testutil::temp_dir("ipc-label");
         let store = TokenStore::new(&dir);
         let (scoped, _) = store
             .issue(&format!("a\nb{}", "x".repeat(200)), &[Cap::Read], None, 0)

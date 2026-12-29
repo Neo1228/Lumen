@@ -528,10 +528,10 @@ fn grant_kimi(folder: &Path, ctx: &TrustContext<'_>) -> Result<Outcome, TrustErr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::temp_dir;
+    use lumen_common::testutil::temp_dir;
 
     struct Fixture {
-        _root: lumen_core::testutil::TestDir,
+        _root: lumen_common::testutil::TestDir,
         home: PathBuf,
         project: PathBuf,
     }

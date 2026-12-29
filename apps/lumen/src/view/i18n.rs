@@ -8,7 +8,7 @@ use std::cell::Cell;
 
 use lumen_framework::Align;
 
-use crate::state::i18n::{self, Arg, Language};
+use lumen_i18n::{Arg, Language};
 
 thread_local! {
     static LANG: Cell<Language> = const { Cell::new(Language::En) };
@@ -40,22 +40,22 @@ pub(in crate::view) fn align_start() -> Align {
 
 /// A catalog message in the current frame's language.
 pub(in crate::view) fn tr(id: &str) -> String {
-    i18n::text(lang(), id)
+    lumen_i18n::text(lang(), id)
 }
 
 /// A catalog message with arguments in the current frame's language.
 pub(in crate::view) fn tr_args(id: &str, args: &[(&str, Arg<'_>)]) -> String {
-    i18n::text_args(lang(), id, args)
+    lumen_i18n::text_args(lang(), id, args)
 }
 
 /// A catalog message whose plural block counts `n`.
 pub(in crate::view) fn tr_count(id: &str, n: usize) -> String {
-    i18n::text_args(lang(), id, &[("n", Arg::Usize(n))])
+    lumen_i18n::text_args(lang(), id, &[("n", Arg::Usize(n))])
 }
 
 #[cfg(test)]
 mod tests {
-    use lumen_state::i18n::{argument_names, lookup};
+    use lumen_i18n::{argument_names, lookup};
 
     /// View modules whose user-facing strings live in the catalog. New user-facing text in
     /// these files must use a catalog id; the test below fails on a raw literal.
@@ -574,7 +574,7 @@ mod tests {
     #[test]
     fn layout_direction_defaults_to_left_to_right() {
         use super::{align_start, is_rtl, set_lang};
-        use lumen_state::i18n::Language;
+        use lumen_i18n::Language;
         set_lang(Language::En);
         assert!(!is_rtl());
         assert_eq!(align_start(), lumen_framework::Align::Start);

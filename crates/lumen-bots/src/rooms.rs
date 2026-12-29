@@ -169,7 +169,7 @@ mod tests {
     use super::*;
     use crate::model::ConnectorConfig;
 
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn bot(id: &str, folder: &str) -> Bot {
         Bot {

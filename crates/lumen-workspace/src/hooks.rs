@@ -761,7 +761,7 @@ fn run_shell_command(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn test_dir(label: &str) -> TestDir {
         TestDir::new(label)
@@ -1130,7 +1130,7 @@ mod env_secret_tests {
         if rerun_with_secrets("a_hook_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "hook");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "hook");
         let out = build_shell_command(&dir, "env", "pre_tool")
             .stdin(Stdio::null())
             .output()

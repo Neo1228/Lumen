@@ -3,7 +3,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::PrTab;
-use crate::state::i18n::Arg;
 use crate::state::{AutoMerge, MergeButton, MergeTone, PrEditScope, PrLifecycle, ReviewKind};
 use crate::theme_tokens::mix_alpha;
 use crate::view::forge_checks::check_tone;
@@ -24,6 +23,7 @@ use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
     blank, fixed_label_semibold, hairline, icon_button, is_hovered, loading_row, spacer,
 };
+use lumen_i18n::Arg;
 use lumen_integrations::forge::MergeMethod;
 
 pub(super) const LINE_H: f32 = 18.0;
@@ -394,7 +394,7 @@ pub(super) fn pr_page(state: &State, main_w: f32, height: f32, key_prefix: &str)
             Some(first) => first.to_uppercase().chain(chars).collect::<String>(),
             None => String::new(),
         };
-        let state_text = crate::state::i18n::tr_source(&state_text);
+        let state_text = lumen_i18n::tr_source(&state_text);
         let tone = if lowered.contains("merge") {
             t().callout_important
         } else if lowered.contains("clos") || lowered.contains("cancel") {

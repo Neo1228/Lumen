@@ -167,7 +167,7 @@ fn media_type(bytes: &[u8], why: UnseenWhy) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     use super::*;
 

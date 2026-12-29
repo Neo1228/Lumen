@@ -76,9 +76,9 @@ impl State {
         let mut items = Vec::new();
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&AppMenuAction::About)),
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.about",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: None,
             enabled: true,
@@ -88,7 +88,7 @@ impl State {
                 "{APP_PREFIX}/{}",
                 action_token(&AppMenuAction::CheckUpdates)
             ),
-            label: crate::i18n::tr("korean.menu.check_for_updates"),
+            label: lumen_i18n::tr("korean.menu.check_for_updates"),
             accelerator: None,
             enabled: !suspended,
         });
@@ -97,38 +97,38 @@ impl State {
         let chord = self.keymap_chord_for(&settings);
         items.push(NativeMenuItem::Action {
             id: format!("{APP_PREFIX}/{}", action_token(&settings)),
-            label: crate::i18n::tr("korean.menu.settings"),
+            label: lumen_i18n::tr("korean.menu.settings"),
             accelerator: claim(seen, chord),
             enabled: !suspended,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Hide,
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.hide",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::HideOthers,
-            label: crate::i18n::tr("korean.menu.hide_others"),
+            label: lumen_i18n::tr("korean.menu.hide_others"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Role {
             role: MenuRole::ShowAll,
-            label: crate::i18n::tr("korean.menu.show_all"),
+            label: lumen_i18n::tr("korean.menu.show_all"),
             accelerator: None,
             enabled: true,
         });
         items.push(NativeMenuItem::Separator);
         items.push(NativeMenuItem::Role {
             role: MenuRole::Quit,
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "korean.menu.quit",
-                &[("app", crate::i18n::Arg::Str(APP_NAME))],
+                &[("app", lumen_i18n::Arg::Str(APP_NAME))],
             ),
             accelerator: claim(
                 seen,
@@ -204,7 +204,7 @@ impl State {
             // A row without an action (such as "No recent items"): shown, never enabled.
             return NativeMenuItem::Action {
                 id: format!("{prefix}/inert:{}", item.label),
-                label: crate::i18n::tr_source(&item.label),
+                label: lumen_i18n::tr_source(&item.label),
                 accelerator: None,
                 enabled: false,
             };

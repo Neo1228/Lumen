@@ -267,7 +267,7 @@ impl State {
             && !repos[0].web_url.is_empty()
             && !crate::os::open_in_browser(&repos[0].web_url)
         {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -353,7 +353,7 @@ impl State {
         self.composer.caret_to_end();
         self.focus_composer();
         self.set_focus(crate::types::FocusArea::Chat);
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_new_issue_hint"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_new_issue_hint"));
     }
 
     /// Open the More menu of row `index`, or close it when it is the open one.
@@ -382,11 +382,11 @@ impl State {
             return;
         };
         if task.url.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
             return;
         }
         if !crate::os::open_in_browser(&task.url) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -524,7 +524,7 @@ impl State {
         let Some(then) = parse_iso8601(&task.updated_at) else {
             return String::new();
         };
-        crate::i18n::relative_time(self.lang(), then, self.forge.tasks.now() as i64)
+        lumen_i18n::relative_time(self.lang(), then, self.forge.tasks.now() as i64)
     }
 }
 

@@ -4,10 +4,10 @@
 use std::path::Path;
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
 use crate::turn_machine::{Blocked, MAX_CONCURRENT_TURNS};
 use crate::util::shorten;
+use lumen_i18n::Arg;
 
 /// Longest first line shown on a queue card.
 const CARD_PREVIEW_CHARS: usize = 120;
@@ -41,7 +41,7 @@ impl State {
             .map(|pending| {
                 let agent = pending.terminal.as_deref().map(|pane| {
                     self.pane_agent_name(pane)
-                        .map_or_else(|| crate::i18n::tr("korean.msg.the_agent"), str::to_owned)
+                        .map_or_else(|| lumen_i18n::tr("korean.msg.the_agent"), str::to_owned)
                 });
                 let mut lines = pending
                     .text
@@ -59,7 +59,7 @@ impl State {
                     self.turn_admission(id, folder)
                         .err()
                         .and_then(|blocked| match blocked {
-                            Blocked::Folder(other) => Some(crate::i18n::tr_args(
+                            Blocked::Folder(other) => Some(lumen_i18n::tr_args(
                                 "chat.queue.after_chat",
                                 &[(
                                     "title",
@@ -69,7 +69,7 @@ impl State {
                                     )),
                                 )],
                             )),
-                            Blocked::Full => Some(crate::i18n::tr_args(
+                            Blocked::Full => Some(lumen_i18n::tr_args(
                                 "chat.queue.running_cap",
                                 &[("n", Arg::Usize(MAX_CONCURRENT_TURNS))],
                             )),
@@ -81,7 +81,7 @@ impl State {
                         preview,
                         extra_lines,
                         full: pending.text.clone(),
-                        waiting: Some(crate::i18n::tr_args(
+                        waiting: Some(lumen_i18n::tr_args(
                             "chat.queue.after_agent",
                             &[("agent", Arg::Str(&agent))],
                         )),
@@ -109,7 +109,7 @@ impl State {
         if self.chat.turn.queue.remove(index).is_none() {
             return false;
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.queued_message_removed"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.queued_message_removed"));
         true
     }
 
@@ -149,7 +149,7 @@ impl State {
                 self.deliver_queued_to_terminal(index);
             } else {
                 let agent = self.pane_agent_name(&pane).unwrap_or_default();
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "review_loop.queued.agent_busy",
                     &[("agent", Arg::Str(agent))],
                 ));
@@ -209,7 +209,7 @@ impl State {
         self.composer.draft = text;
         self.composer.preedit.clear();
         self.composer.draft_dirty = true;
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.queued_message_moved_to_the_composer",
         ));
         true

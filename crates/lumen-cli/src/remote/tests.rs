@@ -106,7 +106,7 @@ fn input_decoder_skips_invalid_bytes_and_keeps_going() {
 
 #[test]
 fn stdio_mode_is_a_transport_switch_with_its_own_flags() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-cli-stdio", "args");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-cli-stdio", "args");
     let workspace = dir.join("ws");
     fs::create_dir_all(&workspace).expect("workspace");
     let data = dir.join("data");

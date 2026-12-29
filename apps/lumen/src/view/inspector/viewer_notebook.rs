@@ -9,7 +9,6 @@ use lumen_framework::Image;
 use lumen_state::view_jobs::LoadCache;
 
 use crate::markdown::Block;
-use crate::state::i18n::Arg;
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
@@ -18,6 +17,7 @@ use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_body, muted, red};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
+use lumen_i18n::Arg;
 
 const PAD: f32 = 20.0;
 const TOOLBAR_H: f32 = 32.0;

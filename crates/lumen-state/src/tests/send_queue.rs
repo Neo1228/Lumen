@@ -59,7 +59,7 @@ fn queued_text_is_a_prompt_never_a_command() {
                 // machine with a key).
                 .filter(|msg| {
                     msg.text.contains("No model selected")
-                        || msg.text == i18n::tr("sidebar_home.connect.send_blocked")
+                        || msg.text == lumen_i18n::tr("sidebar_home.connect.send_blocked")
                 })
                 .count()
         })

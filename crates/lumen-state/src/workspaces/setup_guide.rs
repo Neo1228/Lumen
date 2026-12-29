@@ -279,9 +279,9 @@ impl State {
                     format!("{} · {}", check.provider, check.model)
                 } else {
                     // Naming a model beside "Not done yet" reads as if it were in use.
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "sidebar_home.setup.default_agent.not_ready",
-                        &[("model", crate::i18n::Arg::Str(&check.model))],
+                        &[("model", lumen_i18n::Arg::Str(&check.model))],
                     )
                 };
                 (check.ready, value)

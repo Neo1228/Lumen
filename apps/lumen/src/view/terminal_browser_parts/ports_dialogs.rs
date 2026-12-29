@@ -9,12 +9,12 @@ use super::dialog_kit::{
     title_block,
 };
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_SMALL, fg_text, muted};
+use lumen_i18n::Arg;
 
 /// The dialog width, border included.
 pub(in crate::view) const W: f32 = 340.0;

@@ -4,7 +4,6 @@
 use lumen_core::visible::reveal;
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{CheckKind, Claim, EvidenceItem, EvidenceRecord, Verdict};
 use crate::view::approval::who_phrase;
 use crate::view::i18n::{tr, tr_args};
@@ -16,6 +15,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::press::Pressable;
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one claim note under a reply.
 pub(in crate::view) const CLAIM_H: f32 = 28.0;

@@ -538,7 +538,7 @@ mod env_secret_tests {
         if rerun_with_secrets(module_path!(), "a_version_probe_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
         let program = env_dumper(&dir);
         answers_version(&program);
         assert_clean(&dir);

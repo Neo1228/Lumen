@@ -258,13 +258,13 @@ impl State {
             return None;
         }
         Some(match lumen_provider::endpoint_error()? {
-            lumen_provider::EndpointError::KeyRejected(code) => crate::i18n::tr_args(
+            lumen_provider::EndpointError::KeyRejected(code) => lumen_i18n::tr_args(
                 "onboarding.provider.key_rejected",
-                &[("code", crate::i18n::Arg::Str(&code.to_string()))],
+                &[("code", lumen_i18n::Arg::Str(&code.to_string()))],
             ),
-            lumen_provider::EndpointError::Unreachable(base) => crate::i18n::tr_args(
+            lumen_provider::EndpointError::Unreachable(base) => lumen_i18n::tr_args(
                 "onboarding.provider.unreachable",
-                &[("url", crate::i18n::Arg::Str(&base))],
+                &[("url", lumen_i18n::Arg::Str(&base))],
             ),
         })
     }
@@ -320,7 +320,7 @@ impl State {
         if self.connections_are_fixed() {
             return;
         }
-        let Some(home) = crate::util::home_dir() else {
+        let Some(home) = lumen_common::host::home_dir() else {
             return;
         };
         self.cli_accounts_ensure_loaded();
@@ -379,8 +379,8 @@ impl State {
 mod tests {
     use super::*;
 
-    fn state(name: &str) -> (lumen_core::testutil::TestDir, State) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-connections", name);
+    fn state(name: &str) -> (lumen_common::testutil::TestDir, State) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-connections", name);
         let state = State::new_with_data_dir(dir.join("data"));
         (dir, state)
     }

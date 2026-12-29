@@ -115,7 +115,7 @@ impl State {
                     self.composer_key(&key);
                 } else {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_cut"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.select_text_to_cut"));
                 }
             }
             KeyInput::Undo => self.undo_key(),
@@ -124,7 +124,7 @@ impl State {
                 if self.composer_has_arrows() {
                     self.composer_key(&key);
                 } else {
-                    self.status = StatusMessage::info(crate::i18n::tr(
+                    self.status = StatusMessage::info(lumen_i18n::tr(
                         "state.msg.select_all_is_available_in_the_composer_and_the_file_editor",
                     ));
                 }
@@ -352,7 +352,7 @@ impl State {
         } else if self.focus() == FocusArea::Viewer && self.preview.viewer.is_some() {
             let content = self.viewer_content();
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
-                crate::i18n::tr("state.msg.copied_file")
+                lumen_i18n::tr("state.msg.copied_file")
             } else {
                 crate::status::copy_failed().to_owned()
             });
@@ -372,7 +372,7 @@ impl State {
         {
             self.draft_undo_action();
         } else if self.focus() == FocusArea::Viewer {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.enter_edit_mode_to_undo_file_edits",
             ));
         } else {

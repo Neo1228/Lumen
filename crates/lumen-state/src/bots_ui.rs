@@ -318,7 +318,7 @@ impl BotsUi {
         if self.lease.elsewhere()
             && let Err(err) = request_restart(&self.data_dir, bot_id)
         {
-            self.save_error = Some(crate::error_text::localize(&err.to_string()));
+            self.save_error = Some(lumen_i18n::error_text::localize(&err.to_string()));
         }
     }
 
@@ -335,7 +335,7 @@ impl BotsUi {
 
     fn save_bots(&mut self) {
         if let Err(err) = self.store.save(&self.bots) {
-            self.save_error = Some(crate::error_text::localize(&err.to_string()));
+            self.save_error = Some(lumen_i18n::error_text::localize(&err.to_string()));
         }
     }
 
@@ -346,7 +346,7 @@ impl BotsUi {
         if let Ok(text) = serde_json::to_string_pretty(&self.prefs)
             && let Err(err) = lumen_core::fsutil::write_private(&self.prefs_path, text)
         {
-            self.save_error = Some(crate::error_text::localize(&err.to_string()));
+            self.save_error = Some(lumen_i18n::error_text::localize(&err.to_string()));
         }
     }
 
@@ -373,11 +373,11 @@ impl BotsUi {
             let Some(bot) = self.bots.iter().find(|bot| bot.id == missed.bot_id) else {
                 continue;
             };
-            let note = crate::i18n::tr_args(
+            let note = lumen_i18n::tr_args(
                 "surfaces.discord.missed",
                 &[
-                    ("count", crate::i18n::Arg::Usize(missed.count)),
-                    ("channel", crate::i18n::Arg::Str(&missed.chat)),
+                    ("count", lumen_i18n::Arg::Usize(missed.count)),
+                    ("channel", lumen_i18n::Arg::Str(&missed.chat)),
                 ],
             );
             let label = missed.connector.title();
@@ -404,9 +404,9 @@ impl BotsUi {
             let label = format!("{} {}", event.provider.title(), event.event);
             if claim.interrupted() {
                 // It may have acted already: list it, keep it in the home chat, never rerun.
-                let note = crate::i18n::tr_args(
+                let note = lumen_i18n::tr_args(
                     "surfaces.webhook.interrupted",
-                    &[("event", crate::i18n::Arg::Str(&label))],
+                    &[("event", lumen_i18n::Arg::Str(&label))],
                 );
                 self.manager
                     .webhook_interrupted(&bot, claim, &label, &note, now);
@@ -749,7 +749,7 @@ impl State {
             file.and_then(|file| std::fs::read_to_string(file).ok())
         };
         let Some(text) = imported else {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.no_bots_found_to_import_choose_a_source",
             ));
             return None;
@@ -766,7 +766,7 @@ impl State {
             Ok(mut bot) => {
                 let trimmed = text.trim();
                 bot.instructions = if trimmed.is_empty() {
-                    crate::i18n::tr_with(
+                    lumen_i18n::tr_with(
                         "korean.msg.imported_from",
                         &[("a1", &(Self::BOT_IMPORT_SOURCES[source])), ("path", &path)],
                     )
@@ -778,7 +778,7 @@ impl State {
                 }
                 if let Err(err) = self.automation.bots.store.save(&list) {
                     self.automation.bots.bots = list;
-                    self.settings_note(crate::i18n::tr_with(
+                    self.settings_note(lumen_i18n::tr_with(
                         "korean.msg.cannot_save_the_bot",
                         &[("err", &err)],
                     ));
@@ -792,7 +792,7 @@ impl State {
             }
             Err(err) => {
                 self.automation.bots.bots = list;
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.cannot_create_the_bot",
                     &[("err", &err)],
                 ));
@@ -973,14 +973,14 @@ impl State {
     pub fn bots_share_now(&mut self) {
         self.automation.bots.share_active = true;
         self.automation.bots.share_copied = false;
-        self.settings_note(crate::i18n::tr("korean.msg.bot_sharing_is_on"));
+        self.settings_note(lumen_i18n::tr("korean.msg.bot_sharing_is_on"));
     }
 
     /// Stop sharing the selected bot.
     pub fn bots_stop_share(&mut self) {
         self.automation.bots.share_active = false;
         self.automation.bots.share_copied = false;
-        self.settings_note(crate::i18n::tr("korean.msg.sharing_stopped"));
+        self.settings_note(lumen_i18n::tr("korean.msg.sharing_stopped"));
     }
 
     /// Copy the selected bot share link to the clipboard.
@@ -989,9 +989,9 @@ impl State {
         let copied = self.clipboard_set(&link);
         self.automation.bots.share_copied = copied;
         if copied {
-            self.settings_note(crate::i18n::tr("korean.msg.share_link_copied"));
+            self.settings_note(lumen_i18n::tr("korean.msg.share_link_copied"));
         } else {
-            self.settings_note(crate::i18n::tr("korean.msg.could_not_copy_the_link"));
+            self.settings_note(lumen_i18n::tr("korean.msg.could_not_copy_the_link"));
         }
     }
 
@@ -1088,7 +1088,7 @@ impl State {
                 Some(bot.id)
             }
             Err(err) => {
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.cannot_create_the_bot",
                     &[("err", &err)],
                 ));
@@ -1109,7 +1109,7 @@ impl State {
         let result = self.automation.bots.store.remove(&mut list, &id, true);
         self.automation.bots.bots = list;
         if let Err(err) = result {
-            self.settings_note(crate::i18n::tr_with(
+            self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.cannot_delete_the_bot",
                 &[("err", &err)],
             ));
@@ -1230,7 +1230,7 @@ impl State {
         let bytes = match std::fs::read(path.trim()) {
             Ok(bytes) => bytes,
             Err(err) => {
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.could_not_read_the_avatar",
                     &[("err", &err)],
                 ));
@@ -1244,7 +1244,7 @@ impl State {
                 true
             }
             Err(err) => {
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.avatar_not_saved",
                     &[("err", &err)],
                 ));
@@ -1294,7 +1294,7 @@ impl State {
     ) -> bool {
         let path = path.trim();
         if path.is_empty() || !std::path::Path::new(path).is_dir() {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.meta.choose_an_existing_workspace_folder_to_h",
             ));
             return false;
@@ -1330,7 +1330,7 @@ impl State {
         self.automation.bots.hub.note(
             &updated.id,
             lumen_bots::EventKind::Command,
-            crate::i18n::tr_with(
+            lumen_i18n::tr_with(
                 "korean.msg.workspace_handed_over",
                 &[("workspace_name", &workspace_name)],
             ),
@@ -1391,7 +1391,7 @@ impl State {
                 .unwrap_or_default();
         }
         if token.is_empty() {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.paste_the_slack_configuration_token_xoxe",
             ));
             return false;
@@ -1416,12 +1416,12 @@ impl State {
                             app_token,
                         );
                     }
-                    state.settings_note(crate::i18n::tr_with(
+                    state.settings_note(lumen_i18n::tr_with(
                         "korean.msg.created_slack_app_open_to_install_it_the",
                         &[("a1", &app.app_id), ("a2", &app.authorize_url)],
                     ));
                 }
-                Err(err) => state.settings_note(crate::i18n::tr_with(
+                Err(err) => state.settings_note(lumen_i18n::tr_with(
                     "korean.msg.slack_app_not_created",
                     &[("err", &err)],
                 )),
@@ -1469,7 +1469,7 @@ impl State {
             .text(SettingsField::BotMemoryAdd)
             .to_owned();
         if let Some(Err(refusal)) = self.bots_memory_op(|files, now| files.add(&text, "you", now)) {
-            self.settings_note(crate::i18n::tr_with(
+            self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.not_saved",
                 &[("refusal", &refusal)],
             ));
@@ -1488,7 +1488,7 @@ impl State {
 
     pub fn bots_memory_tidy(&mut self) {
         if let Some(removed) = self.bots_memory_op(|files, now| files.tidy(now)) {
-            self.settings_note(crate::i18n::tr_with(
+            self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.removed_duplicate_facts",
                 &[("removed", &removed)],
             ));
@@ -1504,7 +1504,7 @@ impl State {
             .bots
             .manager
             .spawn_tidy_memory(&bot, lumen_core::timeutil::now_secs());
-        self.settings_note(crate::i18n::tr("bots.tidying_memory_with_the_model"));
+        self.settings_note(lumen_i18n::tr("bots.tidying_memory_with_the_model"));
     }
 
     // ---- items -----------------------------------------------------------------------------
@@ -1575,7 +1575,7 @@ impl State {
                 );
                 self.settings_set_text(SettingsField::BotItemAdd, "");
             }
-            Err(problem) => self.settings_note(crate::i18n::tr_with(
+            Err(problem) => self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.cannot_add_the_item",
                 &[("problem", &problem)],
             )),
@@ -1672,7 +1672,7 @@ impl State {
             schedule
         };
         if lumen_workspace::automations::next_run_after(&schedule, 0).is_none() {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.enter_a_valid_schedule_such_as_0_9_1_5",
             ));
             return;
@@ -1776,7 +1776,7 @@ impl State {
             .iter()
             .any(|repo| repo.matches('/').count() != 1 || repo.contains(".."))
         {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.repositories_must_look_like_owner_name",
             ));
             return;
@@ -1797,7 +1797,7 @@ impl State {
                 .bots
                 .secrets
                 .delete(secrets::SERVICE, &account);
-            self.settings_note(crate::i18n::tr("korean.msg.pull_request_token_cleared"));
+            self.settings_note(lumen_i18n::tr("korean.msg.pull_request_token_cleared"));
         } else if self
             .automation
             .bots
@@ -1805,7 +1805,7 @@ impl State {
             .put(secrets::SERVICE, &account, token)
             .is_ok()
         {
-            self.settings_note(crate::i18n::tr("korean.msg.pull_request_token_saved"));
+            self.settings_note(lumen_i18n::tr("korean.msg.pull_request_token_saved"));
         }
     }
 
@@ -1866,7 +1866,7 @@ impl State {
                 );
                 self.automation.bots.sync();
             }
-            Err(problem) => self.settings_note(crate::i18n::tr_with(
+            Err(problem) => self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.cannot_add_the_room",
                 &[("problem", &problem)],
             )),
@@ -1932,7 +1932,7 @@ impl State {
     }
 
     pub fn bots_copy_webhook_url(&mut self, url: &str) {
-        self.copy_text(url, &crate::i18n::tr("phone.webhook_address"));
+        self.copy_text(url, &lumen_i18n::tr("phone.webhook_address"));
     }
 
     /// Add a webhook for the open bot using the signing secret in the field.
@@ -1947,7 +1947,7 @@ impl State {
             .trim()
             .to_owned();
         if secret.len() < 8 {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.enter_a_signing_secret_of_at_least_8_cha",
             ));
             return;
@@ -1964,7 +1964,7 @@ impl State {
             )
             .is_err()
         {
-            self.settings_note(crate::i18n::tr("korean.msg.cannot_save_the_secret"));
+            self.settings_note(lumen_i18n::tr("korean.msg.cannot_save_the_secret"));
             return;
         }
         self.settings_set_text(SettingsField::BotWebhookSecret, "");
@@ -1976,7 +1976,7 @@ impl State {
                 events: Vec::new(),
             });
         });
-        self.settings_note(crate::i18n::tr_with(
+        self.settings_note(lumen_i18n::tr_with(
             "korean.msg.webhook_added_posts_to_api_bots_webhooks",
             &[
                 ("provider", &provider.title()),
@@ -2018,7 +2018,7 @@ impl State {
         let cwd = match lumen_bots::runner::resolve_cwd(&self.automation.bots.store, &bot) {
             Ok(cwd) => cwd,
             Err(problem) => {
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.cannot_open_the_chat",
                     &[("problem", &problem)],
                 ));
@@ -2115,9 +2115,7 @@ impl State {
             .iter()
             .any(|(name, _)| self.bots_has_secret(&bot_id, kind, name));
         if !has_token && !kind.secret_fields().is_empty() {
-            self.settings_note(crate::i18n::tr(
-                "korean.msg.paste_the_token_first_then_save",
-            ));
+            self.settings_note(lumen_i18n::tr("korean.msg.paste_the_token_first_then_save"));
             return;
         }
         let chats = split_list(self.app.settings_ui.text(SettingsField::BotChats));
@@ -2137,7 +2135,7 @@ impl State {
     pub fn bots_set_connector_endpoint(&mut self, kind: ConnectorKind, url: &str) -> bool {
         let url = url.trim().trim_end_matches('/').to_owned();
         if !url.is_empty() && lumen_bots::connector::validate_endpoint(&url).is_err() {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.an_endpoint_must_be_https_or_http_on_thi",
             ));
             return false;
@@ -2227,7 +2225,7 @@ impl State {
             .trim()
             .to_owned();
         if prompt.is_empty() || lumen_workspace::automations::next_run_after(&cron, 0).is_none() {
-            self.settings_note(crate::i18n::tr(
+            self.settings_note(lumen_i18n::tr(
                 "korean.msg.enter_a_prompt_and_a_valid_schedule_such",
             ));
             return;
@@ -2331,7 +2329,7 @@ impl State {
                     }
                     if let Err(err) = self.automation.bots.store.save(&list) {
                         self.automation.bots.bots = list;
-                        self.settings_note(crate::i18n::tr_with(
+                        self.settings_note(lumen_i18n::tr_with(
                             "korean.msg.cannot_save_the_bot",
                             &[("err", &err)],
                         ));
@@ -2347,7 +2345,7 @@ impl State {
             }
             Err(err) => {
                 self.automation.bots.bots = list;
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.cannot_create_the_bot",
                     &[("err", &err)],
                 ));
@@ -2410,7 +2408,7 @@ impl State {
 
     /// "From a link": bot packages arrive as files, so point the user at the import path.
     pub fn bots_link_hint(&mut self) {
-        self.settings_note(crate::i18n::tr(
+        self.settings_note(lumen_i18n::tr(
             "korean.msg.bot_packages_are_shared_as_files_copy_th",
         ));
     }
@@ -2584,8 +2582,8 @@ impl BotsUi {
             {
                 if access_count > seen_access && bot.notify_needs_permission {
                     notices.push((
-                        crate::i18n::tr_with("korean.msg.needs_permission", &[("a1", &bot.name)]),
-                        crate::i18n::tr("korean.msg.open_lumen_to_review_the_request"),
+                        lumen_i18n::tr_with("korean.msg.needs_permission", &[("a1", &bot.name)]),
+                        lumen_i18n::tr("korean.msg.open_lumen_to_review_the_request"),
                     ));
                 }
                 if event_count > seen_events {
@@ -2605,16 +2603,13 @@ impl BotsUi {
                     if failed && bot.notify_could_not_finish {
                         notices.push((
                             format!("{} couldn't finish", bot.name),
-                            crate::i18n::tr("korean.msg.open_lumen_to_see_what_happened"),
+                            lumen_i18n::tr("korean.msg.open_lumen_to_see_what_happened"),
                         ));
                     }
                     if finished && bot.notify_task_complete {
                         notices.push((
-                            crate::i18n::tr_with(
-                                "korean.msg.finished_a_task",
-                                &[("a1", &bot.name)],
-                            ),
-                            crate::i18n::tr("korean.msg.open_lumen_for_the_result"),
+                            lumen_i18n::tr_with("korean.msg.finished_a_task", &[("a1", &bot.name)]),
+                            lumen_i18n::tr("korean.msg.open_lumen_for_the_result"),
                         ));
                     }
                 }

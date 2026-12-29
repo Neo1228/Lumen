@@ -1,6 +1,6 @@
 //! Restores, deletions and queued prompts never destroy or redirect another chat's work.
 
-use lumen_core::testutil::git;
+use lumen_common::testutil::git;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -358,7 +358,10 @@ fn quitting_warns_that_queued_messages_are_discarded() {
         .confirm_state()
         .map(|confirm| confirm.body.clone())
         .unwrap_or_default();
-    let warning = i18n::tr_args("checkpoint.quit.queued", &[("n", i18n::Arg::Usize(1))]);
+    let warning = lumen_i18n::tr_args(
+        "checkpoint.quit.queued",
+        &[("n", lumen_i18n::Arg::Usize(1))],
+    );
     assert!(body.contains(&warning), "{body}");
     release(&gates, "one");
 }

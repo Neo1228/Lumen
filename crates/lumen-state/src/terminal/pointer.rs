@@ -266,11 +266,11 @@ impl State {
                 let text = self.terminal_copy_payload(text);
                 let count = text.chars().count();
                 if self.clipboard_set(&text) {
-                    self.status = StatusMessage::success(crate::i18n::tr_args(
+                    self.status = StatusMessage::success(lumen_i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_count_characters",
                         &[(
                             "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                         )],
                     ));
                 }
@@ -442,19 +442,19 @@ impl State {
                 return;
             }
             self.status = StatusMessage::from(if opened {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.opened_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.could_not_open_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             });
@@ -462,7 +462,7 @@ impl State {
             && (target.starts_with("file://") || looks_like_path_line(target))
         {
             // The path names a file on the other machine; a local one would be a different file.
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.not_opening_a_file_link_to_another_host",
             ));
         } else if let Some(path) = target.strip_prefix("file://") {
@@ -471,7 +471,7 @@ impl State {
             if path.starts_with('/') {
                 self.open_file(crate::util::local_url_path(&percent_decode(path)));
             } else {
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",
                 ));
             }
@@ -480,11 +480,11 @@ impl State {
             self.open_file(&resolved);
         } else {
             let scheme = target.split(':').next().unwrap_or("");
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.not_opening_scheme_links_from_a_terminal",
                 &[(
                     "scheme",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&scheme)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&scheme)),
                 )],
             ));
         }

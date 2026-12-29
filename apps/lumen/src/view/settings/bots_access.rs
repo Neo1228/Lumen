@@ -2,7 +2,6 @@
 //! Both edit allow-lists and rooms the bot host already enforces.
 
 use crate::state::bots::{AccessRequest, Bot, ConnectorKind};
-use crate::state::i18n::Arg;
 use crate::state::{BotPage, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -12,6 +11,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
 };
+use lumen_i18n::Arg;
 
 fn back_row(state: &State, cols: SettingsCols, kp: &str) -> El {
     settings_action_row(

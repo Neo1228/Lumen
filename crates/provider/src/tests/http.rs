@@ -16,7 +16,7 @@ fn serve_once(pieces: Vec<Vec<u8>>) -> String {
         let Ok((mut stream, _)) = listener.accept() else {
             return;
         };
-        let _ = lumen_core::testutil::read_http_request(&mut stream);
+        let _ = lumen_common::testutil::read_http_request(&mut stream);
         for piece in pieces {
             let _ = stream.write_all(&piece);
             let _ = stream.flush();

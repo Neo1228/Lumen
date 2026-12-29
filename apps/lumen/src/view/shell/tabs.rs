@@ -1,7 +1,6 @@
 //! Tab strip of a split group: tab pills with drag-and-drop, the overflow menu and the strip controls.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
@@ -18,6 +17,7 @@ use crate::view::theme::{
 use crate::view::theme::{ALPHA_SECONDARY, ALPHA_SUBDUED, ALPHA_TRACK, RADIUS_CHIP, RADIUS_XXS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn group_tab_meta(
     state: &State,

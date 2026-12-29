@@ -78,16 +78,14 @@ pub fn tailnet_diagnosis_text(found: &Diagnosis) -> Option<String> {
         Diagnosis::HttpsDisabled => "https_off",
         Diagnosis::Funneled => "public",
         Diagnosis::PortTaken { target } => {
-            return Some(crate::i18n::tr_with(
+            return Some(lumen_i18n::tr_with(
                 "platform_cli.tailscale.diag.port_taken",
                 &[("target", target)],
             ));
         }
         Diagnosis::Ready | Diagnosis::Serving => return None,
     };
-    Some(crate::i18n::tr(&format!(
-        "platform_cli.tailscale.diag.{id}"
-    )))
+    Some(lumen_i18n::tr(&format!("platform_cli.tailscale.diag.{id}")))
 }
 
 #[derive(Debug)]
@@ -417,7 +415,8 @@ impl State {
         match Advertiser::spawn_with(&program, kind, record) {
             Ok(advertiser) => self.app.settings_ui.mobile.mdns = Some(advertiser),
             Err(err) => {
-                self.app.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
+                self.app.settings_ui.mobile.mdns_error =
+                    Some(lumen_i18n::error_text::localize(&err))
             }
         }
     }
@@ -440,7 +439,7 @@ impl State {
         } else if mobile.network || self.settings_confirm(Confirm::MobileNetwork) {
             self.mobile_start(true);
         } else {
-            self.settings_note(crate::i18n::tr("phone.allow_network_again"));
+            self.settings_note(lumen_i18n::tr("phone.allow_network_again"));
         }
     }
 
@@ -468,7 +467,7 @@ impl State {
         if self.app.settings_ui.mobile.tailscale.is_none() {
             let (tx, rx) = mpsc::channel();
             let bin = self.app.settings_ui.mobile.tailscale_bin.clone();
-            std::thread::spawn(crate::i18n::inherit(move || {
+            std::thread::spawn(lumen_i18n::inherit(move || {
                 let status = bin
                     .or_else(tailscale::find_bin)
                     .map_or_else(TailscaleStatus::missing, |bin| tailscale::probe_with(&bin));
@@ -552,12 +551,12 @@ impl State {
                 self.mobile_spawn_mdns();
                 // The phones' first state has the workspaces and this computer's name.
                 self.save();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.companion_started_enter_the_code_on_your_phone",
                 ));
             }
             Err(err) => {
-                self.app.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
+                self.app.settings_ui.mobile.error = Some(lumen_i18n::error_text::localize(&err));
                 if serving {
                     // A port that is taken has a listener: Serve is someone's way to it.
                     let port = self.app.settings_ui.mobile.port;
@@ -568,12 +567,9 @@ impl State {
                     }
                 }
                 self.app.settings_ui.mobile.owner = None;
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.companion_did_not_start_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -584,7 +580,7 @@ impl State {
         self.app.settings_ui.mobile.mdns = None;
         if let Some(server) = self.app.settings_ui.mobile.server.take() {
             server.stop();
-            self.settings_note(crate::i18n::tr("state.msg.companion_stopped"));
+            self.settings_note(lumen_i18n::tr("state.msg.companion_stopped"));
         }
         self.app.settings_ui.mobile.started = None;
         if self.app.settings_ui.mobile.tailscale_serving {
@@ -619,7 +615,7 @@ impl State {
         let port = self.app.settings_ui.mobile.port;
         let data_dir = self.host.data_dir.clone();
         let (tx, rx) = mpsc::channel();
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             let bin = bin.or_else(tailscale::find_bin);
             let status = bin
                 .as_deref()
@@ -668,9 +664,9 @@ impl State {
             } else {
                 "state.msg.tailscale_cert_failed"
             };
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 key,
-                &[("err", crate::i18n::Arg::Str(&err))],
+                &[("err", lumen_i18n::Arg::Str(&err))],
             ));
             return;
         }
@@ -683,7 +679,7 @@ impl State {
             .as_ref()
             .and_then(|status| status.self_login.clone());
         self.mobile_start(!serving);
-        self.settings_note(crate::i18n::tr(if serving {
+        self.settings_note(lumen_i18n::tr(if serving {
             "korean.msg.serving_the_companion_on_the_tailnet"
         } else {
             "korean.msg.tailscale_certificate_fetched_serving_ht"
@@ -734,7 +730,7 @@ impl State {
             let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note(crate::i18n::tr("korean.msg.tailscale_serving_stopped"));
+        self.settings_note(lumen_i18n::tr("korean.msg.tailscale_serving_stopped"));
     }
 
     /// Fetch a certificate with `tailscale cert` into the data dir and serve it directly on a
@@ -754,7 +750,7 @@ impl State {
             let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
-        self.settings_note(crate::i18n::tr("korean.msg.tailscale_certificate_removed"));
+        self.settings_note(lumen_i18n::tr("korean.msg.tailscale_certificate_removed"));
     }
 
     /// Copy the tailnet pairing URL shown in the pane.
@@ -800,7 +796,7 @@ impl State {
         };
         self.app.settings_ui.mobile.devices = devices;
         for name in evicted {
-            let body = crate::i18n::tr_with("state_fix.phone.signed_out", &[("name", &name)]);
+            let body = lumen_i18n::tr_with("state_fix.phone.signed_out", &[("name", &name)]);
             self.mobile_notice(StatusMessage::info(body.clone()), &body);
         }
         if self.app.settings_ui.mobile.tailscale.is_none() {
@@ -819,17 +815,14 @@ impl State {
             None => revoke_paired_device(&self.host.data_dir, id),
         };
         match result {
-            Ok(true) => self.settings_note(crate::i18n::tr("state.msg.device_revoked")),
+            Ok(true) => self.settings_note(lumen_i18n::tr("state.msg.device_revoked")),
             Ok(false) => {
-                self.settings_note(crate::i18n::tr("state.msg.that_device_is_no_longer_paired"))
+                self.settings_note(lumen_i18n::tr("state.msg.that_device_is_no_longer_paired"))
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_revoke_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ))
             }
         }
@@ -850,13 +843,13 @@ impl State {
     pub fn mobile_copy_pair_url(&mut self) {
         let mobile = &self.app.settings_ui.mobile;
         if let Some(url) = mobile.tailscale_url().or_else(|| mobile.pair_url()) {
-            self.copy_text(&url, &crate::i18n::tr("korean.msg.pairing_address"));
+            self.copy_text(&url, &lumen_i18n::tr("korean.msg.pairing_address"));
         }
     }
 
     pub fn mobile_copy_code(&mut self) {
         if let Some(code) = self.app.settings_ui.mobile.code().map(str::to_owned) {
-            self.copy_text(&code, &crate::i18n::tr("korean.msg.pairing_code"));
+            self.copy_text(&code, &lumen_i18n::tr("korean.msg.pairing_code"));
         }
     }
 
@@ -945,7 +938,7 @@ impl State {
             let failed = failure.is_some();
             self.app.settings_ui.mobile.cert_failure = failure;
             if failed {
-                let body = crate::i18n::tr("state_fix.cert.renewal_failed");
+                let body = lumen_i18n::tr("state_fix.cert.renewal_failed");
                 self.mobile_notice(StatusMessage::error(body.clone()), &body);
             }
         }
@@ -958,7 +951,7 @@ impl State {
             && !self.app.settings_ui.prefs.dnd
             && !self.quiet_hours_active()
         {
-            crate::os::notify_desktop(&crate::i18n::tr("state_fix.phone.title"), body);
+            crate::os::notify_desktop(&lumen_i18n::tr("state_fix.phone.title"), body);
         }
         self.status = status;
     }
@@ -1004,7 +997,7 @@ fn signed_out(before: &[PairedDevice], after: &[PairedDevice], now: u64) -> Vec<
 )]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     /// A free port these tests can bind, release and bind again. It lies below the ranges
     /// systems hand out for port 0 and for outgoing connections, so nothing else running
@@ -1027,7 +1020,7 @@ mod tests {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent).expect("script dir");
         }
-        lumen_core::testutil::write_script(path, &format!("#!/bin/sh\n{body}\n"));
+        lumen_common::testutil::write_script(path, &format!("#!/bin/sh\n{body}\n"));
     }
 
     #[cfg(unix)]
@@ -1365,7 +1358,7 @@ esac"#,
         assert!(state.mobile_watch(now));
         assert_eq!(
             state.status().to_string(),
-            crate::i18n::tr("state_fix.cert.renewal_failed")
+            lumen_i18n::tr("state_fix.cert.renewal_failed")
         );
         state.status = StatusMessage::ready();
         assert!(!state.mobile_watch(now + WATCH_EVERY), "said once");

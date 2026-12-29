@@ -176,7 +176,7 @@ struct RestorePlan {
 impl RestorePlan {
     fn nothing_to_restore(&self, otherwise: &'static str) -> String {
         crate::restore_guard::kept_warning(&self.kept)
-            .unwrap_or_else(|| crate::i18n::tr(otherwise).to_string())
+            .unwrap_or_else(|| lumen_i18n::tr(otherwise).to_string())
     }
 }
 
@@ -329,54 +329,48 @@ impl CheckpointState {
 
     fn read_blob(&self, hash: &str) -> Result<Vec<u8>, String> {
         if hash.len() != 64 || !hash.chars().all(|ch| ch.is_ascii_hexdigit()) {
-            return Err(crate::i18n::tr("state.msg.invalid_snapshot_hash").to_string());
+            return Err(lumen_i18n::tr("state.msg.invalid_snapshot_hash").to_string());
         }
         let path = self.objects_dir().join(hash);
         let meta = fs::metadata(&path).map_err(|err| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.snapshot_object_hash_is_missing_err",
                 &[
                     (
                         "hash",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&hash)),
                     ),
-                    (
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                 ],
             )
         })?;
         if meta.len() > MAX_OBJECT_BYTES as u64 {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.snapshot_object_hash_is_too_large",
                 &[(
                     "hash",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&hash)),
                 )],
             ));
         }
         let bytes = fs::read(&path).map_err(|err| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.could_not_read_snapshot_object_hash_err",
                 &[
                     (
                         "hash",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&hash)),
                     ),
-                    (
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                 ],
             )
         })?;
         if lumen_common::hash::sha256_hex(&bytes) != hash {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.snapshot_object_hash_is_corrupt",
                 &[(
                     "hash",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&hash)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&hash)),
                 )],
             ));
         }
@@ -856,11 +850,11 @@ impl CheckpointState {
                 continue;
             }
             if hash.is_some() && !stored {
-                return Err(crate::i18n::tr_args(
+                return Err(lumen_i18n::tr_args(
                     "state.msg.snapshot_for_path_was_too_large_to_keep_cannot_restore_it",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     )],
                 ));
             }
@@ -890,11 +884,11 @@ impl CheckpointState {
             .find(|turn| turn.id == target_turn)
             .cloned()
         else {
-            return Err(crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
         };
         if turn.session_id != session_id {
             return Err(
-                crate::i18n::tr("state.msg.that_checkpoint_belongs_to_another_session").to_string(),
+                lumen_i18n::tr("state.msg.that_checkpoint_belongs_to_another_session").to_string(),
             );
         }
         let turns = self.session_turns(session_id, &turn.workspace);
@@ -931,7 +925,7 @@ impl CheckpointState {
             .max_by_key(|turn| (turn.message_index, turn.id))
             .map(|turn| turn.workspace.clone())
         else {
-            return Err(crate::i18n::tr("state.msg.no_checkpoints_for_this_session").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoints_for_this_session").to_string());
         };
         let turns = self.session_turns(session_id, &workspace);
         let include = turns
@@ -940,7 +934,7 @@ impl CheckpointState {
             .count();
         if include == turns.len() {
             return Err(
-                crate::i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
+                lumen_i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
             );
         }
         let plan = self.plan_restore(session_id, &workspace, include)?;
@@ -951,7 +945,7 @@ impl CheckpointState {
         let target_turn = turns.get(include).map(|turn| turn.id);
         let base_turn = target_turn.map_or(0, |id| id.saturating_sub(1));
         let label =
-            crate::i18n::tr_with("korean.msg.before_message", &[("a1", &(message_index + 1))]);
+            lumen_i18n::tr_with("korean.msg.before_message", &[("a1", &(message_index + 1))]);
         self.arm(session_id, &workspace, base_turn, target_turn, label, plan);
         if let Some(rewind) = &mut self.rewind {
             rewind.undo = true;
@@ -972,7 +966,7 @@ impl CheckpointState {
             .find(|turn| turn.id == target_turn && turn.session_id == session_id)
             .map(|turn| turn.workspace.clone())
         else {
-            return Err(crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
         };
         let turns = self.session_turns(session_id, &workspace);
         let position = turns
@@ -1027,7 +1021,7 @@ impl CheckpointState {
             .filter(|turn| turn.session_id == session_id)
             .nth(back.saturating_sub(1))
             .map(|turn| turn.id)
-            .ok_or_else(|| crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string())?;
+            .ok_or_else(|| lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string())?;
         self.request_turn_rewind(session_id, turn_id)
     }
 
@@ -1073,21 +1067,17 @@ impl CheckpointState {
     pub(crate) fn confirm_rewind(&mut self) -> Result<(usize, Option<PathBuf>), String> {
         let Some(rewind) = self.rewind.take() else {
             return Err(
-                crate::i18n::tr("state.msg.no_file_restore_is_waiting_for_confirmation")
-                    .to_string(),
+                lumen_i18n::tr("state.msg.no_file_restore_is_waiting_for_confirmation").to_string(),
             );
         };
         let canonical = lumen_common::paths::canonicalize(&rewind.workspace).map_err(|err| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.workspace_is_unavailable_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             )
         })?;
         if canonical.to_string_lossy() != rewind.workspace.to_string_lossy() {
-            return Err(crate::i18n::tr(
+            return Err(lumen_i18n::tr(
                 "state.msg.workspace_moved_since_the_checkpoint_refusing_to_restore",
             )
             .to_string());
@@ -1107,12 +1097,9 @@ impl CheckpointState {
         let backup =
             crate::restore_guard::back_up(&self.dir().join(BACKUPS_DIR), &canonical, &files)
                 .map_err(|err| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "checkpoint.restore.backup_failed",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )
                 })?;
         apply_restore(&targets)?;
@@ -1138,20 +1125,20 @@ fn apply_restore(targets: &[(PathBuf, Option<Vec<u8>>)]) -> Result<(), String> {
     for (target, bytes) in targets {
         let previous = match fs::symlink_metadata(target) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(crate::i18n::tr_args(
+                return Err(lumen_i18n::tr_args(
                     "state.msg.refusing_to_restore_through_symlink_path",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(target.display()))),
                     )],
                 ));
             }
             Ok(meta) if meta.is_dir() => {
-                return Err(crate::i18n::tr_args(
+                return Err(lumen_i18n::tr_args(
                     "state.msg.cannot_restore_a_file_over_directory_path",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(target.display()))),
                     )],
                 ));
             }
@@ -1189,30 +1176,27 @@ fn apply_restore(targets: &[(PathBuf, Option<Vec<u8>>)]) -> Result<(), String> {
                 }
             }
             let suffix = if rollback_failed == 0 {
-                crate::i18n::tr("state.msg.earlier_files_were_rolled_back")
+                lumen_i18n::tr("state.msg.earlier_files_were_rolled_back")
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.rollback_could_not_restore_n_file_s",
                     &[(
                         "n",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&rollback_failed)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rollback_failed)),
                     )],
                 )
             };
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.restore_failed_for_path_err_suffix",
                 &[
                     (
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(target.display()))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(target.display()))),
                     ),
-                    (
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    ),
+                    ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
                     (
                         "suffix",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&suffix)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&suffix)),
                     ),
                 ],
             ));
@@ -1288,11 +1272,11 @@ fn safe_relative(path: &str) -> bool {
 
 fn workspace_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     if !safe_relative(relative) {
-        return Err(crate::i18n::tr_args(
+        return Err(lumen_i18n::tr_args(
             "state.msg.unsafe_checkpoint_path_relative",
             &[(
                 "relative",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&relative)),
             )],
         ));
     }
@@ -1300,11 +1284,11 @@ fn workspace_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let components: Vec<_> = Path::new(relative).components().collect();
     for (index, component) in components.iter().enumerate() {
         let Component::Normal(name) = component else {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.unsafe_checkpoint_path_relative",
                 &[(
                     "relative",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&relative)),
                 )],
             ));
         };
@@ -1312,20 +1296,20 @@ fn workspace_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
         let last = index + 1 == components.len();
         match fs::symlink_metadata(&current) {
             Ok(meta) if meta.file_type().is_symlink() => {
-                return Err(crate::i18n::tr_args(
+                return Err(lumen_i18n::tr_args(
                     "state.msg.refusing_to_restore_through_symlink_relative",
                     &[(
                         "relative",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&relative)),
                     )],
                 ));
             }
             Ok(meta) if !last && !meta.is_dir() => {
-                return Err(crate::i18n::tr_args(
+                return Err(lumen_i18n::tr_args(
                     "state.msg.checkpoint_path_has_a_file_as_a_parent_relative",
                     &[(
                         "relative",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&relative)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&relative)),
                     )],
                 ));
             }
@@ -1610,9 +1594,9 @@ impl State {
             .request_turn_undo(&session_id, turn_id)
         {
             Ok(count) => {
-                let text = crate::i18n::tr_args(
+                let text = lumen_i18n::tr_args(
                     "ui_polish.undo.confirm_status",
-                    &[("n", crate::i18n::Arg::Usize(count))],
+                    &[("n", lumen_i18n::Arg::Usize(count))],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
                 self.save();
@@ -1633,7 +1617,7 @@ impl State {
     pub fn cancel_file_rewind(&mut self) -> bool {
         let cancelled = self.chat.checkpoints.cancel_rewind();
         if cancelled {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.file_restore_cancelled"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.file_restore_cancelled"));
         }
         cancelled
     }
@@ -1646,7 +1630,7 @@ impl State {
                 Ok(n) if n > 0 => n,
                 _ => {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.usage_rewind_files_n"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.usage_rewind_files_n"));
                     return;
                 }
             },
@@ -1658,11 +1642,11 @@ impl State {
         let session_id = session.id.clone();
         match self.chat.checkpoints.request_back(&session_id, back) {
             Ok(count) => {
-                let text = crate::i18n::tr_args(
+                let text = lumen_i18n::tr_args(
                     "ui_polish.restore.back_status",
                     &[
-                        ("n", crate::i18n::Arg::Usize(count)),
-                        ("back", crate::i18n::Arg::Usize(back)),
+                        ("n", lumen_i18n::Arg::Usize(count)),
+                        ("back", lumen_i18n::Arg::Usize(back)),
                     ],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
@@ -1674,7 +1658,7 @@ impl State {
 
     pub(super) fn slash_rewind_confirm(&mut self) {
         if self.pending_file_rewind().is_none() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.no_file_restore_is_waiting_for_confirmation",
             ));
             return;
@@ -1684,7 +1668,7 @@ impl State {
 
     pub(super) fn slash_rewind_cancel(&mut self) {
         if !self.cancel_file_rewind() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.no_file_restore_is_waiting_for_confirmation",
             ));
         }
@@ -1700,12 +1684,12 @@ mod tests {
         tag: &str,
     ) -> (
         State,
-        lumen_core::testutil::TestDir,
-        lumen_core::testutil::TestDir,
+        lumen_common::testutil::TestDir,
+        lumen_common::testutil::TestDir,
     ) {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-ckpt-data", tag);
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-ckpt-data", tag);
         let workspace =
-            lumen_core::testutil::TestDir::with_prefix("lumen-ckpt-ws", tag).canonical();
+            lumen_common::testutil::TestDir::with_prefix("lumen-ckpt-ws", tag).canonical();
         let mut state = State::new_with_data_dir(data.to_path_buf());
         state.ws.cwd = workspace.to_path_buf();
         (state, data, workspace)
@@ -1906,7 +1890,7 @@ mod tests {
     fn restore_refuses_paths_outside_workspace_and_symlinks() {
         let (mut state, _data, ws) = setup("safe");
         let outside =
-            lumen_core::testutil::TestDir::with_prefix("lumen-ckpt-out", "safe").canonical();
+            lumen_common::testutil::TestDir::with_prefix("lumen-ckpt-out", "safe").canonical();
         let _ = fs::write(outside.join("secret.txt"), "secret\n");
         state.new_session();
         let session_id = state
@@ -2211,7 +2195,7 @@ mod mode_tests {
 
     #[test]
     fn restoring_a_deleted_program_makes_it_runnable_again() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-restore", "mode");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-restore", "mode");
         let root = lumen_common::paths::canonicalize(&dir).expect("canonical");
         let ws = root.join("w");
         fs::create_dir_all(&ws).expect("workspace");

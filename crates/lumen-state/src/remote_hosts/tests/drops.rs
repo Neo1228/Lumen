@@ -18,7 +18,7 @@ fn host_chat(label: &str) -> (Fake, State) {
 }
 
 fn tick_until(state: &mut State, what: &str, mut done: impl FnMut(&State) -> bool) {
-    lumen_core::testutil::wait_for(what, || {
+    lumen_common::testutil::wait_for(what, || {
         state.tick();
         done(state)
     });

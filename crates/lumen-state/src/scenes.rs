@@ -1713,7 +1713,7 @@ impl State {
             .map(|session| session.title.clone())
             .unwrap_or_else(|| "Session".into());
         self.push_inbox(
-            &crate::i18n::tr_with(
+            &lumen_i18n::tr_with(
                 "state.msg.turn_complete_title",
                 &[("title", &shorten(&title, 42))],
             ),

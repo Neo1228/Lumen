@@ -64,7 +64,7 @@ fn digits(value: &str) -> Option<u64> {
 pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
     let raw = raw.trim();
     if raw.is_empty() {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "korean.msg.enter_an_issue_or_pull_request_number_or",
         ));
     }
@@ -93,7 +93,7 @@ pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
                 });
             }
         }
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "korean.msg.the_url_does_not_name_an_issue_or_pull_r",
         ));
     }
@@ -127,7 +127,7 @@ pub(crate) fn parse_selector(raw: &str) -> Result<LinkQuery, String> {
             kind: None,
         });
     }
-    Err(crate::i18n::tr(
+    Err(lumen_i18n::tr(
         "korean.msg.use_an_issue_or_pull_request_number_42_a",
     ))
 }
@@ -217,14 +217,14 @@ fn parse_issue_json(
     gitlab: bool,
 ) -> Result<LinkedItem, String> {
     if !value.is_object() {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "korean.msg.the_forge_returned_no_issue_json",
         ));
     }
     let number = number_field(value, "number")
         .or_else(|| number_field(value, "iid"))
         .or(fallback_number)
-        .ok_or_else(|| crate::i18n::tr("korean.msg.the_issue_json_has_no_number"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.the_issue_json_has_no_number"))?;
     let title = text_field(value, "title");
     let url = {
         let web = text_field(value, "url");
@@ -314,7 +314,7 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
         WaitOutcome::Exited(status) if status.success() => {
             let text = String::from_utf8_lossy(&captured.stdout);
             serde_json::from_str::<Value>(text.trim()).map_err(|err| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.invalid_json",
                     &[("program", &program), ("err", &err)],
                 )
@@ -327,7 +327,7 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
                 .map(str::trim)
                 .find(|line| !line.is_empty())
                 .map_or_else(
-                    || crate::i18n::tr_source("the forge CLI failed"),
+                    || lumen_i18n::tr_source("the forge CLI failed"),
                     str::to_owned,
                 );
             Err(format!(
@@ -336,11 +336,11 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
                 first
             ))
         }
-        WaitOutcome::TimedOut => Err(crate::i18n::tr_with(
+        WaitOutcome::TimedOut => Err(lumen_i18n::tr_with(
             "korean.msg.timed_out_after_s",
             &[("program", &program), ("a1", &LOOKUP_TIMEOUT.as_secs())],
         )),
-        WaitOutcome::Failed(err) => Err(crate::i18n::tr_with(
+        WaitOutcome::Failed(err) => Err(lumen_i18n::tr_with(
             "korean.msg.could_not_wait_for",
             &[("program", &program), ("err", &err)],
         )),
@@ -377,10 +377,10 @@ fn github_issue(program: &str, query: &LinkQuery, root: &Path) -> Result<Value, 
 
 fn project_endpoint(root: &Path, suffix: &str) -> Result<String, String> {
     let remote = detect_remote(root)
-        .ok_or_else(|| crate::i18n::tr("korean.msg.no_remote_to_identify_the_forge_project"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.no_remote_to_identify_the_forge_project"))?;
     let project = remote.project_path();
     if project.is_empty() {
-        return Err(crate::i18n::tr(
+        return Err(lumen_i18n::tr(
             "korean.msg.the_remote_does_not_name_a_forge_project",
         ));
     }
@@ -396,7 +396,7 @@ fn gitlab_item(
 ) -> Result<Value, String> {
     let number = query
         .number
-        .ok_or_else(|| crate::i18n::tr("korean.msg.enter_a_gitlab_merge_request_or_issue_nu"))?;
+        .ok_or_else(|| lumen_i18n::tr("korean.msg.enter_a_gitlab_merge_request_or_issue_nu"))?;
     let suffix = match kind {
         LinkKind::PullRequest => format!("merge_requests/{number}"),
         LinkKind::Issue => format!("issues/{number}"),
@@ -430,7 +430,7 @@ pub(crate) fn fetch_with_program(
         match parsed.and_then(|value| parse_pr_json(&value, query.number, gitlab)) {
             Ok(item) if query.number.is_none_or(|number| item.number == number) => return Ok(item),
             Ok(item) => {
-                last_error = crate::i18n::tr_with(
+                last_error = lumen_i18n::tr_with(
                     "korean.msg.the_forge_returned_for_a_lookup_of",
                     &[
                         ("a1", &item.number),
@@ -438,7 +438,7 @@ pub(crate) fn fetch_with_program(
                     ],
                 );
             }
-            Err(err) => last_error = crate::error_text::localize(&err),
+            Err(err) => last_error = lumen_i18n::error_text::localize(&err),
         }
     }
     if wants_issue {
@@ -451,7 +451,7 @@ pub(crate) fn fetch_with_program(
             Ok(item) if query.number.is_none_or(|number| item.number == number) => return Ok(item),
             Ok(item) => {
                 if last_error.is_empty() {
-                    last_error = crate::i18n::tr_with(
+                    last_error = lumen_i18n::tr_with(
                         "korean.msg.the_forge_returned_for_a_lookup_of",
                         &[
                             ("a1", &item.number),
@@ -462,7 +462,7 @@ pub(crate) fn fetch_with_program(
             }
             Err(err) => {
                 if last_error.is_empty() {
-                    last_error = crate::error_text::localize(&err);
+                    last_error = lumen_i18n::error_text::localize(&err);
                 }
             }
         }
@@ -485,7 +485,7 @@ pub(crate) fn fetch_link(root: &Path, raw: &str) -> Result<LinkedItem, String> {
         ForgeKind::GitHub => "gh",
         ForgeKind::GitLab => "glab",
         other => {
-            return Err(crate::i18n::tr_with(
+            return Err(lumen_i18n::tr_with(
                 "korean.msg.remotes_cannot_be_linked_yet_use_a_githu",
                 &[("a1", &other.label())],
             ));
@@ -553,11 +553,11 @@ impl LinkedItem {
     pub fn prompt_text(&self) -> String {
         let title = str_value(self.title.trim());
         let mut out = match self.kind {
-            LinkKind::Issue => crate::i18n::tr_with(
+            LinkKind::Issue => lumen_i18n::tr_with(
                 "korean.msg.resolve_issue",
                 &[("number", &self.number), ("title", &title)],
             ),
-            LinkKind::PullRequest => crate::i18n::tr_with(
+            LinkKind::PullRequest => lumen_i18n::tr_with(
                 "korean.msg.review_pull_request",
                 &[("number", &self.number), ("title", &title)],
             ),
@@ -586,20 +586,20 @@ impl State {
         }
         let raw = self.ws.nav.create.link.text().trim().to_owned();
         if raw.is_empty() {
-            self.ws.nav.create.link_error = Some(crate::i18n::tr(
+            self.ws.nav.create.link_error = Some(lumen_i18n::tr(
                 "korean.msg.enter_an_issue_or_pull_request_number_or",
             ));
             return;
         }
         // Reject a malformed selector before spawning a worker.
         if let Err(err) = parse_selector(&raw) {
-            self.ws.nav.create.link_error = Some(crate::error_text::localize(&err));
+            self.ws.nav.create.link_error = Some(lumen_i18n::error_text::localize(&err));
             return;
         }
         self.ws.nav.create.link_error = None;
         self.ws.nav.create.linked = None;
         self.ws.nav.create.branch = None;
-        self.ws.nav.create.link_job = Some(Job::spawn(crate::i18n::inherit(move || {
+        self.ws.nav.create.link_job = Some(Job::spawn(lumen_i18n::inherit(move || {
             fetch_link(&root, &raw)
         })));
     }
@@ -721,7 +721,7 @@ mod tests {
     fn fetch_with_program_reads_a_pr_then_falls_back_to_an_issue() {
         use std::fs;
         use std::os::unix::fs::PermissionsExt;
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-link", "link").canonical();
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-link", "link").canonical();
         let root = dir.join("repo");
         assert!(fs::create_dir_all(&root).is_ok());
         let script = dir.join("gh-stub");

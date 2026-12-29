@@ -355,14 +355,14 @@ impl State {
     pub(crate) fn try_skill_slash(&mut self, command: &str, rest: &str) -> Option<bool> {
         let name = command.strip_prefix("/skill:")?;
         let Some(skill) = self.find_enabled_skill(name) else {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_skill_run_skills_to_list_enabled",
                 &[("name", &name)],
             ));
             return Some(false);
         };
         if self.entry_held(&skill) {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "sidebar_home.pins.skill_held",
                 &[("name", &skill.name)],
             ));
@@ -540,7 +540,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn state(tag: &str) -> (State, TestDir) {
         let dir = TestDir::with_prefix("lumen-slash", tag).canonical();
@@ -552,7 +552,7 @@ mod tests {
     }
 
     fn wait_until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-        lumen_core::testutil::wait_for("suggestions", || {
+        lumen_common::testutil::wait_for("suggestions", || {
             state.tick();
             done(state)
         });

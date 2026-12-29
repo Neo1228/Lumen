@@ -25,7 +25,7 @@ use lumen_core::jobs::{Job, JobPoll};
 use crate::State;
 use crate::agent_launch_sessions::discover_agent_sessions;
 use crate::status::StatusMessage;
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// How often the planner looks at the background tabs.
 const CHECK_EVERY: Duration = Duration::from_secs(15);
@@ -400,9 +400,9 @@ impl State {
             slept_at: lumen_core::timeutil::now_secs(),
         });
         tab.session = None;
-        tab.title = Some(crate::i18n::tr_args(
+        tab.title = Some(lumen_i18n::tr_args(
             "state.msg.name_asleep",
-            &[("name", crate::i18n::Arg::Str(name))],
+            &[("name", lumen_i18n::Arg::Str(name))],
         ));
         true
     }
@@ -454,9 +454,9 @@ impl State {
                     }
                 }
                 self.fleet.agent_launch.running = Some(spec.id);
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.name_resumed_after_sleeping",
-                    &[("name", crate::i18n::Arg::Str(spec.label))],
+                    &[("name", lumen_i18n::Arg::Str(spec.label))],
                 ));
             }
             Err(_) => {

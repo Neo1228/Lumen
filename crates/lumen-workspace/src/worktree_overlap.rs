@@ -120,12 +120,12 @@ pub fn overlaps(paths: &[PathBuf], base: &str) -> BTreeMap<PathBuf, Vec<Overlap>
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
     use std::fs;
 
     fn run(dir: &Path, args: &[&str]) {
         let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@test.local"];
-        lumen_core::testutil::git(dir, &[&identity[..], args].concat());
+        lumen_common::testutil::git(dir, &[&identity[..], args].concat());
     }
 
     fn write(dir: &Path, name: &str, text: &str) {

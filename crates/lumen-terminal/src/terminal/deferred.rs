@@ -490,7 +490,7 @@ mod tests {
     use super::*;
 
     fn settle(session: &mut TerminalSession, done: impl Fn(&TerminalSession) -> bool) {
-        lumen_core::testutil::wait_for("the session to settle", || {
+        lumen_common::testutil::wait_for("the session to settle", || {
             if done(session) {
                 return true;
             }

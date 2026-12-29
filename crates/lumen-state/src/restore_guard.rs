@@ -9,8 +9,8 @@ use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::checkpoints::{MAX_OBJECT_BYTES, PendingFileRewind};
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// How long a requested restore stays confirmable.
 pub(crate) const RESTORE_EXPIRY: Duration = Duration::from_secs(600);

@@ -436,7 +436,7 @@ fn slugify(name: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn temp_dir(tag: &str) -> TestDir {
         TestDir::new(tag)

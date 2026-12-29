@@ -185,7 +185,7 @@ impl State {
         };
         edit(store);
         if let Err(err) = store.save(&self.host.data_dir) {
-            self.status = crate::status::StatusMessage::error(crate::i18n::tr_with(
+            self.status = crate::status::StatusMessage::error(lumen_i18n::tr_with(
                 "terminal_browser.remote.save_failed",
                 &[("err", &err)],
             ));

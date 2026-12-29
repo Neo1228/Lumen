@@ -419,7 +419,7 @@ if __name__ == "__main__":
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn validation_checks_the_files_the_manifest_names() {

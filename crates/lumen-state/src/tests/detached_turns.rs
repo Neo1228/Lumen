@@ -7,7 +7,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::thread::JoinHandle;
 
-use lumen_core::testutil::{TestDir, is_pid_alive, short_temp_dir, wait_for as wait_until_true};
+use lumen_common::testutil::{TestDir, is_pid_alive, short_temp_dir, wait_for as wait_until_true};
 use lumen_terminal::daemon::{self, agent};
 
 use super::support::wait_for;

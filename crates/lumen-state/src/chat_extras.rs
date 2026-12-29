@@ -277,7 +277,7 @@ impl State {
         find.current = None;
         *self.transcript.chat_extras.reveal.borrow_mut() = None;
         if was_open {
-            self.status = StatusMessage::info(crate::i18n::tr("shell.panes.chat"));
+            self.status = StatusMessage::info(lumen_i18n::tr("shell.panes.chat"));
         }
     }
 
@@ -322,7 +322,7 @@ impl State {
         let summary = if query.is_empty() {
             String::new()
         } else if find.matches.is_empty() {
-            crate::i18n::tr("korean.msg.no_results")
+            lumen_i18n::tr("korean.msg.no_results")
         } else {
             let active = find.current.map_or(0, |index| index + 1);
             let suffix = if find.incomplete { "+" } else { "" };
@@ -695,16 +695,16 @@ impl State {
         if self.center_tab() == CenterTab::Chat {
             self.set_focus(FocusArea::Chat);
         }
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.message_arg0_of_arg1",
             &[
                 (
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(next_pos + 1))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(next_pos + 1))),
                 ),
                 (
                     "arg1",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(eligible.len()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(eligible.len()))),
                 ),
             ],
         ));
@@ -815,7 +815,7 @@ impl State {
 
     fn retry_from_user_prompt(&mut self, prompt_at: usize) -> bool {
         if self.turn_is_here() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.busy_stop_or_wait_first"));
             return false;
         }
         let index = self.active_index();
@@ -837,7 +837,7 @@ impl State {
             }
             self.refresh_chat_find(false);
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.retry_could_not_start_a_turn"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.retry_could_not_start_a_turn"));
             return false;
         }
         true
@@ -854,7 +854,7 @@ impl State {
             return false;
         }
         self.focus_composer();
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.edit_the_message_and_press_enter_to_resend",
         ));
         true
@@ -897,19 +897,19 @@ impl State {
                 return;
             }
             self.status = StatusMessage::from(if opened {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.opened_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             } else {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.could_not_open_target",
                     &[(
                         "target",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&target)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&target)),
                     )],
                 )
             });
@@ -920,7 +920,7 @@ impl State {
             if path.starts_with('/') {
                 self.open_file(crate::util::local_url_path(&percent_decode(path)));
             } else {
-                self.status = StatusMessage::error(crate::i18n::tr(
+                self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",
                 ));
             }
@@ -931,11 +931,11 @@ impl State {
             return;
         }
         let scheme = target.split(':').next().unwrap_or("");
-        self.status = StatusMessage::error(crate::i18n::tr_args(
+        self.status = StatusMessage::error(lumen_i18n::tr_args(
             "state.msg.not_opening_scheme_links_from_chat_open_web_pages_and_wo_94a38b0",
             &[(
                 "scheme",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&scheme)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&scheme)),
             )],
         ));
     }
@@ -977,7 +977,7 @@ impl State {
         let first = self.chat.turn.queue.front()?;
         let line = first.text.lines().next().unwrap_or("").trim();
         if line.is_empty() {
-            return Some(crate::i18n::tr("korean.msg.queued_message"));
+            return Some(lumen_i18n::tr("korean.msg.queued_message"));
         }
         let mut out: String = line.chars().take(QUEUED_PREVIEW_CHARS).collect();
         if line.chars().count() > QUEUED_PREVIEW_CHARS {
@@ -1019,13 +1019,13 @@ impl State {
         self.composer.draft_dirty = true;
         let count = self.chat.turn.queue.len();
         self.status = StatusMessage::info(if count == 1 {
-            crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
+            lumen_i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.count_messages_queued",
                 &[(
                     "count",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&count)),
                 )],
             )
         });
@@ -1102,13 +1102,13 @@ fn percent_decode(path: &str) -> String {
 /// The label of a message stamped `then`, seen at `now` (Unix seconds). Each instant is read
 /// with the offset in force then.
 fn local_message_time(
-    language: crate::i18n::Language,
+    language: lumen_i18n::Language,
     then: i64,
     now: i64,
     offset_minutes_at: impl Fn(i64) -> i32,
 ) -> String {
     let local = |unix: i64| unix.saturating_add(i64::from(offset_minutes_at(unix)) * 60);
-    crate::i18n::message_time(language, local(then), local(now))
+    lumen_i18n::message_time(language, local(then), local(now))
 }
 
 #[cfg(test)]
@@ -1144,7 +1144,7 @@ mod tests {
 #[cfg(test)]
 mod time_label_tests {
     use super::local_message_time;
-    use crate::i18n::Language;
+    use lumen_i18n::Language;
 
     /// New York in 2026: daylight saving from 8 March 07:00 to 1 November 06:00 UTC.
     fn new_york(unix: i64) -> i32 {
@@ -1164,7 +1164,7 @@ mod time_label_tests {
         ] {
             assert_eq!(
                 local_message_time(Language::default(), then, now, new_york),
-                crate::i18n::message_time(
+                lumen_i18n::message_time(
                     Language::default(),
                     then + then_offset * 60,
                     now + now_offset * 60,

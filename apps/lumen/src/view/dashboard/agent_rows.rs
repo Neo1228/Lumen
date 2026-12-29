@@ -3,7 +3,6 @@
 
 use super::{DashboardCard, lane_color};
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::state::{
     AgentMarkState, DASHBOARD_AGENT_ROWS_SHOWN, DashboardAgentRow, DashboardLane, State,
 };
@@ -13,6 +12,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, dim, fg_text, muted};
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Text line with name, model and age.
 const TITLE_H: f32 = 16.0;
@@ -191,7 +191,7 @@ fn agent_line(state: &State, row_data: &DashboardAgentRow, key: &str, width: f32
                         .align(Align::Center)
                         .child(fixed_label(
                             &fit_text(
-                                &crate::state::i18n::tr_source(&row_data.preview),
+                                &lumen_i18n::tr_source(&row_data.preview),
                                 FS_TINY,
                                 press_w - 4.0,
                                 false,

@@ -276,7 +276,7 @@ fn fs_methods_are_confined_and_writes_ask_first() {
 #[test]
 fn fs_methods_and_reported_diffs_keep_a_files_encoding() {
     use lumen_common::text_encoding::{Encoding, encode};
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-acp", "utf16").canonical();
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-acp", "utf16").canonical();
     let le = |text: &str| encode(text, Encoding::Utf16Le);
     std::fs::write(dir.join("a.txt"), le("alpha\nbeta\n")).unwrap();
     // Changed by the agent itself, which reports the edit as a diff.

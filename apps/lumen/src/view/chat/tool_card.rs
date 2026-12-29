@@ -6,7 +6,6 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::ToolNote;
-use crate::state::i18n::Arg;
 use crate::view::chat::tools::{ToolPhase, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -18,6 +17,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// First line of a shell tool result (written by the shell tool, not UI text).
 const EXIT_PREFIX: &str = "exit code: "; // i18n-ignore

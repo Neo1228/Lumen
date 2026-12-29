@@ -142,8 +142,8 @@ impl FileLock {
 mod tests {
     use super::*;
 
-    fn temp(tag: &str) -> crate::testutil::TestDir {
-        crate::testutil::TestDir::with_prefix("lumen-fsutil", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-fsutil", tag)
     }
 
     #[cfg(unix)]

@@ -8,7 +8,6 @@ use crate::view::theme::{
 use lumen_provider::HarnessMode;
 
 use crate::keepawake::KeepAwakeMode;
-use crate::state::i18n::Arg;
 use crate::state::{
     ApprovalMode, CommandSandboxLevel as Level, Confirm, DictationEngine, DictationLanguage,
     PickerKind, SettingsField, TERMINAL_SCROLLBACK_CHOICES, TerminalFontFamily,
@@ -25,6 +24,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::settings_a_parts::bare_segments::bare_segment_row;
 use crate::view::theme::{fg_text, wash};
+use lumen_i18n::Arg;
 use lumen_terminal::terminal::TerminalPalette;
 
 /// The Defaults group is drawn first in the Agents pane by [`super::agent_cli::agent_cli_rows`],

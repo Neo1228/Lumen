@@ -339,7 +339,7 @@ impl State {
             KeyInput::Copy => {
                 if !self.scm_copy(field) {
                     self.status =
-                        StatusMessage::info(crate::i18n::tr("state.msg.select_text_to_copy"));
+                        StatusMessage::info(lumen_i18n::tr("state.msg.select_text_to_copy"));
                 }
             }
             KeyInput::Escape => self.scm_escape(field),

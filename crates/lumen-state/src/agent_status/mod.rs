@@ -190,14 +190,14 @@ impl State {
         self.fleet.agent_status.consent_pending = false;
         match self.agent_status_enable_hooks(None) {
             Ok(_) => {
-                self.status = crate::StatusMessage::info(crate::i18n::tr(
+                self.status = crate::StatusMessage::info(lumen_i18n::tr(
                     "state.msg.agent_status_hooks_enabled",
                 ));
             }
             Err(err) => {
-                self.status = crate::StatusMessage::error(crate::i18n::tr_args(
+                self.status = crate::StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.agent_status_hooks_failed",
-                    &[("err", crate::i18n::Arg::Str(&err))],
+                    &[("err", lumen_i18n::Arg::Str(&err))],
                 ));
             }
         }
@@ -210,14 +210,14 @@ impl State {
             if self.agent_status_hooks_consented() {
                 match self.agent_status_enable_hooks(None) {
                     Ok(_) => {
-                        self.status = crate::StatusMessage::info(crate::i18n::tr(
+                        self.status = crate::StatusMessage::info(lumen_i18n::tr(
                             "state.msg.agent_status_hooks_enabled",
                         ));
                     }
                     Err(err) => {
-                        self.status = crate::StatusMessage::error(crate::i18n::tr_args(
+                        self.status = crate::StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.agent_status_hooks_failed",
-                            &[("err", crate::i18n::Arg::Str(&err))],
+                            &[("err", lumen_i18n::Arg::Str(&err))],
                         ));
                     }
                 }
@@ -226,9 +226,8 @@ impl State {
             }
         } else {
             self.agent_status_disable_hooks(None);
-            self.status = crate::StatusMessage::info(crate::i18n::tr(
-                "state.msg.agent_status_hooks_disabled",
-            ));
+            self.status =
+                crate::StatusMessage::info(lumen_i18n::tr("state.msg.agent_status_hooks_disabled"));
         }
     }
 
@@ -241,7 +240,7 @@ impl State {
         let home = home
             .map(Path::to_path_buf)
             .or_else(user_home)
-            .ok_or_else(|| crate::i18n::tr("korean.msg.home_directory_not_found"))?;
+            .ok_or_else(|| lumen_i18n::tr("korean.msg.home_directory_not_found"))?;
         let statuses = install_all(&home, &self.host.data_dir);
         self.fleet.agent_status.install_statuses = statuses.clone();
         self.app.settings_ui.prefs.agent_status_hooks = true;
@@ -471,9 +470,9 @@ impl State {
             let target = crate::dashboard::agent_rows::pane_target(&workspace, &notice.pane_key);
             match notice.transition {
                 StatusTransition::NeedsInput => {
-                    let title = crate::i18n::tr_with("korean.msg.needs_you", &[("agent", &agent)]);
+                    let title = lumen_i18n::tr_with("korean.msg.needs_you", &[("agent", &agent)]);
                     let body = if detail.is_empty() {
-                        crate::i18n::tr("korean.msg.waiting_for_input")
+                        lumen_i18n::tr("korean.msg.waiting_for_input")
                     } else {
                         detail
                     };
@@ -491,7 +490,7 @@ impl State {
                 }
                 StatusTransition::TurnFinished | StatusTransition::Errored => {
                     let finished = notice.transition == StatusTransition::TurnFinished;
-                    let title = crate::i18n::tr_with(
+                    let title = lumen_i18n::tr_with(
                         if finished {
                             "settings_a.inbox.agent_finished"
                         } else {
@@ -500,7 +499,7 @@ impl State {
                         &[("agent", &agent)],
                     );
                     let body = if detail.is_empty() {
-                        crate::i18n::tr_with(
+                        lumen_i18n::tr_with(
                             "korean.msg.stopped_in_the_terminal",
                             &[("agent", &agent)],
                         )

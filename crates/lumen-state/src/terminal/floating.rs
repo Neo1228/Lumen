@@ -172,8 +172,7 @@ impl State {
     /// Toggle the floating terminal panel; its shell keeps running while minimized.
     pub fn toggle_floating_terminal(&mut self) {
         if !self.terms.floating.open && !self.pane_prefs().floating_terminal_enabled {
-            self.status =
-                StatusMessage::info(crate::i18n::tr("terminal_browser.floating.disabled"));
+            self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.floating.disabled"));
             return;
         }
         if self.terms.floating.open {
@@ -223,7 +222,7 @@ impl State {
         self.terms.term.grid_report.set(None);
         self.ensure_floating_shell();
         self.set_focus(FocusArea::Terminal);
-        self.status = StatusMessage::info(crate::i18n::tr("terminal.floating_opened"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal.floating_opened"));
         self.mark_dirty();
     }
 
@@ -264,7 +263,7 @@ impl State {
         if self.focus() == FocusArea::Terminal {
             self.set_focus(FocusArea::Chat);
         }
-        self.status = StatusMessage::info(crate::i18n::tr("terminal.floating_minimized"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal.floating_minimized"));
         self.mark_dirty();
     }
 
@@ -280,8 +279,7 @@ impl State {
         self.terms.floating.maximized = false;
         self.terms.floating.maximized_by_workspace.clear();
         self.terms.floating.save();
-        self.status =
-            StatusMessage::info(crate::i18n::tr("terminal_browser.floating.layout_reset"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.floating.layout_reset"));
         self.mark_dirty();
     }
 
@@ -289,7 +287,7 @@ impl State {
     /// back on.
     pub fn hide_floating_terminal(&mut self) {
         self.set_floating_terminal_enabled(false);
-        self.status = StatusMessage::info(crate::i18n::tr("terminal_browser.floating.hidden"));
+        self.status = StatusMessage::info(lumen_i18n::tr("terminal_browser.floating.hidden"));
     }
 
     /// Maximize or restore the floating panel; remembers the choice per workspace.
@@ -321,7 +319,7 @@ impl State {
                 self.terms.term.dirty = true;
                 self.terms.terminal_error = None;
             }
-            Err(err) => self.terms.terminal_error = Some(crate::error_text::localize(&err)),
+            Err(err) => self.terms.terminal_error = Some(lumen_i18n::error_text::localize(&err)),
         }
     }
 

@@ -23,8 +23,8 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 pub use detect::{DictationBackends, Recorder, RecorderKind};
 pub(crate) use detect::{detect_current, recorder_plan};

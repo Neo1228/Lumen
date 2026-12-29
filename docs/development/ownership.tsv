@@ -76,7 +76,6 @@ SidebarHome	crates/lumen-state/src/workspaces/*
 SidebarHome	crates/lumen-state/src/sidebar_plan.rs
 SidebarHome	crates/lumen-state/src/pages.rs
 SidebarHome	crates/lumen-state/src/history.rs
-ChatAgents	crates/lumen-state/src/approval_risk.rs
 ChatAgents	crates/lumen-state/src/approval_rules.rs
 ChatAgents	crates/lumen-state/src/attention.rs
 ChatAgents	crates/lumen-state/src/history_cli.rs
@@ -188,7 +187,6 @@ ChatAgents	crates/lumen-state/src/agent_maintain.rs
 ChatAgents	crates/lumen-state/src/agent_scenes.rs
 ChatAgents	crates/lumen-state/src/agent_status/*
 ChatAgents	crates/lumen-agent-status/*
-ChatAgents	crates/lumen-turn/*
 ChatAgents	crates/lumen-dictation/*
 ChatAgents	crates/lumen-state/src/agent_surface.rs
 ChatAgents	crates/lumen-state/src/agents.rs
@@ -913,7 +911,6 @@ Fixup	crates/lumen-state/src/settings/search_parts/mod.rs
 Fixup	crates/lumen-state/src/keymap/mod.rs
 Fixup	crates/lumen-state/src/keymap/table.rs
 Fixup	crates/lumen-state/src/keymap/actions.rs
-Fixup	crates/lumen-state/src/keymap/chord.rs
 Fixup	crates/lumen-state/src/keymap/disable.rs
 Fixup	crates/lumen-state/src/keymap/file.rs
 Fixup	crates/lumen-state/src/keymap/surface_actions.rs
@@ -940,7 +937,6 @@ Fixup	crates/lumen-workspace/src/error.rs
 Fixup	crates/lumen-workspace/src/open_in.rs
 Fixup	crates/lumen-workspace/src/placement.rs
 Fixup	crates/lumen-workspace/src/projects.rs
-Fixup	crates/lumen-workspace/src/test_dir.rs
 Fixup	tools/*
 Fixup	docs/README.md
 Fixup	docs/architecture/crates.md
@@ -1002,8 +998,7 @@ AutomationDash	crates/lumen-state/src/dashboard/agent_rows.rs
 AutomationDash	apps/lumen/src/view/dashboard/agent_rows.rs
 NavAndFlows	crates/lumen-i18n/src/parts/nav_flows.rs
 Fixup	crates/lumen-i18n/src/parts/korean.rs
-ErrorL10n	crates/lumen-state/src/error_text.rs
-ErrorL10n	crates/lumen-state/src/error_text/*
+ErrorL10n	crates/lumen-state/src/tests/error_text.rs
 ErrorL10n	crates/lumen-i18n/src/error_text.rs
 ErrorL10n	crates/lumen-i18n/src/error_text/*
 ErrorL10n	crates/lumen-i18n/src/parts/errors.rs

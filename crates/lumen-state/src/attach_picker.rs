@@ -9,9 +9,10 @@ use std::thread;
 use lumen_integrations::browser::PagePromptKind;
 
 use crate::State;
-use crate::os_ui::{DesktopOs, file_chooser_for, files_chooser_for};
+use crate::os_ui::{file_chooser_for, files_chooser_for};
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use lumen_i18n::DesktopOs;
 
 /// An open file chooser: the worker's answer arrives here.
 #[derive(Default)]
@@ -89,18 +90,18 @@ impl State {
         }
         let Some(command) = chooser_command(multiple) else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         };
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-attach-picker".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 let _ = tx.send(run_chooser(command));
             }));
         if spawned.is_err() {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         }
         self.composer.attach_picker.rx = Some(rx);
@@ -125,7 +126,7 @@ impl State {
             },
             Err(_) => {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             }
         }
         true
@@ -161,7 +162,7 @@ mod tests {
     #[test]
     fn picked_files_answer_only_the_prompt_that_asked() {
         use lumen_integrations::browser::{PagePrompt, PagePromptKind};
-        let dir = lumen_core::testutil::short_temp_dir();
+        let dir = lumen_common::testutil::short_temp_dir();
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.preview.browser_ui.prompt = Some(PagePrompt {
             id: 7,

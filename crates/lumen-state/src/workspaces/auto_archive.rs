@@ -123,9 +123,9 @@ impl State {
         }
         if !archived.is_empty() {
             self.save_nav_prefs();
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "review_loop.archive.done",
-                &[("requests", crate::i18n::Arg::Str(&archived.join(", ")))],
+                &[("requests", lumen_i18n::Arg::Str(&archived.join(", ")))],
             ));
         }
     }

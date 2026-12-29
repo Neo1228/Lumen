@@ -49,7 +49,7 @@ impl State {
                 }
                 Err(err) => {
                     projects.list.clear();
-                    projects.list_error = Some(crate::error_text::localize(&err));
+                    projects.list_error = Some(lumen_i18n::error_text::localize(&err));
                 }
             }
         });
@@ -186,7 +186,7 @@ impl State {
                     Err(err) => {
                         projects.views.clear();
                         projects.table = None;
-                        projects.table_error = Some(crate::error_text::localize(&err));
+                        projects.table_error = Some(lumen_i18n::error_text::localize(&err));
                     }
                 }
             },
@@ -256,7 +256,7 @@ impl State {
                     }
                     Err(err) => {
                         if projects.table_generation == generation {
-                            projects.paste_error = Some(crate::error_text::localize(&err));
+                            projects.paste_error = Some(lumen_i18n::error_text::localize(&err));
                         }
                     }
                 }
@@ -277,7 +277,7 @@ impl State {
             return;
         };
         if row.url.is_empty() || !crate::os::open_in_browser(&row.url) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_has_no_link"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.task_has_no_link"));
         }
     }
 
@@ -489,7 +489,7 @@ impl State {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
                     Err(err) => {
                         s.forge.tasks.projects.mutation_error =
-                            Some(crate::error_text::localize(&err));
+                            Some(lumen_i18n::error_text::localize(&err));
                         if let Some(table) = s.forge.tasks.projects.table.as_mut() {
                             table.rows = original;
                         }
@@ -540,7 +540,8 @@ impl State {
                 }
                 s.forge.tasks.projects.pending_mutation = false;
                 if let Err(err) = result {
-                    s.forge.tasks.projects.mutation_error = Some(crate::error_text::localize(&err));
+                    s.forge.tasks.projects.mutation_error =
+                        Some(lumen_i18n::error_text::localize(&err));
                 }
             },
         );
@@ -624,7 +625,7 @@ impl State {
                     Ok(()) => s.forge.tasks.projects.mutation_error = None,
                     Err(err) => {
                         s.forge.tasks.projects.mutation_error =
-                            Some(crate::error_text::localize(&err))
+                            Some(lumen_i18n::error_text::localize(&err))
                     }
                 }
             },

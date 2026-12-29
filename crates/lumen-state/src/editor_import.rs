@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use serde_json::Value;
 
 use crate::editor::debug::strip_jsonc;
-use crate::keymap::chord;
 use crate::settings::{EditorEndOfLine, EditorLigatures, TerminalFontFamily};
+use lumen_input::chord;
 
 /// One editor: its settings folder, the dot-folder with its extensions and, when it ships as a
 /// Flatpak, the app id and the extension folder under that app's `data`.
@@ -97,7 +97,7 @@ pub(crate) struct Locations {
 
 impl Locations {
     pub(crate) fn current() -> Option<Self> {
-        let home = crate::util::home_dir()?;
+        let home = lumen_common::host::home_dir()?;
         let var = |name: &str| {
             lumen_common::proc::login_env::var_os(name)
                 .filter(|value| !value.is_empty())
@@ -417,8 +417,8 @@ pub(crate) fn plan(source: &EditorSource) -> Result<EditorPlan, String> {
 mod tests {
     use super::*;
 
-    fn fixture(name: &str) -> (lumen_core::testutil::TestDir, Locations) {
-        let root = lumen_core::testutil::TestDir::with_prefix("lumen-editor-import", name);
+    fn fixture(name: &str) -> (lumen_common::testutil::TestDir, Locations) {
+        let root = lumen_common::testutil::TestDir::with_prefix("lumen-editor-import", name);
         let at = Locations {
             home: root.join("home"),
             config: root.join("config"),

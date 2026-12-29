@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use lumen_core::testutil::{TestDir, wait_for};
+use lumen_common::testutil::{TestDir, wait_for};
 use lumen_provider::{ChatEvent, ChatRequest, FileChange, FileContent, ToolActivity, spill};
 
 use super::*;
@@ -554,7 +554,7 @@ fn compaction_sees_attached_content() {
 
 #[test]
 fn one_of_anything_is_said_in_the_singular() {
-    use crate::i18n::{Arg, Language, tr_args};
+    use lumen_i18n::{Arg, Language, tr_args};
     let one = [
         ("tools", Arg::Usize(1)),
         ("blocks", Arg::Usize(1)),
@@ -589,7 +589,7 @@ fn one_of_anything_is_said_in_the_singular() {
             ["1 mensagem ", "1 registro ", "1 bloco,", "1 imagem,"],
         ),
     ] {
-        crate::i18n::set_current(language);
+        lumen_i18n::set_current(language);
         let restored = tr_args("shake.restored", &one);
         assert!(restored.contains(words[0]), "{restored}");
         let shaken = tr_args("shake.status", &one);

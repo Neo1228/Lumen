@@ -388,7 +388,7 @@ impl State {
     /// Reload definitions from disk (the page's refresh button).
     pub fn refresh_automations(&mut self) {
         self.automation.automations = lumen_workspace::automations::load(&self.host.data_dir);
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.automations_refreshed"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.automations_refreshed"));
     }
 
     pub fn automation_tab(&self) -> AutomationTab {
@@ -620,7 +620,7 @@ impl State {
             .unwrap_or_default();
         let mut out = vec![(
             String::new(),
-            crate::i18n::tr("chat_agents.automations.agent_chat"),
+            lumen_i18n::tr("chat_agents.automations.agent_chat"),
         )];
         for cli in self.agent_clis() {
             if cli.status.path().is_some() || cli.id == current {
@@ -702,7 +702,7 @@ impl State {
             return;
         };
         if draft.preset != AutomationPreset::Custom && draft.clock().is_none() {
-            draft.error = Some(crate::i18n::tr(if draft.minute_only {
+            draft.error = Some(lumen_i18n::tr(if draft.minute_only {
                 "fixup.depth.automation.bad_minute"
             } else {
                 "fixup.depth.automation.bad_time"
@@ -756,19 +756,19 @@ impl State {
                 self.pages.automations.tab = AutomationTab::Automations;
                 self.pages.automations.selected = Some(item.id.clone());
                 // A new automation is saved off; say so, or it looks scheduled.
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     if item.enabled {
                         "state.msg.automation_saved_name"
                     } else {
                         "fixup.depth.automation.saved_off"
                     },
-                    &[("name", crate::i18n::Arg::Str(&item.name))],
+                    &[("name", lumen_i18n::Arg::Str(&item.name))],
                 ));
                 self.save();
             }
             Err(err) => {
                 if let Some(draft) = self.pages.automations.editor.as_mut() {
-                    draft.error = Some(crate::error_text::localize(&err.to_string()));
+                    draft.error = Some(lumen_i18n::error_text::localize(&err.to_string()));
                 }
             }
         }
@@ -801,16 +801,16 @@ impl State {
                 if self.pages.automations.selected.as_deref() == Some(id.as_str()) {
                     self.pages.automations.selected = None;
                 }
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "state.msg.automation_deleted_id",
-                    &[("id", crate::i18n::Arg::Str(&id))],
+                    &[("id", lumen_i18n::Arg::Str(&id))],
                 ));
                 self.save();
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.automation_error_err",
-                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
                 ))
             }
         }
@@ -869,11 +869,11 @@ impl State {
             .iter()
             .any(|item| item.id == id)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.automation_error_err",
                 &[(
                     "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&crate::i18n::tr(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&lumen_i18n::tr(
                         "fixup.automations.run.automation_missing",
                     ))),
                 )],
@@ -891,7 +891,7 @@ impl State {
             return false;
         };
         if row.workspace.is_empty() || !Path::new(&row.workspace).is_dir() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.that_run_workspace_is_no_longer_available",
             ));
             return false;

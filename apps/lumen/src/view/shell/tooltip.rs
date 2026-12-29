@@ -1,8 +1,8 @@
 //! Full text for shell rows whose drawn label may be shortened with an ellipsis.
 
 use crate::state::ViewFilter;
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
+use lumen_i18n::Arg;
 
 use super::super::prelude::*;
 
@@ -85,7 +85,7 @@ pub(in crate::view) fn label(state: &State, key: &str) -> Option<String> {
         && let Ok(id) = id.parse::<u32>()
         && let Some(run) = state.agents().iter().find(|run| run.id == id)
     {
-        let role = crate::state::i18n::tr_source(run.role.label());
+        let role = lumen_i18n::tr_source(run.role.label());
         return Some(format!("{role} #{} · {}", run.id, run.title));
     }
     None

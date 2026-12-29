@@ -385,7 +385,7 @@ mod tests {
 
     #[test]
     fn plan_follows_grants() {
-        let dir = crate::test_dir::TestDir::new("sandbox");
+        let dir = lumen_common::testutil::TestDir::new("sandbox");
         let (plugin, data, ws) = (dir.join("p"), dir.join("d"), dir.join("w"));
         for path in [&plugin, &data, &ws] {
             std::fs::create_dir_all(path).unwrap();
@@ -504,7 +504,7 @@ mod tests {
             if detect().mechanism != Mechanism::SandboxExec {
                 return;
             }
-            let dir = crate::test_dir::TestDir::new("sandbox");
+            let dir = lumen_common::testutil::TestDir::new("sandbox");
             let data = canon(&{
                 let path = dir.join("data");
                 std::fs::create_dir_all(&path).unwrap();
@@ -569,7 +569,7 @@ mod tests {
     #[cfg(target_os = "macos")]
     #[test]
     fn the_macos_sandbox_refuses_writes_into_git() {
-        let dir = crate::test_dir::TestDir::new("sandbox-git");
+        let dir = lumen_common::testutil::TestDir::new("sandbox-git");
         let ws = canon(&dir);
         std::fs::create_dir_all(ws.join(".git/hooks")).unwrap();
         let plan = SandboxPlan {

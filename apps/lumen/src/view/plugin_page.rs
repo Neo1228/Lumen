@@ -10,7 +10,6 @@ use crate::state::plugin_ui::{
 use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP};
 
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
@@ -19,6 +18,7 @@ use crate::view::theme::{
     accent_ink, dim, divider, edges, fg_body, fg_text, green, muted, red, yellow,
 };
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
+use lumen_i18n::Arg;
 
 const GAP_UNIT: f32 = 6.0;
 const BUTTON_H: f32 = 32.0;

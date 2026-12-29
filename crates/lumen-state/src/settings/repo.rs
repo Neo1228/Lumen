@@ -107,7 +107,7 @@ impl State {
             match timeout_raw.parse::<u32>() {
                 Ok(value) => value,
                 Err(_) => {
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.setup_timeout_must_be_a_whole_number_of_seconds",
                     ));
                     return;
@@ -137,17 +137,14 @@ impl State {
             Ok(()) => {
                 self.settings_blur();
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_saved_to_lumen_repo_json",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -158,7 +155,7 @@ impl State {
     pub fn settings_repo_env_add(&mut self, shared: bool) {
         let line = self.app.settings_ui.text(SettingsField::RepoEnv).to_owned();
         let Some((name, value)) = worktree_env::parse_assignment(&line) else {
-            self.status = StatusMessage::error(crate::i18n::tr("review_loop.env.invalid"));
+            self.status = StatusMessage::error(lumen_i18n::tr("review_loop.env.invalid"));
             return;
         };
         if self.settings_repo_env_store(shared, &name, Some(&value)) {
@@ -198,12 +195,9 @@ impl State {
         match result {
             Ok(()) => true,
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 false
             }
@@ -216,11 +210,11 @@ impl State {
         let Some(pending) = repo_config::pending_trust(&self.host.data_dir, &root) else {
             match repo_config::trust_state(&self.host.data_dir, &root) {
                 Ok(TrustState::Trusted) => {
-                    self.settings_note(crate::i18n::tr(
+                    self.settings_note(lumen_i18n::tr(
                         "state.msg.repository_settings_are_already_trusted",
                     ));
                 }
-                _ => self.settings_note(crate::i18n::tr(
+                _ => self.settings_note(lumen_i18n::tr(
                     "state.msg.there_is_no_lumen_repo_json_to_trust",
                 )),
             }
@@ -229,17 +223,14 @@ impl State {
         match repo_config::trust(&self.host.data_dir, &pending) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_trusted_the_setup_script_runs_in_new_d8a37fc",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_trust_repository_settings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -251,17 +242,14 @@ impl State {
         match repo_config::untrust(&self.host.data_dir, &root) {
             Ok(()) => {
                 self.refresh_git_facts();
-                self.settings_note(crate::i18n::tr(
+                self.settings_note(lumen_i18n::tr(
                     "state.msg.repository_settings_are_no_longer_trusted",
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_withdraw_repository_settings_trust_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }

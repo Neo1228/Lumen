@@ -13,12 +13,12 @@ use std::time::{Duration, Instant};
 const STUB: &str = include_str!("stub_server.py");
 
 struct Fixture {
-    dir: lumen_core::testutil::TestDir,
+    dir: lumen_common::testutil::TestDir,
 }
 
 impl Fixture {
     fn new(tag: &str) -> Self {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp-stub", tag);
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-mcp-stub", tag);
         assert!(fs::write(dir.join("stub.py"), STUB).is_ok());
         Self { dir }
     }

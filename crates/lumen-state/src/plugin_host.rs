@@ -27,9 +27,9 @@ use lumen_workspace::plugins::v2::ui_tree::{FieldKind, UiNode};
 use serde_json::{Value, json};
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::palette::PaletteCommand;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 const PUBLISH_EVERY: Duration = Duration::from_secs(1);
 const SYNC_EVERY: Duration = Duration::from_millis(500);
@@ -439,7 +439,7 @@ impl State {
         let (plugins, cwd) = (self.ext.plugins.clone(), self.ws.cwd.clone());
         let data_dir = self.host.data_dir.clone();
         // Starting a plugin waits for its handshake and theme files are written: never on the UI thread.
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             sync_theme_files(&data_dir, &plugins);
             crate::plugin_language::reload(&plugins);
             runtime.sync(&plugins, Some(&cwd));
@@ -613,7 +613,7 @@ impl State {
                 self.ext.plugin_host.calls.push(Call {
                     plugin,
                     command,
-                    job: Job::spawn(crate::i18n::inherit(move || {
+                    job: Job::spawn(lumen_i18n::inherit(move || {
                         runtime.run_command(&work_plugin, &work_command, &args)
                     })),
                 });
@@ -692,7 +692,7 @@ impl State {
                     entry.plugin.id(),
                     entry.item.id
                 )),
-                label: intern(crate::i18n::tr_with(
+                label: intern(lumen_i18n::tr_with(
                     "korean.msg.new_terminal",
                     &[
                         ("a1", &entry.plugin.manifest.name),
@@ -745,7 +745,7 @@ impl State {
             event.to_owned(),
             serde_json::from_str::<Value>(payload).unwrap_or_else(|_| json!({"text": payload})),
         );
-        std::thread::spawn(crate::i18n::inherit(move || {
+        std::thread::spawn(lumen_i18n::inherit(move || {
             runtime.fire_hook(&event, &payload)
         }));
     }
@@ -1470,7 +1470,7 @@ impl State {
         let id = id.to_owned();
         let shown = v2.manifest.name.clone();
         self.change_plugins(
-            crate::i18n::tr_with("korean.msg.plugin_consent", &[("id", &id)]),
+            lumen_i18n::tr_with("korean.msg.plugin_consent", &[("id", &id)]),
             move |dir| consent::grant(dir, &v2.manifest, &hash, None),
             move |_| format!("Allowed {shown}"),
         );
@@ -1480,9 +1480,9 @@ impl State {
         let id = id.to_owned();
         let shown = id.clone();
         self.change_plugins(
-            crate::i18n::tr_with("korean.msg.plugin_withdrawing_consent", &[("id", &id)]),
+            lumen_i18n::tr_with("korean.msg.plugin_withdrawing_consent", &[("id", &id)]),
             move |dir| consent::revoke(dir, &id),
-            move |_| crate::i18n::tr_with("korean.msg.withdrew_consent_from", &[("shown", &shown)]),
+            move |_| lumen_i18n::tr_with("korean.msg.withdrew_consent_from", &[("shown", &shown)]),
         );
     }
 
@@ -1513,7 +1513,7 @@ impl State {
         self.note_feature("plugins");
         let data_dir = self.host.data_dir.clone();
         self.change_plugins(
-            crate::i18n::tr_with("korean.msg.installing_plugin_from", &[("text", &text)]),
+            lumen_i18n::tr_with("korean.msg.installing_plugin_from", &[("text", &text)]),
             move |_| install::install(&data_dir, &source, &SystemGit, &lumen_version()).map(|_| ()),
             move |_| tr("korean.msg.plugin_installed_review_its_permissions"),
         );
@@ -1522,12 +1522,12 @@ impl State {
     pub fn check_plugin_update(&mut self, id: &str) {
         let (data_dir, work_id, shown) = (self.host.data_dir.clone(), id.to_owned(), id.to_owned());
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.checking_for_updates", &[("id", &id)]),
+            lumen_i18n::tr_with("korean.msg.checking_for_updates", &[("id", &id)]),
             move || install::check_update(&data_dir, &work_id, &SystemGit),
             move |s, result| {
                 let note = match result {
                     Ok(UpdateStatus::UpToDate) => tr("korean.msg.up_to_date"),
-                    Ok(UpdateStatus::Available { latest, .. }) => crate::i18n::tr_with(
+                    Ok(UpdateStatus::Available { latest, .. }) => lumen_i18n::tr_with(
                         "korean.msg.update_available",
                         &[("a1", &(latest.chars().take(10).collect::<String>()))],
                     ),
@@ -1542,10 +1542,10 @@ impl State {
     pub fn update_plugin(&mut self, id: &str) {
         let (data_dir, work_id, shown) = (self.host.data_dir.clone(), id.to_owned(), id.to_owned());
         self.change_plugins(
-            crate::i18n::tr_with("korean.msg.updating_plugin", &[("id", &id)]),
+            lumen_i18n::tr_with("korean.msg.updating_plugin", &[("id", &id)]),
             move |_| install::update(&data_dir, &work_id, &SystemGit, &lumen_version()).map(|_| ()),
             move |_| {
-                crate::i18n::tr_with(
+                lumen_i18n::tr_with(
                     "korean.msg.updated_it_needs_your_consent_again",
                     &[("shown", &shown)],
                 )
@@ -1557,7 +1557,7 @@ impl State {
         let (data_dir, work_id, shown) = (self.host.data_dir.clone(), id.to_owned(), id.to_owned());
         self.ext.plugin_host.selected = None;
         self.change_plugins(
-            crate::i18n::tr_with("korean.msg.removing_plugin", &[("id", &id)]),
+            lumen_i18n::tr_with("korean.msg.removing_plugin", &[("id", &id)]),
             move |_| install::uninstall(&data_dir, &work_id, false),
             move |_| format!("Removed {shown}"),
         );

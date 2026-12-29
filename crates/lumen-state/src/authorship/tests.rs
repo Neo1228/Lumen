@@ -5,7 +5,7 @@ use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use lumen_core::testutil::{TestDir, git, init_repo};
+use lumen_common::testutil::{TestDir, git, init_repo};
 use lumen_provider::FileChange;
 
 use super::{AuthorFilter, LineAuthor, Tracker};

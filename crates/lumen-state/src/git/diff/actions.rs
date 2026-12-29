@@ -106,11 +106,11 @@ pub(super) fn read_diff(
         path,
     ]);
     let (code, stdout, stderr) =
-        crate::git::run_posix_bounded(root, &line, timeout).map_err(GitError::Shell)?;
+        lumen_common::proc::run_posix_bounded(root, &line, timeout).map_err(GitError::Shell)?;
     match code {
         Some(0 | 1) => Ok(stdout),
         _ => Err(GitError::Command(if stderr.trim().is_empty() {
-            crate::i18n::tr("korean.msg.git_diff_failed")
+            lumen_i18n::tr("korean.msg.git_diff_failed")
         } else {
             stderr.trim().to_owned()
         })),
@@ -155,7 +155,7 @@ impl State {
         let path = root.join(&view.path);
         view.load = ConflictLoad::Loading;
         view.job = Some(crate::git::conflict::ConflictJob {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 std::fs::read_to_string(&path)
                     .map_err(|e| ConflictError::Read(path.clone(), e.to_string()))
                     .map(|content| super::super::conflict::parse_conflict_markers(&content))
@@ -214,7 +214,7 @@ impl State {
             view.resolving = true;
         }
         self.spawn_task(
-            crate::i18n::tr_with("korean.msg.resolve_conflict_in", &[("rel", &rel)]),
+            lumen_i18n::tr_with("korean.msg.resolve_conflict_in", &[("rel", &rel)]),
             move || ConflictView::resolve(&path, block, choice, seen.as_ref()),
             move |s, result| {
                 if let Some(view) = s.scm.conflict.as_mut() {
@@ -247,20 +247,14 @@ impl State {
                         }
                         if resolved {
                             s.scm_stage(&rel);
-                            s.status = StatusMessage::success(crate::i18n::tr_args(
+                            s.status = StatusMessage::success(lumen_i18n::tr_args(
                                 "state.msg.resolved_rel_and_staged_it",
-                                &[(
-                                    "rel",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                                )],
+                                &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
                             ));
                         } else {
-                            s.status = StatusMessage::info(crate::i18n::tr_args(
+                            s.status = StatusMessage::info(lumen_i18n::tr_args(
                                 "state.msg.resolved_one_conflict_in_rel",
-                                &[(
-                                    "rel",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&rel)),
-                                )],
+                                &[("rel", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&rel)))],
                             ));
                         }
                     }
@@ -278,11 +272,11 @@ impl State {
         if let Some(view) = self.scm.conflict.as_mut() {
             view.load = ConflictLoad::Resolved;
         }
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.staged_path",
             &[(
                 "path",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
             )],
         ));
     }
@@ -298,9 +292,7 @@ impl State {
                 Some(turn_id) => {
                     self.open_turn_diff(turn_id, &entry.path);
                 }
-                None => {
-                    self.status = StatusMessage::info(crate::i18n::tr("git.scope.no_turn_diff"))
-                }
+                None => self.status = StatusMessage::info(lumen_i18n::tr("git.scope.no_turn_diff")),
             }
             return;
         }
@@ -324,7 +316,7 @@ impl State {
     /// The diff of one file as checkpoint turn `turn_id` changed it; it outlives a commit.
     pub(crate) fn open_turn_diff(&mut self, turn_id: u64, path: &str) -> bool {
         let Some((before, after)) = self.turn_file_texts(turn_id, path) else {
-            self.status = StatusMessage::info(crate::i18n::tr("git.scope.no_turn_diff"));
+            self.status = StatusMessage::info(lumen_i18n::tr("git.scope.no_turn_diff"));
             return false;
         };
         let text = CompareText {
@@ -394,7 +386,7 @@ impl State {
             diff.ignore_ws,
         );
         diff.job = Some(DiffJob {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 let mut parsed = if let DiffSource::All(scope) = &source {
                     super::all::read_all(&root, scope, ignore_ws, timeout)?
                 } else {
@@ -520,7 +512,7 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                diff.load = DiffLoad::Failed(crate::i18n::tr(
+                diff.load = DiffLoad::Failed(lumen_i18n::tr(
                     "korean.msg.the_git_read_stopped_unexpectedly",
                 ));
                 true
@@ -545,7 +537,7 @@ impl State {
                 false
             }
             JobPoll::Lost => {
-                view.load = ConflictLoad::Failed(crate::i18n::tr(
+                view.load = ConflictLoad::Failed(lumen_i18n::tr(
                     "korean.msg.the_file_read_stopped_unexpectedly",
                 ));
                 true
@@ -558,7 +550,7 @@ impl State {
                     }
                     Err(err) => {
                         view.load =
-                            ConflictLoad::Failed(crate::error_text::localize(&err.to_string()))
+                            ConflictLoad::Failed(lumen_i18n::error_text::localize(&err.to_string()))
                     }
                 }
                 true
@@ -581,7 +573,9 @@ impl State {
             return;
         };
         match result {
-            Err(err) => diff.load = DiffLoad::Failed(crate::error_text::localize(&err.to_string())),
+            Err(err) => {
+                diff.load = DiffLoad::Failed(lumen_i18n::error_text::localize(&err.to_string()))
+            }
             Ok(parsed) => {
                 diff.summary = parsed.summary;
                 diff.header = parsed.header;
@@ -631,7 +625,7 @@ impl State {
                 mode: lumen_editor::image_compare::CompareMode::SideBySide,
                 before: None,
                 after: None,
-                error: Some(crate::error_text::localize(&err.to_string())),
+                error: Some(lumen_i18n::error_text::localize(&err.to_string())),
             },
         }
     }
@@ -868,7 +862,7 @@ impl State {
 
     fn apply_hunk(&mut self, hunk: usize, args: &[&str], busy_label: &str, done: &str) {
         let Some(patch) = self.hunk_patch(hunk) else {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.this_diff_cannot_be_applied_hunk_by_hunk",
             ));
             return;
@@ -913,7 +907,7 @@ impl State {
             hunk,
             &["--cached", "-R", "--recount", "--whitespace=nowarn"],
             "git apply --cached -R",
-            &crate::i18n::tr("korean.msg.unstaged_the_hunk"),
+            &lumen_i18n::tr("korean.msg.unstaged_the_hunk"),
         );
     }
 
@@ -928,14 +922,14 @@ impl State {
     /// Discard one hunk of the working tree (`git apply -R`), after the confirmation.
     pub(crate) fn discard_hunk(&mut self, hunk: usize) {
         let Some(hunk) = self.find_asked_hunk(hunk) else {
-            self.status = StatusMessage::error(crate::i18n::tr("git.depth.changed_since_confirm"));
+            self.status = StatusMessage::error(lumen_i18n::tr("git.depth.changed_since_confirm"));
             return;
         };
         self.apply_hunk(
             hunk,
             &["-R", "--recount", "--whitespace=nowarn"],
             "git apply -R",
-            &crate::i18n::tr("korean.msg.discarded_the_hunk"),
+            &lumen_i18n::tr("korean.msg.discarded_the_hunk"),
         );
     }
 

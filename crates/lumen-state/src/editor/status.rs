@@ -17,10 +17,10 @@ pub enum EditorStatusPicker {
 /// The footer's and the picker's words for an indentation style.
 pub(super) fn indent_label(style: IndentStyle) -> String {
     match style {
-        IndentStyle::Tabs => crate::i18n::tr("editor_files.indent_tabs"),
-        IndentStyle::Spaces(n) => crate::i18n::tr_args(
+        IndentStyle::Tabs => lumen_i18n::tr("editor_files.indent_tabs"),
+        IndentStyle::Spaces(n) => lumen_i18n::tr_args(
             "editor_files.indent_spaces",
-            &[("n", crate::i18n::Arg::Str(&n.to_string()))],
+            &[("n", lumen_i18n::Arg::Str(&n.to_string()))],
         ),
     }
 }
@@ -61,7 +61,7 @@ impl State {
         editor.eol = eol;
         editor.dirty = true;
         self.code.tools.status_picker = None;
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "korean.msg.line_ending_set_to_saved_on_next_save",
             &[(
                 "a1",
@@ -81,7 +81,7 @@ impl State {
         editor.encoding = encoding;
         editor.dirty = true;
         self.code.tools.status_picker = None;
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "korean.msg.encoding_set_to_saved_on_next_save",
             &[(
                 "a1",
@@ -98,7 +98,7 @@ impl State {
         self.code.tools.indent = indent;
         self.code.tools.status_picker = None;
         let label = indent_label(indent);
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "korean.msg.indentation_set_to",
             &[("label", &label)],
         )); // i18n-ignore

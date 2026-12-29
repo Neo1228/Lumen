@@ -6,13 +6,13 @@ use std::sync::Arc;
 use crate::state::approval_reading::{
     ApprovalPager, DiffPart, approval_rows, approval_text_is_long, approval_text_key,
 };
-use crate::state::i18n::Arg;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{mono_width, text_width_px};
 use crate::view::theme::{FS_SMALL, edges, muted};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::spacer;
+use lumen_i18n::Arg;
 use lumen_provider::{ApprovalPreview, PreviewHunk};
 
 /// Height of one row of request text.
@@ -342,7 +342,7 @@ impl Nav {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, Runtime};
 
     use super::*;

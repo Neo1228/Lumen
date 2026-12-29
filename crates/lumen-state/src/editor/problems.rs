@@ -40,7 +40,7 @@ impl State {
                 .tools
                 .lsp_command
                 .clone()
-                .unwrap_or_else(|| crate::i18n::tr("korean.msg.language_server"))
+                .unwrap_or_else(|| lumen_i18n::tr("korean.msg.language_server"))
         })
     }
 

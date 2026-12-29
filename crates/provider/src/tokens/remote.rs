@@ -222,9 +222,9 @@ mod tests {
     fn serve_once(status: &str, payload: String) -> (String, mpsc::Receiver<Captured>) {
         let (tx, rx) = mpsc::channel();
         let reply =
-            lumen_core::testutil::http::http_reply(status, "application/json", &[], &payload);
-        let base = lumen_core::testutil::http::serve_replies(vec![reply], move |request| {
-            let (head, body) = lumen_core::testutil::http::split_http_request(&request);
+            lumen_common::testutil::http::http_reply(status, "application/json", &[], &payload);
+        let base = lumen_common::testutil::http::serve_replies(vec![reply], move |request| {
+            let (head, body) = lumen_common::testutil::http::split_http_request(&request);
             let body = serde_json::from_slice(body).unwrap_or(Value::Null);
             let _ = tx.send(Captured { head, body });
         });

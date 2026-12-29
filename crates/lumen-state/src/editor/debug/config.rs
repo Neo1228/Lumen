@@ -314,7 +314,7 @@ fn parse_compound(raw: &Value) -> Option<Compound> {
 
 fn parse_document(text: &str, vars: &Variables) -> Result<Launch, String> {
     let value: Value = serde_json::from_str(&strip_jsonc(text)).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.launch_json_is_not_valid_json", &[("err", &err)])
+        lumen_i18n::tr_with("korean.msg.launch_json_is_not_valid_json", &[("err", &err)])
     })?;
     let configs = value
         .get("configurations")
@@ -409,7 +409,7 @@ fn parse_task(raw: &Value, workspace: &Path) -> Option<Task> {
 
 fn parse_tasks(text: &str, vars: &Variables) -> Result<Vec<Task>, String> {
     let mut value: Value = serde_json::from_str(&strip_jsonc(text)).map_err(|err| {
-        crate::i18n::tr_with("korean.msg.tasks_json_is_not_valid_json", &[("err", &err)])
+        lumen_i18n::tr_with("korean.msg.tasks_json_is_not_valid_json", &[("err", &err)])
     })?;
     substitute_value(&mut value, vars);
     Ok(value
@@ -443,12 +443,12 @@ pub(crate) fn load_task(vars: &Variables, label: &str) -> Result<Task, String> {
         }
     }
     Err(if labels.is_empty() {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.no_task_named_add_tasks_to_lumen_tasks_j",
             &[("label", &label)],
         )
     } else {
-        crate::i18n::tr_with(
+        lumen_i18n::tr_with(
             "korean.msg.no_task_named_available",
             &[("label", &label), ("a1", &(labels.join(", ")))],
         )

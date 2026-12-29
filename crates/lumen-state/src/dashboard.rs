@@ -171,13 +171,13 @@ impl State {
                         false
                     };
                 let status_label = if row.archived {
-                    crate::i18n::tr("cleanup.tag.archived")
+                    lumen_i18n::tr("cleanup.tag.archived")
                 } else if row.sleeping {
-                    crate::i18n::tr("state.lane.sleeping")
+                    lumen_i18n::tr("state.lane.sleeping")
                 } else if lane.label() == "Idle" {
-                    crate::i18n::tr("state.lane.idle")
+                    lumen_i18n::tr("state.lane.idle")
                 } else {
-                    crate::i18n::tr_source(lane.label())
+                    lumen_i18n::tr_source(lane.label())
                 };
                 let agent_rows = self.dashboard_agent_rows(&row.path, &row.marks);
                 // Built-in runs and terminal agents alike count while they work or wait.
@@ -198,20 +198,20 @@ impl State {
                     } else {
                         "agents.others_n"
                     };
-                    crate::i18n::tr_with(id, &[("n", &live)])
+                    lumen_i18n::tr_with(id, &[("n", &live)])
                 } else if !row.status.is_empty() {
                     row.status.clone()
                 } else {
-                    crate::i18n::tr("state.lane.no_agent")
+                    lumen_i18n::tr("state.lane.no_agent")
                 };
                 let branch = if row.branch.is_empty() {
-                    crate::i18n::tr_source("detached")
+                    lumen_i18n::tr_source("detached")
                 } else {
                     row.branch.clone()
                 };
                 let detail = format!("{branch} · {} · {agent_detail}", group.name);
                 let activity = row.activity.or(row.last_commit).map_or_else(
-                    || crate::i18n::tr_source("no activity"),
+                    || lumen_i18n::tr_source("no activity"),
                     |ts| age_label(now, ts),
                 );
                 let needs_you = row.needs_you
@@ -389,7 +389,7 @@ impl State {
     fn approval_is_simple(&self, pending: &PendingApproval) -> bool {
         pending.preview.is_none()
             && self.chat.approval.gate.extra(pending.id).kind == ApprovalKind::Tool
-            && crate::approval_risk::classify(&pending.tool, &pending.detail).is_none()
+            && lumen_provider::approval_risk::classify(&pending.tool, &pending.detail).is_none()
     }
 
     /// Approve request `id` from its card. Refused unless it is still a simple one.
@@ -469,8 +469,8 @@ mod tests {
     use super::*;
     use crate::State;
 
-    fn waiting_state(tool: &str, detail: &str) -> (lumen_core::testutil::TestDir, State, u64) {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "approve");
+    fn waiting_state(tool: &str, detail: &str) -> (lumen_common::testutil::TestDir, State, u64) {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dashboard", "approve");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(dir.as_ref());
         state.scene_workspaces();
@@ -552,7 +552,7 @@ mod tests {
     #[test]
     fn dragging_a_dashboard_card_to_another_lane_overrides_its_bucket() {
         use crate::Board;
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dashboard", "drag");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dashboard", "drag");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.set_workspace(dir.as_ref());
         state.scene_workspaces();

@@ -449,7 +449,7 @@ mod tests {
 
     #[test]
     fn helper_swaps_keeps_a_backup_and_relaunches() {
-        let work = lumen_core::testutil::temp_dir("install-swap");
+        let work = lumen_common::testutil::temp_dir("install-swap");
         let app = work.join("Lumen.AppImage");
         fs::write(&app, "old").expect("write");
         let staged = work.join("new.AppImage");
@@ -488,7 +488,7 @@ mod tests {
 
     #[test]
     fn rollback_swaps_the_backup_back() {
-        let work = lumen_core::testutil::temp_dir("install-rollback");
+        let work = lumen_common::testutil::temp_dir("install-rollback");
         let app = work.join("Lumen.AppImage");
         fs::write(&app, "v2").expect("write");
         let backup = updates_dir(&work).join(BACKUP_DIR);
@@ -515,7 +515,7 @@ mod tests {
 
     #[test]
     fn plans_refuse_unsupported_installs() {
-        let work = lumen_core::testutil::temp_dir("install-block");
+        let work = lumen_common::testutil::temp_dir("install-block");
         let version = Version::parse("0.2.0").expect("v");
         let dev = Running {
             exe: work.join("lumen"),

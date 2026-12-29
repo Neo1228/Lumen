@@ -2,7 +2,6 @@
 //! the page header with its breadcrumb.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{SettingsField, SettingsGroup, SettingsPane};
 use crate::theme_tokens::{fg_u8, mix};
 use crate::view::field::{FieldLook, single_line_body};
@@ -24,6 +23,7 @@ use crate::view::widgets::icon_button;
 use crate::view::widgets::{
     ScrollThumb, blank, fixed_label, fixed_label_medium, is_hovered, scroll_thumb, thumb_len,
 };
+use lumen_i18n::Arg;
 
 /// Width of the settings sidebar (`w-64`).
 pub(in crate::view) const SIDEBAR_W: f32 = 255.0;

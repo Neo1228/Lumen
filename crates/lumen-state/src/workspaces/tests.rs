@@ -25,11 +25,11 @@ fn wait_for(state: &mut State, mut done: impl FnMut(&State) -> bool) {
     }
 }
 
-struct Scratch(lumen_core::testutil::TestDir);
+struct Scratch(lumen_common::testutil::TestDir);
 
 impl Scratch {
     fn new(tag: &str) -> Self {
-        Self(lumen_core::testutil::TestDir::with_prefix("lumen-nav", tag).canonical())
+        Self(lumen_common::testutil::TestDir::with_prefix("lumen-nav", tag).canonical())
     }
 
     fn path(&self) -> &Path {
@@ -39,7 +39,7 @@ impl Scratch {
 
 fn git(dir: &Path, args: &[&str]) -> String {
     let identity = ["-c", "user.name=Ada", "-c", "user.email=ada@host.invalid"];
-    lumen_core::testutil::git(dir, &[&identity[..], args].concat())
+    lumen_common::testutil::git(dir, &[&identity[..], args].concat())
 }
 
 /// A repository `<scratch>/repo` on `main` with one commit.

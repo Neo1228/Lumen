@@ -13,7 +13,6 @@ use super::dialog_kit::{
 };
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::state::{AgentPermission, QuickCommand};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::i18n::{tr, tr_args};
@@ -23,6 +22,7 @@ use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, ov
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
 };
+use lumen_i18n::Arg;
 
 /// `w-120`.
 const W: f32 = 480.0;

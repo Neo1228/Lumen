@@ -628,7 +628,7 @@ mod tests {
 
     #[test]
     fn cleared_results_and_long_arguments_stay_readable_in_the_store() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-trim", "spill");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-trim", "spill");
         crate::spill::set_root(&dir.join("shake"));
         let body = "fn f() {}\n".repeat(600);
         for mut messages in write_loops(&body) {
@@ -703,7 +703,7 @@ mod tests {
     /// The long write-heavy loop of the offline measurement: run with `--no-capture` to read it.
     #[test]
     fn a_long_write_loop_shrinks_the_next_request() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-trim", "measure");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-trim", "measure");
         crate::spill::set_root(&dir.join("shake"));
         let (provider, model) = ("lumen-native", "deepseek/deepseek-v4.1-flash-eco");
         let limits = Limits::for_model(provider, model);

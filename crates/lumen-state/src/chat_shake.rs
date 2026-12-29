@@ -572,16 +572,16 @@ impl State {
         let argument = rest.trim().to_ascii_lowercase();
         let classes = Classes::named(&argument);
         if classes.is_none() && !matches!(argument.as_str(), "preview" | "undo") {
-            self.status = StatusMessage::info(crate::i18n::tr("shake.usage"));
+            self.status = StatusMessage::info(lumen_i18n::tr("shake.usage"));
             return;
         }
         if self.turn_is_here() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
         if self.chat.context.compacting {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.compaction_already_running"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.compaction_already_running"));
             return;
         }
         // Undo works everywhere: it only clears marks.
@@ -590,11 +590,11 @@ impl State {
             return;
         }
         if mode == ShakeMode::Off {
-            self.status = StatusMessage::info(crate::i18n::tr("shake.disabled"));
+            self.status = StatusMessage::info(lumen_i18n::tr("shake.disabled"));
             return;
         }
         if !applies_shake(&self.models.provider) {
-            self.status = StatusMessage::info(crate::i18n::tr("shake.cannot_trim"));
+            self.status = StatusMessage::info(lumen_i18n::tr("shake.cannot_trim"));
             return;
         }
         let (provider, model) = (self.models.provider.clone(), self.models.model.clone());
@@ -615,18 +615,18 @@ impl State {
             self.set_shake_held(&self.active_session_id(), false);
         }
         if plan.marks.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("shake.nothing"));
+            self.status = StatusMessage::info(lumen_i18n::tr("shake.nothing"));
             return;
         }
         let tokens = crate::context_info::format_context_tokens(plan.saved);
         let counts = [
-            ("tools", crate::i18n::Arg::Usize(plan.tools)),
-            ("blocks", crate::i18n::Arg::Usize(plan.blocks)),
-            ("images", crate::i18n::Arg::Usize(plan.images)),
-            ("tokens", crate::i18n::Arg::Str(&tokens)),
+            ("tools", lumen_i18n::Arg::Usize(plan.tools)),
+            ("blocks", lumen_i18n::Arg::Usize(plan.blocks)),
+            ("images", lumen_i18n::Arg::Usize(plan.images)),
+            ("tokens", lumen_i18n::Arg::Str(&tokens)),
         ];
         if argument == "preview" {
-            self.status = StatusMessage::info(crate::i18n::tr_args("shake.preview", &counts));
+            self.status = StatusMessage::info(lumen_i18n::tr_args("shake.preview", &counts));
             return;
         }
         if let Some(session) = self.active_session_mut() {
@@ -640,7 +640,7 @@ impl State {
             &model,
         );
         self.chat.context.invalidate();
-        self.status = StatusMessage::success(crate::i18n::tr_args("shake.status", &counts));
+        self.status = StatusMessage::success(lumen_i18n::tr_args("shake.status", &counts));
         self.save();
     }
 
@@ -681,14 +681,14 @@ impl State {
         }
         self.chat.context.invalidate();
         self.status = if expired > 0 {
-            StatusMessage::info(crate::i18n::tr_args(
+            StatusMessage::info(lumen_i18n::tr_args(
                 "shake.attachment_expired",
-                &[("messages", crate::i18n::Arg::Usize(expired))],
+                &[("messages", lumen_i18n::Arg::Usize(expired))],
             ))
         } else {
-            StatusMessage::success(crate::i18n::tr_args(
+            StatusMessage::success(lumen_i18n::tr_args(
                 "shake.restored",
-                &[("messages", crate::i18n::Arg::Usize(restored))],
+                &[("messages", lumen_i18n::Arg::Usize(restored))],
             ))
         };
         if restored > 0 {

@@ -1110,7 +1110,7 @@ mod read_tests {
 
     #[test]
     fn a_file_read_stops_after_the_limit() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-ipc", "head");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-ipc", "head");
         let path = dir.join("big.txt");
         let _ = std::fs::write(&path, "y".repeat(5_000));
         assert_eq!(read_head(&path, 10).map(|bytes| bytes.len()).ok(), Some(11));

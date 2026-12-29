@@ -80,7 +80,7 @@ impl State {
     pub fn terminal_history_open(&mut self) {
         self.sync_terminal_pane();
         let Some(session) = self.terms.term.session.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_terminal_is_running"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_terminal_is_running"));
             return;
         };
         // Newest first, one entry per distinct command line.
@@ -200,7 +200,7 @@ impl State {
             .as_ref()
             .is_some_and(|session: &TerminalSession| !session.exited);
         if !live {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.terminal_exited_press_enter_to_restart",
             ));
             return;
@@ -208,11 +208,11 @@ impl State {
         self.terminal_paste_now(command);
         self.terminal_send(b"\r");
         self.terms.term.dirty = true;
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.ran_history_command_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                     &(crate::util::shorten(command, 60)),
                 )),
             )],

@@ -55,7 +55,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
         format!("{key_prefix}terminal.scheme.{id}"),
         tr_args(
             "settings.terminal.scheme_card",
-            &[("name", crate::state::i18n::Arg::Str(scheme.label))],
+            &[("name", lumen_i18n::Arg::Str(scheme.label))],
         ),
     )
     .frame(col())

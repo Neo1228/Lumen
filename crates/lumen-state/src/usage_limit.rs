@@ -7,7 +7,7 @@
 use lumen_provider::{Failure, FailureCause};
 
 use crate::State;
-use crate::i18n::{self, Arg, Language};
+use lumen_i18n::{Arg, Language};
 
 /// Headers older than this at failure time belong to an earlier response, not the failing one.
 const HEADERS_FRESH_SECS: u64 = 120;
@@ -107,7 +107,7 @@ pub(crate) fn clock_label(language: Language, unix: u64, offset_minutes: i32) ->
         .div_euclid(60);
     let hour = u32::try_from(minutes / 60).unwrap_or(0);
     let minute = u32::try_from(minutes % 60).unwrap_or(0);
-    i18n::format_clock(language, hour, minute)
+    lumen_i18n::format_clock(language, hour, minute)
 }
 
 impl UsageLimitNotice {
@@ -188,24 +188,24 @@ impl UsageLimitNotice {
             (UsageLimitPhase::Waiting, Some(at)) => {
                 let clock = clock_label(language, at, self.reset_offset_minutes);
                 if local_day(at, self.reset_offset_minutes) == self.noted_day {
-                    i18n::text_args(
+                    lumen_i18n::text_args(
                         language,
                         "chat.usage_limit.back_at",
                         &[("time", Arg::Str(&clock))],
                     )
                 } else {
-                    let date = i18n::format_date(
+                    let date = lumen_i18n::format_date(
                         language,
                         at as i64 + i64::from(self.reset_offset_minutes) * 60,
                     );
-                    i18n::text_args(
+                    lumen_i18n::text_args(
                         language,
                         "chat.usage_limit.back_on",
                         &[("date", Arg::Str(&date)), ("time", Arg::Str(&clock))],
                     )
                 }
             }
-            (UsageLimitPhase::Ready, _) => i18n::text(language, "chat.usage_limit.ready"),
+            (UsageLimitPhase::Ready, _) => lumen_i18n::text(language, "chat.usage_limit.ready"),
             _ => String::new(),
         };
         UsageLimitView {
@@ -316,7 +316,7 @@ impl State {
         if !session.messages.last().is_some_and(|m| m.error) {
             return None;
         }
-        Some(notice.view(i18n::current(), self.display_now_secs()))
+        Some(notice.view(lumen_i18n::current(), self.display_now_secs()))
     }
 
     /// Height the composer reserves for the banner.
@@ -380,7 +380,7 @@ impl State {
             return false;
         }
         let id = self.active_session_id();
-        let prompt = i18n::tr("chat.usage_limit.continue_prompt");
+        let prompt = lumen_i18n::tr("chat.usage_limit.continue_prompt");
         let sent = self.send_prompt_text(&prompt);
         if sent {
             self.drop_usage_notice(&id);
@@ -421,7 +421,7 @@ impl State {
             self.drop_usage_notice(&id);
             return false;
         };
-        let prompt = i18n::tr("chat.usage_limit.continue_prompt");
+        let prompt = lumen_i18n::tr("chat.usage_limit.continue_prompt");
         let pin = self
             .models
             .provider_headers

@@ -30,9 +30,9 @@ const INLINE_PATHS: usize = 30;
 fn primary(kind: PrimaryKind, label: &str, disabled: bool, title: &str) -> ScmPrimary {
     ScmPrimary {
         kind,
-        label: crate::i18n::tr_source(label),
+        label: lumen_i18n::tr_source(label),
         disabled,
-        title: crate::i18n::tr_source(title),
+        title: lumen_i18n::tr_source(title),
         spinning: false,
     }
 }
@@ -44,11 +44,11 @@ fn upstream_primary(snapshot: &super::ScmSnapshot) -> ScmPrimary {
             PrimaryKind::Sync,
             "Sync",
             false,
-            &crate::i18n::tr_args(
+            &lumen_i18n::tr_args(
                 "korean.git.pull_and_push_commits",
                 &[
-                    ("b", crate::i18n::Arg::Usize(b as usize)),
-                    ("a", crate::i18n::Arg::Usize(a as usize)),
+                    ("b", lumen_i18n::Arg::Usize(b as usize)),
+                    ("a", lumen_i18n::Arg::Usize(a as usize)),
                 ],
             ),
         ),
@@ -56,18 +56,18 @@ fn upstream_primary(snapshot: &super::ScmSnapshot) -> ScmPrimary {
             PrimaryKind::Pull,
             "Pull",
             false,
-            &crate::i18n::tr_args(
+            &lumen_i18n::tr_args(
                 "korean.git.pull_commits",
-                &[("b", crate::i18n::Arg::Usize(b as usize))],
+                &[("b", lumen_i18n::Arg::Usize(b as usize))],
             ),
         ),
         (a, 0) if a > 0 => primary(
             PrimaryKind::Push,
             "Push",
             false,
-            &crate::i18n::tr_args(
+            &lumen_i18n::tr_args(
                 "korean.git.push_commits",
-                &[("a", crate::i18n::Arg::Usize(a as usize))],
+                &[("a", lumen_i18n::Arg::Usize(a as usize))],
             ),
         ),
         _ => primary(
@@ -274,7 +274,7 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
             if now.trim().starts_with(id.as_str()) {
                 Ok(String::new())
             } else {
-                Err(GitError::Local(crate::i18n::tr(
+                Err(GitError::Local(lumen_i18n::tr(
                     "git.depth.changed_since_confirm",
                 )))
             }
@@ -288,7 +288,7 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
                 .map(|(name, _)| name.to_owned());
             match name {
                 Some(name) => git_text(root, &["stash", "drop", &name], timeout),
-                None => Err(GitError::Local(crate::i18n::tr(
+                None => Err(GitError::Local(lumen_i18n::tr(
                     "git.depth.changed_since_confirm",
                 ))),
             }
@@ -298,7 +298,7 @@ fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitEr
         StepKind::Apply { args, patch } => {
             let file = scratch_path("patch");
             std::fs::write(&file, patch).map_err(|e| {
-                GitError::Local(crate::i18n::tr_with(
+                GitError::Local(lumen_i18n::tr_with(
                     "korean.msg.cannot_write_the_patch",
                     &[("e", &e)],
                 ))
@@ -334,7 +334,7 @@ fn run_with_paths(
             bytes.push(0);
         }
         std::fs::write(&list, bytes).map_err(|e| {
-            GitError::Local(crate::i18n::tr_with(
+            GitError::Local(lumen_i18n::tr_with(
                 "korean.msg.cannot_write_the_path_list",
                 &[("e", &e)],
             ))
@@ -442,25 +442,23 @@ impl State {
                 if current {
                     let said = err.to_string();
                     let what = match busy {
-                        ScmBusy::Commit => crate::i18n::tr("state.msg.commit"),
-                        ScmBusy::Push => crate::i18n::tr("state.msg.push"),
-                        ScmBusy::Pull => crate::i18n::tr("state.msg.pull"),
-                        ScmBusy::Sync => crate::i18n::tr("inspector.tabs.sync"),
-                        ScmBusy::Fetch => crate::i18n::tr("newws.fetch"),
-                        ScmBusy::Stage => crate::i18n::tr("settings.git"),
+                        ScmBusy::Commit => lumen_i18n::tr("state.msg.commit"),
+                        ScmBusy::Push => lumen_i18n::tr("state.msg.push"),
+                        ScmBusy::Pull => lumen_i18n::tr("state.msg.pull"),
+                        ScmBusy::Sync => lumen_i18n::tr("inspector.tabs.sync"),
+                        ScmBusy::Fetch => lumen_i18n::tr("newws.fetch"),
+                        ScmBusy::Stage => lumen_i18n::tr("settings.git"),
                     };
-                    self.status = StatusMessage::error(crate::i18n::tr_args(
+                    self.status = StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.what_failed_arg0",
                         &[
                             (
                                 "what",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&what)),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&what)),
                             ),
                             (
                                 "arg0",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                    &(headline(&said)),
-                                )),
+                                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(headline(&said)))),
                             ),
                         ],
                     ));
@@ -665,24 +663,24 @@ impl State {
                     self.scm.confirm = Some(ScmConfirm::Discard { area, paths });
                     self.depth_notice(
                         NoticeKind::Error,
-                        crate::i18n::tr("git.depth.changed_since_confirm"),
+                        lumen_i18n::tr("git.depth.changed_since_confirm"),
                     );
                     return;
                 }
                 let (steps, done) = if area == ScmArea::Untracked {
                     (
                         vec![paths_step("Delete", &["clean", "-f", "-q"], paths.clone())],
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "state.msg.deleted_files",
-                            &[("files", crate::i18n::Arg::Str(&count_label(paths.len())))],
+                            &[("files", lumen_i18n::Arg::Str(&count_label(paths.len())))],
                         ),
                     )
                 } else {
                     (
                         vec![paths_step("Discard", &["restore"], paths.clone())],
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "state.msg.discarded_changes_in_files",
-                            &[("files", crate::i18n::Arg::Str(&count_label(paths.len())))],
+                            &[("files", lumen_i18n::Arg::Str(&count_label(paths.len())))],
                         ),
                     )
                 };
@@ -726,7 +724,7 @@ impl State {
 
     fn scm_commit_then(&mut self, then: &[Step]) {
         if let Some(reason) = self.scm_commit_blocker() {
-            self.status = StatusMessage::info(crate::i18n::tr_source(reason));
+            self.status = StatusMessage::info(lumen_i18n::tr_source(reason));
             return;
         }
         let message = self.scm.message_text();
@@ -745,10 +743,10 @@ impl State {
             "git commit"
         };
         let done = match (amend, then.is_empty()) {
-            (true, true) => crate::i18n::tr("state.msg.amended_the_last_commit"),
-            (true, false) => crate::i18n::tr("state.msg.amended_and_pushed"),
-            (false, true) => crate::i18n::tr("state.msg.committed"),
-            (false, false) => crate::i18n::tr("state.msg.committed_and_pushed"),
+            (true, true) => lumen_i18n::tr("state.msg.amended_the_last_commit"),
+            (true, false) => lumen_i18n::tr("state.msg.amended_and_pushed"),
+            (false, true) => lumen_i18n::tr("state.msg.committed"),
+            (false, false) => lumen_i18n::tr("state.msg.committed_and_pushed"),
         };
         let busy = if then.is_empty() {
             ScmBusy::Commit
@@ -770,7 +768,7 @@ impl State {
         }
         if !self.scm.snapshot.as_ref().is_some_and(|s| s.has_commits) {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.there_is_no_commit_to_amend_yet"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.there_is_no_commit_to_amend_yet"));
             return;
         }
         let steps = vec![Step {
@@ -825,7 +823,7 @@ impl State {
             && self.settings_ui().prefs().confirm_force_push
             && !self.settings_confirm(crate::settings::Confirm::ForcePush)
         {
-            self.status = StatusMessage::info(crate::i18n::tr("session.undo.confirm_again"));
+            self.status = StatusMessage::info(lumen_i18n::tr("session.undo.confirm_again"));
             return;
         }
         match self.push_steps(force) {
@@ -836,11 +834,11 @@ impl State {
                     .as_ref()
                     .is_some_and(|s| s.upstream.is_none() && !force);
                 let done = if force {
-                    crate::i18n::tr("state.msg.force_pushed_with_lease")
+                    lumen_i18n::tr("state.msg.force_pushed_with_lease")
                 } else if published {
-                    crate::i18n::tr("state.msg.published_the_branch")
+                    lumen_i18n::tr("state.msg.published_the_branch")
                 } else {
-                    crate::i18n::tr("state.msg.pushed")
+                    lumen_i18n::tr("state.msg.pushed")
                 };
                 let op = self.scm_op(ScmBusy::Push, "git push", steps, &done, Effect::None);
                 self.scm_queue(op);
@@ -856,7 +854,7 @@ impl State {
             ScmBusy::Pull,
             "git pull",
             steps,
-            &crate::i18n::tr("state.msg.pulled"),
+            &lumen_i18n::tr("state.msg.pulled"),
             Effect::None,
         );
         self.scm_queue(op);
@@ -869,7 +867,7 @@ impl State {
             ScmBusy::Fetch,
             "git fetch",
             steps,
-            &crate::i18n::tr("chat.tools.verb.fetch.completed"),
+            &lumen_i18n::tr("chat.tools.verb.fetch.completed"),
             Effect::None,
         );
         self.scm_queue(op);
@@ -889,14 +887,14 @@ impl State {
             ScmBusy::Sync,
             "git pull && git push",
             steps,
-            &crate::i18n::tr("state.msg.synced"),
+            &lumen_i18n::tr("state.msg.synced"),
             Effect::None,
         );
         self.scm_queue(op);
     }
 
     fn scm_refuse(&mut self, reason: &str) {
-        let text = crate::i18n::tr_source(reason);
+        let text = lumen_i18n::tr_source(reason);
         self.status = StatusMessage::error(text.clone());
         self.scm.notice = Some(ScmNotice {
             kind: NoticeKind::Error,
@@ -985,7 +983,7 @@ impl State {
     pub fn scm_primary_press(&mut self) {
         let primary = self.scm_primary();
         if primary.disabled {
-            self.status = StatusMessage::info(crate::i18n::tr_source(&primary.title));
+            self.status = StatusMessage::info(lumen_i18n::tr_source(&primary.title));
             return;
         }
         match primary.kind {
@@ -1025,7 +1023,7 @@ impl State {
             action,
             label,
             disabled: blocker.is_some(),
-            status: blocker.map(crate::i18n::tr_source),
+            status: blocker.map(lumen_i18n::tr_source),
         };
         let remote_item = |action, label, disabled: bool, status: Option<String>| ScmMenuItem {
             action,
@@ -1052,9 +1050,9 @@ impl State {
                 "Pull",
                 no_upstream,
                 (behind > 0).then(|| {
-                    crate::i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "korean.git.behind",
-                        &[("n", crate::i18n::Arg::Usize(behind as usize))],
+                        &[("n", lumen_i18n::Arg::Usize(behind as usize))],
                     )
                 }),
             ),
@@ -1063,12 +1061,12 @@ impl State {
                 "Push",
                 false,
                 if no_upstream {
-                    Some(crate::i18n::tr("korean.git.publish"))
+                    Some(lumen_i18n::tr("korean.git.publish"))
                 } else {
                     (ahead > 0).then(|| {
-                        crate::i18n::tr_args(
+                        lumen_i18n::tr_args(
                             "korean.git.ahead",
-                            &[("n", crate::i18n::Arg::Usize(ahead as usize))],
+                            &[("n", lumen_i18n::Arg::Usize(ahead as usize))],
                         )
                     })
                 },
@@ -1192,14 +1190,14 @@ impl State {
 
 fn count_label(n: usize) -> String {
     if n == 1 {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.n_file",
-            &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+            &[("n", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&n)))],
         )
     } else {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "a11y_i18n.plural.state.msg.n_files",
-            &[("n", crate::i18n::Arg::Str(&crate::i18n::display_arg(&n)))],
+            &[("n", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&n)))],
         )
     }
 }

@@ -1,7 +1,6 @@
 //! Tab strip of the primary group: session, settings, inbox and terminal tabs with overflow and the new-tab button.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
 use crate::view::i18n::{tr, tr_args};
@@ -18,6 +17,7 @@ use crate::view::theme::{
     TAB_MIN_W_PX, edges, fg_text, muted, tab_active_for,
 };
 use crate::view::widgets::is_hovered;
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn primary_tab_meta(
     state: &State,

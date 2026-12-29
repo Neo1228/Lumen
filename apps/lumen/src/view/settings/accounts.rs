@@ -1,7 +1,6 @@
 //! Accounts section of the Chat & agent pane: provider profiles (API key sets, base URLs,
 //! default models) with a switcher, inline editing and the last rate-limit/quota note.
 
-use crate::state::i18n::Arg;
 use crate::state::{AccountRow, CliAccountRow, CliKind, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -16,6 +15,7 @@ use crate::view::theme::FS_BODY;
 use crate::view::theme::{FS_LABEL, FS_SMALL, dim, fg_body, green};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 const ROW_H: f32 = 48.0;
 

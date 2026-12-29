@@ -466,7 +466,7 @@ impl State {
             .map(|repo| repo.root.clone())
             .collect();
         if folder_asked {
-            self.status = StatusMessage::error(crate::i18n::tr(
+            self.status = StatusMessage::error(lumen_i18n::tr(
                 "state.msg.open_a_git_repository_to_create_a_workspace",
             ));
             return;
@@ -475,7 +475,7 @@ impl State {
             match worktree_scan::main_checkout(&self.ws.cwd) {
                 Ok(root) => repos.push(root),
                 Err(_) => {
-                    self.status = StatusMessage::error(crate::i18n::tr(
+                    self.status = StatusMessage::error(lumen_i18n::tr(
                         "state.msg.open_a_git_repository_to_create_a_workspace",
                     ));
                     return;
@@ -551,7 +551,7 @@ impl State {
         };
         self.ws.nav.create.branches_job = Some((
             root,
-            Job::spawn(crate::i18n::inherit(move || {
+            Job::spawn(lumen_i18n::inherit(move || {
                 let default = if settings_base.is_empty() {
                     worktree_scan::default_base(&work_root)
                 } else {
@@ -593,7 +593,7 @@ impl State {
             let (source, key) = (source.to_owned(), key.to_owned());
             create.tracker_job = Some((
                 prompt,
-                Job::spawn(crate::i18n::inherit(move || {
+                Job::spawn(lumen_i18n::inherit(move || {
                     let issue = tracker_issue(&source, &key).ok()?;
                     let comments: Vec<(String, String)> = issue
                         .detail
@@ -669,7 +669,9 @@ impl State {
         let destination = create
             .spec()
             .destination(root)
-            .map(|path| crate::util::tilde_display(&path, crate::util::home_dir().as_deref()))
+            .map(|path| {
+                crate::util::tilde_display(&path, lumen_common::host::home_dir().as_deref())
+            })
             .unwrap_or_default();
         let progress = create
             .run
@@ -677,7 +679,7 @@ impl State {
             .and_then(|run| run.progress.lock().ok().map(|text| text.clone()))
             .unwrap_or_default();
         let preset_label = if create.preset == 0 {
-            crate::i18n::tr("korean.msg.full_checkout")
+            lumen_i18n::tr("korean.msg.full_checkout")
         } else {
             create
                 .presets
@@ -698,7 +700,7 @@ impl State {
             repo_name: root
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
-            repo_path: crate::util::tilde_display(root, crate::util::home_dir().as_deref()),
+            repo_path: crate::util::tilde_display(root, lumen_common::host::home_dir().as_deref()),
             repo_count: create.repos.len(),
             link: FieldView::of(&create.link),
             link_status: create.linked.as_ref().map(LinkedItem::label),
@@ -754,7 +756,7 @@ impl State {
             return Vec::new();
         };
         let name = create.name.text().trim().to_owned();
-        let home = crate::util::home_dir();
+        let home = lumen_common::host::home_dir();
         self.ws
             .nav
             .list
@@ -764,7 +766,7 @@ impl State {
             .map(|repo| {
                 let selected = create.also.contains(&repo.root);
                 let (detail, failed) = if !repo.git {
-                    (crate::i18n::tr("task.dialog.not_git"), true)
+                    (lumen_i18n::tr("task.dialog.not_git"), true)
                 } else if selected && !name.is_empty() {
                     let spec = CreateSpec {
                         name: name.clone(),
@@ -1000,7 +1002,7 @@ impl State {
     }
 
     fn new_workspace_agent_choices(&self) -> Vec<(WorkspaceAgent, String)> {
-        let mut choices = vec![(WorkspaceAgent::Chat, crate::i18n::tr("newws.agent_chat"))];
+        let mut choices = vec![(WorkspaceAgent::Chat, lumen_i18n::tr("newws.agent_chat"))];
         choices.extend(
             self.agent_clis()
                 .iter()
@@ -1009,7 +1011,7 @@ impl State {
                 })
                 .map(|cli| (WorkspaceAgent::Cli(cli.id.to_owned()), cli.name.to_owned())),
         );
-        choices.push((WorkspaceAgent::Blank, crate::i18n::tr("newws.agent_blank")));
+        choices.push((WorkspaceAgent::Blank, lumen_i18n::tr("newws.agent_blank")));
         choices
     }
 
@@ -1075,14 +1077,14 @@ impl State {
             return;
         }
         if text.chars().count() > MAX_QUEUED_CHARS {
-            self.ws.nav.create.error = Some(crate::i18n::tr_with(
+            self.ws.nav.create.error = Some(lumen_i18n::tr_with(
                 "korean.msg.a_queued_prompt_must_be_at_most_characte",
                 &[("MAX_QUEUED_CHARS", &MAX_QUEUED_CHARS)],
             ));
             return;
         }
         if self.ws.nav.create.queued.len() >= MAX_QUEUED_PROMPTS {
-            self.ws.nav.create.error = Some(crate::i18n::tr_with(
+            self.ws.nav.create.error = Some(lumen_i18n::tr_with(
                 "korean.msg.at_most_prompts_can_be_queued",
                 &[("MAX_QUEUED_PROMPTS", &MAX_QUEUED_PROMPTS)],
             ));
@@ -1280,9 +1282,9 @@ impl State {
         let create = &mut self.ws.nav.create;
         let progress = Arc::new(Mutex::new(
             if spec.fetch {
-                crate::i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
+                lumen_i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
             } else {
-                crate::i18n::tr("korean.msg.creating_the_worktree")
+                lumen_i18n::tr("korean.msg.creating_the_worktree")
             }
             .to_owned(),
         ));
@@ -1292,7 +1294,7 @@ impl State {
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
         create.run = Some(CreateRun {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 // Best effort: the workspace is still created when the base cannot be refreshed.
                 let stale = update_base
                     .then(|| worktree_scan::update_local_base(&root, &spec.base).err())
@@ -1367,7 +1369,7 @@ impl State {
         }
         let branch = spec.branch.clone();
         let create = &mut self.ws.nav.create;
-        let progress = Arc::new(Mutex::new(crate::i18n::tr(
+        let progress = Arc::new(Mutex::new(lumen_i18n::tr(
             "korean.msg.creating_the_worktree",
         )));
         let worker_progress = Arc::clone(&progress);
@@ -1375,7 +1377,7 @@ impl State {
         let cancel = Arc::clone(&create.cancel);
         let task_name = name.clone();
         create.run = Some(CreateRun {
-            job: Job::spawn(crate::i18n::inherit(move || {
+            job: Job::spawn(lumen_i18n::inherit(move || {
                 let group = task_group::plan(
                     &data_dir,
                     &task_name,
@@ -1485,11 +1487,11 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(err)) => {
-                    self.ws.nav.create.link_error = Some(crate::error_text::localize(&err));
+                    self.ws.nav.create.link_error = Some(lumen_i18n::error_text::localize(&err));
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.ws.nav.create.link_error = Some(crate::i18n::tr(
+                    self.ws.nav.create.link_error = Some(lumen_i18n::tr(
                         "korean.msg.the_forge_lookup_stopped_unexpectedly",
                     ));
                     changed = true;
@@ -1513,12 +1515,12 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
-                    self.ws.nav.create.error = Some(crate::error_text::localize(&message));
+                    self.ws.nav.create.error = Some(lumen_i18n::error_text::localize(&message));
                     changed = true;
                 }
                 JobPoll::Lost => {
                     self.ws.nav.create.error =
-                        Some(crate::i18n::tr("korean.msg.creating_the_worktree_failed"));
+                        Some(lumen_i18n::tr("korean.msg.creating_the_worktree_failed"));
                     changed = true;
                 }
             }
@@ -1573,7 +1575,7 @@ impl State {
         let cli = self.ws.nav.create.agent_cli.clone().filter(|_| start_agent);
         let blank = !start_agent;
         let folder = created.path.clone();
-        let mut note = crate::i18n::tr_with(
+        let mut note = lumen_i18n::tr_with(
             "korean.msg.created_worktree_on_branch",
             &[("cwd", &folder.display()), ("branch", &branch)],
         );
@@ -1613,7 +1615,7 @@ impl State {
             if !blank && !prompts.is_empty() {
                 self.start_background_chat(name, &folder, note, prompts);
             }
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.created_worktree_on_branch_switch_to_it",
                 &[("a1", &folder.display()), ("branch", &branch)],
             ));
@@ -1646,17 +1648,17 @@ impl State {
         } else if self.enter_would_queue() {
             let session = self.active_session().map(|session| session.id.clone());
             if self.queue_prompt(first, session, Vec::new()) {
-                self.push_system(crate::i18n::tr(
+                self.push_system(lumen_i18n::tr(
                     "state.msg.message_queued_sends_when_this_turn_ends",
                 ));
             }
         } else if self.send_prompt_text(&first) {
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.started_the_agent_with_your_prompt",
             ));
         } else {
             self.prefill_composer(&first);
-            self.push_system(crate::i18n::tr(
+            self.push_system(lumen_i18n::tr(
                 "korean.msg.prompt_is_in_the_composer_press_enter_to",
             ));
         }
@@ -1666,7 +1668,7 @@ impl State {
             self.queue_prompt(queued, session.clone(), Vec::new());
         }
         if count > 0 {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.queued_will_run_in_order",
                 &[
                     ("count", &count),
@@ -1731,16 +1733,16 @@ impl State {
 
 /// The status line naming a new worktree and its branch.
 fn worktree_status(name: &str, branch: &str) -> StatusMessage {
-    StatusMessage::info(crate::i18n::tr_args(
+    StatusMessage::info(lumen_i18n::tr_args(
         "state.msg.worktree_name_branch",
         &[
             (
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             ),
             (
                 "branch",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&branch)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&branch)),
             ),
         ],
     ))
@@ -1797,7 +1799,7 @@ fn fetch_first(root: &Path, spec: &mut CreateSpec) -> Option<String> {
             spec.base = fetched;
             None
         }
-        Err(err) => Some(crate::i18n::tr_with(
+        Err(err) => Some(lumen_i18n::tr_with(
             "review_loop.create.fetch_failed",
             &[("base", &wanted), ("err", &err.to_string())],
         )),
@@ -1815,7 +1817,7 @@ fn create_worker(
     log: &Mutex<SetupLog>,
     cancel: &AtomicBool,
 ) -> Result<Created, String> {
-    let cancelled = crate::i18n::tr_source("Setup cancelled");
+    let cancelled = lumen_i18n::tr_source("Setup cancelled");
     let say = |text: &str| {
         if let Ok(mut slot) = progress.lock() {
             text.clone_into(&mut slot);
@@ -1827,9 +1829,9 @@ fn create_worker(
         }
     };
     let initial = if spec.fetch {
-        crate::i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
+        lumen_i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
     } else {
-        crate::i18n::tr("korean.msg.creating_the_worktree")
+        lumen_i18n::tr("korean.msg.creating_the_worktree")
     };
     say(&initial);
     push(&initial);
@@ -1841,7 +1843,7 @@ fn create_worker(
     }
     let spec = &spec;
     let path = worktree_scan::create(root, spec)?;
-    push(&crate::i18n::tr("korean.msg.worktree_created"));
+    push(&lumen_i18n::tr("korean.msg.worktree_created"));
     if !run_setup {
         return Ok(Created::one(path, warnings));
     }
@@ -1860,8 +1862,8 @@ fn create_worker(
     let env = lumen_workspace::worktree_env::env_for(data_dir, &path);
     let hooks = hooks::event_hooks(data_dir, root, SETUP_EVENT);
     if !hooks.is_empty() {
-        say(&crate::i18n::tr("korean.msg.running_setup_hooks"));
-        push(&crate::i18n::tr_source("Running setup hooks"));
+        say(&lumen_i18n::tr("korean.msg.running_setup_hooks"));
+        push(&lumen_i18n::tr_source("Running setup hooks"));
         let mut sink = |stream, line: &str| log_output(log, stream, line);
         for outcome in hooks::run_commands_streaming(
             &path,
@@ -1891,7 +1893,7 @@ fn create_worker(
         } else if let Some(trusted) = repo_config::load_trusted(data_dir, root) {
             let script = trusted.setup_script.trim().to_owned();
             if !script.is_empty() {
-                say(&crate::i18n::tr(
+                say(&lumen_i18n::tr(
                     "korean.msg.running_the_repository_setup_script",
                 ));
                 push(&format!("$ {script}"));
@@ -1917,16 +1919,16 @@ fn create_worker(
                 }
             }
         } else {
-            let line = crate::i18n::tr("korean.msg.repository_setup_script_skipped_lumen_re");
+            let line = lumen_i18n::tr("korean.msg.repository_setup_script_skipped_lumen_re");
             push(&line);
-            warnings.push(crate::i18n::tr_with(
+            warnings.push(lumen_i18n::tr_with(
                 "korean.msg.trust_it_in_settings_repository",
                 &[("line", &line)],
             ));
         }
     }
     if warnings.is_empty() {
-        push(&crate::i18n::tr("korean.msg.setup_finished"));
+        push(&lumen_i18n::tr("korean.msg.setup_finished"));
     } else {
         push("Setup finished with warnings");
     }
@@ -1956,7 +1958,7 @@ fn task_result(data_dir: &Path, report: task_group::Report) -> Result<Created, S
     else {
         task_group::forget(data_dir, &report.group.name).map_err(|err| err.to_string())?;
         return Err(if failures.is_empty() {
-            crate::i18n::tr_source("Setup cancelled")
+            lumen_i18n::tr_source("Setup cancelled")
         } else {
             failures.join(" · ")
         });
@@ -1980,7 +1982,7 @@ pub(super) fn resume_task(
     let report = task_group::run(
         data_dir,
         name,
-        crate::util::home_dir().as_deref(),
+        lumen_common::host::home_dir().as_deref(),
         &cancel,
         &mut |member, spec| {
             create_worker(&member.repo, spec, true, data_dir, &progress, &log, &cancel).map(
@@ -1997,7 +1999,7 @@ pub(super) fn resume_task(
 
 /// A planning problem in the user's language.
 fn problem_text(problem: &Problem) -> String {
-    use crate::i18n::{Arg, tr, tr_args};
+    use lumen_i18n::{Arg, tr, tr_args};
     let text = match &problem.kind {
         ProblemKind::Count => tr("task.problem.count"),
         ProblemKind::Name => tr("task.problem.name"),
@@ -2017,7 +2019,7 @@ fn problem_text(problem: &Problem) -> String {
             "task.problem.folder_shared",
             &[("path", Arg::Str(&path.display().to_string()))],
         ),
-        ProblemKind::Invalid(reason) => crate::error_text::localize(reason),
+        ProblemKind::Invalid(reason) => lumen_i18n::error_text::localize(reason),
     };
     if problem.label.is_empty() {
         text

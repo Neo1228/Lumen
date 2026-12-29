@@ -5,8 +5,8 @@ use common::{all_prefs, fixture_home, limits};
 use lumen_agent_history::{
     ScanLimits, Source, SourcePrefs, build_index, load_index, save_index, scan_source,
 };
+use lumen_common::testutil::TestDir;
 use lumen_core::session::{Msg, RoleKind};
-use lumen_core::testutil::TestDir;
 
 #[test]
 fn index_searches_titles_and_message_text() {

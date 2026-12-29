@@ -7,10 +7,10 @@ use lumen_core::tabs::TabKind;
 
 use crate::State;
 use crate::chat::PendingPrompt;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::model::Session;
 use crate::notify::ToastKind;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 /// How long a deleted session can be brought back.
 pub(crate) const UNDO_WINDOW: Duration = Duration::from_secs(10);

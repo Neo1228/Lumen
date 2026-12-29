@@ -1,6 +1,7 @@
 //! `keybindings.json`: `{ "bindings": { "<action id>": ["Mod+Shift+T"] } }`. An empty list turns
 //! the action off; an absent id keeps its defaults.
 
+use lumen_input::chord;
 use std::collections::BTreeMap;
 use std::fs;
 use std::io::{ErrorKind, Read as _};
@@ -9,7 +10,6 @@ use std::path::Path;
 use lumen_input::{Chord, HoldChord};
 use serde::{Deserialize, Serialize};
 
-use super::chord;
 use super::table::{Kind, action, is_hold_action};
 use crate::dictation::hold_key;
 
@@ -50,7 +50,7 @@ pub(super) fn read(path: &Path) -> Result<Read, String> {
         .read_to_string(&mut text)
         .map_err(|err| format!("keybindings.json: {err}"))?;
     if text.len() as u64 > MAX_FILE_BYTES {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.keybindings_json_is_larger_than_bytes",
             &[("MAX_FILE_BYTES", &MAX_FILE_BYTES)],
         ));
@@ -62,14 +62,14 @@ pub(super) fn read(path: &Path) -> Result<Read, String> {
     let mut problems = Vec::new();
     for (id, texts) in document.bindings {
         let Some(def) = action(&id) else {
-            problems.push(crate::i18n::tr_with(
+            problems.push(lumen_i18n::tr_with(
                 "korean.msg.keybindings_json_unknown_action",
                 &[("id", &id)],
             ));
             continue;
         };
         if def.kind == Kind::Fixed {
-            problems.push(crate::i18n::tr_with(
+            problems.push(lumen_i18n::tr_with(
                 "korean.msg.keybindings_json_cannot_be_rebound",
                 &[("id", &id)],
             ));
@@ -198,8 +198,8 @@ mod tests {
     use super::*;
     use lumen_input::{ChordKey, ChordMods};
 
-    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-keymap-file", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-keymap-file", tag)
     }
 
     #[test]

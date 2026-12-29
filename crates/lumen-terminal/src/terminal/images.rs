@@ -544,7 +544,7 @@ mod tests {
             data.len(),
             width,
             height,
-            lumen_core::testutil::base64(data)
+            lumen_common::testutil::base64(data)
         )
         .into_bytes()
     }
@@ -567,7 +567,7 @@ mod tests {
         format!(
             "\x1b_G{}:{}\x1b\\",
             controls,
-            lumen_core::testutil::base64(data)
+            lumen_common::testutil::base64(data)
         )
         .into_bytes()
     }

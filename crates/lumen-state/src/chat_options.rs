@@ -4,8 +4,8 @@
 use lumen_provider::{Effort, HarnessMode};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// Longest goal kept, in characters: it rides on every request's system prompt.
 const GOAL_CHARS: usize = 600;
@@ -25,7 +25,7 @@ impl State {
             return;
         }
         let goal = lumen_core::textutil::head(text, GOAL_CHARS).to_owned();
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.goal_set",
             &[("goal", Arg::Str(&goal))],
         ));
@@ -37,7 +37,7 @@ impl State {
     pub fn exit_goal_mode(&mut self) {
         if self.transcript.chat_extras.goal.take().is_some() {
             self.reset_goal_progress();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.goal_cleared"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.goal_cleared"));
         }
     }
 
@@ -57,7 +57,7 @@ impl State {
         } else {
             HarnessMode::Build
         });
-        self.status = StatusMessage::info(crate::i18n::tr(if on {
+        self.status = StatusMessage::info(lumen_i18n::tr(if on {
             "state.msg.plan_on"
         } else {
             "state.msg.plan_off"
@@ -70,9 +70,9 @@ impl State {
             "" => {
                 self.status = StatusMessage::info(match self.goal() {
                     Some(goal) => {
-                        crate::i18n::tr_args("state.msg.goal_current", &[("goal", Arg::Str(goal))])
+                        lumen_i18n::tr_args("state.msg.goal_current", &[("goal", Arg::Str(goal))])
                     }
-                    None => crate::i18n::tr("state.msg.goal_none"),
+                    None => lumen_i18n::tr("state.msg.goal_none"),
                 });
             }
             "clear" | "off" => self.exit_goal_mode(),
@@ -104,7 +104,7 @@ impl State {
         let last = self.chat.turn.queue.len().saturating_sub(1);
         let sent = self.send_queued_now(last);
         if sent {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.steering"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.steering"));
         }
         sent
     }

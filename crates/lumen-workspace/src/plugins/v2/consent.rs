@@ -186,7 +186,7 @@ pub fn evaluate(
 mod tests {
     use super::*;
     use crate::plugins::v2::manifest::parse_value;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
     use serde_json::json;
 
     fn manifest(caps: Value, profile: &str) -> ManifestV2 {

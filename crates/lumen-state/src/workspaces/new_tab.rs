@@ -160,7 +160,7 @@ impl State {
             if agents.is_empty() && self.fleet.agent_launch.detecting {
                 rows.push(NewTabRow {
                     key: "newtab.checking".to_owned(),
-                    label: crate::i18n::tr("shell.newtab.checking_agents"),
+                    label: lumen_i18n::tr("shell.newtab.checking_agents"),
                     detail: String::new(),
                     kind: NewTabRowKind::Header,
                     action: None,
@@ -169,7 +169,7 @@ impl State {
             } else if agents.is_empty() {
                 rows.push(NewTabRow {
                     key: "newtab.empty".to_owned(),
-                    label: crate::i18n::tr("shell.newtab.no_agents"),
+                    label: lumen_i18n::tr("shell.newtab.no_agents"),
                     detail: String::new(),
                     kind: NewTabRowKind::Header,
                     action: None,
@@ -188,7 +188,7 @@ impl State {
             }
             rows.push(NewTabRow {
                 key: "newtab.agent_settings".to_owned(),
-                label: crate::i18n::tr("shell.newtab.agent_settings"),
+                label: lumen_i18n::tr("shell.newtab.agent_settings"),
                 detail: String::new(),
                 kind: NewTabRowKind::Action,
                 action: Some(NewTabAction::AgentSettings),
@@ -198,7 +198,7 @@ impl State {
             if !recents.is_empty() {
                 rows.push(NewTabRow {
                     key: "newtab.recent".to_owned(),
-                    label: crate::i18n::tr("shell.newtab.recent"),
+                    label: lumen_i18n::tr("shell.newtab.recent"),
                     detail: String::new(),
                     kind: NewTabRowKind::Header,
                     action: None,
@@ -247,7 +247,7 @@ impl State {
             ),
         ];
         for (action, key, id) in actions {
-            let label = crate::i18n::tr(key);
+            let label = lumen_i18n::tr(key);
             // "New session" was "New chat": both words still find it.
             let former = action == NewTabAction::NewChat && matches("new chat", &query);
             if former || matches(&label, &query) {
@@ -320,11 +320,11 @@ impl State {
         if let Some(url) = self.browser_search_url(self.ws.nav.new_tab.query.text()) {
             rows.push(NewTabRow {
                 key: "newtab.websearch".to_owned(),
-                label: crate::i18n::tr_args(
+                label: lumen_i18n::tr_args(
                     "shell.newtab.search_web",
                     &[(
                         "query",
-                        crate::i18n::Arg::Str(self.ws.nav.new_tab.query.text().trim()),
+                        lumen_i18n::Arg::Str(self.ws.nav.new_tab.query.text().trim()),
                     )],
                 ),
                 detail: url.clone(),
@@ -407,7 +407,7 @@ impl State {
                 out.push(NewTabRow {
                     key: format!("newtab.session.{index}"),
                     label: session.title.clone(),
-                    detail: crate::i18n::tr("shell.newtab.session"),
+                    detail: lumen_i18n::tr("shell.newtab.session"),
                     kind: NewTabRowKind::Session,
                     action: Some(NewTabAction::Session(session.id.clone())),
                     submenu: false,
@@ -424,9 +424,9 @@ impl State {
         };
         let mut rows = vec![NewTabSubRow {
             key: format!("newtab.sub.{agent_id}.0"),
-            label: crate::i18n::tr_args(
+            label: lumen_i18n::tr_args(
                 "shell.newtab.launch_agent",
-                &[("name", crate::i18n::Arg::Str(cli.name))],
+                &[("name", lumen_i18n::Arg::Str(cli.name))],
             ),
             detail: cli.version_detail(),
             action: NewTabAction::LaunchAgent(cli.id.to_owned(), None),
@@ -435,11 +435,11 @@ impl State {
             for (index, model) in cli.models.iter().enumerate() {
                 rows.push(NewTabSubRow {
                     key: format!("newtab.sub.{agent_id}.{}", index + 1),
-                    label: crate::i18n::tr_args(
+                    label: lumen_i18n::tr_args(
                         "shell.newtab.launch_model",
                         &[
-                            ("name", crate::i18n::Arg::Str(cli.name)),
-                            ("model", crate::i18n::Arg::Str(model)),
+                            ("name", lumen_i18n::Arg::Str(cli.name)),
+                            ("model", lumen_i18n::Arg::Str(model)),
                         ],
                     ),
                     detail: String::new(),
@@ -449,7 +449,7 @@ impl State {
         }
         rows.push(NewTabSubRow {
             key: format!("newtab.sub.{agent_id}.settings"),
-            label: crate::i18n::tr("shell.newtab.agent_settings"),
+            label: lumen_i18n::tr("shell.newtab.agent_settings"),
             detail: String::new(),
             action: NewTabAction::AgentSettings,
         });
@@ -501,9 +501,9 @@ impl State {
                 let ok = self.open_agent(&id, model.as_deref(), None);
                 if ok {
                     let name = self.agent_cli_name(&id);
-                    self.status = StatusMessage::info(crate::i18n::tr_args(
+                    self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "shell.newtab.launched",
-                        &[("name", crate::i18n::Arg::Str(&name))],
+                        &[("name", lumen_i18n::Arg::Str(&name))],
                     ));
                 }
             }

@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 use lumen_core::fsutil::{ensure_private_dir, write_private};
 
 use crate::State;
-use crate::i18n::{Arg, display_arg, tr, tr_args};
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
 use crate::status::StatusMessage;
 use lumen_editor::editor::EditorState;
+use lumen_i18n::{Arg, display_arg, tr, tr_args};
 
 /// Folder in the data directory that receives copies of unsaved buffers.
 const BACKUP_DIR: &str = "unsaved";

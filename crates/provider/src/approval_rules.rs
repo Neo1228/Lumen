@@ -238,8 +238,8 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
-    fn scratch(name: &str) -> lumen_core::testutil::TestDir {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-rules", name);
+    fn scratch(name: &str) -> lumen_common::testutil::TestDir {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-rules", name);
         std::fs::create_dir_all(dir.join("project")).unwrap();
         dir
     }

@@ -11,7 +11,6 @@ use lumen_framework::Image;
 
 use super::debug::{DEBUG_PANEL_H, debug_panel};
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{EditPrompt, PendingAction, PromptChoice};
 use crate::theme_tokens::fg_u8;
 use crate::view::chat::select::selection_fill;
@@ -40,6 +39,7 @@ use crate::view::widgets::{
     ScrollThumb, hairline, is_hovered, scroll_thumb, small_button, spacer, thumb_len,
 };
 use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
+use lumen_i18n::Arg;
 /// Height of the unsaved/conflict banner above the editor.
 const PROMPT_H: f32 = 68.0;
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
@@ -863,7 +863,7 @@ fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
 
 /// The pending action named in the unsaved-changes banner, in the interface language.
 fn pending_action_label(action: &PendingAction) -> String {
-    if crate::view::i18n::lang() == crate::state::i18n::Language::En {
+    if crate::view::i18n::lang() == lumen_i18n::Language::En {
         return action.label();
     }
     match action {

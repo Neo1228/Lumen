@@ -672,13 +672,13 @@ impl State {
         }
         match self.ws.windows.request_focus(id) {
             Ok(()) => {
-                self.status = StatusMessage::info(crate::i18n::tr("state.window.brought_forward"));
+                self.status = StatusMessage::info(lumen_i18n::tr("state.window.brought_forward"));
                 self.ws.windows.refresh();
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.focus_failed",
-                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
                 ));
             }
         }
@@ -692,7 +692,7 @@ impl State {
         if let Some(parent) = self.ws.cwd.parent() {
             candidates.push(parent.to_path_buf());
         }
-        if let Some(home) = crate::util::home_dir() {
+        if let Some(home) = lumen_common::host::home_dir() {
             candidates.push(home);
         }
         let own = workspace_key(&self.ws.cwd);
@@ -720,30 +720,30 @@ impl State {
     /// Open a fresh window in another free workspace, each window its own OS process.
     pub fn new_window(&mut self) {
         if !self.feature_enabled(crate::FeatureFlag::MultiWindow) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.window.multi_off"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.window.multi_off"));
             return;
         }
         let Some(workspace) = self.free_workspace_for_new_window() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.window.no_free_workspace"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.window.no_free_workspace"));
             return;
         };
         match self.launch_window(&workspace) {
             Ok(pid) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.window.opened",
                     &[
                         (
                             "workspace",
-                            crate::i18n::Arg::Str(&workspace.display().to_string()),
+                            lumen_i18n::Arg::Str(&workspace.display().to_string()),
                         ),
-                        ("pid", crate::i18n::Arg::Str(&pid.to_string())),
+                        ("pid", lumen_i18n::Arg::Str(&pid.to_string())),
                     ],
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.open_failed",
-                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
                 ));
             }
         }
@@ -752,30 +752,30 @@ impl State {
     /// Hand this window's workspace to a new window process and close this one.
     pub fn move_workspace_to_new_window(&mut self) {
         if !self.feature_enabled(crate::FeatureFlag::MultiWindow) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.window.multi_off"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.window.multi_off"));
             return;
         }
         let workspace = self.ws.cwd.clone();
         self.ws.windows.release_workspace();
         match self.launch_window(&workspace) {
             Ok(pid) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.window.moved",
                     &[
                         (
                             "workspace",
-                            crate::i18n::Arg::Str(&workspace.display().to_string()),
+                            lumen_i18n::Arg::Str(&workspace.display().to_string()),
                         ),
-                        ("pid", crate::i18n::Arg::Str(&pid.to_string())),
+                        ("pid", lumen_i18n::Arg::Str(&pid.to_string())),
                     ],
                 ));
                 self.request_window_command(lumen_input::WindowCommand::Close);
             }
             Err(err) => {
                 self.ws.windows.set_workspace(&workspace);
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.move_failed",
-                    &[("err", crate::i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
                 ));
             }
         }
@@ -800,11 +800,11 @@ mod tests {
         Ok(4242)
     }
 
-    struct Scratch(lumen_core::testutil::TestDir);
+    struct Scratch(lumen_common::testutil::TestDir);
 
     impl Scratch {
         fn new(tag: &str) -> Self {
-            Self(lumen_core::testutil::TestDir::with_prefix("lumen-windows", tag).canonical())
+            Self(lumen_common::testutil::TestDir::with_prefix("lumen-windows", tag).canonical())
         }
 
         fn dir(&self, name: &str) -> PathBuf {

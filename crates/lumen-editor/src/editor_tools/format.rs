@@ -457,7 +457,7 @@ mod tests {
 
     #[test]
     fn rustfmt_edition_follows_the_package_not_a_hard_coded_2024() {
-        let scratch = lumen_core::testutil::TestDir::new("edition");
+        let scratch = lumen_common::testutil::TestDir::new("edition");
         let pkg = scratch.join("pkg");
         assert!(std::fs::create_dir_all(pkg.join("src")).is_ok());
         assert!(
@@ -504,7 +504,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn formatter_kills_a_background_child_holding_its_pipe_and_joins_helpers() {
-        let scratch = lumen_core::testutil::TestDir::new("bg");
+        let scratch = lumen_common::testutil::TestDir::new("bg");
         let pidfile = scratch.join("bg.pid");
         let script = format!("sleep 600 & echo $! > '{}'; echo done", pidfile.display());
         let out = run_formatter_command(
@@ -560,7 +560,7 @@ mod env_secret_tests {
         if rerun_with_secrets(module_path!(), "a_formatter_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "editor");
         let program = env_dumper(&dir);
         let program = program.to_string_lossy();
         let _ = run_formatter_command(&program, &[], "", Some(&dir), Duration::from_secs(30));

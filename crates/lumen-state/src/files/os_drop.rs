@@ -93,7 +93,7 @@ impl State {
         if path.is_dir() {
             self.open_add_repo_with_path(path);
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.drop_a_folder_to_add_it_as_a_project",
             ));
         }
@@ -117,9 +117,9 @@ impl State {
                 match result {
                     Ok(report) if report.imported.is_empty() => {
                         state.status = StatusMessage::info(if report.skipped.is_empty() {
-                            crate::i18n::tr("state.msg.nothing_imported")
+                            lumen_i18n::tr("state.msg.nothing_imported")
                         } else {
-                            crate::i18n::tr("state.msg.import_skipped")
+                            lumen_i18n::tr("state.msg.import_skipped")
                         });
                     }
                     Ok(report) => {
@@ -140,12 +140,9 @@ impl State {
                         state.file_rows_changed();
                     }
                     Err(err) => {
-                        state.status = StatusMessage::error(crate::i18n::tr_args(
+                        state.status = StatusMessage::error(lumen_i18n::tr_args(
                             "state.msg.import_failed_err",
-                            &[(
-                                "err",
-                                crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                            )],
+                            &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                         ));
                     }
                 }
@@ -167,7 +164,7 @@ impl State {
             }
         }
         if files.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.no_files_to_copy_to_the_clipboard",
             ));
             return;
@@ -177,11 +174,11 @@ impl State {
             return;
         };
         let what = if files.len() == 1 {
-            crate::i18n::tr("state.msg.file_copied_to_clipboard").to_owned()
+            lumen_i18n::tr("state.msg.file_copied_to_clipboard").to_owned()
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.files_copied_to_clipboard",
-                &[("n", crate::i18n::Arg::Usize(files.len()))],
+                &[("n", lumen_i18n::Arg::Usize(files.len()))],
             )
             .to_owned()
         };
@@ -191,12 +188,9 @@ impl State {
             move |state, result: Result<(), String>| {
                 state.status = match result {
                     Ok(()) => StatusMessage::success(what),
-                    Err(err) => StatusMessage::error(crate::i18n::tr_args(
+                    Err(err) => StatusMessage::error(lumen_i18n::tr_args(
                         "state.msg.copy_failed_err",
-                        &[(
-                            "err",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                        )],
+                        &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                     )),
                 };
             },

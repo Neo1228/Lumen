@@ -1,7 +1,6 @@
 //! The sidebar column: agents, recent activity and the session list, sized by the sidebar plan.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     RemoteEntry, RemoteSidebarRow, RemoteStatus, RemoteTab, SidebarPlan, SidebarSection,
 };
@@ -23,6 +22,7 @@ use crate::view::widgets::{
     disclosure_chevron, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered,
     section_header, spacer,
 };
+use lumen_i18n::Arg;
 
 /// Gap between the sidebar's edge and its rows: every block pads itself by this, so the one
 /// full-bleed rule (under the agents block) can run edge to edge.

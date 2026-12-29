@@ -5,8 +5,8 @@ use std::time::Duration;
 use crate::persist::SAVE_DEBOUNCE;
 use crate::*;
 
-fn desktop_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-schedule", tag);
+fn desktop_state(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-schedule", tag);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.store.save_debounce = SAVE_DEBOUNCE;
     (state, dir)
@@ -14,7 +14,7 @@ fn desktop_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
 
 /// Tick until the startup reads (host name, extensions) and any save have landed.
 fn settle(state: &mut State) {
-    lumen_core::testutil::wait_for("the state to go quiet", || {
+    lumen_common::testutil::wait_for("the state to go quiet", || {
         state.tick();
         !state.has_open_source() && !state.has_pending_io()
     });
@@ -69,7 +69,7 @@ fn an_open_editor_wakes_at_least_twice_a_second_for_the_disk_check() {
     std::fs::write(workspace.join("x.txt"), "text\n").expect("file");
     state.set_workspace(&workspace);
     state.open_file("x.txt");
-    lumen_core::testutil::wait_for("the file to open", || {
+    lumen_common::testutil::wait_for("the file to open", || {
         state.tick();
         state.preview.viewer.is_some()
     });

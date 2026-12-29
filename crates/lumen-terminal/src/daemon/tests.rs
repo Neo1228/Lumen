@@ -13,7 +13,7 @@ use super::proto::{self, Request, Response};
 use super::server::{ServerConfig, run_with};
 use super::{PersistTarget, Program, kill_session, shutdown, socket_path, status};
 use crate::terminal::{TerminalConfig, TerminalSession};
-use crate::testutil::{is_pid_alive, short_temp_dir, wait_for};
+use lumen_common::testutil::{is_pid_alive, short_temp_dir, wait_for};
 
 fn fast() -> ServerConfig {
     ServerConfig {

@@ -2,7 +2,7 @@
 //! remote commands and review notes. Waits tick the state until a condition holds; none sleep a
 //! fixed time.
 
-use lumen_core::testutil::{git, init_repo};
+use lumen_common::testutil::{git, init_repo};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};

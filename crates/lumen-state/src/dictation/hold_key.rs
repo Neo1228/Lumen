@@ -237,7 +237,7 @@ pub(crate) fn overlaps_chord(hold: HoldChord, chord: Chord, mac: bool) -> bool {
         // Keymap chords never carry explicit Control on macOS.
         return false;
     }
-    let chord = super::super::keymap::normalize_chord(chord);
+    let chord = lumen_input::chord::normalize(chord);
     chord.key == hold.key && chord.mods == hold.mods
 }
 

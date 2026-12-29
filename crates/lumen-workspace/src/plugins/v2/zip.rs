@@ -369,7 +369,7 @@ pub fn list_files(root: &Path) -> Res<Vec<String>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn write_tree(root: &Path) {
         assert!(fs::create_dir_all(root.join("sub")).is_ok());

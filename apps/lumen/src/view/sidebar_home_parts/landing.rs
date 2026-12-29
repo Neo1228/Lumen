@@ -5,7 +5,6 @@
 //! while no project exists and the chat has no messages.
 
 use crate::icons::AppIcon;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -19,6 +18,7 @@ use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVaria
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::keys::{KeyStyle, key_cap};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 macro_rules! lucide {
     ($body:expr) => {

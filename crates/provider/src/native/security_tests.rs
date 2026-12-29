@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;
 
-fn workspace(tag: &str) -> lumen_core::testutil::TestDir {
-    lumen_core::testutil::TestDir::with_prefix("lumen-native-sec", tag).canonical()
+fn workspace(tag: &str) -> lumen_common::testutil::TestDir {
+    lumen_common::testutil::TestDir::with_prefix("lumen-native-sec", tag).canonical()
 }
 
 fn run(

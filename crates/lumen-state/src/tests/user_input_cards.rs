@@ -74,7 +74,7 @@ fn files_holding(dir: &Path, needle: &str) -> Vec<std::path::PathBuf> {
 
 #[test]
 fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "value");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "value");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     // Even with approvals on auto, the person is asked.
     state.chat.approval_mode = ApprovalMode::Auto;
@@ -118,7 +118,7 @@ fn a_secret_card_is_approved_only_with_its_value_and_keeps_it_nowhere() {
 
 #[test]
 fn a_value_from_a_paired_phone_answers_the_card() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "phone");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "phone");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");
@@ -135,7 +135,7 @@ fn a_value_from_a_paired_phone_answers_the_card() {
 
 #[test]
 fn declining_sends_no_typed_words_and_a_step_takes_a_reply() {
-    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-secret-card", "decline");
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-secret-card", "decline");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     let slot = SecretSlot::default();
     let asked = raise(&state, secret_kind(&slot), "request_secret TOKEN");

@@ -1,6 +1,5 @@
 //! Browser pane: agent browser use, home page, search engine, zoom, memory saver and browsing data.
 
-use crate::state::i18n::Arg;
 use crate::state::{BrowserClearKind, SearchEngine, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -12,6 +11,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::{FS_LABEL, FS_SMALL, FS_XL, ICON_MD};
+use lumen_i18n::Arg;
 
 const ZOOMS: [(&str, &str); 7] = [
     ("50%", "50%"),

@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::CenterTab;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -19,6 +18,7 @@ use crate::view::theme::{
     muted,
 };
 use crate::view::widgets::{fixed_label, is_hovered};
+use lumen_i18n::Arg;
 
 pub(in crate::view) fn app_header(state: &State, main_w: f32, origin_x: f32) -> El {
     let compact = main_w < HEADER_COMPACT_BELOW_PX;

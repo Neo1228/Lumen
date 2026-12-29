@@ -42,41 +42,41 @@ impl VimHost for Host<'_> {
 
     fn read_file(&mut self, path: &str) -> Result<String, String> {
         let target = confine(self.cwd, path).map_err(|why| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.e484_can_t_open_file_path_why",
                 &[
                     (
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     ),
                     (
                         "why",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::i18n::tr(why)))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(lumen_i18n::tr(why)))),
                     ),
                 ],
             )
         })?;
         let bytes = std::fs::read(&target).map_err(|error| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.e484_can_t_open_file_path_error",
                 &[
                     (
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     ),
                     (
                         "error",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                     ),
                 ],
             )
         })?;
         if bytes.len() > MAX_READ_BYTES {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.e484_can_t_open_file_path_over_8_mib",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
         }
@@ -92,37 +92,35 @@ impl VimHost for Host<'_> {
     ) -> Result<String, String> {
         use std::io::Write as _;
         let target = confine(self.cwd, path).map_err(|why| {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.e212_can_t_write_path_w_only_writes_inside_the_workspace_why",
                 &[
                     (
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     ),
                     (
                         "why",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(crate::i18n::tr(why)))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(lumen_i18n::tr(why)))),
                     ),
                 ],
             )
         })?;
         if target.is_dir() {
-            return Err(crate::i18n::tr_args(
+            return Err(lumen_i18n::tr_args(
                 "state.msg.e502_path_is_a_directory",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 )],
             ));
         }
         let exists = target.exists();
         if exists && !append && !force {
-            return Err(crate::i18n::tr("state.msg.e13_file_exists_add_to_override"));
+            return Err(lumen_i18n::tr("state.msg.e13_file_exists_add_to_override"));
         }
         if append && !exists && !force {
-            return Err(crate::i18n::tr(
-                "state.msg.e212_can_t_open_file_for_writing",
-            ));
+            return Err(lumen_i18n::tr("state.msg.e212_can_t_open_file_for_writing"));
         }
         let mut options = std::fs::OpenOptions::new();
         options.create(true).write(true);
@@ -135,37 +133,34 @@ impl VimHost for Host<'_> {
             .open(&target)
             .and_then(|mut file| file.write_all(text.as_bytes()))
             .map_err(|err| {
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.e212_can_t_open_file_for_writing_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 )
             })?;
         let lines = text.lines().count();
-        Ok(crate::i18n::tr_args(
+        Ok(lumen_i18n::tr_args(
             "state.msg.path_lines_l_bytes_b_action",
             &[
                 (
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                 ),
                 (
                     "lines",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&lines)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&lines)),
                 ),
                 (
                     "bytes",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(text.len()))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(text.len()))),
                 ),
                 (
                     "action",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                         &(if append {
-                            crate::i18n::tr("state.msg.appended")
+                            lumen_i18n::tr("state.msg.appended")
                         } else {
-                            crate::i18n::tr("state.msg.written")
+                            lumen_i18n::tr("state.msg.written")
                         }),
                     )),
                 ),
@@ -400,19 +395,19 @@ impl State {
         };
         let file = path_label(&editor.path);
         let mut line = if editor.dirty {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.editing_path_unsaved",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&file)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&file)),
                 )],
             )
         } else {
-            crate::i18n::tr_args(
+            lumen_i18n::tr_args(
                 "state.msg.editing_path",
                 &[(
                     "path",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&file)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&file)),
                 )],
             )
         };
@@ -532,20 +527,20 @@ impl State {
         let message = match editor.write_copy(&self.ws.cwd, path, force) {
             Ok((written, bytes)) => {
                 let lines = editor.text.lines().count().max(1);
-                let message = crate::i18n::tr_args(
+                let message = lumen_i18n::tr_args(
                     "state.msg.path_lines_l_bytes_b_written",
                     &[
                         (
                             "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&written)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&written)),
                         ),
                         (
                             "lines",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&lines)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&lines)),
                         ),
                         (
                             "bytes",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&bytes)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&bytes)),
                         ),
                     ],
                 );
@@ -555,26 +550,26 @@ impl State {
             }
             Err(err) => match err.as_str() {
                 "same" => return self.save_editor(force),
-                "outside" => crate::i18n::tr_args(
+                "outside" => lumen_i18n::tr_args(
                     "state.msg.e212_can_t_write_path_w_file_only_writes_inside_the_workspace",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     )],
                 ),
-                "directory" => crate::i18n::tr_args(
+                "directory" => lumen_i18n::tr_args(
                     "state.msg.e502_path_is_a_directory",
                     &[(
                         "path",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     )],
                 ),
-                "exists" => crate::i18n::tr("state.msg.e13_file_exists_add_to_override"),
-                other => crate::i18n::tr_args(
+                "exists" => lumen_i18n::tr("state.msg.e13_file_exists_add_to_override"),
+                other => lumen_i18n::tr_args(
                     "state.msg.e212_can_t_open_file_for_writing_err",
                     &[(
                         "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&other)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&other)),
                     )],
                 ),
             },
@@ -627,7 +622,7 @@ impl State {
             KeyInput::Tab => VimKey::Tab,
             KeyInput::BackTab => {
                 self.code.tools.vim_message =
-                    Some(crate::i18n::tr("state.msg.outdent_with_in_normal_mode"));
+                    Some(lumen_i18n::tr("state.msg.outdent_with_in_normal_mode"));
                 self.vim_status();
                 return true;
             }

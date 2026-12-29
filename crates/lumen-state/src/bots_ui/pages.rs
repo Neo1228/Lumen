@@ -120,7 +120,7 @@ impl State {
         };
         change(room);
         if self.automation.bots.room_store.save(&rooms).is_err() {
-            self.settings_note(crate::i18n::tr("korean.msg.cannot_save_the_room"));
+            self.settings_note(lumen_i18n::tr("korean.msg.cannot_save_the_room"));
             return false;
         }
         self.automation.bots.rooms = rooms;
@@ -228,7 +228,7 @@ impl State {
                 self.bots_select_item(Some(&id));
             }
             Ok(false) => {}
-            Err(problem) => self.settings_note(crate::i18n::tr_with(
+            Err(problem) => self.settings_note(lumen_i18n::tr_with(
                 "korean.msg.cannot_save_the_item",
                 &[("problem", &problem)],
             )),
@@ -240,7 +240,7 @@ impl State {
         note: &str,
         change: impl FnOnce(&ItemsBoard<'_>, &str, u64) -> Result<bool, String>,
     ) -> bool {
-        let note = &crate::i18n::tr_source(note);
+        let note = &lumen_i18n::tr_source(note);
         let (Some(bot), Some(id)) = (
             self.automation.bots.selected_bot().cloned(),
             self.bots_selected_item(),
@@ -264,7 +264,7 @@ impl State {
             }
             Ok(false) => false,
             Err(problem) => {
-                self.settings_note(crate::i18n::tr_with(
+                self.settings_note(lumen_i18n::tr_with(
                     "korean.msg.cannot_change_the_item",
                     &[("problem", &problem)],
                 ));

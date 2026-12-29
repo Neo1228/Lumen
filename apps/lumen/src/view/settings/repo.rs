@@ -1,7 +1,6 @@
 //! Git and Repository panes: what git says about the workspace, and the per-workspace trust,
 //! mute and checkpoint settings.
 
-use crate::state::i18n::Arg;
 use crate::state::{SettingsField, WorkspaceMcpTrust};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -14,6 +13,7 @@ use crate::view::settings::rows::{
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
 use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM};
+use lumen_i18n::Arg;
 
 fn budget(cols: SettingsCols) -> f32 {
     (cols.content_w - 32.0).max(120.0)

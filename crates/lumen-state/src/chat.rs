@@ -219,7 +219,7 @@ fn compact_before_turn(
     side_model: Option<&str>,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> bool {
-    emit(ChatEvent::Status(crate::i18n::tr(
+    emit(ChatEvent::Status(lumen_i18n::tr(
         "state.msg.compacting_context",
     )));
     let summary_request = summary_request(
@@ -260,11 +260,11 @@ fn compact_before_turn(
             return false;
         }
         Err(error) => {
-            emit(ChatEvent::Status(crate::i18n::tr_args(
+            emit(ChatEvent::Status(lumen_i18n::tr_args(
                 "state.msg.compaction_model_failed_error_using_a_local_summary",
                 &[(
                     "error",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&error)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&error)),
                 )],
             )));
             SummaryOutcome {
@@ -317,9 +317,9 @@ fn spawn_chat_turn_with(
     prep: TurnPrep,
     extras: TurnExtras,
 ) -> mpsc::Receiver<ChatEvent> {
-    let language = crate::i18n::current();
+    let language = lumen_i18n::current();
     stream_events(move |emit| {
-        crate::i18n::set_current(language);
+        lumen_i18n::set_current(language);
         store_shaken(&extras.spills, &mut request.messages);
         request.system = crate::skills::filter_disabled_skills(
             compose_system_prompt(&prep.base_system, &prep.cwd, &prep.pins),
@@ -356,9 +356,9 @@ pub(crate) fn spawn_joined_turn(
     providers: Arc<ProviderRegistry>,
     request: ChatRequest,
 ) -> mpsc::Receiver<ChatEvent> {
-    let language = crate::i18n::current();
+    let language = lumen_i18n::current();
     stream_events(move |emit| {
-        crate::i18n::set_current(language);
+        lumen_i18n::set_current(language);
         let _ = providers.send(&request, emit);
     })
 }
@@ -405,7 +405,7 @@ fn stream_events(
     run: impl FnOnce(&mut dyn FnMut(ChatEvent)) + Send + 'static,
 ) -> mpsc::Receiver<ChatEvent> {
     let (tx, rx) = mpsc::sync_channel::<ChatEvent>(CHAT_EVENT_QUEUE);
-    std::thread::spawn(crate::i18n::inherit(move || {
+    std::thread::spawn(lumen_i18n::inherit(move || {
         let mut finished = false;
         run(&mut |event: ChatEvent| {
             if matches!(event, ChatEvent::Done { .. } | ChatEvent::Error(_)) {
@@ -428,10 +428,10 @@ pub(super) const INTERRUPTED_NOTE: &str =
 
 pub(crate) fn mark_interrupted(msg: &mut Msg) {
     if msg.text.trim().is_empty() {
-        msg.text = crate::i18n::tr_source(INTERRUPTED_NOTE);
+        msg.text = lumen_i18n::tr_source(INTERRUPTED_NOTE);
     } else {
         msg.text.push_str("\n\n");
-        msg.text.push_str(&crate::i18n::tr_source(INTERRUPTED_NOTE));
+        msg.text.push_str(&lumen_i18n::tr_source(INTERRUPTED_NOTE));
     }
     msg.error = true;
 }
@@ -457,7 +457,7 @@ impl State {
         blocks
     }
 
-    /// Provider name for failure sentences (crate::i18n::tr("korean.msg.the_agent") when none is known).
+    /// Provider name for failure sentences (lumen_i18n::tr("korean.msg.the_agent") when none is known).
     pub(super) fn provider_agent_label(&self) -> String {
         self.models
             .providers
@@ -506,7 +506,7 @@ impl State {
     /// Resend the user prompt of the failed turn: drops the failed answer, keeps the prompt.
     pub fn retry_last_turn(&mut self) -> bool {
         if !self.can_retry_last_turn() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_retry"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_retry"));
             return false;
         }
         let index = self.active_index();
@@ -579,7 +579,7 @@ impl State {
         if let Some(command) = raw.strip_prefix('!') {
             if self.turn_is_here() {
                 self.status =
-                    StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
+                    StatusMessage::info(lumen_i18n::tr("state.msg.busy_stop_or_wait_first"));
                 return;
             }
             self.composer.draft.clear();
@@ -588,7 +588,7 @@ impl State {
             self.clear_draft_history();
             let command = command.trim();
             if command.is_empty() {
-                self.push_system(crate::i18n::tr("korean.msg.usage_shell_command"));
+                self.push_system(lumen_i18n::tr("korean.msg.usage_shell_command"));
             } else {
                 self.run_local_command(command);
             }
@@ -605,7 +605,7 @@ impl State {
                 self.composer.draft = draft_before;
                 self.composer.cursor = clamp_boundary(&self.composer.draft, cursor_before);
                 self.composer.draft_dirty = true;
-                self.status = StatusMessage::info(crate::i18n::tr("fixup.depth.slash.kept_draft"));
+                self.status = StatusMessage::info(lumen_i18n::tr("fixup.depth.slash.kept_draft"));
             }
             return;
         }
@@ -685,7 +685,7 @@ impl State {
         notes: Vec<u64>,
     ) -> bool {
         if self.chat.turn.queue.len() >= MAX_PENDING_PROMPTS {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.queue_full"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.queue_full"));
             return false;
         }
         let folder = session
@@ -750,17 +750,17 @@ impl State {
             .providers
             .find(&self.models.provider, &self.models.model)
         else {
-            self.push_assistant_error(crate::i18n::tr(
+            self.push_assistant_error(lumen_i18n::tr(
                 "korean.msg.no_model_selected_pick_a_model_from_the",
             ));
             return None;
         };
         if !spec.available {
-            self.push_assistant_error(crate::i18n::tr_with(
+            self.push_assistant_error(lumen_i18n::tr_with(
                 "korean.msg.provider_unavailable",
                 &[
                     ("a1", &spec.provider_label),
-                    ("a2", &crate::error_text::localize(&spec.note)),
+                    ("a2", &lumen_i18n::error_text::localize(&spec.note)),
                 ],
             ));
             return None;
@@ -790,7 +790,7 @@ impl State {
             return false;
         }
         if !self.has_connection() {
-            self.push_assistant_error(crate::i18n::tr("sidebar_home.connect.send_blocked"));
+            self.push_assistant_error(lumen_i18n::tr("sidebar_home.connect.send_blocked"));
             return false;
         }
         let Some((provider, model, window)) = self.sendable_model() else {
@@ -829,7 +829,7 @@ impl State {
             &provider,
             &model,
         ) else {
-            self.push_assistant_error(crate::i18n::tr("korean.msg.session_no_longer_exists"));
+            self.push_assistant_error(lumen_i18n::tr("korean.msg.session_no_longer_exists"));
             return false;
         };
         self.transcript.selection.current = None;
@@ -896,7 +896,7 @@ impl State {
         let Some(retired) = lumen_provider::lifecycle::retired_model(provider, model) else {
             return false;
         };
-        self.push_assistant_error(crate::i18n::tr_with(
+        self.push_assistant_error(lumen_i18n::tr_with(
             "shake.model_retired",
             &[
                 ("model", &model),
@@ -967,10 +967,8 @@ impl State {
             return;
         };
         let tokens = crate::context_info::format_context_tokens(saved);
-        self.status = StatusMessage::info(crate::i18n::tr_with(
-            "shake.trimmed",
-            &[("tokens", &tokens)],
-        ));
+        self.status =
+            StatusMessage::info(lumen_i18n::tr_with("shake.trimmed", &[("tokens", &tokens)]));
         self.chat.turn.status_line = Some((session_id, self.status.clone()));
     }
 
@@ -1052,11 +1050,11 @@ impl State {
         else {
             return reply;
         };
-        let note = crate::i18n::tr_args(
+        let note = lumen_i18n::tr_args(
             "checkpoint.folder_gone",
             &[
-                ("old", crate::i18n::Arg::Str(&home)),
-                ("new", crate::i18n::Arg::Str(&cwd.display().to_string())),
+                ("old", lumen_i18n::Arg::Str(&home)),
+                ("new", lumen_i18n::Arg::Str(&cwd.display().to_string())),
             ],
         );
         let Some(session) = self.chats.sessions.get_mut(session_index) else {
@@ -1084,7 +1082,7 @@ impl State {
         // Admitted a moment ago and nothing ran in between.
         let _ = self.chat.turn.begin(session_id, run);
         if self.session_on_screen(session_id) {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.thinking"));
             self.chat.turn.status_line = Some((session_id.to_owned(), self.status.clone()));
             self.transcript.jump_to_end();
         }
@@ -1187,7 +1185,7 @@ impl State {
         // A provider that already ended settles at once; a slow one is waited for in `tick`.
         self.cancel_chat_agents(&id);
         let held = self.chat.turn.queue.iter().any(|pending| pending.held);
-        self.status = StatusMessage::success(crate::i18n::tr(if held {
+        self.status = StatusMessage::success(lumen_i18n::tr(if held {
             "state.msg.stopped_queue_held"
         } else {
             "chat.worker.state.stopped"
@@ -1444,8 +1442,7 @@ impl State {
                     .iter()
                     .position(|session| &session.id == id)
                 else {
-                    let notice =
-                        crate::i18n::tr("state.msg.queued_prompt_not_sent_session_deleted");
+                    let notice = lumen_i18n::tr("state.msg.queued_prompt_not_sent_session_deleted");
                     self.status = StatusMessage::error(notice.clone());
                     self.push_system(notice);
                     return;
@@ -1468,7 +1465,7 @@ impl State {
                 && lumen_common::paths::canonicalize(Path::new(workspace)).ok()
                     != lumen_common::paths::canonicalize(&self.ws.cwd).ok()
             {
-                let notice = crate::i18n::tr(
+                let notice = lumen_i18n::tr(
                     "state.msg.queued_prompt_not_sent_save_or_discard_the_editor_buffer_first",
                 );
                 self.status = StatusMessage::from(notice.clone());
@@ -1486,11 +1483,11 @@ impl State {
             .as_ref()
             .map_or_else(|| self.ws.cwd.clone(), PathBuf::from);
         if !folder.is_dir() {
-            let notice = crate::i18n::tr_args(
+            let notice = lumen_i18n::tr_args(
                 "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
                 &[(
                     "workspace",
-                    crate::i18n::Arg::Str(&folder.display().to_string()),
+                    lumen_i18n::Arg::Str(&folder.display().to_string()),
                 )],
             );
             self.status = StatusMessage::from(notice.clone());

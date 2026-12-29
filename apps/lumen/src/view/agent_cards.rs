@@ -4,7 +4,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::approval_reading::{approval_text_is_long, approval_text_key};
-use crate::state::i18n::Arg;
 use crate::view::approval::{Excerpt, excerpt, shield_icon, show_all};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
@@ -14,6 +13,7 @@ use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{FS_3XS, FS_TINY, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD};
 use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
+use lumen_i18n::Arg;
 use lumen_provider::{AgentQuestion, ApprovalKind};
 use lumen_state::QUESTION_TYPED_PREFIX;
 

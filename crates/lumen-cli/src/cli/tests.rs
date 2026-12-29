@@ -3,8 +3,8 @@
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+use lumen_common::testutil::TestDir;
 use lumen_companion::cli_queue::{self, CliRequest};
-use lumen_core::testutil::TestDir;
 use serde_json::json;
 
 use super::worktree::{parse_worktree_porcelain, validate_worktree_name};
@@ -29,12 +29,12 @@ impl Drop for RemoveOnDrop {
 }
 
 fn git_out(repo: &Path, args: &[&str]) -> Result<String, String> {
-    Ok(lumen_core::testutil::git(repo, args))
+    Ok(lumen_common::testutil::git(repo, args))
 }
 
 fn init_repo(tag: &str) -> Result<TestDir, String> {
     let repo = TestDir::with_prefix("lumen-cli", tag);
-    lumen_core::testutil::init_repo(&repo);
+    lumen_common::testutil::init_repo(&repo);
     std::fs::write(repo.join("README.md"), "hi\n").map_err(|e| e.to_string())?;
     git_out(&repo, &["add", "README.md"])?;
     git_out(&repo, &["commit", "-q", "-m", "init"])?;

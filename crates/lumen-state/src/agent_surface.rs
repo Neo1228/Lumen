@@ -90,9 +90,9 @@ impl State {
             let name = self.agent_cli_name(agent);
             let launched = self.launch_agent_cli_with(agent, model, prompt);
             if launched {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.name_opened_in_the_terminal_chat_is_not_available",
-                    &[("name", crate::i18n::Arg::Str(&name))],
+                    &[("name", lumen_i18n::Arg::Str(&name))],
                 ));
             }
             return launched;

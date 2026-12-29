@@ -43,6 +43,7 @@ mod editor_latency;
 mod editor_round25;
 mod editor_tabs;
 mod editor_tools;
+mod error_text;
 mod evidence;
 mod exit_safety;
 mod file_ops;

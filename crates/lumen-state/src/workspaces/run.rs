@@ -82,7 +82,7 @@ impl State {
             } else {
                 "review_loop.run.untrusted"
             };
-            self.status = StatusMessage::info(crate::i18n::tr(key));
+            self.status = StatusMessage::info(lumen_i18n::tr(key));
             self.show_settings_pane(crate::SettingsPane::Repository);
             return;
         }
@@ -94,16 +94,16 @@ impl State {
             }
         }
         let (program, args) = script_shell(&script);
-        let title = crate::i18n::tr("review_loop.run.tab");
+        let title = lumen_i18n::tr("review_loop.run.tab");
         if self
             .open_terminal_program_in(&canonical, &program, &args, &[], &title)
             .is_ok()
         {
             self.terms.term.run_of = Some(path.to_owned());
             let port = self.worktree_port(path);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "review_loop.run.started",
-                &[("port", crate::i18n::Arg::Usize(usize::from(port)))],
+                &[("port", lumen_i18n::Arg::Usize(usize::from(port)))],
             ));
         }
     }
@@ -137,6 +137,6 @@ impl State {
                 }
             }
         }
-        self.status = StatusMessage::info(crate::i18n::tr("review_loop.run.stopped"));
+        self.status = StatusMessage::info(lumen_i18n::tr("review_loop.run.stopped"));
     }
 }

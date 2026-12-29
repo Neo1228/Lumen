@@ -653,7 +653,7 @@ pub fn split_globs(raw: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn root(dir: &TestDir) -> PathBuf {
         let root = dir.join("repo");

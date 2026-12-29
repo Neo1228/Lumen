@@ -147,7 +147,7 @@ mod tests {
 
     #[test]
     fn upload_needs_an_endpoint_and_sends_exactly_the_previewed_text() {
-        let data = lumen_core::testutil::temp_dir("crash-upload");
+        let data = lumen_common::testutil::temp_dir("crash-upload");
         assert!(send(&data, &report(), "").is_err(), "no default endpoint");
         let server = FakeServer::start();
         server.set("/crash", Route::Status(200));

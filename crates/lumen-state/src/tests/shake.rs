@@ -2,7 +2,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use lumen_provider::{ChatEvent, ChatRequest, HarnessMode, Role};
 
 use super::*;
@@ -46,7 +46,7 @@ fn send(state: &mut State, seen: &Seen, text: &str) -> ChatRequest {
     let before = seen.lock().map_or(0, |seen| seen.len());
     state.composer.draft = text.into();
     state.submit();
-    lumen_core::testutil::wait_for("the turn to end", || {
+    lumen_common::testutil::wait_for("the turn to end", || {
         state.tick();
         !state.busy() && seen.lock().is_ok_and(|seen| seen.len() > before)
     });
@@ -283,7 +283,7 @@ fn shake_and_compact_go_to_an_agent_that_runs_them_and_cost_nothing_otherwise() 
         state.composer.draft = command.into();
         let before = seen.lock().map_or(0, |seen| seen.len());
         state.submit();
-        lumen_core::testutil::wait_for("the command to reach the agent", || {
+        lumen_common::testutil::wait_for("the command to reach the agent", || {
             state.tick();
             !state.busy() && seen.lock().is_ok_and(|seen| seen.len() > before)
         });
@@ -464,7 +464,7 @@ fn a_turn_says_when_it_trimmed_older_context() {
         "{}",
         state.status.text()
     );
-    lumen_core::testutil::wait_for("the turn to end", || {
+    lumen_common::testutil::wait_for("the turn to end", || {
         state.tick();
         !state.busy() && seen.lock().is_ok_and(|seen| !seen.is_empty())
     });

@@ -100,7 +100,7 @@ impl State {
             self.app.settings_ui.shortcut_stash.remove(action);
             self.app.keys.map.reset(action);
             self.persist_keymap();
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcut_saved"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.shortcut_saved"));
             return;
         }
         match self.app.settings_ui.shortcut_stash.remove(action) {
@@ -108,6 +108,6 @@ impl State {
             None => self.app.keys.map.reset(action),
         }
         self.persist_keymap();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcut_saved"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.shortcut_saved"));
     }
 }

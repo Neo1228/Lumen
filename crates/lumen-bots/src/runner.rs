@@ -322,7 +322,7 @@ pub fn resolve_cwd(store: &BotStore, bot: &Bot) -> Result<PathBuf, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_provider::ModelSpec;
     use std::sync::Mutex;
 

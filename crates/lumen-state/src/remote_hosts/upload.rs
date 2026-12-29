@@ -85,7 +85,7 @@ pub(crate) fn upload_image(
     image: &ImageAttachment,
 ) -> Result<String, String> {
     let bytes = crate::attachments::decode_base64(&image.data)
-        .ok_or_else(|| crate::i18n::tr("terminal_browser.remote.image_unreadable"))?;
+        .ok_or_else(|| lumen_i18n::tr("terminal_browser.remote.image_unreadable"))?;
     let extension = image.media_type.rsplit('/').next().unwrap_or("png");
     let name = if Path::new(&image.name).extension().is_some() {
         image.name.clone()
@@ -103,10 +103,10 @@ fn read_for_upload(path: &Path) -> Result<(Vec<u8>, String), String> {
         .unwrap_or_default();
     let meta = std::fs::metadata(path).map_err(|err| err.to_string())?;
     if !meta.is_file() {
-        return Err(crate::i18n::tr("terminal_browser.remote.upload_files_only"));
+        return Err(lumen_i18n::tr("terminal_browser.remote.upload_files_only"));
     }
     if meta.len() > MAX_UPLOAD_BYTES {
-        return Err(crate::i18n::tr("terminal_browser.remote.upload_too_large"));
+        return Err(lumen_i18n::tr("terminal_browser.remote.upload_too_large"));
     }
     let bytes = std::fs::read(path).map_err(|err| err.to_string())?;
     Ok((bytes, name))
@@ -134,7 +134,7 @@ impl State {
     pub(crate) fn upload_to_remote_terminal(&mut self, remote: RemoteTerminal, source: PathBuf) {
         let connect = self.connect_for_terminal(&remote);
         let host = connect.host.clone();
-        self.status = StatusMessage::info(crate::i18n::tr_with(
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
             "terminal_browser.remote.uploading",
             &[("host", &host)],
         ));
@@ -148,20 +148,20 @@ impl State {
                 Ok(path) if state.terminal_remote().as_ref() == Some(&remote) => {
                     let typed = format!("{} ", super::shell_quote(&path));
                     state.terminal_send(typed.as_bytes());
-                    state.status = StatusMessage::success(crate::i18n::tr_with(
+                    state.status = StatusMessage::success(lumen_i18n::tr_with(
                         "terminal_browser.remote.uploaded",
                         &[("path", &path), ("host", &host)],
                     ));
                 }
                 // The tab changed meanwhile: say where the file went, type nothing.
                 Ok(path) => {
-                    state.status = StatusMessage::success(crate::i18n::tr_with(
+                    state.status = StatusMessage::success(lumen_i18n::tr_with(
                         "terminal_browser.remote.uploaded",
                         &[("path", &path), ("host", &host)],
                     ));
                 }
                 Err(err) => {
-                    state.status = StatusMessage::error(crate::i18n::tr_with(
+                    state.status = StatusMessage::error(lumen_i18n::tr_with(
                         "terminal_browser.remote.upload_failed",
                         &[("err", &err)],
                     ));

@@ -18,7 +18,7 @@ use crate::dictation::detect::RecorderPlan;
 use crate::dictation::native::{self, Ended, Mic, MicOpener};
 use crate::dictation::vad::EnergyVad;
 use crate::dictation::wav::WavTail;
-use crate::i18n::{self, Arg, Language};
+use lumen_i18n::{Arg, Language};
 
 /// How often the recording loop feeds new PCM to the energy VAD.
 const VAD_POLL_INTERVAL: Duration = Duration::from_millis(60);
@@ -204,7 +204,7 @@ fn record(spec: &PipelineSpec, cmd_rx: &Receiver<CaptureCmd>) -> Result<Recorded
         }
     }
     let Some(plan) = &spec.recorder else {
-        return Err(i18n::tr("state.dictation.no_recorder"));
+        return Err(lumen_i18n::tr("state.dictation.no_recorder"));
     };
     record_with_program(spec, plan, cmd_rx)
 }
@@ -266,7 +266,7 @@ fn record_with_program(
         Err(detail) => {
             proc::kill_tree(&mut child);
             let _ = child.wait();
-            Err(i18n::tr_args(
+            Err(lumen_i18n::tr_args(
                 "state.dictation.recorder_failed",
                 &[("detail", Arg::Str(&detail))],
             ))
@@ -282,7 +282,7 @@ pub(crate) fn run(
 ) {
     // Dropped on every way out of this function, after the clip is gone.
     let release = std::mem::replace(&mut spec.release, std::sync::mpsc::channel().0);
-    i18n::set_current(spec.language);
+    lumen_i18n::set_current(spec.language);
     // The clip lands in the shared temporary folder, and recorders keep the mode of a file
     // that already exists.
     make_private(&[
@@ -317,7 +317,7 @@ pub(crate) fn run(
     }
     if size > MAX_WAV_BYTES {
         cleanup(&spec);
-        let _ = event_tx.send(DictationEvent::Failed(i18n::tr_args(
+        let _ = event_tx.send(DictationEvent::Failed(lumen_i18n::tr_args(
             "state.dictation.too_long",
             &[("limit", Arg::Usize(MAX_WAV_BYTES as usize))],
         )));
@@ -358,13 +358,13 @@ pub(crate) fn run(
                     &spec.vocabulary,
                 )
                 .map_err(|problem| {
-                    i18n::tr_args(
+                    lumen_i18n::tr_args(
                         "state.dictation.endpoint_failed",
                         &[("problem", Arg::Str(&problem))],
                     )
                 })
             }
-            Err(err) => Err(i18n::tr_args(
+            Err(err) => Err(lumen_i18n::tr_args(
                 "state.dictation.read_failed",
                 &[("detail", Arg::Str(&err.to_string()))],
             )),
@@ -394,7 +394,7 @@ mod private_scratch_tests {
 
     #[test]
     fn a_recorder_overwriting_the_clip_keeps_it_private() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-state", "dictation-mode");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-state", "dictation-mode");
         let clip = dir.join("clip.wav");
         super::make_private(&[&clip]);
         std::fs::File::create(&clip).expect("recorder overwrite");
@@ -415,7 +415,7 @@ fn spawn_recorder(spec: &PipelineSpec, plan: &RecorderPlan) -> Result<Child, Str
         .stderr(stderr);
     proc::spawn_group(&mut command).map_err(|err| {
         cleanup(spec);
-        i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.dictation.recorder_start_failed",
             &[("detail", Arg::Str(&err.to_string()))],
         )
@@ -586,19 +586,19 @@ pub(crate) fn classify_recorder_failure(stderr: &str, program: &str) -> String {
     if permission.iter().any(|needle| lower.contains(needle)) {
         #[cfg(target_os = "macos")]
         {
-            return i18n::tr("state.dictation.permission_macos");
+            return lumen_i18n::tr("state.dictation.permission_macos");
         }
         #[cfg(target_os = "windows")]
         {
-            return i18n::tr("state.dictation.permission_windows");
+            return lumen_i18n::tr("state.dictation.permission_windows");
         }
         #[cfg(target_os = "linux")]
         {
-            return i18n::tr("state.dictation.permission_linux");
+            return lumen_i18n::tr("state.dictation.permission_linux");
         }
         #[cfg(not(any(target_os = "macos", target_os = "windows", target_os = "linux")))]
         {
-            return i18n::tr("state.dictation.permission_other");
+            return lumen_i18n::tr("state.dictation.permission_other");
         }
     }
     let missing = [
@@ -613,16 +613,16 @@ pub(crate) fn classify_recorder_failure(stderr: &str, program: &str) -> String {
         "list_devices",
     ];
     if missing.iter().any(|needle| lower.contains(needle)) {
-        return i18n::tr("state.dictation.no_microphone");
+        return lumen_i18n::tr("state.dictation.no_microphone");
     }
     let detail = first_line(stderr);
     if detail.is_empty() {
-        i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.dictation.recorder_produced_nothing",
             &[("program", Arg::Str(program))],
         )
     } else {
-        i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.dictation.recorder_failed",
             &[("detail", Arg::Str(&detail))],
         )
@@ -685,7 +685,7 @@ fn run_whisper_until(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = proc::spawn_group(&mut command).map_err(|err| {
-        i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.dictation.local_start_failed",
             &[("detail", Arg::Str(&err.to_string()))],
         )
@@ -720,13 +720,13 @@ fn run_whisper_until(
             } else {
                 format!("{status}: {detail}")
             };
-            Err(i18n::tr_args(
+            Err(lumen_i18n::tr_args(
                 "state.dictation.local_failed",
                 &[("detail", Arg::Str(&detail))],
             ))
         }
-        WaitOutcome::TimedOut => Err(i18n::tr("state.dictation.local_timeout")),
-        WaitOutcome::Failed(err) => Err(i18n::tr_args(
+        WaitOutcome::TimedOut => Err(lumen_i18n::tr("state.dictation.local_timeout")),
+        WaitOutcome::Failed(err) => Err(lumen_i18n::tr_args(
             "state.dictation.local_failed",
             &[("detail", Arg::Str(&err.to_string()))],
         )),

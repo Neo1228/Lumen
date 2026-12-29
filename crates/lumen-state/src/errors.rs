@@ -6,7 +6,7 @@ use lumen_provider::{Failure, FailureCause};
 
 use crate::State;
 use crate::connections::ProviderFix;
-use crate::i18n::Arg;
+use lumen_i18n::Arg;
 
 /// What went wrong with a turn, as far as its text tells.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,14 +139,14 @@ const SENTENCE_CHARS: usize = 160;
 /// Text shown in an errored assistant message: the sentence, then the raw detail in its own
 /// code span (see [`split_error_detail`]). `agent` is the provider label.
 pub(crate) fn friendly_error(failure: &Failure, agent: &str) -> String {
-    let language = crate::i18n::current();
+    let language = lumen_i18n::current();
     friendly_error_in(language, failure, agent)
 }
 
 fn friendly_error_in(language: crate::Language, failure: &Failure, agent: &str) -> String {
     let raw = failure.message.as_str();
     if failure.cause == FailureCause::Cancelled {
-        return crate::error_text::localize_in(language, raw);
+        return lumen_i18n::error_text::localize_in(language, raw);
     }
     let key = match ErrorKind::of_failure(failure) {
         ErrorKind::UsageLimit => "state.status.usage_limit",
@@ -159,9 +159,9 @@ fn friendly_error_in(language: crate::Language, failure: &Failure, agent: &str) 
         ErrorKind::CliMissing => "ui_polish.error.cli_missing",
         ErrorKind::Other => {
             // Localized before the trim: templates keep their closing period.
-            let detail = crate::error_text::localize_in(language, raw);
+            let detail = lumen_i18n::error_text::localize_in(language, raw);
             if detail.chars().count() <= SENTENCE_CHARS && !detail.trim().contains('\n') {
-                return crate::i18n::text_args(
+                return lumen_i18n::text_args(
                     language,
                     "state.status.response_failed",
                     &[
@@ -173,7 +173,7 @@ fn friendly_error_in(language: crate::Language, failure: &Failure, agent: &str) 
             "ui_polish.error.unknown"
         }
     };
-    let lead = crate::i18n::text_args(language, key, &[("agent", Arg::Str(agent))]);
+    let lead = lumen_i18n::text_args(language, key, &[("agent", Arg::Str(agent))]);
     let raw = raw.replace('`', "'").replace(['\r', '\n'], " ");
     format!("{lead}\n\n`{}`", raw.trim())
 }
@@ -365,8 +365,8 @@ mod tests {
         }
     }
 
-    fn fresh(tag: &str) -> (State, lumen_core::testutil::TestDir) {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-errors", tag);
+    fn fresh(tag: &str) -> (State, lumen_common::testutil::TestDir) {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-errors", tag);
         let state = State::new_with_data_dir(data.to_path_buf());
         (state, data)
     }
@@ -423,7 +423,7 @@ mod tests {
     }
 
     fn settle(state: &mut State, asked: &Mutex<Vec<&'static str>>, count: usize) {
-        lumen_core::testutil::wait_for("the provider to be asked", || {
+        lumen_common::testutil::wait_for("the provider to be asked", || {
             state.tick();
             asked.lock().is_ok_and(|asked| asked.len() >= count) && !state.turn_is_here()
         });
@@ -469,7 +469,7 @@ mod tests {
         }
         pick(&mut state, "beta");
         state.run_error_recovery(&on("alpha"), ErrorAction::Compact);
-        lumen_core::testutil::wait_for("a summary request", || {
+        lumen_common::testutil::wait_for("a summary request", || {
             state.tick();
             asked.lock().is_ok_and(|asked| !asked.is_empty())
         });
@@ -508,7 +508,7 @@ mod tests {
         )
         .expect("script");
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-        lumen_core::testutil::wait_for("CLI detection", || {
+        lumen_common::testutil::wait_for("CLI detection", || {
             state.tick();
             !state.fleet.agent_launch.detecting
         });
@@ -523,7 +523,7 @@ mod tests {
         state.models.provider = "claude-cli".into();
         state.run_error_recovery(&on("codex-cli"), ErrorAction::SignIn);
         let written = || std::fs::read_to_string(&marker).unwrap_or_default();
-        lumen_core::testutil::wait_for("the login command", || {
+        lumen_common::testutil::wait_for("the login command", || {
             state.tick();
             !written().trim().is_empty()
         });

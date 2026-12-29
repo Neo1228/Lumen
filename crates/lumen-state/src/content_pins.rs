@@ -344,7 +344,7 @@ impl Verdict {
 }
 
 fn too_large() -> String {
-    crate::i18n::tr("sidebar_home.pins.too_large")
+    lumen_i18n::tr("sidebar_home.pins.too_large")
 }
 
 /// Identifies a skill folder.
@@ -604,8 +604,8 @@ pub(crate) fn head_commit(path: &Path) -> String {
 mod tests {
     use super::*;
 
-    fn temp(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-pins", tag)
+    fn temp(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-pins", tag)
     }
 
     fn skill(dir: &Path, body: &str) -> PathBuf {

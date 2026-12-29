@@ -6,10 +6,10 @@ use std::path::Path;
 use lumen_provider::{ApprovalKind, ApprovalPreview, ChangeKind, HarnessMode, PreviewFile};
 
 use crate::State;
-use crate::approval_risk::ApprovalRisk;
 use crate::approvals::Owner;
 use crate::checkpoints::MAX_OBJECT_BYTES;
-use crate::i18n::{Arg, tr, tr_args};
+use lumen_i18n::{Arg, tr, tr_args};
+use lumen_provider::approval_risk::ApprovalRisk;
 
 /// What a tool call will do.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn approval_undo_respects_the_checkpoint_limits() {
-        let data = lumen_core::testutil::TestDir::with_prefix("lumen-summary", "caps");
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-summary", "caps");
         let state = State::new_with_data_dir(data.to_path_buf());
         let preview = |files: Vec<PreviewFile>, truncated| ApprovalPreview {
             files,

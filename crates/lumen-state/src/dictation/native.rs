@@ -271,7 +271,7 @@ mod tests {
 
     #[test]
     fn records_a_16khz_mono_wav_from_a_48khz_device() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dictation", "native");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dictation", "native");
         let path = dir.join("clip.wav");
         // A second of audio in ten blocks, then the device goes away.
         let blocks = vec![vec![0.5_f32; 4_800]; 10];
@@ -290,7 +290,7 @@ mod tests {
 
     #[test]
     fn a_silent_device_is_reported_as_muted_and_cancel_discards() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dictation", "muted");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dictation", "muted");
         let path = dir.join("clip.wav");
         let ended = record(
             mic(16_000, vec![vec![0.0; 1_600]]),
@@ -308,7 +308,7 @@ mod tests {
 
     #[test]
     fn the_time_limit_bounds_the_clip() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-dictation", "bound");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-dictation", "bound");
         let path = dir.join("clip.wav");
         let ended = record(
             mic(16_000, vec![vec![0.1; 40_000]]),

@@ -4,7 +4,6 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use crate::state::i18n::Arg;
 use crate::state::{SettingsField, TailnetDiagnosis, tailnet_diagnosis_text};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -25,6 +24,7 @@ use crate::view::settings::rows::{
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
 use lumen_core::qr;
+use lumen_i18n::Arg;
 
 const QR_SIZE: f32 = 192.0;
 const QR_QUIET: usize = 4;

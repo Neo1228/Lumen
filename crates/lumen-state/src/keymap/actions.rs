@@ -9,7 +9,7 @@ use crate::composer_field::TextTarget;
 use crate::status::StatusMessage;
 use crate::types::{CenterTab, FocusArea, PickerKind};
 
-use super::{Resolved, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP, normalize_chord};
+use super::{Resolved, ZOOM_MAX, ZOOM_MIN, ZOOM_STEP};
 
 /// Closed tabs remembered for `Mod+Shift+T`.
 const CLOSED_TABS_MAX: usize = 20;
@@ -290,11 +290,11 @@ impl State {
         // Round to the step so repeated presses return to exactly 1.0.
         let zoom = (zoom / ZOOM_STEP).round() * ZOOM_STEP;
         self.app.keys.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
-        self.status = StatusMessage::info(crate::i18n::tr_args(
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
             "state.msg.zoom_arg0",
             &[(
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                     &((self.app.keys.zoom * 100.0).round()),
                 )),
             )],
@@ -331,7 +331,7 @@ impl State {
             self.select_tab_kind(kind);
             return;
         }
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_closed_tab_to_reopen"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.no_closed_tab_to_reopen"));
     }
 
     pub fn can_reopen_closed_tab(&self) -> bool {
@@ -385,9 +385,8 @@ impl State {
             return;
         }
         let TabKind::Session(_) = self.layout.bench.center() else {
-            self.status = StatusMessage::info(crate::i18n::tr(
-                "state.msg.only_session_tabs_can_be_renamed",
-            ));
+            self.status =
+                StatusMessage::info(lumen_i18n::tr("state.msg.only_session_tabs_can_be_renamed"));
             return;
         };
         let Some(title) = self.active_session().map(|session| session.title.clone()) else {
@@ -398,7 +397,7 @@ impl State {
         let text = format!("/rename {title}");
         self.edit_draft(|field| field.replace_all(&text));
         self.status =
-            StatusMessage::info(crate::i18n::tr("state.msg.edit_the_title_and_press_enter"));
+            StatusMessage::info(lumen_i18n::tr("state.msg.edit_the_title_and_press_enter"));
     }
 
     /// Pin or unpin the active editor tab when the viewer has focus, else the active strip tab.
@@ -550,7 +549,7 @@ impl State {
         self.app.keys.recording = Some((action.to_owned(), slot));
         self.app.keys.clear_issue();
         self.palette.picker = PickerKind::None;
-        self.status = StatusMessage::info(crate::i18n::tr(
+        self.status = StatusMessage::info(lumen_i18n::tr(
             "state.msg.press_the_new_shortcut_or_esc_to_cancel",
         ));
     }
@@ -584,7 +583,7 @@ impl State {
         if super::table::is_hold_action(&action) {
             return true;
         }
-        let chord = normalize_chord(chord);
+        let chord = lumen_input::chord::normalize(chord);
         self.app.keys.clear_issue();
         if let Some(other) = self.app.keys.map.conflicting_def(&action, chord)
             && other.kind == super::Kind::Bindable
@@ -603,7 +602,7 @@ impl State {
             Ok(()) => {
                 self.app.keys.recording = None;
                 self.persist_keymap();
-                self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
+                self.status = StatusMessage::success(lumen_i18n::tr("state.msg.shortcut_saved"));
             }
             Err(why) => self.app.keys.error = Some((action, why)),
         }
@@ -626,7 +625,7 @@ impl State {
                 self.app.keys.recording = None;
                 self.app.keys.clear_issue();
                 self.persist_keymap();
-                self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
+                self.status = StatusMessage::success(lumen_i18n::tr("state.msg.shortcut_saved"));
             }
             Err(why) => self.app.keys.error = Some((pending.action, why)),
         }
@@ -662,7 +661,7 @@ impl State {
                 self.app.keys.recording = None;
                 self.app.keys.clear_issue();
                 self.persist_keymap();
-                self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
+                self.status = StatusMessage::success(lumen_i18n::tr("state.msg.shortcut_saved"));
             }
             Err(why) => self.app.keys.error = Some((action, why)),
         }
@@ -704,7 +703,7 @@ impl State {
         self.app.keys.map.reset_all();
         self.persist_keymap();
         self.status =
-            StatusMessage::success(crate::i18n::tr("state.msg.shortcuts_reset_to_defaults"));
+            StatusMessage::success(lumen_i18n::tr("state.msg.shortcuts_reset_to_defaults"));
     }
 
     /// Re-read `keybindings.json` (after the user edited it by hand).
@@ -712,7 +711,7 @@ impl State {
         self.app.keys.map = super::Keymap::load(&self.host.data_dir);
         self.app.keys.recording = None;
         self.app.keys.clear_issue();
-        self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcuts_reloaded"));
+        self.status = StatusMessage::info(lumen_i18n::tr("state.msg.shortcuts_reloaded"));
     }
 
     /// SetPanesC43: write every effective binding to `keybindings-export.json` in the data
@@ -726,11 +725,11 @@ impl State {
                 self.copy_text(&shown, "keybindings path");
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_save_shortcuts_why",
                     &[(
                         "why",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err.to_string())),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err.to_string())),
                     )],
                 ));
             }
@@ -742,7 +741,7 @@ impl State {
         let trimmed = path.trim();
         if trimmed.is_empty() {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.keybindings_import_path_missing"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.keybindings_import_path_missing"));
             return;
         }
         self.app.keys.recording = None;
@@ -750,24 +749,21 @@ impl State {
         match self.app.keys.map.import_file(std::path::Path::new(trimmed)) {
             Ok(count) => {
                 self.persist_keymap();
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "a11y_i18n.plural.state.msg.imported_n_keybindings_from_path",
                     &[
-                        ("n", crate::i18n::Arg::Usize(count)),
+                        ("n", lumen_i18n::Arg::Usize(count)),
                         (
                             "path",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&trimmed)),
+                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&trimmed)),
                         ),
                     ],
                 ));
             }
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.could_not_import_keybindings_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
             }
         }
@@ -775,12 +771,9 @@ impl State {
 
     pub(super) fn persist_keymap(&mut self) {
         if let Err(why) = self.app.keys.map.save(&self.host.data_dir) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_shortcuts_why",
-                &[(
-                    "why",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&why)),
-                )],
+                &[("why", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&why)))],
             ));
         }
     }

@@ -544,7 +544,7 @@ mod safe_mode_tests {
 
     #[test]
     fn safe_mode_loads_no_mcp_servers() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-safe-mcp", "servers");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-safe-mcp", "servers");
         std::fs::write(
             dir.join("mcp.json"),
             r#"{"mcpServers":{"a":{"command":"a"}}}"#,

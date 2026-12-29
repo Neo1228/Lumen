@@ -237,7 +237,7 @@ impl State {
         let id = device.id.clone();
         let spawned = std::thread::Builder::new()
             .name("lumen-emulator-screen".to_owned())
-            .spawn(crate::i18n::inherit(move || {
+            .spawn(lumen_i18n::inherit(move || {
                 worker(service, data_dir, worktree, id, &command_rx, &message_tx);
             }));
         match spawned {
@@ -421,7 +421,7 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_platform::emulator::{EmulatorSettings, RunOutput, Runner};
     use std::sync::Mutex;
 
@@ -485,7 +485,7 @@ mod tests {
     }
 
     fn until(state: &mut State, mut done: impl FnMut(&State) -> bool) {
-        lumen_core::testutil::wait_for("the emulator screen", || {
+        lumen_common::testutil::wait_for("the emulator screen", || {
             if done(state) {
                 return true;
             }

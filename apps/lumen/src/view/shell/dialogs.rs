@@ -3,7 +3,6 @@
 //! scrim as the pickers, with a title, a muted description, fields and a footer of buttons.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     CLEANUP_IDLE_DAYS, CleanupFilter, CleanupOutcome, CleanupPhase, CleanupResult, CleanupRowView,
     CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
@@ -29,6 +28,7 @@ use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_svg_button,
     hairline, is_hovered, spacer, switch_control,
 };
+use lumen_i18n::Arg;
 
 pub(super) use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD};
 pub(super) const FIELD_H: f32 = 36.0;

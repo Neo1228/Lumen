@@ -17,8 +17,8 @@ use lumen_integrations::forge::{CheckItem, ReviewThread, forge_for_cwd};
 use lumen_terminal::terminal::TerminalSession;
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// Longest CI log tail sent with a failed check, in lines and bytes.
 const LOG_LINES: usize = 120;
@@ -266,7 +266,7 @@ impl State {
             if let Some(pending) = self.chat.turn.queue.get_mut(index) {
                 pending.held = true;
             }
-            self.status = StatusMessage::info(crate::i18n::tr("review_loop.queued.agent_gone"));
+            self.status = StatusMessage::info(lumen_i18n::tr("review_loop.queued.agent_gone"));
             return false;
         };
         let Some(pending) = self.chat.turn.queue.remove(index) else {
@@ -274,7 +274,7 @@ impl State {
         };
         if self.paste_to_terminal(&owner, &pending.text, true) {
             self.mark_notes_sent(&pending.notes);
-            self.status = StatusMessage::success(crate::i18n::tr_args(
+            self.status = StatusMessage::success(lumen_i18n::tr_args(
                 "review_loop.sent.terminal",
                 &[("agent", Arg::Str(owner.agent))],
             ));
@@ -331,19 +331,19 @@ impl State {
         let outcome = self.deliver(prompt, notes);
         match &outcome {
             Handoff::Chat => {
-                self.status = StatusMessage::success(crate::i18n::tr("review_loop.sent.chat"));
+                self.status = StatusMessage::success(lumen_i18n::tr("review_loop.sent.chat"));
             }
             Handoff::Queued => {
-                self.status = StatusMessage::info(crate::i18n::tr("review_loop.sent.queued"));
+                self.status = StatusMessage::info(lumen_i18n::tr("review_loop.sent.queued"));
             }
             Handoff::Terminal(agent) => {
-                self.status = StatusMessage::success(crate::i18n::tr_args(
+                self.status = StatusMessage::success(lumen_i18n::tr_args(
                     "review_loop.sent.terminal",
                     &[("agent", Arg::Str(agent))],
                 ));
             }
             Handoff::Pasted(agent) => {
-                self.status = StatusMessage::info(crate::i18n::tr_args(
+                self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "review_loop.sent.pasted",
                     &[("agent", Arg::Str(agent))],
                 ));
@@ -463,7 +463,7 @@ impl State {
                 self.hand_to_agent(check_prompt(&check, &log));
             }
             None if can_log && !check.url.is_empty() => {
-                self.status = StatusMessage::info(crate::i18n::tr("review_loop.check.reading"));
+                self.status = StatusMessage::info(lumen_i18n::tr("review_loop.check.reading"));
                 let url = check.url.clone();
                 self.spawn_task(
                     "check log for agent",
@@ -532,7 +532,7 @@ impl State {
             })
             .collect();
         if threads.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("review_loop.threads.none"));
+            self.status = StatusMessage::info(lumen_i18n::tr("review_loop.threads.none"));
             return;
         }
         let request = page.detail.as_ref().map_or_else(
@@ -548,7 +548,7 @@ impl State {
     pub fn ask_agent_about_conflicts(&mut self) {
         let files = self.conflict_paths();
         if files.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("review_loop.conflicts.none"));
+            self.status = StatusMessage::info(lumen_i18n::tr("review_loop.conflicts.none"));
             return;
         }
         let branch = self
@@ -595,8 +595,8 @@ mod tests {
     use super::*;
     use lumen_integrations::forge::ThreadComment;
 
-    fn scratch(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-handoff", tag)
+    fn scratch(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-handoff", tag)
     }
 
     #[test]

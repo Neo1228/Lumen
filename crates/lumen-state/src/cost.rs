@@ -317,7 +317,7 @@ mod tests {
 
     #[test]
     fn a_miss_keeps_its_cache_writes_and_the_first_request_is_none() {
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-cost", "miss");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-cost", "miss");
         let mut state = State::new_with_data_dir(dir.join("data"));
         if state.chats.sessions.is_empty() {
             state.new_session();

@@ -407,22 +407,16 @@ impl State {
         if let Some(parent) = path.parent()
             && let Err(err) = lumen_core::fsutil::ensure_private_dir(parent)
         {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_create_config_folder_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return false;
         }
         if let Err(err) = lumen_core::fsutil::write_private(&path, text) {
-            self.status = StatusMessage::error(crate::i18n::tr_args(
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_accounts_err",
-                &[(
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                )],
+                &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
             ));
             return false;
         }
@@ -558,16 +552,16 @@ impl State {
             }
         }
         self.ensure_valid_model();
-        let note = crate::i18n::tr_args(
+        let note = lumen_i18n::tr_args(
             "state.msg.profile_name_applied",
             &[
                 (
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(profile.name))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(profile.name))),
                 ),
                 (
                     "applied",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&applied)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&applied)),
                 ),
             ],
         );
@@ -581,11 +575,11 @@ impl State {
         let rows = self.accounts_rows();
         if rows.len() < 2 {
             let name = self.active_account_name();
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.account_profile_name",
                 &[(
                     "name",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
                 )],
             ));
             return;
@@ -616,16 +610,15 @@ impl State {
         let name = name.trim();
         if name.is_empty() {
             self.status =
-                StatusMessage::error(crate::i18n::tr("state.msg.profile_name_is_required"));
+                StatusMessage::error(lumen_i18n::tr("state.msg.profile_name_is_required"));
             return None;
         }
         let id = match editing {
             Some(id) if self.pages.accounts.profiles.iter().any(|p| p.id == id) => id.to_owned(),
             _ => {
                 if self.pages.accounts.profiles.len() >= MAX_PROFILES {
-                    self.status = StatusMessage::error(crate::i18n::tr(
-                        "state.msg.too_many_account_profiles",
-                    ));
+                    self.status =
+                        StatusMessage::error(lumen_i18n::tr("state.msg.too_many_account_profiles"));
                     return None;
                 }
                 profile_id_from(name, &self.pages.accounts.profiles)
@@ -686,11 +679,11 @@ impl State {
             return None;
         }
         self.pages.accounts.last_note = format!("Saved profile: {name}");
-        self.status = StatusMessage::success(crate::i18n::tr_args(
+        self.status = StatusMessage::success(lumen_i18n::tr_args(
             "state.msg.saved_profile_name",
             &[(
                 "name",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&name)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&name)),
             )],
         ));
         Some(id)
@@ -836,8 +829,8 @@ impl State {
         }
         if self.accounts_persist_with(None, dropped) {
             self.accounts_rediscover();
-            self.pages.accounts.last_note = crate::i18n::tr("state.msg.profile_removed");
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.profile_removed"));
+            self.pages.accounts.last_note = lumen_i18n::tr("state.msg.profile_removed");
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.profile_removed"));
         }
     }
 
@@ -880,7 +873,7 @@ impl State {
             None => {
                 self.accounts_form_clear();
                 self.accounts_set_form_provider(provider);
-                let label = crate::i18n::tr(&format!("chat_agents.provider.{provider}"));
+                let label = lumen_i18n::tr(&format!("chat_agents.provider.{provider}"));
                 self.settings_set_text(SettingsField::AccountName, &label);
             }
         }
@@ -972,7 +965,7 @@ impl State {
                     )
                 })
                 .collect();
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.account_profiles_use_account_name",
                 &[("a1", &(lines.join(" | ")))],
             ));
@@ -980,7 +973,7 @@ impl State {
             return;
         }
         if !self.accounts_select_by_name(query) {
-            self.push_system(crate::i18n::tr_with(
+            self.push_system(lumen_i18n::tr_with(
                 "korean.msg.unknown_account_profile",
                 &[("query", &query)],
             ));

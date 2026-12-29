@@ -1,7 +1,8 @@
 //! Small helpers shared by the feature modules: path display and identity, git environment
 //! cleaning, truncation notices and prefixed status lines.
 
-pub(crate) use lumen_common::paths::same_file;
+#[cfg(test)]
+use lumen_common::paths::same_file;
 use std::path::{Path, PathBuf};
 
 use crate::status::StatusMessage;
@@ -23,16 +24,16 @@ pub(crate) fn more_not_shown(hidden: usize) -> String {
 
 /// An info status line with a subject prefix (`Subject: detail`).
 pub(crate) fn subject_status(subject: &str, detail: impl AsRef<str>) -> StatusMessage {
-    StatusMessage::info(crate::i18n::tr_args(
+    StatusMessage::info(lumen_i18n::tr_args(
         "state.msg.subject_arg0",
         &[
             (
                 "subject",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&subject)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&subject)),
             ),
             (
                 "arg0",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&(detail.as_ref()))),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(detail.as_ref()))),
             ),
         ],
     ))

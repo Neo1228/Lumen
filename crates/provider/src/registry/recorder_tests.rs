@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use lumen_core::testutil::TestDir;
+use lumen_common::testutil::TestDir;
 use serde_json::Value;
 
 use super::ProviderRegistry;

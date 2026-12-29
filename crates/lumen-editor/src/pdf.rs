@@ -417,7 +417,7 @@ impl PdfPageCache {
 mod tests {
     use super::*;
     #[cfg(unix)]
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     const PDF_BYTES: &[u8] = b"%PDF-1.7\n1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n2 0 obj << /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >> endobj\n3 0 obj << /Type /Page /Parent 2 0 R >> endobj\n4 0 obj << /Type /Page /Parent 2 0 R >> endobj\n5 0 obj << /Title (Quarterly \\(draft\\) report) /Encrypt 1 0 R >> endobj\n";
 

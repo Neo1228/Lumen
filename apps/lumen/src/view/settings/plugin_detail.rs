@@ -2,7 +2,6 @@
 //! plugin adds, its settings (a declarative form drawn natively), activity, process state, update and
 //! remove. Plus the install row at the top of the pane.
 
-use crate::state::i18n::Arg;
 use crate::state::{
     DetailSettingKind, GalleryAction, GalleryRow, PluginDetail, SettingsField, State,
 };
@@ -20,6 +19,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::small_button;
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
+use lumen_i18n::Arg;
 
 fn button_w(label: &str) -> f32 {
     (text_width_px(label, 12.0, false) + 24.0).ceil().max(58.0)

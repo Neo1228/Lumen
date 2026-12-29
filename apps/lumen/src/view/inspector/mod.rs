@@ -53,7 +53,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
     // The tabs below read this computer's folder; say so beside a host chat.
     let text = crate::view::i18n::tr_args(
         "terminal_browser.remote.local_here",
-        &[("host", crate::state::i18n::Arg::Str(&chat.label))],
+        &[("host", lumen_i18n::Arg::Str(&chat.label))],
     );
     let lines = crate::view::text::wrap_to_width(&text, FS_TINY, width - 16.0, false);
     let banner_h = lines.len() as f32 * 16.0 + 8.0;

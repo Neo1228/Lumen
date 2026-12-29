@@ -3,7 +3,6 @@
 
 use crate::state::approval_reading::approval_shown_text;
 use crate::state::attention_list::{AttentionItem, AttentionOwner, ResolvedAttention};
-use crate::state::i18n::Arg;
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -16,6 +15,7 @@ use crate::view::widgets::controls::{
 };
 use crate::view::widgets::{blank, sized_label, spacer};
 use lumen_framework::FontWeight;
+use lumen_i18n::Arg;
 
 use super::reading::{ROW_H, excerpt_within};
 use super::{Excerpt, foreign_height, shield_icon};
@@ -517,7 +517,7 @@ fn missed_row(state: &State, chat_w: f32) -> El {
 
 #[cfg(test)]
 mod tests {
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
     use lumen_framework::{Env, Runtime};
     use lumen_provider::ApprovalDecision;
 

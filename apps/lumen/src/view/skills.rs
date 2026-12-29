@@ -2,7 +2,6 @@
 //! user home and the workspace, with enable/disable, open file and template creation.
 
 use crate::icons::{self, AppIcon};
-use crate::state::i18n::Arg;
 use crate::state::{
     FileFinding, FindingKind, LoadMode, ReviewLineKind, SkillEntry, SkillFreshness, SkillKind,
     SkillReview, SkillScope, SkillTab, State, format_context_tokens,
@@ -26,6 +25,7 @@ use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_medium, fixed_label_semibold, modal_overlay, scrim,
     spacer,
 };
+use lumen_i18n::Arg;
 
 const SEARCH_H: f32 = 32.0;
 const TOOLBAR_H: f32 = 34.0;
@@ -226,10 +226,7 @@ fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
     let filter = state.skills_filter();
     let shown = tr_args(
         "skills.filter",
-        &[(
-            "label",
-            Arg::Str(&crate::state::i18n::tr_source(filter.label())),
-        )],
+        &[("label", Arg::Str(&lumen_i18n::tr_source(filter.label())))],
     );
     let select_w = (text_width_px_weight(&shown, FS_SMALL, lumen_framework::FontWeight::Medium)
         + select::TRIGGER_CHROME_W)
@@ -295,7 +292,7 @@ fn kind_label(kind: SkillKind) -> String {
     if kind == SkillKind::Instructions {
         tr("sidebar_home.pins.kind_instructions")
     } else {
-        crate::state::i18n::tr_source(kind.label())
+        lumen_i18n::tr_source(kind.label())
     }
 }
 

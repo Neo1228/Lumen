@@ -33,7 +33,7 @@ fn gated_state(tag: &str) -> (State, TestDir) {
     // State startup already spawned a real restore job on the same data dir; let it finish
     // before seeding the store, or it can overwrite the seeded snapshot after a restart.
     if let Some(job) = state.terms.term.restore_job.take() {
-        lumen_core::testutil::wait_for("the startup restore job", || {
+        lumen_common::testutil::wait_for("the startup restore job", || {
             !matches!(job.poll(), JobPoll::Pending)
         });
     }

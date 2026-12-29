@@ -16,7 +16,7 @@ impl State {
     /// the choice (reload, overwrite or keep editing) is still pending when the tab is closed.
     pub fn compare_editor_with_disk(&mut self) -> bool {
         let Some(editor) = self.code.editor.as_ref() else {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_reload"));
             return false;
         };
         let (path, buffer) = (editor.path.clone(), editor.text.clone());
@@ -28,12 +28,9 @@ impl State {
             // A deleted file compares as empty: every buffer line shows as added.
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(err) => {
-                self.status = StatusMessage::error(crate::i18n::tr_args(
+                self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.msg.compare_failed_err",
-                    &[(
-                        "err",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                    )],
+                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
                 ));
                 return false;
             }
@@ -41,7 +38,7 @@ impl State {
                 Ok(decoded) => decoded.text,
                 Err(_) => {
                     self.status =
-                        StatusMessage::error(crate::i18n::tr("state.msg.compare_binary_on_disk"));
+                        StatusMessage::error(lumen_i18n::tr("state.msg.compare_binary_on_disk"));
                     return false;
                 }
             },

@@ -1,7 +1,6 @@
 //! JSON / CSV / TSV table view and the metadata card shown when image pixels are not decoded
 //! (a JPEG, GIF or WebP whose data failed to decode).
 
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -12,6 +11,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::hairline;
+use lumen_i18n::Arg;
 
 const TABLE_ROW_H: f32 = 24.0;
 /// Height of the toolbar above an editable grid.

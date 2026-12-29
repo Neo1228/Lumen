@@ -170,9 +170,9 @@ mod tests {
 
     #[test]
     fn a_background_read_asks_for_no_frames_and_is_polled() {
-        let dir = lumen_core::testutil::TestDir::new("host-read");
+        let dir = lumen_common::testutil::TestDir::new("host-read");
         let mut state = State::new_with_data_dir(dir.join("data"));
-        lumen_core::testutil::wait_for("the startup reads", || {
+        lumen_common::testutil::wait_for("the startup reads", || {
             state.tick();
             !state.has_pending_io()
         });

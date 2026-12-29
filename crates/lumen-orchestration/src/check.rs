@@ -188,7 +188,7 @@ mod env_secret_tests {
         if rerun_with_secrets("a_check_command_gets_no_lumen_secret") {
             return;
         }
-        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "check");
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-env", "check");
         let mut child = prepare(&dir, &dir, "/usr/bin/env", &[]).expect("prepare");
         let out = child.output().expect("run env");
         assert_clean(&String::from_utf8_lossy(&out.stdout));

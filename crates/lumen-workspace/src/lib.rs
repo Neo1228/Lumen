@@ -34,6 +34,3 @@ pub mod worktree_env;
 pub mod worktree_overlap;
 pub mod worktree_scan;
 pub mod worktree_sources;
-
-#[cfg(test)]
-mod test_dir;

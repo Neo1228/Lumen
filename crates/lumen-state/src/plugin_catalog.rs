@@ -11,9 +11,9 @@ use lumen_workspace::plugins::v2::install::SystemGit;
 use lumen_workspace::plugins::v2::semver::Version;
 
 use crate::State;
-use crate::i18n::{Arg, tr, tr_args};
 use crate::plugin_host::UreqNet;
 use crate::status::StatusMessage;
+use lumen_i18n::{Arg, tr, tr_args};
 
 type Loaded = Vec<(CatalogSource, Result<Catalog, String>)>;
 

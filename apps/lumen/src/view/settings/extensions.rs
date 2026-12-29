@@ -2,7 +2,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::SettingsField;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -19,6 +18,7 @@ use crate::view::theme::{FS_BODY, FS_MD, ICON_LG, RADIUS_MD, RADIUS_SM};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
+use lumen_i18n::Arg;
 
 /// Plugin rows: the wide plugin manager (filters, search, sort, list or empty state).
 pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> Vec<El> {

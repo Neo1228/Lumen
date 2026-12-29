@@ -3,7 +3,6 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
-use crate::state::i18n::Arg;
 use crate::view::chat::tools::tool_row_target;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -12,6 +11,7 @@ use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
 use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
+use lumen_i18n::Arg;
 
 /// Height of one queue row (`py-1` around a 13px line at 20px leading, plus the 8px row padding).
 const ROW_H: f32 = 36.0;

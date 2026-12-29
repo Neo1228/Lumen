@@ -3,8 +3,8 @@
 
 use super::support::*;
 use crate::keymap::Scope;
-use crate::keymap::chord::parse;
 use crate::*;
+use lumen_input::chord::parse;
 
 fn press(state: &mut State, action: &str) -> bool {
     let chord = state.app.keys.map.chords(action)[0];

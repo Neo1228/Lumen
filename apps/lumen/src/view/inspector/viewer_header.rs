@@ -6,7 +6,6 @@ use std::fmt::Write as _;
 
 use crate::icons::{self, AppIcon};
 use crate::state::BarKind;
-use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -18,6 +17,7 @@ use crate::view::theme::{
 use crate::view::widgets::{
     fixed_label, hairline, icon_button, is_hovered, small_button, small_button_with_icon, spacer,
 };
+use lumen_i18n::Arg;
 /// `N lines · size · flags` summary of the open file, as shown under its path.
 pub(in crate::view) fn viewer_meta_note(state: &State) -> String {
     state

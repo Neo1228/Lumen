@@ -6,9 +6,9 @@ use std::fs;
 use lumen_input::{Chord, ChordKey, ChordMods, KeyInput};
 
 use super::support::*;
-use crate::keymap::chord::{normalize, parse, to_text};
 use crate::keymap::table::{ACTIONS, Kind, defs_overlap};
 use crate::keymap::{KEYBINDINGS_FILE, Keymap};
+use lumen_input::chord::{normalize, parse, to_text};
 
 fn mods(shift: bool, alt: bool, cmd: bool) -> ChordMods {
     ChordMods { shift, alt, cmd }
@@ -280,13 +280,13 @@ fn rebuilding_never_repeats_a_conflict_in_korean() {
         format!(r#"{{"bindings":{{"session.new":{taken},"sidebar.toggle":{taken}}}}}"#),
     )
     .expect("write");
-    let before = crate::i18n::current();
-    crate::i18n::set_current(crate::Language::Ko);
+    let before = lumen_i18n::current();
+    lumen_i18n::set_current(crate::Language::Ko);
     let mut map = Keymap::load(&dir);
     let listed = map.diagnostics().len();
     map.reset("app.quit");
     map.reset("app.quit");
-    crate::i18n::set_current(before);
+    lumen_i18n::set_current(before);
     assert_eq!(listed, 1, "{:?}", map.diagnostics());
     assert_eq!(map.diagnostics().len(), listed);
     fs::remove_dir_all(dir).ok();

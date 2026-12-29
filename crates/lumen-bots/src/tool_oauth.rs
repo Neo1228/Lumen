@@ -692,7 +692,7 @@ pub fn forget(home: &Path, server: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::fakes::{FakeHttp, HttpResponse};
-    use lumen_core::testutil::TestDir;
+    use lumen_common::testutil::TestDir;
 
     #[test]
     fn discovery_registration_pkce_and_code_exchange_work_against_a_stub() {

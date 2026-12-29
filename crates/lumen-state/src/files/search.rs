@@ -195,12 +195,12 @@ impl State {
     pub(crate) fn find_in_viewer(&mut self, query: &str) {
         let q = query.trim();
         if q.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_find_query"));
+            self.status = StatusMessage::info(lumen_i18n::tr("state.msg.usage_find_query"));
             return;
         }
         let needle = q.to_lowercase();
         let Some(viewer) = self.preview.viewer.as_mut() else {
-            self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
+            self.status = StatusMessage::error(lumen_i18n::tr("state.msg.no_open_file"));
             return;
         };
         if viewer.search == q && !viewer.search_matches.is_empty() {
@@ -220,33 +220,31 @@ impl State {
             let path = viewer.path.clone();
             let total = viewer.search_matches.len();
             self.preview.viewer_scroll = (line as f32 * 20.0).max(0.0);
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_match_arg1_arg2_at_line_arg3",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&path)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(viewer.search_index + 1),
-                        )),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(viewer.search_index + 1))),
                     ),
                     (
                         "arg2",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&total)),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&total)),
                     ),
                     (
                         "arg3",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(line + 1))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(line + 1))),
                     ),
                 ],
             ));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_matches_for_q",
-                &[("q", crate::i18n::Arg::Str(&crate::i18n::display_arg(&q)))],
+                &[("q", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&q)))],
             ));
         }
     }
@@ -262,9 +260,9 @@ impl State {
         let needle = match Needle::parse(query) {
             Ok(needle) => needle,
             Err(error) => {
-                self.status = StatusMessage::error(crate::i18n::tr_with(
+                self.status = StatusMessage::error(lumen_i18n::tr_with(
                     "editor_files.search.invalid_pattern",
-                    &[("error", &crate::error_text::localize(&error))],
+                    &[("error", &lumen_i18n::error_text::localize(&error))],
                 ));
                 return;
             }
@@ -288,7 +286,7 @@ impl State {
         let worker_root = root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
-        self.status = StatusMessage::info(crate::i18n::tr("inspector.search.searching"));
+        self.status = StatusMessage::info(lumen_i18n::tr("inspector.search.searching"));
         self.files.grep_job = Some(GrepJob {
             job: Job::spawn(move || {
                 if worker_cancel.load(Ordering::Relaxed) {
@@ -334,14 +332,14 @@ impl State {
         let current_root =
             lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current_root != done_root {
-            self.status = StatusMessage::info(crate::i18n::tr(
+            self.status = StatusMessage::info(lumen_i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
             ));
             return true;
         }
         let Some((results, built)) = outcome else {
             self.status =
-                StatusMessage::info(crate::i18n::tr("state.msg.search_stopped_unexpectedly"));
+                StatusMessage::info(lumen_i18n::tr("state.msg.search_stopped_unexpectedly"));
             return true;
         };
         if let Some(index) = built {
@@ -349,26 +347,26 @@ impl State {
             self.palette.quick_root = Some(done_root);
         }
         if results.is_empty() {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.no_matches_for_arg0",
                 &[(
                     "arg0",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.query))),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(done.query))),
                 )],
             ));
         } else {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "state.msg.arg0_for_arg1",
                 &[
                     (
                         "arg0",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
                             &(lumen_provider::count_noun(results.len(), "match", "matches")),
                         )),
                     ),
                     (
                         "arg1",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&(done.query))),
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(done.query))),
                     ),
                 ],
             ));

@@ -22,11 +22,11 @@ impl fmt::Display for WordsError {
             Self::UnterminatedQuote(quote) => write!(
                 f,
                 "{}",
-                crate::i18n::tr_args(
+                lumen_i18n::tr_args(
                     "state.msg.unterminated_quote_quote",
                     &[(
                         "quote",
-                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&quote))
+                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&quote))
                     )]
                 )
             ),
@@ -104,11 +104,11 @@ pub(crate) fn one_path(rest: &str, usage: &str) -> Result<String, String> {
     let rest = rest.trim();
     if !rest.contains(['\'', '"', '\\']) {
         return if rest.is_empty() {
-            Err(crate::i18n::tr_args(
+            Err(lumen_i18n::tr_args(
                 "state.msg.usage_usage",
                 &[(
                     "usage",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&usage)),
                 )],
             ))
         } else {
@@ -116,27 +116,24 @@ pub(crate) fn one_path(rest: &str, usage: &str) -> Result<String, String> {
         };
     }
     let mut words = split_words(rest).map_err(|err| {
-        crate::i18n::tr_args(
+        lumen_i18n::tr_args(
             "state.msg.usage_err",
             &[
                 (
                     "usage",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&usage)),
                 ),
-                (
-                    "err",
-                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                ),
+                ("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err))),
             ],
         )
     })?;
     match (words.pop(), words.is_empty()) {
         (Some(word), true) if !word.is_empty() => Ok(word),
-        _ => Err(crate::i18n::tr_args(
+        _ => Err(lumen_i18n::tr_args(
             "state.msg.usage_usage_quote_a_path_that_contains_spaces",
             &[(
                 "usage",
-                crate::i18n::Arg::Str(&crate::i18n::display_arg(&usage)),
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&usage)),
             )],
         )),
     }

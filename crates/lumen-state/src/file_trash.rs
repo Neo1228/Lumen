@@ -8,7 +8,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::util::home_dir;
+use lumen_common::host::home_dir;
 
 /// Why a path could not go to the Trash.
 #[derive(Debug, PartialEq, Eq)]
@@ -132,13 +132,13 @@ fn write_trashinfo(trash_files: &Path, target: &Path, original: &Path) {
 /// Put a trashed path back where it came from. Refuses to overwrite.
 pub(crate) fn restore(trashed: &Trashed) -> Result<(), String> {
     if trashed.in_trash == crate::os_ui::recycle_bin() {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "platform.files.restore_from_recycle_bin",
             &[("path", &trashed.original.display())],
         ));
     }
     if fs::symlink_metadata(&trashed.original).is_ok() {
-        return Err(crate::i18n::tr_with(
+        return Err(lumen_i18n::tr_with(
             "korean.msg.exists_again",
             &[("a1", &trashed.original.display())],
         ));
@@ -153,8 +153,8 @@ pub(crate) fn restore(trashed: &Trashed) -> Result<(), String> {
 mod tests {
     use super::*;
 
-    fn scratch(tag: &str) -> lumen_core::testutil::TestDir {
-        lumen_core::testutil::TestDir::with_prefix("lumen-trash", tag)
+    fn scratch(tag: &str) -> lumen_common::testutil::TestDir {
+        lumen_common::testutil::TestDir::with_prefix("lumen-trash", tag)
     }
 
     #[test]

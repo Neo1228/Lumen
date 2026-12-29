@@ -1,7 +1,7 @@
 //! Shared fixtures for the automation module tests.
 
 use super::{Automation, AutomationStore, store};
-use crate::test_dir::TestDir;
+use lumen_common::testutil::TestDir;
 
 pub(super) fn temp_dir(label: &str) -> TestDir {
     TestDir::new(label)

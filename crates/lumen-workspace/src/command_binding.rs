@@ -516,7 +516,7 @@ fn remote_lines(dir: &Path, root: &Path) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_dir::TestDir;
+    use lumen_common::testutil::TestDir;
 
     fn write(dir: &Path, name: &str, text: &str) {
         let path = dir.join(name);

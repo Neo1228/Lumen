@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use lumen_agents::pins::{self, Change, Check};
 
 use crate::State;
-use crate::i18n::Arg;
 use crate::status::StatusMessage;
+use lumen_i18n::Arg;
 
 /// A held launch.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -89,7 +89,7 @@ impl State {
             return;
         }
         if !self.repeat_held_launch(held.agent_id) {
-            self.status = StatusMessage::info(crate::i18n::tr_args(
+            self.status = StatusMessage::info(lumen_i18n::tr_args(
                 "agents.changed.allowed",
                 &[("name", Arg::Str(held.name))],
             ));
