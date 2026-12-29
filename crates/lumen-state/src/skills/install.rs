@@ -15,7 +15,7 @@ pub(super) fn skills_git(
     timeout: std::time::Duration,
 ) -> Result<Vec<u8>, String> {
     use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
-    let mut child = lumen_common::proc::command("git")
+    let mut child = lumen_common::proc::git_command()
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")

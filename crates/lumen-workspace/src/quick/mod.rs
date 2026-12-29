@@ -426,7 +426,7 @@ struct GitOutput {
 }
 
 fn run_git_bounded(root: &Path, args: &[&str], max_bytes: usize) -> Option<GitOutput> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(root)

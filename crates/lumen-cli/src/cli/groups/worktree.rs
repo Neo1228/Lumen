@@ -18,7 +18,7 @@ pub(crate) fn worktree(
             super::super::worktree::run_worktree(&forwarded, Some(dir))
         }
         "current" => {
-            let output = lumen_common::proc::command("git")
+            let output = lumen_common::proc::git_command()
                 .args(["rev-parse", "--show-toplevel"])
                 .output()
                 .map_err(|err| CliError::coded("git_failed", err.to_string()))?;

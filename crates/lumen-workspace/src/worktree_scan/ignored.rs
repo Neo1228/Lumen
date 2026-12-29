@@ -87,7 +87,7 @@ pub fn ignored_losses(path: &Path) -> Result<Vec<String>, WorkspaceError> {
 }
 
 fn list(path: &Path) -> Result<String, WorkspaceError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(path)

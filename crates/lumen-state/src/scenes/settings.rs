@@ -1,6 +1,12 @@
 //! Settings pane scenes.
 
 use super::*;
+use crate::data_removal::{self, Inventory};
+use crate::profile_backup::{self, ImportPlan};
+use crate::status::StatusMessage;
+use lumen_editor::editor_import::{EditorPlan, EditorSource, Setting};
+use std::cell::OnceCell;
+use std::path::PathBuf;
 
 /// What `mcp-tools.json` holds after `files-mcp` changed one of its approved tools: its cost, and the
 /// new definition waiting beside the approved one. The key names the server entry below.
@@ -559,5 +565,131 @@ impl State {
             self.set_language(crate::Lang::Ko);
         }
         self.show_settings_pane(crate::SettingsPane::Git);
+    }
+}
+
+/// Scenes: fixed previews, so a snapshot never reads this computer.
+impl State {
+    /// Two project groups with member repositories for the Repository overview scene.
+    pub(crate) fn seed_repository_projects(&mut self) {
+        use lumen_workspace::projects::{Project, RepoMember};
+        let base = "/Users/ada/projects";
+        self.ws.projects.projects = vec![
+            Project {
+                id: "platform".to_owned(),
+                name: "Platform".to_owned(),
+                task_root: base.to_owned(),
+                members: vec![
+                    RepoMember {
+                        name: "lumen".to_owned(),
+                        path: format!("{base}/lumen"),
+                        base_ref: "main".to_owned(),
+                    },
+                    RepoMember {
+                        name: "mobile".to_owned(),
+                        path: format!("{base}/mobile"),
+                        base_ref: "main".to_owned(),
+                    },
+                ],
+            },
+            Project {
+                id: "studio".to_owned(),
+                name: "Studio".to_owned(),
+                task_root: base.to_owned(),
+                members: vec![RepoMember {
+                    name: "site".to_owned(),
+                    path: format!("{base}/site"),
+                    base_ref: "main".to_owned(),
+                }],
+            },
+        ];
+    }
+
+    pub(crate) fn scene_settings_import(&mut self) {
+        self.show_settings_pane(crate::SettingsPane::General);
+        self.status = StatusMessage::ready();
+        let change = |file: &str, setting: &str, before: Option<&str>, after: &str| {
+            profile_backup::ProfileChange {
+                file: file.to_owned(),
+                setting: setting.to_owned(),
+                before: before.map(str::to_owned),
+                after: after.to_owned(),
+            }
+        };
+        self.app.settings_ui.transfer.profile = Some(ImportPlan::preview_only(
+            vec![
+                change(
+                    "approval-rules.json",
+                    "/work/app",
+                    None,
+                    r#"["cargo test"]"#,
+                ),
+                change("mcp.json", "mcpServers.files.command", None, "files-server"),
+                change("preferences.json", "editor_font_size", Some("13.0"), "15.0"),
+                change(
+                    "keybindings.json",
+                    "bindings.editor.save",
+                    None,
+                    r#"["Mod+S"]"#,
+                ),
+            ],
+            vec![profile_backup::PluginRef {
+                id: "review-tools".to_owned(),
+                source: "https://git.internal/review-tools".to_owned(),
+                version: "1.2.0".to_owned(),
+            }],
+        ));
+        self.settings_reveal("settings-import");
+    }
+
+    pub(crate) fn scene_editor_import(&mut self) {
+        self.show_settings_pane(crate::SettingsPane::General);
+        self.settings_open_sub(crate::SettingsSub::EditorDiffs);
+        self.status = StatusMessage::ready();
+        self.app.settings_ui.transfer.editors =
+            OnceCell::from(vec![EditorSource::named("VS Code")]);
+        self.app.settings_ui.transfer.editor = Some(EditorPlan {
+            editor: "VS Code",
+            settings: vec![
+                Setting::FontSize(15.0),
+                Setting::FontFamily(crate::TerminalFontFamily::FiraCode),
+                Setting::WordWrap(true),
+                Setting::FormatOnSave(true),
+                Setting::ThemeDark(false),
+                Setting::VimMode,
+                Setting::Shortcut {
+                    action: "palette.quickOpen",
+                    chord: "Mod+Shift+O".to_owned(),
+                },
+            ],
+            unmapped: vec![
+                "editor.rulers".to_owned(),
+                "editor.renderWhitespace".to_owned(),
+            ],
+        });
+    }
+
+    pub(crate) fn scene_remove_data(&mut self) {
+        self.scene_settings_privacy();
+        self.status = StatusMessage::ready();
+        let entry = |category, name: &str| data_removal::Entry {
+            category,
+            name: name.to_owned(),
+            bytes: 0,
+        };
+        use data_removal::Category::{Data, Hook, Kept, Secret};
+        self.app.settings_ui.transfer.removal = Some(Inventory {
+            data_dir: PathBuf::from("/data/lumen"),
+            entries: vec![
+                entry(Hook, "claude: /home/me/.claude/settings.json"),
+                entry(Hook, "codex: /home/me/.codex/config.toml"),
+                entry(Secret, "provider.openai"),
+                entry(Data, "/data/lumen/preferences.json"),
+                entry(Data, "/data/lumen/sessions.json"),
+                entry(Kept, "/data/lumen/worktrees"),
+            ],
+            unrecognised_data_dir: false,
+        });
+        self.settings_reveal("remove-data");
     }
 }

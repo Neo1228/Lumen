@@ -5,7 +5,7 @@ use crate::state::{BreakTotal, Msg, UsageParts};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
-use crate::view::theme::{FS_SMALL, dim};
+use crate::view::theme::{FS_SMALL, dim, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
 
@@ -199,7 +199,9 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> 
         .checked(expanded)
         .focusable(true)
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
-        .size(lane, Size::Fixed(16.0));
+        // A 24px press target with the line centred in it.
+        .padding(edges(0.0, 4.0, 0.0, 4.0))
+        .size(lane, Size::Fixed(24.0));
     Some((item, width))
 }
 

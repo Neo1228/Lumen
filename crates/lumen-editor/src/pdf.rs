@@ -432,6 +432,23 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
+    fn the_renderer_gets_no_lumen_secret() {
+        use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+        if rerun_with_secrets(module_path!(), "the_renderer_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = TestDir::new("pdf-env");
+        let plan = RenderPlan {
+            program: env_dumper(&dir),
+            args: Vec::new(),
+            output: dir.join("page.png"),
+        };
+        assert!(run_plan(&plan).is_err(), "the probe writes no PNG");
+        assert_clean(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn discovers_a_tool_and_runs_it_through_the_plan() {
         use std::os::unix::fs::PermissionsExt;
         let tools = TestDir::new("pdf-tools");

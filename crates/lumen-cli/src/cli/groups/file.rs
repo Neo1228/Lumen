@@ -24,7 +24,7 @@ pub(crate) fn file_extra(
             emit(&value, json_out, || println!("opened {path}"))
         }
         "open-changed" => {
-            let output = lumen_common::proc::command("git")
+            let output = lumen_common::proc::git_command()
                 .args([
                     "-C",
                     &std::env::current_dir()

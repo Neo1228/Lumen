@@ -68,7 +68,7 @@ pub struct SettingsUi {
     pub(crate) integrations: super::super::integrations::IntegrationsUi,
     /// Custom colour themes read from the data dir.
     pub(crate) themes: ThemesUi,
-    pub(in super::super) transfer: super::super::transfer::Transfer,
+    pub(crate) transfer: super::super::transfer::Transfer,
     /// Cached OS Reduce Motion flag, filled on a background thread.
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Cached OS High Contrast flag, filled on a background thread.

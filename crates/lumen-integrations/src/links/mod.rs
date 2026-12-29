@@ -293,6 +293,7 @@ fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, Strin
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     lumen_core::git::clear_location_env(&mut command);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     let mut child = command
         .spawn()
         .map_err(|err| format!("could not run {program}: {err}"))?;

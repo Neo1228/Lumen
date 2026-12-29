@@ -944,7 +944,7 @@ fn rev(path: &Path, reference: &str) -> Option<String> {
 
 /// One bounded git child; stdout on success, else git's reason.
 fn git(path: &Path, args: &[&str], timeout: Duration) -> Result<String, String> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(lumen_common::paths::simplified(path))

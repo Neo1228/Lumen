@@ -183,7 +183,7 @@ pub(super) fn clone_args(url: &str, revision: Option<&str>, dest: &Path) -> Vec<
 }
 
 pub(super) fn run_git(args: &[String]) -> Result<Vec<u8>, ShareError> {
-    let mut child = lumen_common::proc::command("git")
+    let mut child = lumen_common::proc::git_command()
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")

@@ -289,6 +289,18 @@ mod tests {
     #[cfg(unix)]
     use std::os::unix::fs::PermissionsExt;
 
+    #[cfg(unix)]
+    #[test]
+    fn the_renderer_gets_no_lumen_secret() {
+        use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+        if rerun_with_secrets(module_path!(), "the_renderer_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = TestDir::new("mmd-env");
+        renderer(&env_dumper(&dir)).status().expect("run");
+        assert_clean(&dir);
+    }
+
     #[test]
     fn plan_writes_temp_input_and_svg_output() {
         let plan = render_plan(Path::new("/bin/mmdc"), Path::new("/tmp/w"), 7);

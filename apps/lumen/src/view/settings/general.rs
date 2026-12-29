@@ -379,10 +379,13 @@ fn settings_file_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         .changes
         .iter()
         .map(|change| {
-            let before = change.before.as_deref().unwrap_or("—");
-            // File names, setting keys and their values, not prose.
+            // File names, setting keys and their values, not prose. The value has its own
+            // line; a new entry shows only what is added.
             let (file, setting, after) = (&change.file, &change.setting, &change.after);
-            format!("{file} · {setting}: {before} → {after}") // i18n-ignore
+            match &change.before {
+                Some(before) => format!("{file} · {setting}\n{before} → {after}"), // i18n-ignore
+                None => format!("{file} · {setting}\n{after}"),                    // i18n-ignore
+            }
         })
         .collect();
     if plan.app.is_some() {

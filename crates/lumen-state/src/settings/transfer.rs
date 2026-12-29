@@ -10,17 +10,17 @@ use crate::data_removal::{self, Inventory};
 use crate::profile_backup::{self, AppFlags, ApplyError, ImportPlan, ProfileError};
 use crate::status::StatusMessage;
 use lumen_editor::editor_import::{self, EditorPlan, EditorSource, Locations, Setting};
-use lumen_i18n::{Arg, display_arg, tr, tr_args};
+use lumen_i18n::{Arg, display_arg, tr, tr_args, tr_source};
 
 /// Previews and lists the settings panes keep between frames.
 #[derive(Debug, Default)]
 pub(crate) struct Transfer {
-    profile: Option<ImportPlan>,
-    editor: Option<EditorPlan>,
+    pub(crate) profile: Option<ImportPlan>,
+    pub(crate) editor: Option<EditorPlan>,
     /// Looked up the first time the editor pane asks.
-    editors: OnceCell<Vec<EditorSource>>,
-    removal: Option<Inventory>,
-    listing: bool,
+    pub(crate) editors: OnceCell<Vec<EditorSource>>,
+    pub(crate) removal: Option<Inventory>,
+    pub(crate) listing: bool,
 }
 
 /// One line of a preview.
@@ -64,7 +64,10 @@ fn value_text(setting: &Setting) -> String {
         }),
         Setting::FollowSystemTheme => tr("platform_cli.transfer.system"),
         Setting::VimMode => tr("settings.vim"),
-        Setting::Shortcut { chord, .. } => chord.clone(),
+        Setting::Shortcut { chord, .. } => lumen_input::chord::parse(chord).map_or_else(
+            |_| chord.clone(),
+            |parsed| lumen_input::chord::display(parsed, cfg!(target_os = "macos")),
+        ),
         Setting::WordWrap(on)
         | Setting::Minimap(on)
         | Setting::FormatOnSave(on)
@@ -244,7 +247,7 @@ impl State {
             .map(|setting| PreviewLine {
                 name: match setting {
                     Setting::Shortcut { action, .. } => lumen_keymap::table::action(action)
-                        .map_or_else(|| (*action).to_owned(), |def| tr(def.title)),
+                        .map_or_else(|| (*action).to_owned(), |def| tr_source(def.title)),
                     _ => setting.label_id().map(tr).unwrap_or_default(),
                 },
                 value: value_text(setting),
@@ -372,97 +375,6 @@ impl State {
         let exe = std::env::current_exe()
             .map_or_else(|_| "lumen".to_owned(), |path| path.display().to_string());
         self.copy_text(&format!("\"{exe}\" uninstall --yes"), "uninstall command");
-    }
-}
-
-/// Scenes: fixed previews, so a snapshot never reads this computer.
-impl State {
-    pub(crate) fn scene_settings_import(&mut self) {
-        self.show_settings_pane(super::SettingsPane::General);
-        self.status = StatusMessage::ready();
-        let change = |file: &str, setting: &str, before: Option<&str>, after: &str| {
-            profile_backup::ProfileChange {
-                file: file.to_owned(),
-                setting: setting.to_owned(),
-                before: before.map(str::to_owned),
-                after: after.to_owned(),
-            }
-        };
-        self.app.settings_ui.transfer.profile = Some(ImportPlan::preview_only(
-            vec![
-                change(
-                    "approval-rules.json",
-                    "/work/app",
-                    None,
-                    r#"["cargo test"]"#,
-                ),
-                change("mcp.json", "mcpServers.files.command", None, "files-server"),
-                change("preferences.json", "editor_font_size", Some("13.0"), "15.0"),
-                change(
-                    "keybindings.json",
-                    "bindings.editor.save",
-                    None,
-                    r#"["Mod+S"]"#,
-                ),
-            ],
-            vec![profile_backup::PluginRef {
-                id: "review-tools".to_owned(),
-                source: "https://git.internal/review-tools".to_owned(),
-                version: "1.2.0".to_owned(),
-            }],
-        ));
-        self.settings_reveal("settings-import");
-    }
-
-    pub(crate) fn scene_editor_import(&mut self) {
-        self.show_settings_pane(super::SettingsPane::General);
-        self.settings_open_sub(super::SettingsSub::EditorDiffs);
-        self.status = StatusMessage::ready();
-        self.app.settings_ui.transfer.editors =
-            OnceCell::from(vec![EditorSource::named("VS Code")]);
-        self.app.settings_ui.transfer.editor = Some(EditorPlan {
-            editor: "VS Code",
-            settings: vec![
-                Setting::FontSize(15.0),
-                Setting::FontFamily(super::TerminalFontFamily::FiraCode),
-                Setting::WordWrap(true),
-                Setting::FormatOnSave(true),
-                Setting::ThemeDark(false),
-                Setting::VimMode,
-                Setting::Shortcut {
-                    action: "palette.quickOpen",
-                    chord: "Mod+Shift+O".to_owned(),
-                },
-            ],
-            unmapped: vec![
-                "editor.rulers".to_owned(),
-                "editor.renderWhitespace".to_owned(),
-            ],
-        });
-    }
-
-    pub(crate) fn scene_remove_data(&mut self) {
-        self.scene_settings_privacy();
-        self.status = StatusMessage::ready();
-        let entry = |category, name: &str| data_removal::Entry {
-            category,
-            name: name.to_owned(),
-            bytes: 0,
-        };
-        use data_removal::Category::{Data, Hook, Kept, Secret};
-        self.app.settings_ui.transfer.removal = Some(Inventory {
-            data_dir: PathBuf::from("/data/lumen"),
-            entries: vec![
-                entry(Hook, "claude: /home/me/.claude/settings.json"),
-                entry(Hook, "codex: /home/me/.codex/config.toml"),
-                entry(Secret, "provider.openai"),
-                entry(Data, "/data/lumen/preferences.json"),
-                entry(Data, "/data/lumen/sessions.json"),
-                entry(Kept, "/data/lumen/worktrees"),
-            ],
-            unrecognised_data_dir: false,
-        });
-        self.settings_reveal("remove-data");
     }
 }
 

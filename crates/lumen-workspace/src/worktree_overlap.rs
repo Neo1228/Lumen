@@ -25,7 +25,7 @@ pub struct Overlap {
 
 /// Exit code and stdout of `git -C path args`; `None` when git cannot run.
 fn git(path: &Path, args: &[&str]) -> Option<(Option<i32>, String)> {
-    let mut command = lumen_common::proc::command("git");
+    let mut command = lumen_common::proc::git_command();
     lumen_core::git::clear_location_env(&mut command);
     let output = command
         .arg("-C")

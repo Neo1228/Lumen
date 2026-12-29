@@ -61,7 +61,7 @@ impl<'a> Chip<'a> {
                 El::text(shown, FS_TINY, ink)
                     .medium()
                     .fit_content()
-                    .height(Size::Fixed(14.0)),
+                    .height(Size::Fixed(16.0)),
             )
     }
 }

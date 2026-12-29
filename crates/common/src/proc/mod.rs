@@ -2,6 +2,8 @@
 //! deadline waits and tree kill.
 
 mod env_policy;
+#[cfg(all(test, unix))]
+mod git_env_tests;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
@@ -124,6 +126,15 @@ pub fn resolve_program(program: &str) -> PathBuf {
         return found;
     }
     PathBuf::from(program)
+}
+
+/// `git` without Lumen's own secrets: the hooks, filters and helpers it runs are repository code.
+/// Every git child Lumen starts directly begins here.
+#[must_use]
+pub fn git_command() -> Command {
+    let mut command = command(resolve_program("git"));
+    withhold_lumen_secrets(&mut command);
+    command
 }
 
 /// `/bin/sh <unix_flag> script`, or `cmd /D /S /C "script"` on Windows. The

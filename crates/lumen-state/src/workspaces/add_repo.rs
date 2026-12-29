@@ -252,7 +252,7 @@ fn clone_worker(
     cancel: &AtomicBool,
 ) -> Result<PathBuf, String> {
     let existed = dest.exists();
-    let mut command = lumen_common::proc::command("git");
+    let mut command = lumen_common::proc::git_command();
     command
         .args(["clone", "--progress", "--"])
         .arg(url)

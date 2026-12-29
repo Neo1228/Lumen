@@ -311,7 +311,7 @@ struct GitRun {
 /// Run `git -C path args` bounded by `GIT_TIMEOUT` with both streams capped at
 /// `MAX_STATUS_BYTES`. `what` names the command in error messages.
 fn run_git(path: &str, args: &[&str], what: &str) -> Result<GitRun, WorkspaceError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(path)

@@ -7,7 +7,7 @@ impl State {
         use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
         // An external client's request runs on the window thread: bound it, and never let git
         // prompt on a terminal that is not there.
-        let mut child = lumen_common::proc::command("git")
+        let mut child = lumen_common::proc::git_command()
             .current_dir(&self.ws.cwd)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")

@@ -29,7 +29,7 @@ pub struct SweepReport {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
-    let output = lumen_common::proc::command("git")
+    let output = lumen_common::proc::git_command()
         .arg("-C")
         .arg(dir)
         .args(args)
@@ -42,7 +42,7 @@ fn git(dir: &Path, args: &[&str]) -> Option<String> {
 }
 
 fn git_ok(dir: &Path, args: &[&str]) -> bool {
-    lumen_common::proc::command("git")
+    lumen_common::proc::git_command()
         .arg("-C")
         .arg(dir)
         .args(args)

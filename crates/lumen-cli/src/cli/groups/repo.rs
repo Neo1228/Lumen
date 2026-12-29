@@ -109,7 +109,7 @@ pub(crate) fn repo(
                 "search-refs" => {
                     let query = flag(parsed, "--query").unwrap_or("");
                     let root = &store.projects[index].task_root;
-                    let output = lumen_common::proc::command("git")
+                    let output = lumen_common::proc::git_command()
                         .args(["-C", root, "for-each-ref", "--format=%(refname:short)"])
                         .output()
                         .map_err(|err| CliError::coded("git_failed", err.to_string()))?;

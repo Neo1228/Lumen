@@ -73,9 +73,9 @@ impl Ends {
     }
 }
 
-/// Run an explicit user-requested command with inherited environment (needed
-/// for git/gh credentials and SSH agent): `(exit code, stdout, stderr)`, with no exit code after a
-/// timeout. Model tool calls use the provider's scrubbed `run_shell_bounded` instead.
+/// Run an explicit user-requested command with the user's environment (needed for git/gh
+/// credentials and SSH agent) but none of Lumen's own secrets, since it may run repository hooks:
+/// `(exit code, stdout, stderr)`, with no exit code after a timeout. Model tool calls use the provider's scrubbed `run_shell_bounded` instead.
 pub fn run_user_shell_bounded(
     root: &Path,
     command: &str,
@@ -97,6 +97,7 @@ pub fn run_user_shell_bounded(
         use std::os::unix::process::CommandExt;
         cmd.process_group(0);
     }
+    super::withhold_lumen_secrets(&mut cmd);
     super::apply_cwd_env(&mut cmd);
     let child = cmd
         .spawn()
@@ -277,6 +278,7 @@ mod windows {
             // Keep git arguments as written; MSYS would rewrite ones that look like Unix paths.
             .env("MSYS_NO_PATHCONV", "1")
             .env("MSYS2_ARG_CONV_EXCL", "*");
+        proc::withhold_lumen_secrets(&mut command);
         let mut child = command
             .spawn()
             .map_err(|err| format!("could not start sh: {err}"))?;

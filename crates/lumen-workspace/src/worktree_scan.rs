@@ -131,7 +131,7 @@ pub struct SetupSummary {
 }
 
 fn git(path: &Path, args: &[&str]) -> Result<(Option<i32>, String, String), WorkspaceError> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(path)
@@ -417,7 +417,7 @@ fn never_committed(path: &Path) -> bool {
 /// Stdout of `git -C path args` fed `input` on stdin; `None` when git fails.
 fn git_with_input(path: &Path, args: &[&str], input: &str) -> Option<String> {
     use std::io::Write;
-    let mut child = proc::command("git")
+    let mut child = proc::git_command()
         .arg("-C")
         .arg(path)
         .args(args)
@@ -866,7 +866,7 @@ pub fn blame_line(root: &Path, file: &Path, line: usize) -> Option<Blame> {
 /// Bytes of `file` (workspace-relative) at `HEAD`; `None` for an untracked file or a failure.
 #[must_use]
 pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
-    let mut command = proc::command("git");
+    let mut command = proc::git_command();
     command
         .arg("-C")
         .arg(root)
