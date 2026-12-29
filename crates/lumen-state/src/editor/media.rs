@@ -730,7 +730,7 @@ end run";
 #[cfg(target_os = "linux")]
 fn platform_copy(png: &[u8]) -> bool {
     use std::io::Write as _;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     let feed = |program: &str, args: &[&str]| -> Option<bool> {
         let Ok(mut child) = lumen_common::proc::command(lumen_common::host::program(program))
             .args(args)
