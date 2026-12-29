@@ -20,6 +20,9 @@ use crate::view::widgets::small_button;
 const ROW_H: f32 = 48.0;
 
 /// The one column "Use" and "Active" share: as wide as the longer of the two words.
+/// Side of the provider mark in a profile row.
+const ICON_MARK: f32 = 16.0;
+
 fn use_slot_w() -> f32 {
     crate::view::settings::fields::status_word_width("settings.active")
         .max(crate::view::settings::fields::status_word_width("settings.use") + 16.0)
@@ -73,7 +76,9 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
         ROW_H,
         40.0,
         move |budget| {
-            col()
+            let mark = crate::view::brand_marks::mark_el(&profile.provider, ICON_MARK, fg_body());
+            let budget = budget - mark.as_ref().map_or(0.0, |_| ICON_MARK + 10.0);
+            let text = col()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .justify(Justify::Center)
                 .gap(2.0)
@@ -84,7 +89,16 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
                 .child(
                     El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
                         .size(Size::Grow(1.0), Size::Fixed(17.0)),
-                )
+                );
+            let line = row()
+                .size(Size::Grow(1.0), Size::Fixed(40.0))
+                .align(Align::Center)
+                .gap(10.0);
+            match mark {
+                Some(mark) => line.child(mark),
+                None => line,
+            }
+            .child(text)
         },
         trailing,
     )

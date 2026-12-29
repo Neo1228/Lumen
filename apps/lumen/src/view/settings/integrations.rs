@@ -20,34 +20,10 @@ use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash};
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
 
-macro_rules! mark {
-    ($name:literal) => {
-        include_str!(concat!("../../../../../assets/brand-marks/", $name, ".svg"))
-    };
-}
-
-/// `(glyph, height / width)` of a provider row; `assets/brand-marks/SOURCES.tsv` records where each
-/// mark comes from. Files with their own colours ignore the row tint, so the theme picks the file.
-fn icon_for(provider: Provider, dark: bool) -> (&'static str, f32) {
-    let source = match provider {
-        // The GitHub file is 98 x 96; the box keeps that ratio so the mark is not stretched.
-        Provider::GitHub if dark => return (mark!("github-white"), 96.0 / 98.0),
-        Provider::GitHub => return (mark!("github-black"), 96.0 / 98.0),
-        Provider::Linear if dark => mark!("linear-white"),
-        Provider::Linear => mark!("linear-ink"),
-        Provider::GitLab => mark!("gitlab"),
-        Provider::Bitbucket => mark!("bitbucket"),
-        Provider::AzureDevOps => mark!("azure-devops"),
-        Provider::Gitea => mark!("gitea"),
-        Provider::Jira => mark!("jira"),
-    };
-    (source, 1.0)
-}
-
+/// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.
 fn provider_icon(provider: Provider) -> El {
-    let (source, ratio) = icon_for(provider, crate::theme_tokens::is_dark());
-    El::icon(source, ICON_XL, brand_color(provider))
-        .size(Size::Fixed(ICON_XL), Size::Fixed(ICON_XL * ratio))
+    crate::view::brand_marks::mark_el(provider.id(), ICON_XL, brand_color(provider))
+        .unwrap_or_else(|| row().size(Size::Fixed(ICON_XL), Size::Fixed(ICON_XL)))
 }
 
 fn brand_color(provider: Provider) -> Color {
@@ -603,41 +579,14 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
 mod tests {
     use lumen_integrations::accounts::Provider;
 
-    use super::icon_for;
-
-    const SOURCES: &str = include_str!("../../../../../assets/brand-marks/SOURCES.tsv");
-
-    fn decisions(provider: Provider) -> Vec<&'static str> {
-        SOURCES
-            .lines()
-            .skip(1)
-            .map(|line| line.split('\t').collect::<Vec<_>>())
-            .filter(|cells| cells.first() == Some(&provider.id()))
-            .filter_map(|cells| cells.get(6).copied())
-            .collect()
-    }
-
     #[test]
-    fn integrations_with_a_recorded_mark_load_it() {
+    fn every_integrations_provider_has_a_brand_mark() {
         for provider in Provider::ALL {
-            let rows = decisions(provider);
-            assert!(!rows.is_empty(), "{}: no row", provider.id());
             assert!(
-                rows.iter()
-                    .all(|decision| matches!(*decision, "allowed" | "non-official")),
-                "{}: {rows:?}",
+                crate::view::brand_marks::mark(provider.id()).is_some(),
+                "{}",
                 provider.id()
             );
-            for dark in [false, true] {
-                let (svg, _) = icon_for(provider, dark);
-                // The Gitea file keeps its XML declaration, as published.
-                assert!(
-                    svg.starts_with("<svg") || svg.starts_with("<?xml"),
-                    "{}",
-                    provider.id()
-                );
-                assert!(svg.contains("<svg"), "{}", provider.id());
-            }
         }
     }
 }

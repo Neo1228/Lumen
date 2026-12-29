@@ -746,11 +746,16 @@ fn catalog_entry_row(
                     .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                     .border(t().border, 1.0)
                     .center()
-                    .child(El::icon(
-                        crate::icons::svg(crate::icons::AppIcon::Plug),
-                        ICON_XL,
-                        fg_body(),
-                    )),
+                    .child(
+                        crate::view::brand_marks::mark_el(entry.id, ICON_XL, fg_body())
+                            .unwrap_or_else(|| {
+                                El::icon(
+                                    crate::icons::svg(crate::icons::AppIcon::Plug),
+                                    ICON_XL,
+                                    fg_body(),
+                                )
+                            }),
+                    ),
             )
             .child(
                 col()
@@ -1005,11 +1010,20 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                         .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                                         .border(t().border, 1.0)
                                         .center()
-                                        .child(El::icon(
-                                            crate::icons::svg(crate::icons::AppIcon::Plug),
-                                            ICON_XL,
-                                            fg_body(),
-                                        )),
+                                        .child(
+                                            crate::view::brand_marks::mark_el(
+                                                &name.to_ascii_lowercase(),
+                                                ICON_XL,
+                                                fg_body(),
+                                            )
+                                            .unwrap_or_else(|| {
+                                                El::icon(
+                                                    crate::icons::svg(crate::icons::AppIcon::Plug),
+                                                    ICON_XL,
+                                                    fg_body(),
+                                                )
+                                            }),
+                                        ),
                                 )
                                 .child(
                                     col()

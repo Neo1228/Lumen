@@ -799,11 +799,11 @@ fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El {
         .key(format!("ws.mark.{row_index}.{index}"))
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
         .center()
-        .child(El::icon(
-            agent_glyphs::glyph_svg(&mark.glyph),
-            ICON_SM,
-            glyph_ink(),
-        ));
+        .child(
+            crate::view::brand_marks::mark_el(&mark.glyph, ICON_SM, glyph_ink()).unwrap_or_else(
+                || El::icon(agent_glyphs::glyph_svg(&mark.glyph), ICON_SM, glyph_ink()),
+            ),
+        );
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))

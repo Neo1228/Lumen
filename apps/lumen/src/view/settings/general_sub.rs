@@ -503,7 +503,10 @@ fn app_tile(app: &OpenInApp) -> El {
             1.0,
         )
         .center()
-        .child(El::icon(svg, ICON_LG, fg_text()))
+        .child(
+            crate::view::brand_marks::mark_el(&app.id, ICON_LG, fg_text())
+                .unwrap_or_else(|| El::icon(svg, ICON_LG, fg_text())),
+        )
 }
 
 fn pill(text: &str, color: Color) -> El {
@@ -624,11 +627,17 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         .padding(Edges::xy(8.0, 0.0))
                         .align(Align::Center)
                         .gap(8.0)
-                        .child(El::icon(
-                            crate::view::app_glyphs::open_in_glyph(preset.id),
-                            ICON_MD,
-                            if added { muted() } else { fg_text() },
-                        ))
+                        .child({
+                            let tone = if added { muted() } else { fg_text() };
+                            crate::view::brand_marks::mark_el(preset.id, ICON_MD, tone)
+                                .unwrap_or_else(|| {
+                                    El::icon(
+                                        crate::view::app_glyphs::open_in_glyph(preset.id),
+                                        ICON_MD,
+                                        tone,
+                                    )
+                                })
+                        })
                         .child(fixed_label(
                             preset.label,
                             TITLE_FS_PX,

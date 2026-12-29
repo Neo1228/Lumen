@@ -750,6 +750,7 @@ Pixel	apps/lumen/src/view/tests/pressables_allow.txt
 Pixel	apps/lumen/src/view/tests/min_window.rs
 Pixel	apps/lumen/src/view/tests/visual_regressions.rs
 Pixel	apps/lumen/src/view/brand.rs
+Pixel	apps/lumen/src/view/brand_marks.rs
 Pixel	apps/lumen/src/view/tests/token_guard.rs
 Pixel	apps/lumen/src/view/tests/token_ratchet.txt
 Pixel	apps/lumen/src/theme_tokens.rs

@@ -52,3 +52,39 @@ starlight-tabs [aria-current='page'] {
 	word-break: keep-all;
 	overflow-wrap: break-word;
 }
+
+/* Build-time Mermaid diagrams: one SVG per theme, scaled to the column. */
+.sl-markdown-content .diagram {
+	padding: 0.75rem;
+	border: 1px solid var(--sl-color-gray-5);
+	border-radius: 0.5rem;
+}
+
+.diagram-toggle {
+	display: flex;
+	justify-content: flex-end;
+	gap: 0.35rem;
+	font-size: var(--sl-text-xs);
+	color: var(--sl-color-gray-3);
+}
+
+.diagram-canvas {
+	overflow-x: auto;
+}
+
+.diagram-canvas svg {
+	display: block;
+	height: auto;
+	margin-inline: auto;
+}
+
+/* The reader asked for natural size, so this is the one state that scrolls. */
+.diagram:has(input:checked) svg {
+	width: var(--diagram-width);
+	max-width: none !important;
+}
+
+:root[data-theme='light'] .diagram-dark,
+:root:not([data-theme='light']) .diagram-light {
+	display: none;
+}

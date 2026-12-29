@@ -42,6 +42,7 @@ mod automations;
 mod bot_avatar;
 mod bots_templates;
 pub(in crate::view) mod brand;
+mod brand_marks;
 mod browser;
 mod browser_design;
 mod chat;

@@ -265,7 +265,8 @@ fn source_tabs(state: &State, tab: LinkTab) -> El {
             tr("overlay.details.links.tab_github"),
             LinkTab::Github,
             tab == LinkTab::Github,
-            icons::svg(AppIcon::Github),
+            crate::view::brand_marks::mark("github")
+                .map_or_else(|| icons::svg(AppIcon::GitFork), |(svg, _)| svg),
         ))
 }
 

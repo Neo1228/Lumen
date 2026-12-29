@@ -129,7 +129,7 @@ flowchart TD
 ## Background jobs
 
 ```mermaid
-flowchart LR
+flowchart TD
   CMD["Command handler"] --> VAL["Validate input"]
   VAL --> SPAWN["spawn_task<br/>max 16"]
   SPAWN --> W["Worker thread<br/>git, files, forge, browser, LSP, DAP"]

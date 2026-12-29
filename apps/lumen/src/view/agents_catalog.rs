@@ -25,6 +25,9 @@ use crate::view::widgets::{
 };
 use lumen_core::timeutil::now_secs;
 
+/// Side of a CLI's brand mark in its row.
+const ICON_MARK: f32 = 16.0;
+
 const PANEL_W: f32 = 760.0;
 const PANEL_MAX_H: f32 = 720.0;
 const HEADER_H: f32 = 62.0;
@@ -329,7 +332,8 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
     };
     let update_to = state.agent_update_available(cli.id).map(str::to_owned);
     let can_update = update_to.is_some() && state.agent_updatable(cli.id);
-    let detail_w = (content_w - 260.0 - if can_update { 74.0 } else { 0.0 }).max(80.0);
+    let detail_w =
+        (content_w - 260.0 - ICON_MARK - 10.0 - if can_update { 74.0 } else { 0.0 }).max(80.0);
     let detail = match &update_to {
         Some(latest) => tr_args(
             "agents.update_to",
@@ -348,6 +352,10 @@ fn agent_row(state: &State, cli: &AgentCli, content_w: f32) -> El {
         .align(Align::Center)
         .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER / 2)))
         .child(dot(dot_color))
+        .child(
+            crate::view::brand_marks::mark_el(cli.id, ICON_MARK, name_color)
+                .unwrap_or_else(|| row().size(Size::Fixed(ICON_MARK), Size::Fixed(ICON_MARK))),
+        )
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
