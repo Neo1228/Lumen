@@ -576,9 +576,7 @@ impl State {
                     )
                 })
         };
-        self.sync_day_spend();
-        self.chats.add_usage(total, priced);
-        self.sync_day_spend();
+        self.count_spend(total, priced);
         let written = self.take_cache_write(id);
         if let Some(msg) = self.msg_at(slot) {
             msg.tokens = msg.tokens.saturating_add(total);

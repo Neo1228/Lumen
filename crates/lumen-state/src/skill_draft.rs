@@ -354,7 +354,7 @@ impl State {
                 state.pages.skills.drafting = false;
                 let (text, drafted) = match result {
                     Ok(outcome) => {
-                        state.chats.add_usage(
+                        state.count_spend(
                             outcome.input_tokens.saturating_add(outcome.output_tokens),
                             outcome.cost_usd,
                         );

@@ -95,6 +95,15 @@ fn uninstall(
     emit(&found, true, json_out)
 }
 
+/// The desktop lock, held for as long as the caller keeps it, and whether any window is live:
+/// further windows never take that lock, so the window registry is asked too.
+fn hold_for_removal(data_dir: &Path) -> (Option<crate::open::DesktopLock>, bool) {
+    let lock = crate::open::acquire_desktop_lock(data_dir).ok().flatten();
+    let running =
+        lock.is_none() || !lumen_state::window_registry::live_windows(data_dir).is_empty();
+    (lock, running)
+}
+
 pub(super) fn run(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliError> {
     let (command, _) = spec::find(&["uninstall".to_owned()])
         .ok_or_else(|| invalid_argument("uninstall is missing from the command table"))?;
@@ -108,10 +117,12 @@ pub(super) fn run(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
     let home = lumen_state::agent_status::user_home()
         .ok_or_else(|| CliError::coded("io", "no home folder".to_owned()))?;
     let yes = args.iter().any(|arg| arg == "--yes");
-    // A running window would write its stores back.
-    let running = yes
-        && data_dir.is_dir()
-        && !matches!(crate::open::acquire_desktop_lock(&data_dir), Ok(Some(_)));
+    // A running window would write its stores back. Hold the lock until removal is done.
+    let (_lock, running) = if yes && data_dir.is_dir() {
+        hold_for_removal(&data_dir)
+    } else {
+        (None, false)
+    };
     let secrets = SecretStore::open(&data_dir);
     uninstall(
         &data_dir,
@@ -146,5 +157,22 @@ mod tests {
             Some(0)
         );
         assert!(!data.exists());
+    }
+
+    #[test]
+    fn uninstall_refuses_while_any_window_is_live_and_holds_the_lock() {
+        let root = lumen_core::testutil::TestDir::with_prefix("lumen-uninstall-cli", "live");
+        let data = root.join("data");
+        std::fs::create_dir_all(&data).expect("data");
+        let (lock, running) = hold_for_removal(&data);
+        assert!(lock.is_some() && !running);
+        assert!(hold_for_removal(&data).1, "the lock stays held");
+        drop(lock);
+        // A `--new-window` process registers but never takes the desktop lock.
+        let window =
+            lumen_state::window_registry::WindowHandle::register(&data, None).expect("register");
+        assert!(hold_for_removal(&data).1);
+        drop(window);
+        assert!(!hold_for_removal(&data).1);
     }
 }

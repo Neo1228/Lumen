@@ -262,8 +262,6 @@ mod tests {
         "#L",
         "{minutes}m {secs}s",
         "{}h {}m {secs}s",
-        "{:.1}M",
-        "{:.1}K",
         "index ",
         "Tab",
         "{label} {count}",

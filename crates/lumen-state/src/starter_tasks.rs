@@ -88,13 +88,17 @@ impl State {
         }
     }
 
-    /// Send the message of `starter` as the chat's first. A draft the person had typed stays.
+    /// Send the message of `starter` as the chat's first. What the person had typed or
+    /// attached stays in the composer; a refused send leaves the starter's words there only
+    /// when the composer was empty.
     pub fn run_starter(&mut self, starter: Starter) {
         let draft = std::mem::replace(&mut self.composer.draft, tr(starter.ids().1));
+        let images = std::mem::take(&mut self.composer.pending_images);
         self.composer.caret_to_end();
         self.submit();
-        // Not sent (no provider yet): the words stay, ready to send.
-        if self.composer.draft.is_empty() {
+        self.composer.pending_images = images;
+        // `submit` empties the composer only when it sent.
+        if self.composer.draft.is_empty() || !draft.is_empty() {
             self.composer.draft = draft;
             self.composer.caret_to_end();
         }
@@ -129,5 +133,31 @@ mod tests {
             session.messages.push(Msg::user("hi"));
         }
         assert!(state.starter_tasks().is_empty());
+    }
+
+    #[test]
+    fn a_refused_starter_keeps_the_draft_and_the_images() {
+        let data = lumen_core::testutil::TestDir::with_prefix("lumen-starter", "refused");
+        let mut state = State::new_with_data_dir(data.to_path_buf());
+        state.new_session();
+        assert!(state.add_unavailable_model("off", "m"));
+        state.models.provider = "off".into();
+        state.models.model = "m".into();
+        let image = lumen_provider::ImageAttachment {
+            name: "a.png".into(),
+            media_type: "image/png".into(),
+            data: String::new(),
+        };
+        state.composer.pending_images.push(image);
+        state.composer.draft = "my own words".into();
+        state.run_starter(Starter::Explain);
+        assert_eq!(state.composer.draft, "my own words");
+        assert_eq!(state.composer.pending_images.len(), 1);
+        assert!(!state.starter_tasks().is_empty(), "nothing was sent");
+
+        state.composer.draft.clear();
+        state.run_starter(Starter::Explain);
+        assert_eq!(state.composer.draft, tr(Starter::Explain.ids().1));
+        assert_eq!(state.composer.pending_images.len(), 1);
     }
 }

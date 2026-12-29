@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Binary size budget of the release app. The budget is for macOS arm64 only (the platform
+# Binary size alarm for the release app. It runs in the nightly extended.yml job, so it is not a
+# gate: it blocks no pull request. The budget is for macOS arm64 only (the platform
 # extended.yml builds in release); a size on another platform says nothing against it.
 #
 #   cargo build --locked --release -p lumen && scripts/ci/size_budget.sh target/release/lumen
@@ -8,8 +9,8 @@
 # what grew, and update docs/development/benchmarks.md.
 set -euo pipefail
 
-# Measured 2026-12-29 with the release profile of Cargo.toml.
-BASE_BYTES=89723792
+# Measured 2026-12-30 (commit c1114413 with the upstream font) with the release profile of Cargo.toml.
+BASE_BYTES=90530672
 BUDGET_BYTES=$((BASE_BYTES + BASE_BYTES / 10))
 
 bin="${1:?usage: size_budget.sh <release binary>}"

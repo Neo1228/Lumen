@@ -180,13 +180,12 @@ fn missing_overlay_ids_fall_back_to_english() {
 
 #[test]
 fn published_coverage_table_is_current() {
-    let mut table = String::from(
-        "| Language | Tag | Translated / total | Coverage |\n| --- | --- | --- | --- |\n",
-    );
+    // Percentages only: raw counts would make every new message a doc edit.
+    let mut table = String::from("| Language | Tag | Coverage |\n| --- | --- | --- |\n");
     for entry in coverage() {
         table.push_str(&format!(
-            "| {} | `{}` | {} / {} | {}% |\n",
-            entry.native_name, entry.code, entry.translated, entry.total, entry.percent
+            "| {} | `{}` | {}% |\n",
+            entry.native_name, entry.code, entry.percent
         ));
     }
     let published: String = include_str!("../../../docs/development/i18n-coverage.md")

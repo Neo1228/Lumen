@@ -1,13 +1,15 @@
 //! Crash-loop detection and the safe-mode start.
 //!
 //! The first desktop window counts every start in `startup.json` and clears the count once it has
-//! stayed up (or closed normally). Two starts in a row that never got that far put the next one in
-//! safe mode (see [`lumen_common::safe_mode`] for what that switches off).
+//! stayed up (or closed normally). Three starts in a row that never got that far put the next one
+//! in safe mode (see [`lumen_common::safe_mode`] for what that switches off). The count does not
+//! ask for a panic record, because a native crash or a hang a user has to kill leaves none; three
+//! keeps two force quits, a reboot or a developer's Ctrl-C from triggering it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -16,7 +18,7 @@ use crate::State;
 
 const BOOT_FILE: &str = "startup.json";
 /// Unfinished starts in a row that switch safe mode on.
-const CRASH_LOOP_AT: u32 = 2;
+const CRASH_LOOP_AT: u32 = 3;
 /// How long a window has to stay up for its start to count as fine.
 pub const STARTUP_GRACE: Duration = Duration::from_secs(30);
 /// A "Restart normally" older than this was cancelled at the quit question.
@@ -24,8 +26,42 @@ const RESTART_VALID_SECS: u64 = 120;
 
 /// The data directory whose start record this process keeps: set in the first window only.
 static RECORD: OnceLock<PathBuf> = OnceLock::new();
-/// When "Restart normally" was pressed (Unix seconds; 0 is never).
-static RESTART_AT: AtomicU64 = AtomicU64::new(0);
+/// This process is a `--new-window` one: it cannot replace the first window.
+static FURTHER_WINDOW: AtomicBool = AtomicBool::new(false);
+static RESTART: Mutex<Restart> = Mutex::new(Restart {
+    at: 0,
+    vetoed: false,
+});
+
+/// A pressed "Restart normally".
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Restart {
+    /// Unix seconds; 0 is not pressed.
+    at: u64,
+    /// The close it asked for was vetoed, so the quit question is or was open.
+    vetoed: bool,
+}
+
+impl Restart {
+    /// The window was asked to close; `approved` is the quit question's answer "quit", `allowed`
+    /// whether the window closes now. After a veto only that answer keeps the restart: any other
+    /// close is a plain quit.
+    const fn on_close(&mut self, approved: bool, allowed: bool) {
+        if self.vetoed && !approved {
+            self.at = 0;
+        }
+        self.vetoed = !allowed;
+    }
+}
+
+fn restart() -> std::sync::MutexGuard<'static, Restart> {
+    RESTART.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether this process may offer "Restart normally".
+pub(crate) fn first_window() -> bool {
+    !FURTHER_WINDOW.load(Ordering::Acquire)
+}
 
 #[derive(Debug, Default, Clone, Copy, Serialize, Deserialize)]
 struct Boot {
@@ -75,6 +111,7 @@ fn joins_safe_start(data_dir: &Path, forced: bool) -> bool {
 /// Decide for this window and switch the process to safe mode if it must run in it.
 /// `further` is a `--new-window` process.
 pub fn enter_for_window(data_dir: &Path, forced: bool, further: bool) {
+    FURTHER_WINDOW.store(further, Ordering::Release);
     let safe = if further {
         joins_safe_start(data_dir, forced)
     } else {
@@ -83,6 +120,7 @@ pub fn enter_for_window(data_dir: &Path, forced: bool, further: bool) {
     };
     if safe {
         lumen_common::safe_mode::enter();
+        lumen_platform::logging::event("warn", "safe_mode_start", &[]);
     }
 }
 
@@ -112,7 +150,7 @@ fn forget_start(data_dir: &Path) {
 /// Whether the closed app should start again, without safe mode.
 #[must_use]
 pub fn restart_requested() -> bool {
-    let at = RESTART_AT.load(Ordering::Acquire);
+    let at = restart().at;
     at != 0 && lumen_core::timeutil::now_secs().saturating_sub(at) < RESTART_VALID_SECS
 }
 
@@ -123,9 +161,27 @@ impl State {
         self.app.safe_mode
     }
 
+    /// Whether the banner offers "Restart normally": only the first window can be replaced.
+    #[must_use]
+    pub fn offers_normal_restart(&self) -> bool {
+        self.app.restart_offered
+    }
+
+    /// The window wants to close: [`State::allow_close`], dropping a restart the user backed out
+    /// of at the quit question.
+    pub fn close_requested(&mut self) -> bool {
+        let approved = self.code.tools.exit.close_approved();
+        let allowed = self.allow_close();
+        restart().on_close(approved, allowed);
+        allowed
+    }
+
     /// Close this window and start a normal one. Unsaved work still asks first.
     pub fn restart_normally(&mut self) {
-        RESTART_AT.store(lumen_core::timeutil::now_secs(), Ordering::Release);
+        *restart() = Restart {
+            at: lumen_core::timeutil::now_secs(),
+            vetoed: false,
+        };
         self.request_window_command(lumen_input::WindowCommand::Close);
     }
 
@@ -144,11 +200,12 @@ mod tests {
     }
 
     #[test]
-    fn safe_mode_starts_after_two_unfinished_starts() {
+    fn safe_mode_starts_after_three_unfinished_starts() {
         let data = dir("loop");
-        assert!(!begin_start(&data, false));
-        assert!(!begin_start(&data, false));
-        assert!(begin_start(&data, false), "the third start is safe");
+        for _ in 0..3 {
+            assert!(!begin_start(&data, false));
+        }
+        assert!(begin_start(&data, false), "the fourth start is safe");
         assert!(
             begin_start(&data, false),
             "and stays safe until one succeeds"
@@ -200,5 +257,27 @@ mod tests {
         let data = dir("damaged");
         fs::write(data.join(BOOT_FILE), "{").expect("write");
         assert!(!begin_start(&data, false));
+    }
+
+    #[test]
+    fn safe_mode_restart_is_dropped_unless_the_quit_question_confirms_it() {
+        let pressed = Restart {
+            at: 7,
+            vetoed: false,
+        };
+        // Closes at once.
+        let mut restart = pressed;
+        restart.on_close(false, true);
+        assert_eq!(restart.at, 7);
+        // Asked, then confirmed.
+        let mut restart = pressed;
+        restart.on_close(false, false);
+        restart.on_close(true, true);
+        assert_eq!(restart.at, 7);
+        // Asked, cancelled, then a plain quit.
+        let mut restart = pressed;
+        restart.on_close(false, false);
+        restart.on_close(false, true);
+        assert_eq!(restart.at, 0);
     }
 }

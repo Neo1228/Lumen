@@ -22,6 +22,7 @@ mod store;
 mod tailnet;
 mod upload;
 
+pub(crate) use lumen_common::proc::shell_quote;
 use lumen_core::jobs::{Job, JobPoll};
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -304,12 +305,6 @@ pub(crate) fn forward_args(host: &RemoteHost, local_port: u16, remote_port: u16)
     args.extend(host.ssh_options());
     args.extend(["--".to_owned(), host.host.clone()]);
     args
-}
-
-/// POSIX single-quoted word.
-#[must_use]
-pub(crate) fn shell_quote(value: &str) -> String {
-    format!("'{}'", value.replace('\'', "'\\''"))
 }
 
 /// Wait before reconnect attempt `attempts + 1`: 2 s doubling up to a minute.

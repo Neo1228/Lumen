@@ -1,11 +1,3 @@
-LumenSansKR-Variable.ttf, shipped with Lumen, is a Modified Version: a renamed
-subset of PretendardVariable.ttf 1.3.9 by Kil Hyung-jin
-(https://github.com/orioncactus/pretendard). PostScript glyph names and glyphs
-reachable only through optional OpenType features were removed; the characters,
-the glyph outlines and the weight axis are unchanged. It is not the Original
-Version and is not endorsed by its authors. It is distributed under the SIL Open
-Font License below. scripts/ci/subset_font.py reproduces it.
-
 Copyright (c) 2021, Kil Hyung-jin (https://github.com/orioncactus/pretendard),
 with Reserved Font Name 'Pretendard'.
 

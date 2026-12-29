@@ -1,0 +1,27 @@
+[package]
+name = "lumen-agent-status"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Agent status: hook installation and reception, payload normalisation and the status store."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "agents", "hooks"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+lumen-i18n.workspace = true
+lumen-terminal.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opt-in real-tool suite: tests that need binaries outside the workspace (rust-analyzer,
-# lldb-dap/debugpy, Chrome, vim/less/top). Each group is skipped, with a printed reason, when
+# lldb-dap/debugpy, Chrome, vim/less/top, Codex). Each group is skipped, with a printed reason, when
 # its tool is not installed; a group that runs must pass. Never part of the default gate.
 #   scripts/real-tools.sh
 # Env: OFFLINE=1 default when .local/toolchain exists; LOCKED=1 adds --locked (CI).
@@ -67,6 +67,13 @@ if command -v vim >/dev/null 2>&1 && command -v less >/dev/null 2>&1 && command 
     cargo test ${FLAGS[@]+"${FLAGS[@]}"} -p lumen-terminal --lib tests_programs -- --ignored --nocapture
 else
   skip "vim/less/top" "one of vim, less, top is not installed"
+fi
+
+if command -v codex >/dev/null 2>&1; then
+  run "Codex: the app server still accepts the approval policy Lumen needs" \
+    cargo test ${FLAGS[@]+"${FLAGS[@]}"} -p lumen-provider --lib still_accepts_untrusted -- --ignored --nocapture
+else
+  skip "Codex schema" "no codex on PATH"
 fi
 
 printf '\nreal-tools: %d groups ran, %d skipped\n' "$ran" "$skipped"

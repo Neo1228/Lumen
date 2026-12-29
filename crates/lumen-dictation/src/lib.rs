@@ -1,0 +1,10 @@
+//! Dictation: microphone capture, voice activity detection, WAV encoding and the worker.
+//!
+//! See the [crate layout](../../../docs/architecture/crates.md).
+
+#![warn(unused_qualifications, rust_2018_idioms, unreachable_pub)]
+#![warn(missing_debug_implementations, redundant_imports)]
+
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use cpal as _;
+use lumen_provider as _;

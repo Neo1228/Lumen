@@ -1,5 +1,6 @@
 //! Small pure helpers shared by the state modules.
 
+pub(super) use lumen_common::host::home_dir;
 use std::path::{Path, PathBuf};
 
 use unicode_segmentation::UnicodeSegmentation;
@@ -122,11 +123,6 @@ pub(super) fn shorten(text: &str, max: usize) -> String {
 
 pub(super) fn truncate_output(text: &str, max_chars: usize) -> String {
     lumen_core::textutil::truncate_with(text, max_chars, "\n… [truncated]")
-}
-
-/// The user's home directory: `HOME`, or `USERPROFILE` on Windows.
-pub(super) fn home_dir() -> Option<PathBuf> {
-    lumen_core::proc::home_dir()
 }
 
 /// `path` with a leading `home` replaced by `~`. Matches whole path components, so

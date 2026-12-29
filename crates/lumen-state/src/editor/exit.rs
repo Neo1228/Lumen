@@ -24,6 +24,13 @@ pub(crate) struct ExitGuard {
     discarded: bool,
 }
 
+impl ExitGuard {
+    /// The next close was already answered "quit".
+    pub(crate) const fn close_approved(&self) -> bool {
+        self.approved
+    }
+}
+
 impl State {
     /// The window wants to close. `false` keeps it open and asks about unsaved buffers.
     pub fn allow_close(&mut self) -> bool {

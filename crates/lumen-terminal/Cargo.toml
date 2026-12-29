@@ -15,6 +15,7 @@ categories = ["command-line-utilities"]
 workspace = true
 
 [dependencies]
+lumen-i18n.workspace = true
 lumen-common.workspace = true
 lumen-core.workspace = true
 serde.workspace = true

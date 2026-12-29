@@ -6,6 +6,7 @@ Host-independent input and host-service types shared by the windowing layer and 
 
 - Key and pointer events: `KeyInput`, `PointerDown`, `RawChord`, `ChordKey`, `ChordMods`
 - Chords and focus: `Chord`, `ChordKey`, `ChordMods`, `FocusRequest`, `FocusTarget`, `ImeEvent`
+- `chord`: chord text: parsing, canonical form, matching and the key caps shown
 - `CursorKind`, `WindowCommand`, `TreeId`
 - Host services: `Clipboard`, `TextMeasure`, `TextMeasureCache` and their install/lookup functions
 

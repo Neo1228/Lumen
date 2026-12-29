@@ -263,7 +263,7 @@ fn main() {
     };
     // Count the start for crash-loop detection before anything third-party loads.
     if !headless {
-        start_boot(&args, new_window);
+        start_boot(&state::default_data_dir(), &args, new_window);
     }
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
@@ -288,13 +288,13 @@ fn relaunch_command(exe: std::path::PathBuf) -> std::process::Command {
 }
 
 /// Enter safe mode after a crash loop or `--safe-mode`, and keep the record of this start.
-fn start_boot(args: &[String], new_window: bool) {
-    let data_dir = state::default_data_dir();
+fn start_boot(data_dir: &std::path::Path, args: &[String], new_window: bool) {
     let forced = args.iter().any(|arg| arg == "--safe-mode");
-    state::safe_mode::enter_for_window(&data_dir, forced, new_window);
+    state::safe_mode::enter_for_window(data_dir, forced, new_window);
     if new_window {
         return;
     }
+    let data_dir = data_dir.to_path_buf();
     // A process that dies before this leaves the start counted.
     std::thread::spawn(move || {
         std::thread::sleep(state::safe_mode::STARTUP_GRACE);
@@ -366,7 +366,7 @@ fn app_spec() -> AppSpec<State> {
         .on_open_request(open_system_request)
         .window_command(State::take_window_command)
         .dock_badge(State::dock_badge_count)
-        .on_close_request(State::allow_close)
+        .on_close_request(State::close_requested)
         .on_exit(|_| state::safe_mode::end_start())
         // macOS: the system menu bar is built from the same rows as the in-window bar.
         .native_menu(State::native_menu)
@@ -397,6 +397,18 @@ fn app_spec() -> AppSpec<State> {
 
 #[cfg(test)]
 mod restart_tests {
+    #[test]
+    fn safe_mode_record_is_written_at_boot_and_cleared_by_the_exit_hook() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-safe-mode", "wiring");
+        super::start_boot(&dir, &[], false);
+        assert!(dir.join("startup.json").is_file());
+        let mut state = crate::state::State::headless_with_data_dir(dir.join("state"));
+        let spec = super::app_spec();
+        assert!(spec.on_close_request.is_some());
+        (spec.on_exit.expect("wired"))(&mut state);
+        assert!(!dir.join("startup.json").exists());
+    }
+
     #[test]
     fn safe_mode_restart_starts_this_program_normally() {
         let exe = std::path::PathBuf::from("/apps/lumen");

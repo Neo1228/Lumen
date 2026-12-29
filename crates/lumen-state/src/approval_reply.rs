@@ -70,6 +70,11 @@ impl State {
         if words.is_empty() {
             return;
         }
+        // A tool call's words steer, so an agent that hears none with a denial gets them next.
+        if self.approval_summary(id).is_some() {
+            self.try_another_way(id);
+            return;
+        }
         let decision = ApprovalDecision::DenyWith(words.to_owned());
         self.decide_approval(id, decision);
     }

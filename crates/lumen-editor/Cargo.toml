@@ -15,6 +15,8 @@ categories = ["text-editors"]
 workspace = true
 
 [dependencies]
+lumen-i18n.workspace = true
+lumen-input.workspace = true
 ast-grep-core.workspace = true
 lumen-common.workspace = true
 lumen-core.workspace = true

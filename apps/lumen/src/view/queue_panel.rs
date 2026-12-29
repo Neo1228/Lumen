@@ -150,7 +150,8 @@ fn stalled_line(state: &State, width: f32, quiet: u64) -> El {
         width - 16.0 - steer_w - stop_w - 16.0,
         false,
     );
-    turn_row(width, text)
+    // The name leaves the duration out: it changes every second and would be said again.
+    turn_row(width, tr("ui_polish.stall.label"))
         .gap(8.0)
         .child(
             El::text(shown, FS_SMALL, t().warning_text)

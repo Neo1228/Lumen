@@ -1,0 +1,27 @@
+[package]
+name = "lumen-git"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Git reads, the diff model, conflicts and line authorship behind the source-control views."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "git", "diff"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+lumen-editor.workspace = true
+lumen-i18n.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

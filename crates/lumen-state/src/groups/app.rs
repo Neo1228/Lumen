@@ -28,6 +28,8 @@ pub(crate) struct AppShell {
     pub(crate) crash_report: Option<CrashReport>,
     /// This window started in safe mode; the banner says so.
     pub(crate) safe_mode: bool,
+    /// The banner offers "Restart normally" (the first window only).
+    pub(crate) restart_offered: bool,
     /// Keymap, shortcut recording, closed-tab stack and UI zoom.
     pub(crate) keys: keymap::KeyState,
 }
@@ -43,6 +45,7 @@ impl AppShell {
             overlay_dialogs: OverlayDialogs::load(data_dir),
             crash_report: None,
             safe_mode: lumen_common::safe_mode::active(),
+            restart_offered: crate::safe_mode::first_window(),
             keys: keymap::KeyState::load(data_dir),
         }
     }

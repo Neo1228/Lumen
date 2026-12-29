@@ -174,33 +174,7 @@ impl SettingsPane {
     ];
 
     pub const fn title(self) -> &'static str {
-        match self {
-            Self::General => "General",
-            Self::Appearance => "Appearance",
-            Self::Notifications => "Notifications",
-            Self::Shortcuts => "Keyboard shortcuts",
-            Self::Privacy => "Privacy & security",
-            Self::Sharing => "Sharing",
-            Self::Usage => "Usage & history",
-            Self::Agent => "Agents",
-            Self::Voice => "Voice & dictation",
-            Self::Orchestration => "Orchestration",
-            Self::Accounts => "AI Accounts",
-            Self::Bots => "Bots",
-            Self::Projects => "Workspaces",
-            Self::Repository => "Repository",
-            Self::Git => "Git & source control",
-            Self::Editor => "Editor",
-            Self::Terminal => "Terminal",
-            Self::Integrations => "Integrations",
-            Self::Mcp => "MCP servers",
-            Self::Plugins => "Plugins",
-            Self::Browser => "Browser & computer use",
-            Self::Remote => "SSH hosts",
-            Self::Mobile => "Mobile",
-            Self::Advanced => "Advanced",
-            Self::About => "About",
-        }
+        crate::i18n::SETTINGS_PANES[self as usize].1
     }
 
     /// The line under the pane title (`None` for General, which opens straight on its groups).
@@ -237,33 +211,7 @@ impl SettingsPane {
     }
 
     pub const fn slug(self) -> &'static str {
-        match self {
-            Self::General => "general",
-            Self::Appearance => "appearance",
-            Self::Notifications => "notifications",
-            Self::Shortcuts => "shortcuts",
-            Self::Privacy => "privacy",
-            Self::Sharing => "sharing",
-            Self::Usage => "usage",
-            Self::Agent => "agent",
-            Self::Voice => "voice",
-            Self::Orchestration => "orchestration",
-            Self::Accounts => "accounts",
-            Self::Bots => "bots",
-            Self::Projects => "projects",
-            Self::Repository => "repository",
-            Self::Git => "git",
-            Self::Editor => "editor",
-            Self::Terminal => "terminal",
-            Self::Integrations => "integrations",
-            Self::Mcp => "mcp",
-            Self::Plugins => "plugins",
-            Self::Browser => "browser",
-            Self::Remote => "remote",
-            Self::Mobile => "mobile",
-            Self::Advanced => "advanced",
-            Self::About => "about",
-        }
+        crate::i18n::SETTINGS_PANES[self as usize].0
     }
 
     /// The command palette's id for opening this pane.

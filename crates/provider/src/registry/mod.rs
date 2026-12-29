@@ -15,6 +15,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use lumen_common::admin_policy::AdminPolicy;
 use lumen_common::secrets::Secret;
 
+use crate::decide::{Decision, decide};
+use crate::emit::unapprovable;
 use crate::emit::{cancelled_message, is_cancelled};
 use crate::http::{BODY_RECV_TIMEOUT, CONNECT_TIMEOUT, new_agent, streaming_agent};
 use crate::native::Vault;
@@ -534,6 +536,18 @@ impl ProviderRegistry {
         let runs_own_tools = row.is_some_and(|row| row.runs_own_tools);
         let gates = (runs_own_tools && !request.side)
             .then(|| std::sync::Arc::new(Gates::load(&request.cwd, &request.extra_roots)));
+        // Refused before the agent starts: a refusal at its first tool call would lose the work
+        // done until then. Only Plan and full access run with nobody to ask.
+        let only_plans = request.side || request.mode == crate::HarnessMode::Plan;
+        if runs_own_tools
+            && request.approval.is_none()
+            && decide(request.mode, false, only_plans, false) == Decision::Refuse
+        {
+            let err = unapprovable(&spec.provider_label);
+            stop_held(request);
+            emit(ChatEvent::Error(Failure::from(&err)));
+            return Err(err);
+        }
         // A side call, or a Plan turn nobody answers, only reads: screening it would move it
         // to the CLI's interactive protocol for nothing.
         let only_reads = request.side

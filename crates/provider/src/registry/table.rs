@@ -91,6 +91,58 @@ pub(crate) struct Provider {
     /// The models it offers; the last argument is what the rows above listed.
     pub(crate) models: Models,
     pub(super) send: Send,
+    /// The name shown for the provider.
+    label: &'static str,
+    /// The name shown where its API key is entered; `None` when it takes no key of its own.
+    key_label: Option<&'static str>,
+    /// The `(id, name)` of the account profile provider that configures it; `None` when it signs
+    /// in by itself.
+    profile: Option<(&'static str, &'static str)>,
+    /// A first-party agent CLI that Lumen installs and signs in.
+    cli: bool,
+    /// Installed agents that speak the Agent Client Protocol.
+    acp_agent: bool,
+    /// The longest documented lifetime of a warm prompt cache, at the low end.
+    cache_ttl_secs: u64,
+    /// The program reads the workspace's command files itself.
+    reads_project_commands: bool,
+}
+
+/// What the app decides by provider id outside this crate. An unknown id has none of it, an
+/// empty label and the default cache lifetime.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProviderTraits {
+    /// Runs an external agent CLI that uses its own tools and keeps its own session.
+    pub external_agent: bool,
+    /// Runs Lumen's agent loop, whose subagents can be stopped one at a time.
+    pub native_loop: bool,
+    /// Lumen builds every request, so it can leave parts of the history out.
+    pub applies_shake: bool,
+    pub label: &'static str,
+    pub key_label: Option<&'static str>,
+    pub profile: Option<(&'static str, &'static str)>,
+    pub cli: bool,
+    pub acp_agent: bool,
+    pub cache_ttl_secs: u64,
+    pub reads_project_commands: bool,
+}
+
+/// The traits of provider `id`.
+#[must_use]
+pub fn provider_traits(id: &str) -> ProviderTraits {
+    let row = lookup(id).unwrap_or(&BASE);
+    ProviderTraits {
+        external_agent: row.runs_own_tools,
+        native_loop: row.tools == BuiltinTools::Native,
+        applies_shake: row.tools != BuiltinTools::None,
+        label: row.label,
+        key_label: row.key_label,
+        profile: row.profile,
+        cli: row.cli,
+        acp_agent: row.acp_agent,
+        cache_ttl_secs: row.cache_ttl_secs,
+        reads_project_commands: row.reads_project_commands,
+    }
 }
 
 impl Provider {
@@ -123,6 +175,13 @@ const BASE: Provider = Provider {
     privacy: None,
     models: |_, _, _| Vec::new(),
     send: |_, request, _| Err(ProviderError::UnsupportedProvider(request.provider.clone())),
+    label: "",
+    key_label: None,
+    profile: None,
+    cli: false,
+    acp_agent: false,
+    cache_ttl_secs: 24 * 3600,
+    reads_project_commands: false,
 };
 
 const GATEWAY_EFFORTS: &[Effort] = &[
@@ -138,6 +197,8 @@ const GATEWAY_EFFORTS: &[Effort] = &[
 pub(crate) static PROVIDERS: &[Provider] = &[
     Provider {
         id: OPENGATEWAY,
+        label: "OpenGateway",
+        profile: Some((OPENGATEWAY, "OpenGateway")),
         efforts: GATEWAY_EFFORTS,
         endpoint: Endpoint::Gateway,
         privacy: Some((0, |registry, out| {
@@ -152,6 +213,8 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: NATIVE,
+        label: "Lumen",
+        profile: Some((OPENGATEWAY, "OpenGateway")),
         // Mirrors the gateway's ids.
         typed_models: false,
         efforts: GATEWAY_EFFORTS,
@@ -170,6 +233,8 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: codex::PROVIDER_ID,
+        label: "Codex CLI",
+        cli: true,
         runs_own_tools: true,
         family: Some(ModelFamily::OpenAi),
         efforts: &[
@@ -201,6 +266,9 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: claude::PROVIDER_ID,
+        label: "Claude Code",
+        cli: true,
+        reads_project_commands: true,
         runs_own_tools: true,
         gates_by_hook: true,
         family: Some(ModelFamily::Claude),
@@ -225,6 +293,8 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: ACP_PREFIX,
+        label: "ACP agent",
+        acp_agent: true,
         runs_own_tools: true,
         // The agent chooses its own model.
         typed_models: false,
@@ -260,6 +330,8 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: ollama::PROVIDER_ID,
+        label: "Ollama",
+        profile: Some((ollama::PROVIDER_ID, "Ollama")),
         local: true,
         family: Some(ModelFamily::Llama),
         efforts: &[Effort::Medium],
@@ -291,6 +363,10 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: anthropic::PROVIDER_ID,
+        label: "Anthropic",
+        key_label: Some("Anthropic API"),
+        profile: Some((anthropic::PROVIDER_ID, "Anthropic")),
+        cache_ttl_secs: 300,
         tools: BuiltinTools::Direct,
         endpoint: Endpoint::Configured(|registry| &registry.anthropic_base),
         transcription: Transcription::Unsupported,
@@ -315,6 +391,9 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: gemini::PROVIDER_ID,
+        label: "Gemini",
+        key_label: Some("Gemini API"),
+        profile: Some((gemini::PROVIDER_ID, "Gemini")),
         tools: BuiltinTools::Direct,
         endpoint: Endpoint::Configured(|registry| &registry.gemini_base),
         transcription: Transcription::Unsupported,
@@ -339,6 +418,10 @@ pub(crate) static PROVIDERS: &[Provider] = &[
     },
     Provider {
         id: openai_compat::PROVIDER_ID,
+        label: "OpenAI",
+        key_label: Some("OpenAI"),
+        profile: Some((openai_compat::PROVIDER_ID, "OpenAI-compatible")),
+        cache_ttl_secs: 3600,
         efforts: &[Effort::Low, Effort::Medium, Effort::High],
         tools: BuiltinTools::Native,
         endpoint: Endpoint::Configured(|registry| &registry.openai.base),
@@ -490,6 +573,46 @@ mod tests {
         places.sort_unstable();
         places.dedup();
         assert_eq!(places.len(), count, "two rows share a privacy place");
+    }
+
+    /// The answers from before the traits existed, when each caller matched the ids itself.
+    #[test]
+    fn traits_answer_the_former_id_matches() {
+        for id in [
+            "opengateway",
+            "lumen-native",
+            "codex-cli",
+            "claude-cli",
+            "acp-x",
+            "ollama",
+            "anthropic",
+            "gemini",
+            "openai",
+            "unknown",
+        ] {
+            let traits = provider_traits(id);
+            let cli = matches!(id, "claude-cli" | "codex-cli");
+            assert_eq!(traits.cli, cli, "{id}");
+            assert_eq!(traits.acp_agent, id.starts_with("acp-"), "{id}");
+            assert_eq!(traits.external_agent, cli || id.starts_with("acp-"), "{id}");
+            assert_eq!(
+                traits.native_loop,
+                matches!(id, "lumen-native" | "openai"),
+                "{id}"
+            );
+            assert_eq!(
+                traits.applies_shake,
+                matches!(id, "lumen-native" | "openai" | "anthropic" | "gemini"),
+                "{id}"
+            );
+            assert_eq!(traits.reads_project_commands, id == "claude-cli", "{id}");
+            let ttl = match id {
+                "anthropic" => 300,
+                "openai" => 3600,
+                _ => 24 * 3600,
+            };
+            assert_eq!(traits.cache_ttl_secs, ttl, "{id}");
+        }
     }
 
     #[test]

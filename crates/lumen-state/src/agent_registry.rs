@@ -136,7 +136,7 @@ impl State {
         true
     }
 
-    fn rebuild_registry_rows(&mut self) {
+    pub(crate) fn rebuild_registry_rows(&mut self) {
         let added = registry::added(&self.host.data_dir);
         let policy = lumen_common::admin_policy::current();
         let Some(Ok(found)) = &self.fleet.agent_launch.registry.found else {

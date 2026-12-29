@@ -2,7 +2,7 @@
 
 ## Safe mode
 
-If Lumen dies twice in a row before it has been up for 30 seconds, the next start is a safe one: plugins, MCP servers, workspace event hooks, automations and bot connectors are off. Gate hooks stay on, because they only restrict what an agent may do. A banner offers **Restart normally**. Start it yourself with `lumen --safe-mode`.
+If Lumen dies three times in a row before it has been up for 30 seconds, the next start is a safe one: plugins, MCP servers, workspace event hooks, automations and bot connectors are off. Gate hooks stay on, because they only restrict what an agent may do. A banner offers **Restart normally**. Start it yourself with `lumen --safe-mode`.
 
 ## Export and import settings
 

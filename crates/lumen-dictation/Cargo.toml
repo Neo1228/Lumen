@@ -1,0 +1,28 @@
+[package]
+name = "lumen-dictation"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "Dictation: microphone capture, voice activity detection, WAV encoding and the worker."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "dictation", "audio"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+lumen-provider.workspace = true
+lumen-i18n.workspace = true
+cpal.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

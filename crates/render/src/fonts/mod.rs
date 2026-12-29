@@ -29,9 +29,7 @@ const GEIST_REGULAR: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Regu
 const GEIST_MEDIUM: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Medium.ttf");
 const GEIST_SEMIBOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-SemiBold.ttf");
 const GEIST_BOLD: &[u8] = include_bytes!("../../../../assets/fonts/Geist-Bold.ttf");
-/// Hangul face: a subset of Pretendard 1.3.9, renamed as the OFL requires of a modified
-/// version. `scripts/ci/subset_font.py` builds it.
-const LUMEN_SANS_KR: &[u8] = include_bytes!("../../../../assets/fonts/LumenSansKR-Variable.ttf");
+const PRETENDARD: &[u8] = include_bytes!("../../../../assets/fonts/PretendardVariable.ttf");
 /// Noto Sans SC subset (OFL): the CJK ideographs the shipped overlays use plus GB 2312 level 1.
 /// The last-resort Han face when no system CJK font exists (gate renders, bare Linux images).
 const HAN_SUBSET: &[u8] = include_bytes!("../../../../assets/fonts/NotoSansSC-HanSubset.otf");
@@ -362,7 +360,7 @@ fn build(target: Option<&str>) -> FontSystem {
         GEIST_MEDIUM,
         GEIST_SEMIBOLD,
         GEIST_BOLD,
-        LUMEN_SANS_KR,
+        PRETENDARD,
         JETBRAINS_MONO,
     ] {
         db.load_font_source(Source::Binary(Arc::new(data)));

@@ -560,15 +560,17 @@ pub(super) fn format_duration(seconds: u64) -> String {
 /// A token count in K, M or B. A count that would round up to "1000.0" of one unit is
 /// written in the next.
 pub(super) fn format_tokens(tokens: u64) -> String {
-    let count = tokens as f64;
-    if tokens >= 999_950_000 {
-        format!("{:.2}B", count / 1_000_000_000.0)
-    } else if tokens >= 999_950 {
-        format!("{:.1}M", count / 1_000_000.0)
-    } else if tokens >= 1_000 {
-        format!("{:.1}K", count / 1_000.0)
-    } else {
-        tokens.to_string()
+    /// Largest first: the count a unit starts at, its size, its decimal places and its suffix.
+    const UNITS: [(u64, f64, usize, char); 3] = [
+        (999_950_000, 1e9, 2, 'B'),
+        (999_950, 1e6, 1, 'M'),
+        (1_000, 1e3, 1, 'K'),
+    ];
+    match UNITS.iter().find(|(from, ..)| tokens >= *from) {
+        Some(&(_, size, places, unit)) => {
+            format!("{:.*}{}", places, tokens as f64 / size, unit)
+        }
+        None => tokens.to_string(),
     }
 }
 

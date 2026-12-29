@@ -187,6 +187,9 @@ ChatAgents	crates/lumen-state/src/agent_launch_sessions.rs
 ChatAgents	crates/lumen-state/src/agent_maintain.rs
 ChatAgents	crates/lumen-state/src/agent_scenes.rs
 ChatAgents	crates/lumen-state/src/agent_status/*
+ChatAgents	crates/lumen-agent-status/*
+ChatAgents	crates/lumen-turn/*
+ChatAgents	crates/lumen-dictation/*
 ChatAgents	crates/lumen-state/src/agent_surface.rs
 ChatAgents	crates/lumen-state/src/agents.rs
 ChatAgents	crates/lumen-state/src/approval_reply.rs
@@ -507,6 +510,7 @@ Git	apps/lumen/src/view/tests/git_depth.rs
 Git	apps/lumen/src/view/tests/source_control.rs
 Git	crates/lumen-state/src/authorship/*
 Git	crates/lumen-state/src/git/*
+Git	crates/lumen-git/*
 Git	crates/lumen-state/src/forge.rs
 Git	crates/lumen-state/src/forge_pages.rs
 Git	crates/lumen-state/src/forge_pages/*
@@ -605,6 +609,8 @@ PlatformCli	crates/lumen-state/src/plugin_scenes.rs
 PlatformCli	crates/lumen-state/src/sharing.rs
 PlatformCli	crates/lumen-state/src/os.rs
 PlatformCli	crates/lumen-state/src/os_ui.rs
+PlatformCli	crates/lumen-i18n/src/keys.rs
+PlatformCli	crates/lumen-i18n/src/packs.rs
 PlatformCli	crates/lumen-state/src/host.rs
 PlatformCli	crates/lumen-state/src/clipboard.rs
 PlatformCli	crates/lumen-state/src/hooks_trust.rs
@@ -700,6 +706,7 @@ A11yI18n	crates/lumen-i18n/src/format.rs
 A11yI18n	crates/lumen-i18n/src/language.rs
 A11yI18n	crates/lumen-state/src/i18n/mod.rs
 A11yI18n	crates/lumen-i18n/src/lib.rs
+A11yI18n	crates/lumen-i18n/src/tr.rs
 A11yI18n	crates/lumen-i18n/README.md
 A11yI18n	crates/lumen-state/src/i18n/detect.rs
 A11yI18n	crates/lumen-i18n/src/numbers.rs
@@ -885,6 +892,8 @@ Fixup	crates/lumen-state/src/session_undo.rs
 Fixup	crates/lumen-state/src/reads.rs
 Fixup	crates/lumen-state/src/
 Fixup	crates/lumen-state/src/persist/*
+Fixup	crates/lumen-store/*
+Fixup	crates/lumen-keymap/*
 Fixup	crates/lumen-state/src/input/mod.rs
 Fixup	crates/lumen-state/src/input/key.rs
 Fixup	crates/lumen-state/src/input/pointer.rs
@@ -995,6 +1004,8 @@ NavAndFlows	crates/lumen-i18n/src/parts/nav_flows.rs
 Fixup	crates/lumen-i18n/src/parts/korean.rs
 ErrorL10n	crates/lumen-state/src/error_text.rs
 ErrorL10n	crates/lumen-state/src/error_text/*
+ErrorL10n	crates/lumen-i18n/src/error_text.rs
+ErrorL10n	crates/lumen-i18n/src/error_text/*
 ErrorL10n	crates/lumen-i18n/src/parts/errors.rs
 StateFix	crates/lumen-i18n/src/parts/state_fix.rs
 StateFix	crates/lumen-state/src/tests/state_fix.rs

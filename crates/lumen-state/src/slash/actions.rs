@@ -371,8 +371,7 @@ fn apply_compaction_result(
         })
     };
     let tokens = billed.input_tokens.saturating_add(billed.output_tokens);
-    state.chats.total_tokens = state.chats.total_tokens.saturating_add(tokens);
-    state.chats.total_cost += cost;
+    state.count_spend(tokens, cost);
     state.record_side_spend(session_id, "compaction", &billed);
     let Some(index) = state.chats.sessions.iter().position(|s| s.id == session_id) else {
         state.status = StatusMessage::info(crate::i18n::tr(

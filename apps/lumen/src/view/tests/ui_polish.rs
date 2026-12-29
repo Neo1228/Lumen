@@ -367,6 +367,12 @@ fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
         assert!(text.contains("Can't be undone"), "{size:?}");
         assert!(text.contains("Skip this step"), "{size:?}");
         assert!(text.contains("\"Deny: skip this step\""), "{size:?}");
+        let card = text
+            .lines()
+            .find(|line| line.contains("key=approval.card."))
+            .expect("card");
+        let key = runtime.state().shortcut_label("approval.deny");
+        assert!(card.contains(&format!("Deny: {key}")), "{size:?}: {card}");
         for key in [
             "approval.deny.",
             "approval.other.",
@@ -391,6 +397,12 @@ fn a_quiet_turn_offers_steer_and_stop() {
     let (_dir, runtime) = scene("turn-stalled", WINDOW);
     let text = runtime.tree_text();
     assert!(text.contains("Stalled? No activity for 1m 40s"), "{text}");
+    assert_eq!(
+        text.lines()
+            .find(|line| line.contains("key=chat.turn.activity "))
+            .map(|line| line.contains("label=\"Stalled? No recent activity\"")),
+        Some(true)
+    );
     for key in ["chat.turn.steer", "chat.turn.stop"] {
         assert!(text.contains(&format!("key={key} ")), "{key}");
     }

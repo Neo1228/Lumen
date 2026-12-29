@@ -149,20 +149,26 @@ pub(in crate::view) fn five_numbers_line(parts: UsageParts) -> String {
         .join(" · ")
 }
 
-/// The quiet usage figure beside a reply's actions: one summary, which becomes the five numbers
-/// while it is under the pointer. `None` for a reply that recorded no usage.
-pub(super) fn turn_usage(state: &State, msg: &Msg, key: String) -> Option<(El, f32)> {
+/// The quiet usage figure beside a reply's actions: one summary that opens into the five numbers
+/// under the pointer or when pressed. Its label is always the whole line, so keyboard and screen
+/// reader users get the numbers too. `shown` is false while the row's actions are hidden.
+/// `None` for a reply that recorded no usage.
+pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> Option<(El, f32)> {
     let parts = UsageParts::of(msg)?;
+    let mut full = five_numbers_line(parts);
+    if parts.cost_usd > 0.0 {
+        full = format!("{full} · {}", format_usd(parts.cost_usd));
+    }
+    for note in msg.usage_detail.iter().flat_map(|d| &d.cache_breaks) {
+        full = format!("{full} · {}", miss_reason(&note.cause));
+    }
+    let expanded = state.is_detail_expanded(&key);
     let hovered = is_hovered(state, &key);
-    let text = if hovered {
-        let mut text = five_numbers_line(parts);
-        if parts.cost_usd > 0.0 {
-            text = format!("{text} · {}", format_usd(parts.cost_usd));
-        }
-        for note in msg.usage_detail.iter().flat_map(|d| &d.cache_breaks) {
-            text = format!("{text} · {}", miss_reason(&note.cause));
-        }
-        text
+    let open = expanded || hovered;
+    // A keyboard user reaches the line without the pointer that reveals the row.
+    let focused = state.keyboard_focused_key() == Some(key.as_str());
+    let text = if open {
+        full.clone()
     } else {
         tr_args(
             "shake.cost.summary",
@@ -174,14 +180,25 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String) -> Option<(El, f
     };
     let width = text_width_px(&text, FS_SMALL, false).ceil() + 1.0;
     // The opened line takes what is left of the row and ends in "…" when the pane is narrow.
-    let lane = if hovered {
+    let lane = if open {
         Size::Grow(1.0)
     } else {
         Size::Fixed(width)
     };
-    let item = El::text(text, FS_SMALL, dim())
+    let color = if shown || open || focused {
+        dim()
+    } else {
+        Color::TRANSPARENT
+    };
+    let detail_key = key.clone();
+    let item = El::text(text, FS_SMALL, color)
         .ellipsis()
         .key(key)
+        .role("button")
+        .label(full)
+        .checked(expanded)
+        .focusable(true)
+        .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .size(lane, Size::Fixed(16.0));
     Some((item, width))
 }
@@ -189,24 +206,41 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String) -> Option<(El, f
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lumen_framework::NodeKind;
 
     #[test]
-    fn the_turn_summary_opens_into_the_five_numbers_under_the_pointer() {
+    fn the_turn_summary_opens_under_the_pointer_or_when_pressed_and_is_labelled() {
         let dir = lumen_core::testutil::TestDir::with_prefix("lumen-view", "turn-usage");
         let mut state = State::new_with_data_dir(dir.join("data"));
         let mut msg = Msg::assistant("done");
         msg.tokens = 1_000;
         msg.cached_tokens = 600;
         msg.usage_detail = Some(Box::default());
-        let narrow = turn_usage(&state, &msg, "msg.act.0.s.usage".to_owned())
-            .map(|(_, width)| width)
-            .expect("recorded usage");
-        state.set_hover(Some("msg.act.0.s.usage".to_owned()));
-        let wide = turn_usage(&state, &msg, "msg.act.0.s.usage".to_owned())
-            .map(|(_, width)| width)
-            .expect("recorded usage");
-        assert!(wide > narrow);
+        let key = "msg.act.0.s.usage";
+        let draw =
+            |state: &State| turn_usage(state, &msg, key.to_owned(), true).expect("recorded usage");
+        let (closed, narrow) = draw(&state);
+        let full = five_numbers_line(UsageParts::of(&msg).expect("parts"));
+        assert_eq!(closed.label.as_deref(), Some(full.as_str()));
+        assert!(closed.focusable);
+        state.set_hover(Some(key.to_owned()));
+        assert!(draw(&state).1 > narrow);
+        state.set_hover(None);
+        state.toggle_details(key.to_owned());
+        assert!(draw(&state).1 > narrow);
+        state.toggle_details(key.to_owned());
+        let color = |state: &State| {
+            let (line, _) = turn_usage(state, &msg, key.to_owned(), false).expect("recorded");
+            match &line.kind {
+                NodeKind::Text(text) => Some(text.color),
+                _ => None,
+            }
+        };
+        assert_eq!(color(&state), Some(Color::TRANSPARENT));
+        state.on_focus_key(Some(key));
+        assert_eq!(color(&state), Some(dim()));
+        state.on_focus_key(None);
         let silent = Msg::assistant("old");
-        assert!(turn_usage(&state, &silent, "k".to_owned()).is_none());
+        assert!(turn_usage(&state, &silent, "k".to_owned(), true).is_none());
     }
 }

@@ -9,7 +9,7 @@ use crate::State;
 use crate::data_removal::{self, Inventory};
 use crate::editor_import::{self, EditorPlan, EditorSource, Locations, Setting};
 use crate::i18n::{Arg, display_arg, tr, tr_args};
-use crate::profile_backup::{self, AppFlags, ImportPlan, ProfileError};
+use crate::profile_backup::{self, AppFlags, ApplyError, ImportPlan, ProfileError};
 use crate::status::StatusMessage;
 
 /// Previews and lists the settings panes keep between frames.
@@ -20,6 +20,7 @@ pub(crate) struct Transfer {
     /// Looked up the first time the editor pane asks.
     editors: OnceCell<Vec<EditorSource>>,
     removal: Option<Inventory>,
+    listing: bool,
 }
 
 /// One line of a preview.
@@ -169,12 +170,18 @@ impl State {
         let Some(plan) = self.app.settings_ui.transfer.profile.take() else {
             return;
         };
-        let applied = profile_backup::apply(&self.host.data_dir, &plan);
-        // Files written before a failure count too.
-        self.reload_settings_files();
-        if let Err(why) = applied {
-            self.transfer_failed("platform_cli.backup.import_failed", &why);
-            return;
+        match profile_backup::apply(&self.host.data_dir, &plan, self.app_flags()) {
+            Ok(_) => self.reload_settings_files(),
+            Err(ApplyError::Changed) => {
+                self.status = StatusMessage::info(tr("platform_cli.backup.changed"));
+                return;
+            }
+            Err(ApplyError::Write(why)) => {
+                // Files written before the failure count too.
+                self.reload_settings_files();
+                self.transfer_failed("platform_cli.backup.import_failed", &why);
+                return;
+            }
         }
         if let Some(flags) = plan.app {
             if flags.theme_dark != self.app.theme_dark {
@@ -194,8 +201,14 @@ impl State {
         ui.themes = super::themes::ThemesUi::load(&dir);
         ui.general_file = GeneralFile::load(&dir);
         self.fleet.agent_launch.prefs = crate::pane_prefs::PanePrefs::load(&dir);
+        self.sync_agent_tools();
+        self.reload_catalog();
         self.app.keys.map = crate::keymap::Keymap::load(&dir);
         crate::i18n::set_current(self.lang());
+        // Providers come from provider.json and acp_agents.json.
+        self.accounts_reload();
+        self.rebuild_registry_rows();
+        self.accounts_rediscover();
     }
 
     /// Editors on this computer that have settings to import.
@@ -325,17 +338,33 @@ impl State {
         self.transfer().removal.as_ref()
     }
 
-    /// Show or hide the removal list.
+    /// The list is being gathered.
+    #[must_use]
+    pub fn removal_listing(&self) -> bool {
+        self.transfer().listing
+    }
+
+    /// Show or hide the removal list. Gathering it walks the data folder, so it runs as a task.
     pub fn toggle_removal_inventory(&mut self) {
         let transfer = &mut self.app.settings_ui.transfer;
-        if transfer.removal.take().is_some() {
+        if transfer.removal.take().is_some() || transfer.listing {
             return;
         }
-        let dir = &self.host.data_dir;
+        transfer.listing = true;
+        let dir = self.host.data_dir.clone();
         let home = crate::util::home_dir().filter(|_| !self.host.headless);
-        let secrets = lumen_common::secrets::SecretStore::open(dir);
-        let found = data_removal::inventory(dir, home.as_deref().unwrap_or(dir), &secrets);
-        self.app.settings_ui.transfer.removal = Some(found);
+        self.spawn_task(
+            tr("korean.msg.measuring_data"),
+            move || {
+                let secrets = lumen_common::secrets::SecretStore::open(&dir);
+                data_removal::inventory(&dir, home.as_deref().unwrap_or(&dir), &secrets)
+            },
+            |state, found| {
+                let transfer = &mut state.app.settings_ui.transfer;
+                transfer.listing = false;
+                transfer.removal = Some(found);
+            },
+        );
     }
 
     /// Copy the command that removes it, to run after quitting.
@@ -485,5 +514,86 @@ mod tests {
         let saved = std::fs::read_to_string(state.host.data_dir.join("keybindings.json"))
             .unwrap_or_default();
         assert!(saved.contains("editor.save"), "{saved}");
+    }
+
+    fn import_into(to: &mut State, from: &mut State, file: &Path) {
+        from.export_settings_profile();
+        to.settings_set_text(
+            SettingsField::ProfileImportPath,
+            &file.display().to_string(),
+        );
+        to.preview_settings_import();
+        to.apply_settings_import();
+    }
+
+    #[test]
+    fn import_applies_providers_and_agent_settings_without_a_restart() {
+        let (root, mut from) = state("apply-from");
+        std::fs::write(
+            from.host.data_dir.join("provider.json"),
+            r#"{"openai":{"models":[{"id":"imported-model","name":"Imported"}]}}"#,
+        )
+        .expect("provider");
+        std::fs::write(
+            from.host.data_dir.join("agent_catalog.json"),
+            r#"{"agents":{"claude":{"command":"imported-claude"}}}"#,
+        )
+        .expect("catalog");
+        let (_other, mut to) = state("apply-to");
+        std::fs::write(
+            to.host.data_dir.join("provider.json"),
+            r#"{"openai":{"api_key":"test-key"}}"#,
+        )
+        .expect("local provider");
+        // Provider config is read from the process data folder, which is the app's in a real run.
+        lumen_provider::use_data_dir_for_tests(&to.host.data_dir);
+        to.accounts_rediscover();
+        let has_model = |state: &State| {
+            state
+                .models
+                .providers
+                .models()
+                .iter()
+                .any(|model| model.id == "imported-model")
+        };
+        assert!(!has_model(&to));
+        import_into(&mut to, &mut from, &root.join("data/lumen-settings.json"));
+        assert!(has_model(&to), "{}", to.status.text());
+        assert_eq!(
+            to.agent_cli("claude").map(|cli| cli.command.clone()),
+            Some("imported-claude".to_owned())
+        );
+    }
+
+    #[test]
+    fn import_aborts_when_settings_changed_after_the_preview() {
+        let (root, mut from) = state("changed-from");
+        from.set_editor_font_size(17.0);
+        from.export_settings_profile();
+        let (_other, mut to) = state("changed-to");
+        let file = root.join("data/lumen-settings.json");
+        to.settings_set_text(
+            SettingsField::ProfileImportPath,
+            &file.display().to_string(),
+        );
+        to.preview_settings_import();
+        to.set_editor_font_size(19.0);
+        to.apply_settings_import();
+        assert!((to.settings_ui().prefs().editor_font_size() - 19.0).abs() < f32::EPSILON);
+    }
+
+    #[test]
+    fn uninstall_list_is_gathered_off_the_ui_thread() {
+        let (_root, mut state) = state("removal");
+        state.toggle_removal_inventory();
+        assert!(state.removal_listing() && state.removal_inventory().is_none());
+        for _ in 0..500 {
+            state.poll_tasks();
+            if !state.removal_listing() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(state.removal_inventory().is_some());
     }
 }

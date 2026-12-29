@@ -16,6 +16,7 @@
     clippy::return_self_not_must_use
 )]
 
+pub mod chord;
 mod glass;
 mod host;
 mod key;

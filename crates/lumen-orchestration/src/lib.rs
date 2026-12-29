@@ -15,6 +15,9 @@
     clippy::allow_attributes_without_reason
 )]
 
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_agents as _;
+
 pub mod agent;
 mod check;
 pub mod decompose;

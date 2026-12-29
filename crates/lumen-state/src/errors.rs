@@ -31,6 +31,8 @@ pub enum ErrorAction {
     SwitchModel,
     Install,
     Compact,
+    /// Go on past a spending pause.
+    Continue,
 }
 
 // The codes and types providers document, then the words their CLIs use.
@@ -211,6 +213,13 @@ impl State {
     /// only one that can be sent again.
     #[must_use]
     pub fn error_recoveries(&self, msg: &Msg, latest: bool) -> Vec<ErrorAction> {
+        // Nothing failed: sending again, another model or signing in would not get past it.
+        if Self::is_spend_pause(msg) {
+            return latest
+                .then_some(ErrorAction::Continue)
+                .into_iter()
+                .collect();
+        }
         let raw = split_error_detail(&msg.text).map_or(msg.text.as_str(), |(_, _, detail)| detail);
         let provider = self.failed_on(msg).provider;
         let cli = matches!(provider.as_str(), "claude-cli" | "codex-cli");
@@ -239,6 +248,7 @@ impl State {
                 // An older failure is history: only the way to sign in still helps.
                 ErrorAction::SwitchModel | ErrorAction::Compact => latest,
                 ErrorAction::SignIn | ErrorAction::OpenSettings | ErrorAction::Install => true,
+                ErrorAction::Continue => false,
             })
             .collect()
     }
@@ -267,6 +277,7 @@ impl State {
             ErrorAction::Compact => self.with_provider(on, |state| {
                 state.handle_command("/compact");
             }),
+            ErrorAction::Continue => self.spend_continue(),
         }
     }
 

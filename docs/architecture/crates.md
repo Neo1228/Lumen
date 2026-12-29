@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 24 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 30 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -61,6 +61,12 @@ flowchart LR
   SHARE["lumen-share"]
   TERM["lumen-terminal"]
   WS["lumen-workspace"]
+  STATUS["lumen-agent-status"]
+  GIT["lumen-git"]
+  TURN["lumen-turn"]
+  STORE["lumen-store"]
+  KEYMAP["lumen-keymap"]
+  DICT["lumen-dictation"]
   STATE --> HISTORY
   STATE --> AGENTS
   STATE --> BOTS
@@ -78,6 +84,62 @@ flowchart LR
   STATE --> SHARE
   STATE --> TERM
   STATE --> WS
+  STATE --> STATUS
+  STATE --> GIT
+  STATE --> TURN
+  STATE --> STORE
+  STATE --> KEYMAP
+  STATE --> DICT
+```
+
+### Focused state libraries
+
+```mermaid
+flowchart LR
+  STATUS["lumen-agent-status"]
+  GIT["lumen-git"]
+  TURN["lumen-turn"]
+  STORE["lumen-store"]
+  KEYMAP["lumen-keymap"]
+  DICT["lumen-dictation"]
+  COMMON["lumen-common"]
+  COMP["lumen-companion"]
+  CORE["lumen-core"]
+  EDIT["lumen-editor"]
+  I18N["lumen-i18n"]
+  INPUT["lumen-input"]
+  PLATFORM["lumen-platform"]
+  PROV["lumen-provider"]
+  TERM["lumen-terminal"]
+  WS["lumen-workspace"]
+  STATUS --> COMMON
+  STATUS --> CORE
+  STATUS --> I18N
+  STATUS --> TERM
+  GIT --> COMMON
+  GIT --> CORE
+  GIT --> EDIT
+  GIT --> I18N
+  TURN --> COMMON
+  TURN --> CORE
+  TURN --> I18N
+  TURN --> PROV
+  TURN --> WS
+  STORE --> COMMON
+  STORE --> COMP
+  STORE --> CORE
+  STORE --> I18N
+  STORE --> INPUT
+  STORE --> PLATFORM
+  STORE --> STATUS
+  STORE --> WS
+  KEYMAP --> CORE
+  KEYMAP --> I18N
+  KEYMAP --> INPUT
+  DICT --> COMMON
+  DICT --> CORE
+  DICT --> I18N
+  DICT --> PROV
 ```
 
 ### Command line, companion, bots, orchestration and providers
@@ -99,6 +161,7 @@ flowchart LR
   BOTS["lumen-bots"]
   AGENTS["lumen-agents"]
   COMPUTER["lumen-computer"]
+  I18N["lumen-i18n"]
   CLI --> COMP
   CLI --> CORE
   CLI --> ORCH
@@ -128,6 +191,9 @@ flowchart LR
   PROV --> COMPUTER
   PROV --> INT
   PROV --> WS
+  PROV --> CORE
+  PROV --> I18N
+  ORCH --> AGENTS
 ```
 
 ### UI framework
@@ -161,6 +227,8 @@ flowchart LR
   TERM["lumen-terminal"]
   WS["lumen-workspace"]
   COMPUTER["lumen-computer"]
+  I18N["lumen-i18n"]
+  INPUT["lumen-input"]
   HISTORY --> COMMON
   HISTORY --> CORE
   AGENTS --> CORE
@@ -179,6 +247,13 @@ flowchart LR
   WS --> COMMON
   WS --> CORE
   WS --> EDIT
+  WS --> I18N
+  EDIT --> I18N
+  EDIT --> INPUT
+  INT --> I18N
+  INT --> INPUT
+  PLATFORM --> I18N
+  TERM --> I18N
   COMPUTER --> COMMON
 ```
 
@@ -188,24 +263,30 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
-| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), the shared outbound HTTP proxy for every `ureq` agent | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
-| `lumen-i18n` | `crates/lumen-i18n` | Localised message catalog: frozen base catalog, ten locale overlays, per-owner message parts, argument, plural, number and relative-time formatting. No Lumen dependencies | `catalog`, `parts`, `language`, `format` |
-| `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache | `lib.rs` |
+| `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), POSIX script runs and shell quoting, the shared outbound HTTP proxy for every `ureq` agent | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
+| `lumen-i18n` | `crates/lumen-i18n` | Localised message catalog: frozen base catalog, ten locale overlays, per-owner message parts, argument, plural, number and relative-time formatting; rendering in the current language with plugin language packs, per-OS key names and translated lower-crate errors. No Lumen dependencies | `catalog`, `parts`, `tr`, `error_text`, `language`, `format` |
+| `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache, chord text (parse, canonical form, display) | `lib.rs`, `chord` |
 | `lumen-ui` | `crates/ui` | No GPU or window dependency: keyed `El` tree, flex/absolute/anchor layout, springs, scroll, hit testing, scene, access info, text field | `el`, `layout`, `runtime`, `scene`, `scroll`, `style`, `text_field` |
 | `lumen-render` | `crates/render` | Window-free wgpu renderer: instanced SDF rects, two-pass glass backdrop, cosmic-text/glyphon shaping, glyph atlas, SVG raster, headless PNG | `renderer`, `fonts`, `svg_icon`, `text`, `headless` |
 | `lumen-framework` | `crates/framework` | winit/wgpu window host, input/keys/pointer/wheel/IME, AccessKit bridge, headless CLI (`--snap`, `--tree`, `--script`, `--a11y`), public facade | `app`, `window`, `accessibility`, `headless`, `options` |
-| `lumen-core` | `crates/lumen-core` | Pure Lumen model and utilities: sessions/merge/fingerprint, markdown, text field, dock and tabs, layout constants, path constants, file utils, jobs | `session`, `markdown`, `textfield`, `tabs`, `dock`, `fsutil`, `paths`, `jobs`, `branch` |
+| `lumen-core` | `crates/lumen-core` | Pure Lumen model and utilities: sessions/merge/fingerprint, markdown, text field, dock and tabs, layout constants, path constants, file utils, jobs, editor and terminal preference values | `session`, `prefs`, `markdown`, `textfield`, `tabs`, `dock`, `fsutil`, `paths`, `jobs`, `branch` |
 | `lumen-terminal` | `crates/lumen-terminal` | PTY session (`portable-pty`) and screen model (`alacritty_terminal`), terminal snapshot store | `terminal`, `terminal_store` |
-| `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing | `editor`, `vim`, `lsp`, `dap`, `diagnostics` |
+| `lumen-editor` | `crates/lumen-editor` | Editor buffer, Vim engine, syntax highlighting, LSP client, DAP client, formatter runner, diagnostics parsing, line-to-line lexical state | `editor`, `code_scan`, `vim`, `lsp`, `dap`, `diagnostics` |
 | `lumen-workspace` | `crates/lumen-workspace` | Quick Open index, git worktree projects, hooks, plugins (manifest-hash trust), automation schedules | `quick`, `projects`, `hooks`, `plugins`, `automations`, `worktree` |
 | `lumen-integrations` | `crates/lumen-integrations` | GitHub/GitLab/Bitbucket/Azure DevOps/Gitea/Linear/Jira integrations (account book, REST clients, OAuth device and PKCE flows, ADF), Chrome DevTools Protocol browser client, keep-awake | `forge`, `accounts`, `connect`, `oauth`, `rest`, `browser`, `keepawake`, `http` |
 | `lumen-share` | `crates/lumen-share` | Local-first sharing: redacted `.lumenshare` bundles, file export, companion links, GitHub secret gists, SigV4 S3 upload, trusted skill import with provenance | `bundle`, `redact`, `sigv4`, `destinations`, `skills`, `store` |
 | `lumen-computer` | `crates/lumen-computer` | Desktop computer use through helper processes: screenshots, pointer and keyboard input, coordinate scaling, blocked shortcuts, permission onboarding and policy switches (no `unsafe`, no FFI) | `action`, `backend`, `policy`, `settings` |
 | `lumen-bots` | `crates/lumen-bots` | Bots: records, home folders, memory and model tidy, items board, group rooms, PR watch, webhook inbox, workspace cleanup, templates (English and Korean skills), Telegram/Slack/Discord connectors, schedules and hermetic fake servers (`test-support`) | `connector`, `manager`, `host`, `templates`, `items`, `rooms`, `prwatch`, `webhooks`, `cleanup`, `mcp`, `fakes` |
 | `lumen-companion` | `crates/lumen-companion` | Companion PWA server (HTTP/HTTPS with local CA), pairing and device tokens, CLI queue files, desktop snapshot, signed bot webhook ingress | `pwa`, `cli_queue`, `companion` |
-| `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools | `registry`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
+| `lumen-provider` | `crates/lumen-provider` | Multi-provider adapters (OpenGateway, Lumen Native harness, Codex CLI, Claude CLI, Ollama), model catalog, token counting and tokenizer vocabularies, SSE/JSONL parsing, MCP client, built-in tools, the approval policy (mode, high-risk calls, saved rules) | `registry`, `approval_risk`, `approval_rules`, `openai`, `native`, `claude`, `codex`, `ollama`, `mcp`, `config`, `tokens` |
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
+| `lumen-agent-status` | `crates/lumen-agent-status` | Agent status: hook installation and reception, payload normalisation, status store (filled by the separation pass) | `lib.rs` |
+| `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship (filled by the separation pass) | `lib.rs` |
+| `lumen-turn` | `crates/lumen-turn` | What a chat turn sends, reply checks, skill discovery (filled by the separation pass) | `lib.rs` |
+| `lumen-store` | `crates/lumen-store` | On-disk session store: schema, journal, backup, removal, checkpoints, window registry (filled by the separation pass) | `lib.rs` |
+| `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys (filled by the separation pass) | `lib.rs` |
+| `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, worker (filled by the separation pass) | `lib.rs` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
@@ -216,7 +297,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 ## Layering rules
 
 1. Dependencies point down only. UI crates (`lumen-ui`, `lumen-render`, `lumen-framework`, `lumen-input`) never depend on `lumen-*` domain crates.
-2. `lumen-provider` depends on `lumen-common`, `lumen-workspace`, `lumen-computer` (desktop helper process controller) and `lumen-integrations` (CDP browser client for the agent browser tools). Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
+2. `lumen-provider` depends on `lumen-agents`, `lumen-common`, `lumen-core`, `lumen-i18n`, `lumen-workspace`, `lumen-computer` (desktop helper process controller) and `lumen-integrations` (CDP browser client for the agent browser tools). Tool status and process helpers live in `lumen-common` and are re-exported by `lumen-core`.
 3. `lumen-state` does not depend on `lumen-framework`, so state test binaries link neither winit nor wgpu nor accesskit. `apps/lumen/src/main.rs` wires framework hooks.
 4. Only `lumen-state` and `lumen-cli` read `State`. Fields are private; the view uses borrowed views (`reads.rs`), getters, and intent methods.
 5. `lumen-cli` exposes `dispatch(&[String]) -> Option<i32>` and `help_text()`. The `ssh` feature (on by default) gates `lumen-remote` and `lumen remote`.

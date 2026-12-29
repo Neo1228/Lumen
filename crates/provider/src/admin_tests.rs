@@ -73,7 +73,11 @@ fn a_refused_provider_or_mode_never_reaches_the_model() {
     }
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     let (_dir, registry) = fake("claude-cli", responder);
-    let allowed = registry.send(&turn("claude-cli", HarnessMode::Build), &mut |_| {});
+    let answered = ChatRequest {
+        approval: Some(crate::auto_approve_hook()),
+        ..turn("claude-cli", HarnessMode::Build)
+    };
+    let allowed = registry.send(&answered, &mut |_| {});
     assert!(allowed.is_ok(), "{allowed:?}");
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 }

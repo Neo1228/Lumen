@@ -303,7 +303,7 @@ impl State {
                 return;
             }
         };
-        self.chats.add_usage(
+        self.count_spend(
             outcome.input_tokens.saturating_add(outcome.output_tokens),
             outcome.cost_usd,
         );

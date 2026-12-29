@@ -42,7 +42,7 @@ while IFS= read -r asset; do
     assets/fonts/Geist-*) need_ofl "$asset" assets/fonts/Geist-OFL.txt ;;
     assets/fonts/JetBrainsMono-*) need_ofl "$asset" assets/fonts/JetBrainsMono-OFL.txt ;;
     assets/fonts/NotoSans*) need_ofl "$asset" assets/fonts/NotoSansCJK-OFL.txt ;;
-    assets/fonts/Pretendard* | assets/fonts/LumenSansKR*) need_ofl "$asset" assets/fonts/Pretendard-LICENSE.txt ;;
+    assets/fonts/Pretendard*) need_ofl "$asset" assets/fonts/Pretendard-LICENSE.txt ;;
     assets/icons/*.svg) need_notice "$asset" assets/icons/LICENSE "ISC License" "The MIT License" ;;
     assets/brand-icons/*.svg) need_notice "$asset" assets/brand-icons/LICENSE "MIT License" ;;
     # Integration marks: each licence recorded in assets/brand-marks/SOURCES.tsv.

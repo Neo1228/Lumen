@@ -5,6 +5,7 @@ mod env_policy;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
+mod posix;
 mod shell_env;
 mod tree;
 
@@ -14,6 +15,7 @@ pub use env_policy::{
 #[cfg(windows)]
 pub use job::{Containment, contain};
 pub use login_env::command;
+pub use posix::{Ends, run_posix_bounded, run_user_shell_bounded, shell_quote, shell_word};
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,

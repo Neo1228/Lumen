@@ -1,10 +1,14 @@
 //! What an approval card says before the details: one line about what will happen, whether it
 //! can be undone, and why Lumen asks when nothing more specific already says so.
 
-use lumen_provider::{ApprovalKind, ChangeKind, HarnessMode, PreviewFile};
+use std::path::Path;
+
+use lumen_provider::{ApprovalKind, ApprovalPreview, ChangeKind, HarnessMode, PreviewFile};
 
 use crate::State;
 use crate::approval_risk::ApprovalRisk;
+use crate::approvals::Owner;
+use crate::checkpoints::MAX_OBJECT_BYTES;
 use crate::i18n::{Arg, tr, tr_args};
 
 /// What a tool call will do.
@@ -21,7 +25,8 @@ pub struct ApprovalSummary {
 pub enum Undo {
     /// Every change it makes.
     All,
-    /// The files a command writes in the folder; not what else it does.
+    /// Most files it changes in the folder; not ignored output, very large files or what else
+    /// it does.
     Files,
     /// Nothing is promised.
     No,
@@ -105,15 +110,87 @@ fn kept_by_checkpoints(files: &[PreviewFile]) -> bool {
     })
 }
 
-fn is_command(tool: &str) -> bool {
-    ["bash", "shell", "command", "exec", "terminal"]
-        .iter()
-        .any(|word| tool.contains(word))
+/// The words of a tool name: split at `_`, `-`, spaces and where camel case turns.
+fn name_words(tool: &str) -> Vec<String> {
+    let mut words = vec![String::new()];
+    let mut lower_before = false;
+    for ch in tool.chars() {
+        if !ch.is_alphanumeric() {
+            words.push(String::new());
+            lower_before = false;
+            continue;
+        }
+        if ch.is_uppercase() && lower_before {
+            words.push(String::new());
+        }
+        lower_before = ch.is_lowercase() || ch.is_numeric();
+        if let Some(word) = words.last_mut() {
+            word.extend(ch.to_lowercase());
+        }
+    }
+    words.retain(|word| !word.is_empty());
+    words
 }
 
-/// The headline and undo answer of a call that carries no diff.
-fn call_summary(tool: &str, risk: Option<ApprovalRisk>) -> (String, Option<Undo>) {
-    let lower = tool.to_ascii_lowercase();
+fn is_command(tool: &str) -> bool {
+    matches!(
+        tool.to_ascii_lowercase().as_str(),
+        "bash"
+            | "shell"
+            | "powershell"
+            | "terminal"
+            | "exec"
+            | "execute"
+            | "local_shell"
+            | "shell_command"
+            | "exec_command"
+            | "run_command"
+            | "run_commands"
+            | "run_shell_command"
+            | "run_terminal_cmd"
+            | "run_terminal_command"
+    )
+}
+
+/// Words that say a call changes something; they outweigh any word that says it only looks.
+const CHANGES: &[&str] = &[
+    "add",
+    "append",
+    "apply",
+    "clear",
+    "commit",
+    "copy",
+    "create",
+    "delete",
+    "destroy",
+    "drop",
+    "edit",
+    "insert",
+    "kill",
+    "merge",
+    "move",
+    "multiedit",
+    "patch",
+    "post",
+    "push",
+    "put",
+    "remove",
+    "rename",
+    "replace",
+    "reset",
+    "run",
+    "save",
+    "send",
+    "set",
+    "update",
+    "upload",
+    "write",
+];
+const READS: &[&str] = &["glob", "grep", "list", "ls", "read", "search", "view"];
+
+/// The headline and undo answer of a call that carries no diff. `snapshots` says whether the
+/// run's commands are checkpointed. A name that is not understood promises nothing.
+fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (String, Option<Undo>) {
     if let Some((server, name)) = tool
         .strip_prefix("mcp__")
         .and_then(|rest| rest.split_once("__"))
@@ -124,8 +201,7 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>) -> (String, Option<Undo>
         );
         return (text, Some(Undo::No));
     }
-    let has = |words: &[&str]| words.iter().any(|word| lower.contains(word));
-    if is_command(&lower) {
+    if is_command(tool) {
         let id = match risk {
             Some(ApprovalRisk::Delete) => "ui_polish.outcome.command_deletes",
             Some(ApprovalRisk::ForcePush) => "ui_polish.outcome.command_rewrites",
@@ -133,23 +209,44 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>) -> (String, Option<Undo>
         };
         // A risky command may delete ignored files or reach past the folder.
         let undo = match risk {
-            None | Some(ApprovalRisk::SecretFile) => Undo::Files,
-            Some(_) => Undo::No,
+            None | Some(ApprovalRisk::SecretFile) if snapshots => Undo::Files,
+            _ => Undo::No,
         };
-        (tr(id), Some(undo))
-    } else if has(&["web", "fetch", "url", "browser"]) {
-        (tr("ui_polish.outcome.web"), None)
-    } else if has(&[
-        "write", "edit", "patch", "replace", "create", "delete", "remove",
-    ]) {
+        return (tr(id), Some(undo));
+    }
+    let words = name_words(tool);
+    let has = |set: &[&str]| words.iter().any(|word| set.contains(&word.as_str()));
+    let changes = has(CHANGES);
+    let web = has(&["web", "url", "webfetch", "websearch"]);
+    if changes
+        && has(&[
+            "file",
+            "files",
+            "folder",
+            "directory",
+            "notebook",
+            "edit",
+            "multiedit",
+            "patch",
+            "write",
+        ])
+    {
         (tr("ui_polish.outcome.change"), Some(Undo::No))
-    } else if has(&["read", "list", "glob", "grep", "search"]) {
+    } else if !changes && web && has(&["fetch", "search", "read", "get", "webfetch", "websearch"]) {
+        (tr("ui_polish.outcome.web"), None)
+    } else if !changes && !web && has(READS) {
         (tr("ui_polish.outcome.read"), None)
     } else {
         let name = lumen_core::visible::reveal(tool);
         let text = tr_args("ui_polish.outcome.uses", &[("tool", Arg::Str(&name))]);
         (text, Some(Undo::No))
     }
+}
+
+/// Whether the agent behind `provider` reports what its shell commands write to checkpoints.
+/// Codex and ACP agents run theirs without a snapshot.
+fn snapshots_commands(provider: &str) -> bool {
+    !provider.is_empty() && provider != "codex-cli" && !provider.starts_with("acp-")
 }
 
 impl State {
@@ -163,16 +260,61 @@ impl State {
         }
         let pending = self.chat.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
+        // A turn on another computer keeps no checkpoint here; a subagent's provider is not
+        // known, so its commands are promised nothing.
+        let turn = match item.owner {
+            Owner::Turn(turn) => self.chat.turn.turn(turn),
+            Owner::Agent(_) => None,
+        };
+        let remote = turn.is_some_and(|(session, _)| self.remote_chat(session).is_some());
         let (headline, undo) = match item.diff() {
             Some(preview) if !preview.files.is_empty() => {
-                let kept =
-                    extra.context.blocked_path.is_none() && kept_by_checkpoints(&preview.files);
-                let undo = if kept { Undo::All } else { Undo::No };
+                let undo = if remote || extra.context.blocked_path.is_some() {
+                    Undo::No
+                } else {
+                    let session = turn.map_or("", |(session, _)| session);
+                    self.undo_of_diff(preview, session, &self.approval_cwd(item))
+                };
                 (files_headline(&preview.files), Some(undo))
             }
-            _ => call_summary(&item.tool, self.approval_risk(id)),
+            _ => {
+                let snapshots =
+                    !remote && turn.is_some_and(|(_, run)| snapshots_commands(&run.provider));
+                call_summary(&item.tool, self.approval_risk(id), snapshots)
+            }
         };
         Some(ApprovalSummary { headline, undo })
+    }
+
+    /// What checkpoints keep of a diff's files, within their size and count limits.
+    fn undo_of_diff(&self, preview: &ApprovalPreview, session: &str, cwd: &Path) -> Undo {
+        if !kept_by_checkpoints(&preview.files) {
+            return Undo::No;
+        }
+        // One file too large to store stops the whole turn from being restored.
+        let too_large = preview.files.iter().any(|file| {
+            let added: usize = file
+                .hunks
+                .iter()
+                .flat_map(|hunk| &hunk.lines)
+                .map(|line| line.text.len())
+                .sum();
+            added > MAX_OBJECT_BYTES
+                || std::fs::metadata(cwd.join(&file.path))
+                    .is_ok_and(|meta| meta.len() > MAX_OBJECT_BYTES as u64)
+        });
+        let paths: Vec<&str> = preview
+            .files
+            .iter()
+            .map(|file| file.path.as_str())
+            .collect();
+        if too_large {
+            Undo::No
+        } else if preview.truncated || !self.chat.checkpoints.turn_holds(session, &paths) {
+            Undo::Files
+        } else {
+            Undo::All
+        }
     }
 
     /// Why Lumen asks about tool call `id`, for a card that shows no risk, reason, network or
@@ -244,17 +386,79 @@ mod tests {
                 "{path}"
             );
         }
-        assert_eq!(call_summary("run_command", None).1, Some(Undo::Files));
+    }
+
+    #[test]
+    fn approval_names_are_matched_by_whole_words_and_unknown_promises_nothing() {
+        let undo = |tool| call_summary(tool, None, true).1;
+        for tool in [
+            "read_file",
+            "ReadFile",
+            "list_dir",
+            "grep",
+            "web_fetch",
+            "WebSearch",
+        ] {
+            assert_eq!(undo(tool), None, "{tool}");
+        }
+        for tool in [
+            "update_spreadsheet",
+            "delete_url",
+            "spreadsheet",
+            "thread_dump",
+            "curl",
+            "browser_click",
+            "get_and_delete",
+            "executeTrade",
+            "bashful",
+        ] {
+            assert_eq!(undo(tool), Some(Undo::No), "{tool}");
+        }
+        assert_eq!(call_summary("delete_url", None, true).0, "Uses delete_url");
+        assert_eq!(call_summary("write_file", None, true).0, "Changes files");
         assert_eq!(
-            call_summary("run_command", Some(ApprovalRisk::Delete)).1,
-            Some(Undo::No)
+            call_summary("mcp__db__query", None, true).0,
+            "Uses query from db"
         );
-        assert_eq!(call_summary("web_fetch", None).1, None);
-        assert_eq!(call_summary("read_file", None).1, None);
+    }
+
+    #[test]
+    fn approval_command_undo_needs_a_snapshotting_run() {
+        assert_eq!(call_summary("run_command", None, true).1, Some(Undo::Files));
+        assert_eq!(call_summary("Bash", None, false).1, Some(Undo::No));
+        let delete = call_summary("run_command", Some(ApprovalRisk::Delete), true);
         assert_eq!(
-            call_summary("run_command", Some(ApprovalRisk::Delete)).0,
-            "Runs a command that deletes files"
+            delete,
+            (
+                "Runs a command that deletes files".to_owned(),
+                Some(Undo::No)
+            )
         );
-        assert_eq!(call_summary("mcp__db__query", None).0, "Uses query from db");
+        assert!(snapshots_commands("claude-cli") && snapshots_commands("openai"));
+        for provider in ["codex-cli", "acp-omp", "acp-remote-host", ""] {
+            assert!(!snapshots_commands(provider), "{provider}");
+        }
+    }
+
+    #[test]
+    fn approval_undo_respects_the_checkpoint_limits() {
+        let data = lumen_core::testutil::TestDir::with_prefix("lumen-summary", "caps");
+        let state = State::new_with_data_dir(data.to_path_buf());
+        let preview = |files: Vec<PreviewFile>, truncated| ApprovalPreview {
+            files,
+            truncated,
+            full: Default::default(),
+        };
+        let one = || vec![file("a.rs", ChangeKind::Modified)];
+        let undo = |preview: &ApprovalPreview| state.undo_of_diff(preview, "chat", &data);
+        assert_eq!(undo(&preview(one(), false)), Undo::All);
+        assert_eq!(undo(&preview(one(), true)), Undo::Files);
+        let many = (0..201)
+            .map(|n| file(&format!("f{n}"), ChangeKind::Added))
+            .collect();
+        assert_eq!(undo(&preview(many, false)), Undo::Files);
+        let large = std::fs::File::create(data.join("a.rs")).expect("file");
+        large.set_len(MAX_OBJECT_BYTES as u64 + 1).expect("size");
+        assert_eq!(undo(&preview(one(), false)), Undo::No);
     }
 }

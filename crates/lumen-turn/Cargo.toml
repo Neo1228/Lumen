@@ -1,0 +1,28 @@
+[package]
+name = "lumen-turn"
+edition.workspace = true
+rust-version.workspace = true
+version.workspace = true
+publish.workspace = true
+description = "What a chat turn sends, checks on its reply and skill discovery."
+repository.workspace = true
+readme.workspace = true
+license.workspace = true
+keywords = ["lumen", "chat", "skills"]
+categories = ["development-tools"]
+
+[lints]
+workspace = true
+
+[dependencies]
+lumen-common.workspace = true
+lumen-core.workspace = true
+lumen-provider.workspace = true
+lumen-workspace.workspace = true
+lumen-i18n.workspace = true
+
+[dev-dependencies]
+lumen-core = { workspace = true, features = ["test-support"] }
+
+[features]
+test-support = []

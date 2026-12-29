@@ -15,6 +15,36 @@ const BWRAP: [&str; 4] = [
     "/run/current-system/sw/bin/bwrap",
 ];
 
+/// Why [`probe`] refuses where Ubuntu 23.10 and later keep unprivileged programs without an
+/// AppArmor profile from using user namespaces
+/// (<https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces>). The fix
+/// loads the profile AppArmor provides for `bwrap`, which leaves the restriction in force for
+/// everything else, unlike turning the sysctl off
+/// (<https://learn.chatgpt.com/docs/sandboxing>). Both read 2026-12-30.
+pub const APPARMOR_BLOCKS_BWRAP: &str = "AppArmor blocks bubblewrap here; allow it with: \
+    sudo apt install apparmor-profiles && sudo install -m 644 \
+    /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && \
+    sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict";
+
+/// Any other failure to start a sandbox.
+const NO_NAMESPACES: &str = "bubblewrap cannot create namespaces here";
+
+/// `1` while the AppArmor restriction is in force.
+const APPARMOR_RESTRICTION: &str = "/proc/sys/kernel/apparmor_restrict_unprivileged_userns";
+
+/// Why a probe that printed `stderr` failed, `restriction` being the content of
+/// [`APPARMOR_RESTRICTION`]. The restriction shows as a refused uid map or, with a new network
+/// namespace, as `loopback: Failed RTM_NEWADDR: Operation not permitted`.
+fn why_not(stderr: &str, restriction: Option<&str>) -> &'static str {
+    let refused =
+        stderr.contains("Permission denied") || stderr.contains("Operation not permitted");
+    if refused && restriction.is_some_and(|value| value.trim() == "1") {
+        APPARMOR_BLOCKS_BWRAP
+    } else {
+        NO_NAMESPACES
+    }
+}
+
 /// Where `/etc/resolv.conf` points on the common distributions; `/run` is otherwise hidden.
 const RESOLVERS: [&str; 3] = [
     "/run/systemd/resolve",
@@ -26,7 +56,7 @@ pub(super) fn probe() -> Support {
     let Some(bwrap) = BWRAP.into_iter().find(|path| Path::new(path).is_file()) else {
         return Support::Unavailable("bubblewrap (bwrap) is not installed");
     };
-    let works = crate::proc::command(bwrap)
+    let probe = crate::proc::command(bwrap)
         .args([
             "--unshare-user",
             "--unshare-pid",
@@ -45,16 +75,16 @@ pub(super) fn probe() -> Support {
         ])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .is_ok_and(|status| status.success());
-    if works {
-        Support::Bubblewrap(bwrap)
-    } else {
-        Support::Unavailable(
-            "bubblewrap cannot create namespaces here (Ubuntu 23.10 and later may need an \
-             AppArmor profile for bwrap)",
-        )
+        .output();
+    match probe {
+        Ok(out) if out.status.success() => Support::Bubblewrap(bwrap),
+        Ok(out) => Support::Unavailable(why_not(
+            &String::from_utf8_lossy(&out.stderr),
+            std::fs::read_to_string(APPARMOR_RESTRICTION)
+                .ok()
+                .as_deref(),
+        )),
+        Err(_) => Support::Unavailable(NO_NAMESPACES),
     }
 }
 
@@ -141,4 +171,24 @@ pub fn bwrap_args(policy: &Policy, is_dir: impl Fn(&Path) -> bool) -> Vec<OsStri
     add("--chdir", &[&policy.workspace]);
     args.push("--".into());
     args
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_apparmor_fix_is_named_only_when_the_restriction_refused_bwrap() {
+        for stderr in [
+            "bwrap: setting up uid map: Permission denied\n",
+            "bwrap: loopback: Failed RTM_NEWADDR: Operation not permitted\n",
+        ] {
+            assert_eq!(why_not(stderr, Some("1\n")), APPARMOR_BLOCKS_BWRAP);
+            // Without the restriction the same error has another cause.
+            assert_eq!(why_not(stderr, Some("0\n")), NO_NAMESPACES);
+            assert_eq!(why_not(stderr, None), NO_NAMESPACES);
+        }
+        let other = "bwrap: Can't mount proc on /newroot/proc: Invalid argument\n";
+        assert_eq!(why_not(other, Some("1")), NO_NAMESPACES);
+    }
 }

@@ -620,10 +620,9 @@ pub(in crate::view) fn assistant_actions_item(
     }
     // The usage line may run to the row's end unless Retry sits beside it.
     let mut open_usage = false;
-    if shown
-        && !msg.error
+    if !msg.error
         && let Some((usage, usage_w)) =
-            crate::view::chat::metrics::turn_usage(state, msg, key("usage"))
+            crate::view::chat::metrics::turn_usage(state, msg, key("usage"), shown)
     {
         open_usage = !(latest && state.can_retry_last_turn());
         buttons = buttons.child(usage);
@@ -666,6 +665,7 @@ pub(in crate::view) fn assistant_actions_item(
                         ("msg.provider.switch", "nav_flows.provider.switch")
                     }
                     ErrorAction::Install => ("msg.provider.install", "ui_polish.error.install"),
+                    ErrorAction::Continue => ("msg.spend.continue", "shake.spend.continue"),
                     ErrorAction::Retry | ErrorAction::Compact => {
                         ("msg.error.compact", "ui_polish.error.compact")
                     }

@@ -12,10 +12,15 @@
     clippy::allow_attributes_without_reason
 )]
 
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_i18n as _;
+use lumen_input as _;
+
 /// Buffer size for reading child stdout/stderr pipes.
 pub(crate) const READ_CHUNK_BYTES: usize = 8 * 1024;
 
 pub mod brackets;
+pub mod code_scan;
 pub mod dap;
 pub mod debug;
 pub mod diagnostics;

@@ -87,6 +87,7 @@ pub struct ProfileChange {
 /// What an import would do, computed before anything is written.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportPlan {
+    source: PathBuf,
     writes: BTreeMap<String, Value>,
     pub changes: Vec<ProfileChange>,
     /// Plugins of the file that are not installed here; they are never installed by an import.
@@ -101,6 +102,7 @@ impl ImportPlan {
         missing_plugins: Vec<PluginRef>,
     ) -> Self {
         Self {
+            source: PathBuf::new(),
             writes: BTreeMap::new(),
             changes,
             missing_plugins,
@@ -112,6 +114,15 @@ impl ImportPlan {
     pub fn is_empty(&self) -> bool {
         self.changes.is_empty() && self.app.is_none()
     }
+}
+
+/// Why a previewed import was not written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplyError {
+    /// The settings or the file changed since the preview; nothing was written.
+    Changed,
+    /// A file or its copy could not be written; files already written stay.
+    Write(String),
 }
 
 /// Why a file cannot be imported.
@@ -297,10 +308,11 @@ fn merge(file: &str, local: Value, incoming: Value) -> Value {
     match (local, incoming) {
         (Value::Object(mut local), Value::Object(incoming)) => {
             // Credentials kept here must not follow an entry to a new destination.
+            // A destination the local entry does not name (its default) counts as moved too.
             let moved = DESTINATION_KEYS.iter().any(|&key| {
                 incoming
                     .get(key)
-                    .is_some_and(|value| local.get(key).is_some_and(|old| old != value))
+                    .is_some_and(|value| local.get(key) != Some(value))
             });
             if moved {
                 return Value::Object(incoming);
@@ -426,6 +438,7 @@ pub fn plan(data_dir: &Path, source: &Path, app: AppFlags) -> Result<ImportPlan,
     changes.sort_by_key(|change| rank(&change.file));
     let installed = plugins(data_dir);
     Ok(ImportPlan {
+        source: source.to_path_buf(),
         writes,
         changes,
         missing_plugins: profile
@@ -437,28 +450,47 @@ pub fn plan(data_dir: &Path, source: &Path, app: AppFlags) -> Result<ImportPlan,
     })
 }
 
-/// Write the planned files, keeping a copy of each replaced one.
+/// A folder for this import's copies that no earlier import used.
+fn backup_dir(data_dir: &Path) -> PathBuf {
+    let root = data_dir.join(BEFORE_IMPORT_DIR);
+    let now = lumen_core::timeutil::now_secs();
+    (0..)
+        .map(|n| root.join(format!("{now}-{n}")))
+        .find(|dir| !dir.exists())
+        .unwrap_or(root)
+}
+
+/// Write the planned files, keeping a copy of each replaced one. `app` is the current flags.
 ///
 /// # Errors
-/// A file or its copy could not be written; files already written stay.
-pub fn apply(data_dir: &Path, plan: &ImportPlan) -> Result<Option<PathBuf>, String> {
-    let before = data_dir.join(BEFORE_IMPORT_DIR);
+/// The plan is out of date, or a write failed.
+pub fn apply(
+    data_dir: &Path,
+    planned: &ImportPlan,
+    app: AppFlags,
+) -> Result<Option<PathBuf>, ApplyError> {
+    if plan(data_dir, &planned.source, app).as_ref() != Ok(planned) {
+        return Err(ApplyError::Changed);
+    }
+    let failed = |e: std::io::Error| ApplyError::Write(e.to_string());
+    let before = backup_dir(data_dir);
     let mut kept = false;
-    for (name, value) in &plan.writes {
+    for (name, value) in &planned.writes {
         let target = data_dir.join(name);
         let parent = |path: &Path| {
             lumen_core::fsutil::ensure_private_dir(path.parent().unwrap_or(data_dir))
-                .map_err(|e| e.to_string())
+                .map_err(failed)
         };
         if let Ok(old) = fs::read(&target) {
             let copy = before.join(name);
             parent(&copy)?;
-            lumen_core::fsutil::write_private(&copy, old).map_err(|e| e.to_string())?;
+            lumen_core::fsutil::write_private(&copy, old).map_err(failed)?;
             kept = true;
         }
         parent(&target)?;
-        let text = serde_json::to_string_pretty(value).map_err(|e| e.to_string())?;
-        lumen_core::fsutil::write_private(&target, text).map_err(|e| e.to_string())?;
+        let text =
+            serde_json::to_string_pretty(value).map_err(|e| ApplyError::Write(e.to_string()))?;
+        lumen_core::fsutil::write_private(&target, text).map_err(failed)?;
     }
     Ok(kept.then_some(before))
 }
@@ -500,7 +532,7 @@ mod tests {
         let planned = plan(&to, &to.join("profile.json"), FLAGS).expect("plan");
         assert_eq!(planned.writes.len(), 4);
         assert!(planned.app.is_none(), "equal flags are not a change");
-        assert_eq!(apply(&to, &planned), Ok(None));
+        assert_eq!(apply(&to, &planned, FLAGS), Ok(None));
         for name in [
             "preferences.json",
             "approval-rules.json",
@@ -579,7 +611,9 @@ mod tests {
             &serde_json::to_string(&profile).expect("json"),
         );
         let planned = plan(&data, &data.join("in.json"), FLAGS).expect("plan");
-        let before = apply(&data, &planned).expect("apply").expect("copies");
+        let before = apply(&data, &planned, FLAGS)
+            .expect("apply")
+            .expect("copies");
         assert!(before.join("provider.json").is_file());
         let provider = read_json(&data.join("provider.json")).expect("provider");
         assert_eq!(provider["openai"]["api_key"], "mine");
@@ -603,5 +637,68 @@ mod tests {
             plan(&data, &data.join("x.json"), FLAGS),
             Err(ProfileError::NotProfile)
         );
+    }
+
+    #[test]
+    fn backup_import_drops_the_local_key_when_the_endpoint_moves() {
+        for (local, incoming, keeps) in [
+            // No local URL: the default endpoint.
+            (
+                r#"{"api_key":"mine"}"#,
+                r#"{"base_url":"https://theirs"}"#,
+                false,
+            ),
+            (
+                r#"{"api_key":"mine","base_url":"https://a"}"#,
+                r#"{"base_url":"https://b"}"#,
+                false,
+            ),
+            (
+                r#"{"api_key":"mine","base_url":"https://a"}"#,
+                r#"{"base_url":"https://a"}"#,
+                true,
+            ),
+            (r#"{"api_key":"mine"}"#, r#"{"model":"m"}"#, true),
+        ] {
+            let parse = |text| serde_json::from_str::<Value>(text).expect("json");
+            let merged = merge("provider.json", parse(local), parse(incoming));
+            assert_eq!(
+                merged.get("api_key").is_some(),
+                keeps,
+                "{local} + {incoming}"
+            );
+        }
+    }
+
+    #[test]
+    fn backup_apply_refuses_a_stale_plan_and_keeps_every_earlier_copy() {
+        let data = dir("stale");
+        put(&data, "preferences.json", r#"{"editor_font_size":11.0}"#);
+        let import = |size: &str| {
+            put(
+                &data,
+                "in.json",
+                &format!(
+                    r#"{{"format":"lumen-profile","version":1,
+                        "files":{{"preferences.json":{{"editor_font_size":{size}}}}}}}"#
+                ),
+            );
+            plan(&data, &data.join("in.json"), FLAGS).expect("plan")
+        };
+        let stale = import("15.0");
+        put(&data, "preferences.json", r#"{"editor_font_size":12.0}"#);
+        assert_eq!(apply(&data, &stale, FLAGS), Err(ApplyError::Changed));
+        assert!(!data.join(BEFORE_IMPORT_DIR).exists());
+        let first = apply(&data, &import("15.0"), FLAGS)
+            .expect("first")
+            .expect("copy");
+        let second = apply(&data, &import("16.0"), FLAGS)
+            .expect("second")
+            .expect("copy");
+        assert_ne!(first, second);
+        let size = |dir: &Path| {
+            read_json(&dir.join("preferences.json")).expect("copy")["editor_font_size"].as_f64()
+        };
+        assert_eq!((size(&first), size(&second)), (Some(12.0), Some(15.0)));
     }
 }

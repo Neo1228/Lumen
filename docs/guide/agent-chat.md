@@ -160,7 +160,7 @@ Runs nobody watches (headless, automations without an approval channel, bots) ge
 File-editing calls open an approval card with the real diff before anything is written:
 
 - Switch between inline and split diff rows with the **Inline** / **Split** button; colours, gutters and syntax highlighting match the Source Control diff viewer.
-- Use **Deny file** / **Allow file** on a file header and **Skip** / **Allow** on each hunk header. The primary button approves the current selection. To say no to everything, press **Skip this step** (the Deny key); **Try another way** says no and asks for a different approach, and **Stop run** ends the turn.
+- Use **Deny file** / **Allow file** on a file header and **Skip** / **Allow** on each hunk header. The primary button approves the current selection. To say no to everything, press **Skip this step**, which tells the agent to go on without it (the Deny key only denies); **Try another way** says no and asks for a different approach, and **Stop run** ends the turn.
 - When the selection is partial, only the approved preview hunks are applied. A file that changed after the preview is rejected so the model can re-read it.
 - A truncated preview (very large patch) is decided as a whole.
 

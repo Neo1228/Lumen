@@ -22,6 +22,9 @@ pub const CHAT_GATED_ENV: &str = "LUMEN_CHAT_GATED";
 mod admin_tests;
 mod agentproto;
 mod anthropic;
+mod approval_mode;
+pub mod approval_risk;
+pub mod approval_rules;
 mod audio;
 pub mod bench;
 mod chunk;
@@ -61,6 +64,7 @@ mod wire;
 pub use agentproto::hosted::{
     AgentHost, AgentLaunch, HostLink, HostedAgent, HostedControl, HostedEvent,
 };
+pub use approval_mode::ApprovalMode;
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
@@ -106,6 +110,7 @@ pub use native::{
 pub use openai_compat::{EndpointError, endpoint_error};
 pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
+pub use registry::table::{ProviderTraits, provider_traits};
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,
     TokenError, count_remote_provider, encoding_for_model, ensure_vocab, estimate_for_family,

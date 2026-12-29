@@ -9,6 +9,9 @@
 #![warn(unreachable_pub)]
 #![warn(unused_qualifications, rust_2018_idioms)]
 
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_i18n as _;
+
 pub mod crash;
 pub mod emulator;
 mod error;
@@ -19,6 +22,7 @@ pub mod mcp;
 #[cfg(target_os = "macos")]
 pub mod notifier;
 pub mod process;
+mod sound;
 pub mod telemetry;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testing;
@@ -27,3 +31,4 @@ pub mod url_scheme;
 pub mod version;
 
 pub use error::PlatformError;
+pub use sound::NotifySound;

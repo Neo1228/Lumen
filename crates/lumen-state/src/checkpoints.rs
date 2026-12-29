@@ -567,6 +567,18 @@ impl CheckpointState {
         }
     }
 
+    /// Whether one checkpoint of chat `session_id` can hold `paths` beside the files its
+    /// running turn already changed.
+    pub(crate) fn turn_holds(&self, session_id: &str, paths: &[&str]) -> bool {
+        let recorded = self.pending.get(session_id).map(|turn| &turn.files);
+        let known = recorded.map_or(0, HashMap::len);
+        let new = paths
+            .iter()
+            .filter(|path| recorded.is_none_or(|files| !files.contains_key(**path)))
+            .count();
+        known + new <= MAX_FILES_PER_TURN
+    }
+
     pub(crate) fn record_change(&mut self, session_id: &str, change: FileChange) {
         let Some(pending) = self.pending.get_mut(session_id) else {
             return;

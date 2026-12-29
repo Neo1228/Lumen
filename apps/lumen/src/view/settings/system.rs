@@ -556,6 +556,12 @@ fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
     )];
     let Some(found) = found else {
+        if state.removal_listing() {
+            rows.push(settings_info_row(
+                "platform_cli.uninstall.title",
+                tr("settings.checking"),
+            ));
+        }
         return rows;
     };
     let lines: Vec<String> = found
@@ -572,6 +578,12 @@ fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             format!("{kind}: {}", state.tilde_path(&entry.name)) // i18n-ignore
         })
         .collect();
+    if found.unrecognised_data_dir {
+        rows.push(muted_line(
+            tr("platform_cli.uninstall.unrecognised"),
+            cols.content_w - 32.0,
+        ));
+    }
     rows.extend(preview_lines(&lines, cols));
     rows.push(settings_action_row(
         cols,

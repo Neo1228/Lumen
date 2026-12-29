@@ -9,7 +9,9 @@ cargo bench -p lumen-editor --bench hot_paths -- fold   # only the cases whose n
 
 Each case runs for about one second and prints the median, 95th percentile and minimum of one
 call. Compare two runs on the same idle machine; the numbers of different machines do not
-compare. No CI job gates on time, because shared runners are too noisy.
+compare.
+
+There is no performance gate on the hot paths: wall-clock times on shared CI runners are too noisy.
 
 ## Numbers
 
@@ -84,27 +86,18 @@ it.
 
 ## Binary size
 
-`scripts/ci/size_budget.sh` fails the nightly macOS release build (`extended.yml`,
-`perf-macos`) when the app grows more than 10% over the recorded size. The budget is for
-macOS arm64 only.
+`scripts/ci/size_budget.sh` is a nightly alarm, not a gate: the macOS release build of
+`extended.yml` (`perf-macos`) fails when the app is more than 10% over the recorded size, and
+no pull request is blocked by it. The budget is for macOS arm64 only.
 
 | `target/release/lumen`, macOS arm64 | Bytes |
 | --- | --- |
-| Before the font subset | 90,020,304 |
-| Recorded baseline | 89,723,792 |
-| Budget (baseline + 10%) | 98,696,171 |
+| Recorded baseline (2026-12-30) | 90,530,672 |
+| Budget (baseline + 10%) | 99,583,739 |
 
 To raise it, set `BASE_BYTES` in the script to the measured size and say in the commit what grew.
 
 ## Bundled Hangul font
 
-`assets/fonts/LumenSansKR-Variable.ttf` is Pretendard 1.3.9 without PostScript glyph names and
-without the glyphs of optional OpenType features: 6,739,336 to 6,426,332 bytes (4.6%). All
-mapped characters (with the 11,172 Hangul syllables), the weight axis and every mapped glyph's
-outline and variation data are unchanged; `uv run scripts/ci/subset_font.py` rebuilds the file
-and checks this.
-
-The saving is small because the syllables' outlines and weight deltas are about 6.2 MB of the
-file. Dropping whole scripts (kana, private use, symbols) would have saved under 80 KB more.
-The font is renamed because Pretendard reserves its name (`with Reserved Font Name
-'Pretendard'`) and the OFL treats subsetting as modification.
+A subset of PretendardVariable (without PostScript glyph names and optional-feature glyphs;
+measured 2026-12-29) saves 4.6% of the font, 313 KB: not adopted.

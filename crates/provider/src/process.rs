@@ -368,60 +368,6 @@ pub(crate) fn read_capped(mut reader: impl Read, limit: usize) -> String {
     truncate_bytes(&String::from_utf8_lossy(&kept), limit)
 }
 
-/// Like [`read_capped`], but past `limit` bytes it keeps the first quarter and the last three
-/// quarters and says how much it dropped: a failing build reports at the end.
-pub(crate) struct Ends {
-    head_room: usize,
-    tail_room: usize,
-    head: Vec<u8>,
-    tail: std::collections::VecDeque<u8>,
-    omitted: usize,
-}
-
-impl Ends {
-    pub(crate) fn new(limit: usize) -> Self {
-        let head_room = limit / 4;
-        Self {
-            head_room,
-            tail_room: limit - head_room,
-            head: Vec::new(),
-            tail: std::collections::VecDeque::new(),
-            omitted: 0,
-        }
-    }
-
-    pub(crate) fn push(&mut self, chunk: &[u8]) {
-        let room = self
-            .head_room
-            .saturating_sub(self.head.len())
-            .min(chunk.len());
-        self.head.extend_from_slice(&chunk[..room]);
-        self.tail.extend(&chunk[room..]);
-        let excess = self.tail.len().saturating_sub(self.tail_room);
-        self.omitted += excess;
-        self.tail.drain(..excess);
-    }
-
-    pub(crate) fn text(&self) -> String {
-        let tail: Vec<u8> = self.tail.iter().copied().collect();
-        if self.omitted == 0 {
-            let whole = [self.head.as_slice(), &tail].concat();
-            return String::from_utf8_lossy(&whole).into_owned();
-        }
-        // Start the tail on a character.
-        let start = tail
-            .iter()
-            .position(|byte| byte & 0xC0 != 0x80)
-            .unwrap_or(0);
-        format!(
-            "{}\n… [{} bytes omitted] …\n{}",
-            String::from_utf8_lossy(&self.head).trim_end_matches('\u{fffd}'),
-            self.omitted + start,
-            String::from_utf8_lossy(&tail[start..])
-        )
-    }
-}
-
 /// Consume the rest of an overlong line without buffering it.
 fn discard_line(reader: &mut impl BufRead) -> std::io::Result<()> {
     loop {
@@ -553,24 +499,6 @@ mod tests {
             true
         });
         assert_eq!(lines, ["a".repeat(100), "next".to_string()]);
-    }
-
-    #[test]
-    fn a_long_stream_keeps_both_ends_and_counts_the_rest() {
-        let mut data = b"first\n".to_vec();
-        data.extend("é".repeat(10_000).bytes());
-        data.extend_from_slice(b"\nerror: X");
-        let ends = |bytes: &[u8], limit: usize| {
-            let mut ends = Ends::new(limit);
-            ends.push(bytes);
-            ends.text()
-        };
-        let text = ends(&data[..], 101);
-        assert!(text.starts_with("first\n"), "{text}");
-        assert!(text.ends_with("error: X"), "{text}");
-        assert!(text.contains("bytes omitted"));
-        assert!(!text.contains('\u{fffd}'), "{text}");
-        assert_eq!(ends(b"short", 100), "short");
     }
 
     #[test]

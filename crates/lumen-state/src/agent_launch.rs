@@ -274,15 +274,7 @@ impl AgentLaunchState {
         let file = load_catalog_file(&data_dir.join(AGENT_CATALOG_FILE));
         let clis = lumen_agents::AGENTS
             .iter()
-            .map(|spec| {
-                // An id an earlier version saved (`cursor-agent`) still finds its settings.
-                let saved = file.agents.get(spec.id).or_else(|| {
-                    spec.legacy_ids
-                        .iter()
-                        .find_map(|legacy| file.agents.get(*legacy))
-                });
-                AgentCli::from_spec(spec, saved)
-            })
+            .map(|spec| AgentCli::from_spec(spec, saved_prefs(&file, spec)))
             .collect();
         Self {
             data_dir: data_dir.to_path_buf(),
@@ -335,6 +327,15 @@ fn load_catalog_file(path: &Path) -> AgentCatalogFile {
         }),
         Err(_) => AgentCatalogFile::default(),
     }
+}
+
+/// The saved settings of `spec`; an id an earlier version saved (`cursor-agent`) still counts.
+fn saved_prefs<'a>(file: &'a AgentCatalogFile, spec: &AgentCliSpec) -> Option<&'a AgentPrefs> {
+    file.agents.get(spec.id).or_else(|| {
+        spec.legacy_ids
+            .iter()
+            .find_map(|legacy| file.agents.get(*legacy))
+    })
 }
 
 /// Parse the `KEY=VALUE` environment text. Blank lines are skipped; a malformed line is an error.
@@ -583,6 +584,16 @@ impl State {
         self.fleet.agent_launch.edit_field.set_text("");
         self.fleet.agent_launch.expanded = None;
         self.fleet.agent_launch.catalog_scroll = 0.0;
+    }
+
+    /// Take the saved per-agent settings from disk again, keeping what detection found.
+    pub(crate) fn reload_catalog(&mut self) {
+        let file = load_catalog_file(&self.fleet.agent_launch.data_dir.join(AGENT_CATALOG_FILE));
+        for row in &mut self.fleet.agent_launch.clis {
+            let status = row.status.clone();
+            *row = AgentCli::from_spec(row.spec, saved_prefs(&file, row.spec));
+            row.status = status;
+        }
     }
 
     /// Start (or restart) detection of every catalog CLI off the UI thread.

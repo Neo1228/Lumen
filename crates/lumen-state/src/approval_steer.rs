@@ -1,5 +1,5 @@
-//! Declining a tool call by steering: "Try another way" and "Skip this step" (the plain Deny),
-//! with an optional note. Built-in, Claude Code and Codex turns hear words with the denial; an
+//! Declining a tool call by steering: "Try another way" and "Skip this step", with an optional
+//! note. Built-in, Claude Code and Codex turns hear words with the denial; an
 //! ACP permission answer carries no text, so its words follow as the next message.
 
 use lumen_provider::ApprovalDecision;
@@ -13,26 +13,10 @@ const TRY_ANOTHER_WAY: &str =
 const SKIP_STEP: &str = "Skip this step. Do not retry it; continue with the rest of the task.";
 
 impl State {
-    /// The words typed for request `id`: on its reply line, else in the composer (which is
-    /// then emptied).
-    fn take_steering_note(&mut self, id: u64) -> String {
-        let reply = self.approval_reply(id).trim().to_owned();
-        if !reply.is_empty() {
-            return reply;
-        }
-        let draft = self.composer.draft.trim().to_owned();
-        if !draft.is_empty() {
-            self.composer.draft.clear();
-            self.composer.cursor = 0;
-            self.composer.preedit.clear();
-            self.clear_draft_history();
-        }
-        draft
-    }
-
-    /// Decline request `id` and ask for another approach, the note saying which.
+    /// Decline request `id` and ask for another approach, the card's reply line saying which.
+    /// The composer's draft is the person's next message and stays theirs.
     pub fn try_another_way(&mut self, id: u64) {
-        let note = self.take_steering_note(id);
+        let note = self.approval_reply(id).trim().to_owned();
         let words = if note.is_empty() {
             TRY_ANOTHER_WAY.to_owned()
         } else {
@@ -41,15 +25,16 @@ impl State {
         self.decline_with_words(id, words.clone(), Some(words));
     }
 
-    /// Say no to request `id`. Alone that is the plain denial the Deny key and a phone give; a
-    /// note goes with it as "skip this step".
+    /// Decline request `id` and have the agent go on without that step, saying so; the card's
+    /// reply line adds a note. The Deny key and a phone send the plain denial instead.
     pub fn skip_step(&mut self, id: u64) {
-        let note = self.take_steering_note(id);
-        if note.is_empty() {
-            self.decide_approval(id, ApprovalDecision::Deny);
+        let note = self.approval_reply(id).trim().to_owned();
+        let words = if note.is_empty() {
+            SKIP_STEP.to_owned()
         } else {
-            self.decline_with_words(id, format!("{SKIP_STEP}\n{note}"), Some(note));
-        }
+            format!("{SKIP_STEP}\n{note}")
+        };
+        self.decline_with_words(id, words.clone(), Some(words));
     }
 
     /// Deny `id` with `words`; `follow_up` is what an agent that cannot take words with a
@@ -159,16 +144,44 @@ mod tests {
     #[test]
     fn steer_on_an_acp_agent_queues_the_words_it_cannot_carry() {
         let (mut state, id, rx, _data) = asked("acp-omp");
-        state.composer.draft = "read the docs first".into();
-        state.try_another_way(id);
+        state.set_approval_reply(id, "read the docs first");
+        state.composer.draft = "unrelated".into();
+        state.send_approval_reply(id);
         assert!(matches!(answer(&rx), ApprovalDecision::DenyWith(_)));
-        assert!(state.composer.draft.is_empty());
+        assert_eq!(state.composer.draft, "unrelated");
         assert_eq!(state.chat.turn.queue.len(), 1);
         assert_eq!(state.chat.turn.queue[0].text, "read the docs first");
 
         let (mut state, id, rx, _data) = asked("acp-gemini");
         state.skip_step(id);
-        assert_eq!(answer(&rx), ApprovalDecision::Deny, "the key's own answer");
+        assert_eq!(answer(&rx), ApprovalDecision::DenyWith(SKIP_STEP.into()));
+        assert_eq!(state.chat.turn.queue[0].text, SKIP_STEP);
+    }
+
+    #[test]
+    fn steer_leaves_the_composer_draft_alone() {
+        let (mut state, id, rx, _data) = asked("claude-cli");
+        state.composer.draft = "next message".into();
+        // No card: nothing is taken.
+        state.try_another_way(id + 1);
+        state.skip_step(id + 1);
+        assert_eq!(state.composer.draft, "next message");
+        state.skip_step(id);
+        assert_eq!(answer(&rx), ApprovalDecision::DenyWith(SKIP_STEP.into()));
+        assert_eq!(state.composer.draft, "next message");
+    }
+
+    #[test]
+    fn steer_skip_says_so_while_the_deny_key_sends_a_plain_denial() {
+        let (mut state, id, rx, _data) = asked("claude-cli");
+        state.skip_step(id);
+        assert_eq!(answer(&rx), ApprovalDecision::DenyWith(SKIP_STEP.into()));
+        assert!(state.chat.turn.queue.is_empty(), "the denial carried it");
+
+        let (mut state, _id, rx, _data) = asked("acp-omp");
+        state.composer.draft = "unrelated".into();
+        state.decide_pending_approval(false);
+        assert_eq!(answer(&rx), ApprovalDecision::Deny);
         assert!(state.chat.turn.queue.is_empty());
     }
 }

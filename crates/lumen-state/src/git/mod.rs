@@ -36,26 +36,13 @@ pub use scm::{
     ScmSnapshot, ScmState, ScmView, ScopeFiles, StashEntry, TopPiece,
 };
 
-pub(crate) use lumen_provider::run_posix_bounded;
+pub(crate) use lumen_common::proc::{run_posix_bounded, shell_word as shell_quote};
 
 #[cfg(all(test, unix))]
 pub(super) use lumen_workspace::worktree::copy_includes as copy_worktree_includes;
 
 /// Bound for git and worktree helper commands run in the workspace.
 pub(crate) const WORKSPACE_SHELL_TIMEOUT: Duration = Duration::from_secs(30);
-
-pub(crate) fn shell_quote(value: &str) -> String {
-    if value.is_empty() {
-        return "''".to_owned();
-    }
-    if value
-        .chars()
-        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | ':' | '@' | '+'))
-    {
-        return value.to_owned();
-    }
-    format!("'{}'", value.replace('\'', "'\\''"))
-}
 
 fn git_command(args: &[&str]) -> String {
     let mut parts = vec!["git".to_owned()];

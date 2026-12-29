@@ -143,6 +143,17 @@ pub struct Msg {
     /// Who was answering when this reply failed, so its buttons act there. Boxed: rare.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_on: Option<Box<FailedOn>>,
+    /// Set on a row the app wrote itself that needs its own buttons.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notice: Option<MsgNotice>,
+}
+
+/// What a row written by the app is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MsgNotice {
+    /// Spending reached a limit; the next turn waits for the person.
+    SpendPause,
 }
 
 /// The provider and model of a turn that failed.
@@ -216,6 +227,7 @@ impl Msg {
             attached_ref: None,
             attached_cut_tokens: 0,
             failed_on: None,
+            notice: None,
         }
     }
 
@@ -436,6 +448,9 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix_text(&mut hash, &failed.provider);
         fp_mix_text(&mut hash, &failed.model);
     }
+    if let Some(notice) = msg.notice {
+        fp_mix(&mut hash, 1 + notice as u64);
+    }
     hash
 }
 
@@ -612,6 +627,22 @@ pub fn fresh_session_id(counter: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notice_round_trips_and_an_unmarked_message_is_unchanged() {
+        let plain = Msg::assistant("paused");
+        assert!(
+            !serde_json::to_string(&plain)
+                .expect("encodes")
+                .contains("notice")
+        );
+        let mut marked = plain.clone();
+        marked.notice = Some(MsgNotice::SpendPause);
+        assert_ne!(message_fingerprint(&plain), message_fingerprint(&marked));
+        let saved = serde_json::to_string(&marked).expect("encodes");
+        let loaded: Msg = serde_json::from_str(&saved).expect("loads");
+        assert_eq!(loaded.notice, Some(MsgNotice::SpendPause));
+    }
 
     #[test]
     fn a_message_without_usage_detail_keeps_its_bytes_and_fingerprint() {

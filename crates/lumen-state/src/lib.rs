@@ -13,6 +13,13 @@
     clippy::allow_attributes_without_reason
 )]
 
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_dictation as _;
+use lumen_git as _;
+use lumen_keymap as _;
+use lumen_store as _;
+use lumen_turn as _;
+
 pub mod a11y_i18n_parts;
 mod accounts;
 mod admin;

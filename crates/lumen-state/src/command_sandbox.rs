@@ -25,6 +25,9 @@ impl State {
     pub fn command_sandbox_explanation(&self) -> &'static str {
         match self.command_sandbox_level() {
             Level::Off => "chat_agents.sandbox.off_desc",
+            _ if sandbox::support() == Support::Unavailable(sandbox::APPARMOR_BLOCKS_BWRAP) => {
+                "platform_cli.sandbox_apparmor_desc"
+            }
             _ if matches!(sandbox::support(), Support::Unavailable(_)) => {
                 "chat_agents.sandbox.unavailable_desc"
             }

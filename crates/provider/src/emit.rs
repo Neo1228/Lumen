@@ -44,6 +44,7 @@ pub(crate) fn cancelled_message() -> String {
 /// (`err.provider.own_tools`).
 pub(crate) fn unapprovable(who: &str) -> ProviderError {
     ProviderError::Other(format!(
-        "{who} runs its own tools and cannot ask for approval per call."
+        "{who} runs its own tools and cannot ask for approval per call. \
+         Set approvals to auto, switch to Plan mode, or use Lumen Native"
     ))
 }

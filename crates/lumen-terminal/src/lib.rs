@@ -14,6 +14,9 @@
     clippy::allow_attributes_without_reason
 )]
 
+// Wired ahead of the code that moves here; drop a line once the crate uses it.
+use lumen_i18n as _;
+
 pub mod daemon;
 pub mod terminal;
 pub mod terminal_store;

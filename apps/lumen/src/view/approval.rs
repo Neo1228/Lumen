@@ -878,6 +878,12 @@ pub(super) fn footer_spec(
         } else {
             deny_label
         };
+        // The Deny key sends a plain denial, so the button that says more does not wear it.
+        let deny_chord = if steers {
+            String::new()
+        } else {
+            chord("approval.deny")
+        };
         let mut deny = answer_keyed(
             state,
             format!("approval.deny.{id}"),
@@ -885,7 +891,7 @@ pub(super) fn footer_spec(
             Look::Ghost,
             quiet,
             false,
-            &chord("approval.deny"),
+            &deny_chord,
         );
         if steers {
             // Assistive technology hears the word it expects.
@@ -1066,6 +1072,14 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
     };
     // An `alert`: assistive technology announces the request when it appears, with what it asks.
     let mut announce = title_text.clone();
+    // The key is on no button of a tool call, so the card names it.
+    let deny_key = state.shortcut_label("approval.deny");
+    if kind == ApprovalKind::Tool && state.approval_keys_answer() && !deny_key.is_empty() {
+        announce.push_str(". ");
+        announce.push_str(&tr("chat.approval.deny"));
+        announce.push_str(": ");
+        announce.push_str(&deny_key);
+    }
     if let Some(undo) = badge {
         announce.push_str(". ");
         announce.push_str(&undo_words(undo));

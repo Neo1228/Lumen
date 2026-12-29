@@ -7,11 +7,15 @@ The localised message catalog: the frozen English base catalog, the ten locale o
 - `Language`, the language table and display names.
 - The merged catalog: the base catalog plus every part in `parts/`, looked up by message id.
 - `Arg`, `display_arg` and the plural and number formatters.
-- `message_time_with` and `relative_time_with`: the cores of the time formatters, taking the renderer so plugin language packs still apply.
+- `tr`, `tr_args`, `text_args`, `count` and `tr_source`: rendering in the current or a named language.
+- `set_packs`: the templates of plugin language packs; the host loads the files.
+- `localize_keys` and `DesktopOs`: key names as the operating system prints them.
+- `error_text`: translation of the English errors lower crates raise.
+- `message_time` and `relative_time`, and their `_with` cores, which take the renderer.
 - `coverage`: translated and total message counts per language; the published table in [Translation coverage](../../docs/development/i18n-coverage.md) must match it.
 - `pseudolocalize` and `PSEUDO_ENV`: the pseudo-localization check for hard-coded strings and truncation.
 
-`lumen-state` re-exports this crate as `lumen_state::i18n` and adds `tr`, system language detection and `preference` and the status-line checks, which need application state.
+`lumen-state` re-exports this crate as `lumen_state::i18n` and adds what needs application state: opening a referenced settings pane, local time, system language detection, `preference` and the status-line checks.
 
 ## Adding a message
 

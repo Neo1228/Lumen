@@ -20,7 +20,7 @@ These already share one decider. They stay.
 
 ### Mode and "nobody to ask", decided in one place
 
-`decide` (`provider/src/decide.rs`) takes the permission mode, whether a person has to see the call, whether it is already settled and whether there is an approval hook, and answers run, ask or refuse. Without a hook only Full runs anything, and nothing a person has to see.
+`decide` (`provider/src/decide.rs`) takes the permission mode, whether a person has to see the call, whether it is already settled and whether there is an approval hook, and answers run, ask or refuse. Without a hook only Full runs anything, and nothing a person has to see. An agent CLI turn with no hook outside Plan and Full is refused before the agent starts (`registry/mod.rs`); the built-in agent refuses the first change.
 
 | Caller | What it supplies |
 | --- | --- |
@@ -42,8 +42,8 @@ Codex also uses `untrusted` in Build and Accept edits without either (`codex.rs`
 | --- | --- |
 | `lumen-state/src/approvals.rs` (`approval_hook_for`) | Ask shows a card; Auto approves tool calls that are not explicit; Deny denies them |
 | `approvals.rs` (`accept_edits_hook`) | approves ordinary, fully visible, low-risk edits |
-| `approval_rules.rs` | approves a command the user saved for this project (built-in agent, Ask mode) |
-| `approval_risk.rs` | what counts as risky: no "always", no saved rule, no accept-edits |
+| `provider/src/approval_rules.rs` | approves a command the user saved for this project (built-in agent, Ask mode) |
+| `provider/src/approval_risk.rs` | what counts as risky: no "always", no saved rule, no accept-edits |
 | `evidence/services.rs` | verification workers: the coordinator answers |
 | `provider/src/types.rs` | unattended approve (tool calls that are not explicit) or deny |
 | `lumen-bots/src/runner.rs`, `host.rs` | bots: owner approval, or deny |
@@ -52,6 +52,12 @@ Codex also uses `untrusted` in Build and Accept edits without either (`codex.rs`
 ### Guards inside execution
 
 The command sandbox (`common/src/sandbox`, `native/shell.rs`), protected-file revert (`native/gate.rs`), URL and SSRF checks (`common/src/web_policy.rs`), MCP tool pinning (`mcp/pins.rs`) and workspace trust restrict what an approved call can reach. They are enforcement mechanisms, not competing approvals.
+
+### Why Codex is not gated by its own hooks
+
+Codex has [`PreToolUse` hooks](https://learn.chatgpt.com/docs/hooks) (read 2026-12-30), but they cannot carry an approval: `permissionDecision: "ask"` is not supported, a hook that errors, times out or answers badly lets the tool run, and a hook the user has not trusted is skipped. So `untrusted` stays the gate. If Codex drops it, turns stop with an explanation rather than run unasked; `scripts/real-tools.sh` checks the installed Codex's app-server schema for it.
+
+A read-only command such as `ls` gets a card from Codex as it does from the built-in agent, which asks about every shell command in Build mode. "Always allow" answers repeats for the session.
 
 ## Decision
 

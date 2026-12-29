@@ -88,3 +88,9 @@ mod tests {
         }
     }
 }
+
+/// Whether both paths name the same file, following links when the files exist.
+#[must_use]
+pub fn same_file(a: &Path, b: &Path) -> bool {
+    a == b || canonicalize(a).is_ok_and(|a| canonicalize(b).is_ok_and(|b| a == b))
+}
