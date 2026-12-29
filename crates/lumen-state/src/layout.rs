@@ -366,8 +366,9 @@ impl State {
         let width = self.viewport.0.max(1.0);
         if self.page_fullscreen() {
             // Full-width rail pages (Tasks): the rail stays, no sidebar. The checks panel keeps
-            // its explicit inspector column when open.
-            let rail = if self.rail_hidden() {
+            // its explicit inspector column when open. Settings has its own navigation and takes
+            // the rail's place too; closing it brings the rail back.
+            let rail = if self.rail_hidden() || self.settings_fullscreen() {
                 0.0
             } else {
                 lumen_core::layout::RAIL_W

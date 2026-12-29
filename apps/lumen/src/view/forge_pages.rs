@@ -87,49 +87,28 @@ pub(super) fn row_tooltip(state: &State, key: &str) -> Option<String> {
 
 /// Bordered 28px action button of the PR header (`Refresh`, merge options).
 pub(super) fn header_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>) -> El {
-    let hovered = is_hovered(state, key);
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let shown_w = text_width(label, 12.0, true).ceil() + 1.0;
     let icon_w = if icon.is_some() { 14.0 + 6.0 } else { 0.0 };
-    let mut el = crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
-        .frame(row())
-        .size(
-            Size::Fixed(shown_w + icon_w + 16.0 + 2.0),
-            Size::Fixed(28.0),
-        )
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(t().input, 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
-        .align(Align::Center);
+    let mut spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Outline)
+        .height(28.0)
+        .width(shown_w + icon_w + 16.0 + 2.0)
+        .font(FS_SMALL);
     if let Some(icon) = icon {
-        el = el.child(El::icon(icons::svg(icon), ICON_MD, fg_text()));
+        spec = spec.icon(icon).icon_size(ICON_MD);
     }
-    el.child(
-        El::text(label, FS_SMALL, fg_text())
-            .medium()
-            .size(Size::Fixed(shown_w), Size::Fixed(16.0)),
-    )
+    Button::new(spec).build(state)
 }
 
 /// 28px icon-only action button of the PR/issue header (copy link, open in browser).
 fn header_icon_button(state: &State, label: &str, key: &str, icon: AppIcon) -> El {
-    let hovered = is_hovered(state, key);
-    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(28.0), Size::Fixed(28.0))
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(icons::svg(icon), ICON_MD, fg_text()))
+    use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
+    let spec = IconButtonSpec::new(key, label, icons::svg(icon))
+        .size(28.0)
+        .icon_size(ICON_MD)
+        .tone(IconButtonTone::Accent);
+    icon_button(state, spec, |_: &mut State| {})
 }
 
 /// A code-style chip for a branch name (`main`, `feature/x`): dark fill, hairline border.

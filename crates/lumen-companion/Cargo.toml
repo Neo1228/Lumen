@@ -32,3 +32,4 @@ ureq.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+lumen-integrations.workspace = true

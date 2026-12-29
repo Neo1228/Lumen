@@ -184,6 +184,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   </array>
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.developer-tools</string>
+  <key>LSEnvironment</key>
+  <dict>
+    <key>MallocLargeCache</key>
+    <string>0</string>
+    <key>LUMEN_MALLOC_TUNED</key>
+    <string>1</string>
+  </dict>
   <key>LSMinimumSystemVersion</key>
   <string>13.4</string>
   <key>NSHighResolutionCapable</key>

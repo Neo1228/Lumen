@@ -71,26 +71,14 @@ fn small_button_sized(
     w: f32,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, &key);
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .rest(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(w), Size::Fixed(ACTION_H - 4.0))
-                .border(t().input, 1.0)
-                .radius(RADIUS_SM)
-                .center()
-                .child(
-                    El::text(label, FS_TINY, fg_text())
-                        .medium()
-                        .size(Size::Fixed(small_button_w(label) - 16.0), Size::Fixed(16.0)),
-                ),
-            on_press,
-        )
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(&key, label)
+        .variant(ButtonVariant::Outline)
+        .height(ACTION_H - 4.0)
+        .width(w)
+        .font(FS_TINY)
+        .radius(RADIUS_SM);
+    Button::new(spec).on_press(on_press).build(state)
 }
 
 /// The typed reply or comment box: hint line, text, send and cancel. `DRAFT_H` high.

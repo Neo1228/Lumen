@@ -348,7 +348,7 @@ fn shortcuts_filter_chips_and_find_box_narrow_the_list() {
 }
 
 #[test]
-fn every_route_keeps_the_rail_with_exactly_one_current_button() {
+fn every_route_but_settings_keeps_the_rail_with_one_current_button() {
     for kind in crate::state::PageKind::ALL {
         let (_dir, mut state) = fresh(&format!("route-rail-{}", kind.key()));
         state.open_page(kind);
@@ -361,7 +361,12 @@ fn every_route_keeps_the_rail_with_exactly_one_current_button() {
             .filter_map(|hit| hit.key.as_deref())
             .filter(|key| key.starts_with("rail."))
             .collect();
-        assert_eq!(current.len(), 1, "{kind:?}: {current:?}");
+        if kind == crate::state::PageKind::Settings {
+            // Settings brings its own navigation and takes the rail's place.
+            assert!(!runtime.tree_text().contains("key=rail."), "{kind:?}");
+        } else {
+            assert_eq!(current.len(), 1, "{kind:?}: {current:?}");
+        }
         finish_background_work(runtime.state_mut());
     }
 }

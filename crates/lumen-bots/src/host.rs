@@ -18,7 +18,7 @@ use crate::connector::{
 };
 use crate::engine::{Command, Decision, Gate};
 use crate::home;
-use crate::hub::{AccessRequest, EventKind, Hub};
+use crate::hub::{AccessRequest, EventKind, Hub, Missed};
 use crate::model::{Bot, ConnectorConfig, ConnectorKind};
 use crate::owner_approval::{APPROVAL_TIMEOUT, PendingApprovals, Reply};
 use crate::runner::{
@@ -264,7 +264,18 @@ fn dispatch(shared: &Arc<Shared>, rx: &mpsc::Receiver<Delivery>) {
         match rx.recv_timeout(Duration::from_millis(200)) {
             // What a stopping host drops stays unconfirmed, so its service sends it again.
             Ok(delivery) => {
-                if !shared.stop.load(Ordering::SeqCst) && handle(shared, delivery.message.clone()) {
+                if shared.stop.load(Ordering::SeqCst) {
+                    continue;
+                }
+                if delivery.missed > 0 {
+                    shared.deps.hub.note_missed(Missed {
+                        bot_id: shared.bot.id.clone(),
+                        connector: delivery.message.kind,
+                        chat: delivery.message.chat.clone(),
+                        count: delivery.missed,
+                    });
+                    delivery.accept();
+                } else if handle(shared, delivery.message.clone()) {
                     delivery.accept();
                 }
             }

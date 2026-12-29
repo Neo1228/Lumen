@@ -110,11 +110,15 @@ pub(crate) fn line_hash(line: &str) -> u64 {
 
 /// The line hashes of a text file; `None` for binary or oversized content.
 pub(crate) fn line_hashes(bytes: &[u8]) -> Option<Vec<u64>> {
-    if bytes.len() > MAX_FILE_BYTES || bytes.contains(&0) {
+    if bytes.len() > MAX_FILE_BYTES {
         return None;
     }
-    let text = String::from_utf8_lossy(bytes);
+    let text = lumen_common::text_encoding::decode(bytes)
+        .map_or_else(|_| String::from_utf8_lossy(bytes), |(text, _)| text.into());
     let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    if text.contains('\0') {
+        return None;
+    }
     let mut lines: Vec<&str> = text.split('\n').collect();
     if lines.last() == Some(&"") {
         lines.pop();

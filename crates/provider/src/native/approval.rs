@@ -399,6 +399,7 @@ fn apply_write_selection(
 ) -> Result<super::fs_tools::FileToolRun, ToolError> {
     use super::fs_tools::{MAX_FILE_CONTENT_BYTES, write_atomic};
     use super::paths::{protected_write_target, resolve_tool_path};
+    use lumen_common::text_encoding;
     let path = super::defs::arg_str(args, "path")
         .filter(|path| !path.trim().is_empty())
         .ok_or_else(|| ToolError::Message("write_file requires a non-empty path".to_string()))?;
@@ -413,7 +414,14 @@ fn apply_write_selection(
             format!("write_file refuses to modify {protected} inside the workspace").into(),
         );
     }
-    let before = std::fs::read_to_string(&target).ok();
+    let original = std::fs::read(&target).ok();
+    let (before, encoding) = match original
+        .as_deref()
+        .and_then(|bytes| text_encoding::decode(bytes).ok())
+    {
+        Some((text, encoding)) => (Some(text), encoding),
+        None => (None, Default::default()),
+    };
     let preview = preview_write_or_replace(root, "write_file", args, allow_outside)?
         .ok_or_else(|| ToolError::Message("write_file preview is empty".to_string()))?;
     let updated = super::patch::apply_preview_selection(before.as_deref(), &preview, ids, content)?;
@@ -423,8 +431,15 @@ fn apply_write_selection(
         std::fs::create_dir_all(parent)
             .map_err(|err| ToolError::Message(format!("write_file failed to create dir: {err}")))?;
     }
-    write_atomic(&target, updated.as_bytes())
+    let after = text_encoding::encode_over(&updated, encoding);
+    write_atomic(&target, &after)
         .map_err(|err| ToolError::Message(format!("write_file failed: {err}")))?;
+    let outcome = ToolOutcome::Done(format!(
+        "wrote {} bytes to {} hash={}",
+        after.len(),
+        target.display(),
+        super::fs_tools::content_hash(&after)
+    ));
     let rel = target
         .strip_prefix(root)
         .ok()
@@ -434,22 +449,14 @@ fn apply_write_selection(
             super::patch::tally_change(before.as_deref().unwrap_or(""), &updated);
         FileChange {
             path,
-            before: before.as_ref().map(|text| text.as_bytes().to_vec()).into(),
-            after: Some(updated.as_bytes().to_vec()).into(),
+            before: original.into(),
+            after: Some(after).into(),
             added,
             removed,
             executable: false,
         }
     });
-    Ok(super::fs_tools::FileToolRun {
-        outcome: ToolOutcome::Done(format!(
-            "wrote {} bytes to {} hash={}",
-            updated.len(),
-            target.display(),
-            super::fs_tools::content_hash(updated.as_bytes())
-        )),
-        change,
-    })
+    Ok(super::fs_tools::FileToolRun { outcome, change })
 }
 
 fn apply_replace_selection(
@@ -460,6 +467,7 @@ fn apply_replace_selection(
 ) -> Result<super::fs_tools::FileToolRun, ToolError> {
     use super::fs_tools::write_atomic;
     use super::paths::{protected_write_target, resolve_tool_path};
+    use lumen_common::text_encoding;
     let path = super::defs::arg_str(args, "path")
         .filter(|path| !path.trim().is_empty())
         .ok_or_else(|| {
@@ -471,14 +479,24 @@ fn apply_replace_selection(
             format!("replace_in_file refuses to modify {protected} inside the workspace").into(),
         );
     }
-    let before = std::fs::read_to_string(&target)
+    let original = std::fs::read(&target)
+        .map_err(|err| ToolError::Message(format!("replace_in_file read failed: {err}")))?;
+    let (before, encoding) = text_encoding::decode(&original)
         .map_err(|err| ToolError::Message(format!("replace_in_file read failed: {err}")))?;
     let preview = preview_write_or_replace(root, "replace_in_file", args, allow_outside)?
         .ok_or_else(|| ToolError::Message("replace_in_file preview is empty".to_string()))?;
     let new_text = super::defs::arg_str(args, "new_text").unwrap_or("");
     let updated = super::patch::apply_preview_selection(Some(&before), &preview, ids, new_text)?;
-    write_atomic(&target, updated.as_bytes())
+    let after = text_encoding::encode_over(&updated, encoding);
+    write_atomic(&target, &after)
         .map_err(|err| ToolError::Message(format!("replace_in_file write failed: {err}")))?;
+    let outcome = ToolOutcome::Done(format!(
+        "replaced selected hunks in {} ({} -> {} bytes) hash={}",
+        target.display(),
+        original.len(),
+        after.len(),
+        super::fs_tools::content_hash(&after)
+    ));
     let rel = target
         .strip_prefix(root)
         .ok()
@@ -487,23 +505,14 @@ fn apply_replace_selection(
         let (added, removed) = super::patch::tally_change(&before, &updated);
         FileChange {
             path,
-            before: Some(before.as_bytes().to_vec()).into(),
-            after: Some(updated.as_bytes().to_vec()).into(),
+            before: Some(original).into(),
+            after: Some(after).into(),
             added,
             removed,
             executable: false,
         }
     });
-    Ok(super::fs_tools::FileToolRun {
-        outcome: ToolOutcome::Done(format!(
-            "replaced selected hunks in {} ({} -> {} bytes) hash={}",
-            target.display(),
-            before.len(),
-            updated.len(),
-            super::fs_tools::content_hash(updated.as_bytes())
-        )),
-        change,
-    })
+    Ok(super::fs_tools::FileToolRun { outcome, change })
 }
 
 /// Execute a built-in tool after approval and return the file changes it made (for checkpoints).

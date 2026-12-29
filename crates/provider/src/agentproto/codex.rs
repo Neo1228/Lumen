@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use lumen_common::ToolStatus;
+use lumen_common::text_encoding::{self, Encoding};
 use serde_json::{Value, json};
 
 mod threads;
@@ -113,6 +114,8 @@ struct FilePlan {
     rel: String,
     before: Option<String>,
     after: Option<String>,
+    /// How the file was encoded before the change.
+    encoding: Encoding,
 }
 
 /// Content to put back once Codex has applied a change the user only partly accepted.
@@ -124,6 +127,8 @@ struct Revert {
     applied: Option<String>,
     /// What the file should hold: the accepted hunks only.
     wanted: Option<String>,
+    /// The encoding the file had, which the restored content gets back.
+    encoding: Encoding,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -671,6 +676,7 @@ fn partial_reverts(
             rel: plan.rel.clone(),
             applied: plan.after.clone(),
             wanted,
+            encoding: plan.encoding,
         });
     }
     Ok(out)
@@ -1251,6 +1257,7 @@ impl Turn<'_> {
                 rel: rel.clone(),
                 before: before.text().map(str::to_owned),
                 after: after.text().map(str::to_owned),
+                encoding: before.encoding(),
             });
             sides.push(Side::of(&rel, before, after));
         }
@@ -1271,8 +1278,14 @@ impl Turn<'_> {
         };
         let mut restored = Vec::new();
         for revert in reverts {
-            let current = std::fs::read_to_string(&revert.full).ok();
-            if current != revert.applied {
+            // The text is compared: Codex may or may not have written the mark back.
+            let current = match std::fs::read(&revert.full) {
+                Ok(bytes) => text_encoding::decode(&bytes)
+                    .ok()
+                    .map(|(text, _)| Some(text)),
+                Err(_) => Some(None),
+            };
+            if current.as_ref() != Some(&revert.applied) {
                 self.emit(ChatEvent::Status(format!(
                     "{} changed again; the declined hunks were not reverted",
                     revert.rel
@@ -1280,7 +1293,10 @@ impl Turn<'_> {
                 continue;
             }
             let written = match &revert.wanted {
-                Some(text) => gate::write_whole(&revert.full, text.as_bytes()),
+                Some(text) => gate::write_whole(
+                    &revert.full,
+                    &text_encoding::encode_over(text, revert.encoding),
+                ),
                 None => std::fs::remove_file(&revert.full),
             };
             match written {
@@ -1360,17 +1376,22 @@ impl Turn<'_> {
                 continue;
             }
             let rel = self.rel(&full);
-            let before_text = before.as_deref().and_then(|b| std::str::from_utf8(b).ok());
-            let after_text = after.as_deref().and_then(|b| std::str::from_utf8(b).ok());
+            let decoded = |bytes: &[u8]| text_encoding::decode(bytes).ok().map(|(text, _)| text);
+            let before_text = before.as_deref().and_then(decoded);
+            let after_text = after.as_deref().and_then(decoded);
             let (added, removed) = if before.is_some() && before_text.is_none()
                 || after.is_some() && after_text.is_none()
             {
                 (0, 0)
             } else {
-                crate::native::text_diff_preview(&rel, before_text, after_text)
-                    .files
-                    .first()
-                    .map_or((0, 0), |file| (file.added, file.removed))
+                crate::native::text_diff_preview(
+                    &rel,
+                    before_text.as_deref(),
+                    after_text.as_deref(),
+                )
+                .files
+                .first()
+                .map_or((0, 0), |file| (file.added, file.removed))
             };
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
@@ -1873,6 +1894,7 @@ mod partial_tests {
             rel: "big.txt".to_string(),
             before: Some(lines("a")),
             after: Some(lines("b")),
+            encoding: Default::default(),
         }];
         let preview = crate::native::multi_file_preview(&[(
             "big.txt".to_string(),

@@ -22,7 +22,8 @@
 //!
 //! Tool definitions are pinned on first sight and a changed one is withheld until approved
 //! (`pins`); large tool sets are loaded on demand (`deferred`). Agent CLIs that are handed the
-//! server list connect on their own, so neither applies to them.
+//! server list connect on their own, so they are handed `lumen mcp proxy` instead (`proxy`), which
+//! applies the pins, the administrator policy and the workspace gates.
 
 mod api;
 mod auth;
@@ -38,6 +39,7 @@ mod manager;
 mod modern;
 mod names;
 mod pins;
+mod proxy;
 mod redact;
 mod summary;
 
@@ -80,6 +82,8 @@ pub use pins::{
     McpDiffKind, McpDiffLine, McpServerStats, McpToolChange, approve_mcp_tool, mcp_server_stats,
     mcp_tool_changes,
 };
+pub(crate) use proxy::configured_servers;
+pub use proxy::{McpProxyGates, McpProxyOptions, run_mcp_proxy};
 
 /// Whether a model's call to `name` is served by the MCP servers.
 pub(crate) fn runs_on_mcp(name: &str) -> bool {

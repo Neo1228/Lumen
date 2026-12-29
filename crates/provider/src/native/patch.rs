@@ -15,6 +15,8 @@ use crate::types::{
     ApprovalPreview, ChangeKind, ChangeKindLine, FileChange, FullDiff, PreviewFile, PreviewHunk,
     PreviewLine, Unseen,
 };
+use lumen_common::text_encoding::{self, Encoding};
+use std::borrow::Cow;
 
 /// Largest file a patch may edit.
 const MAX_PATCH_FILE_BYTES: usize = 1_000_000;
@@ -75,6 +77,9 @@ struct FileState {
     original: Option<String>,
     current: Option<String>,
     kind: ChangeKind,
+    /// How the file is encoded on disk, kept by the write; UTF-8 for a new one.
+    encoding: Encoding,
+    /// The file as it is on disk.
     before_bytes: Option<Vec<u8>>,
 }
 
@@ -1049,7 +1054,7 @@ fn workspace_relative(root: &Path, resolved: &Path) -> Option<String> {
         .filter(|rel| !rel.is_empty() && !rel.starts_with('/'))
 }
 
-fn read_current(path: &Path, display: &str) -> Result<Option<String>, ToolError> {
+fn read_current(path: &Path, display: &str) -> Result<Option<(String, Encoding)>, ToolError> {
     match fs::symlink_metadata(path) {
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(err) => Err(format!("apply_patch {display}: cannot inspect file: {err}").into()),
@@ -1072,12 +1077,12 @@ fn read_current(path: &Path, display: &str) -> Result<Option<String>, ToolError>
                 )
                 .into());
             }
-            let text = String::from_utf8(bytes).map_err(|_err| {
+            let decoded = text_encoding::decode(&bytes).map_err(|_err| {
                 format!(
-                    "apply_patch {display}: file is not UTF-8 text; patches support text files only"
+                    "apply_patch {display}: file is not UTF-8 or UTF-16 text; patches support text files only"
                 )
             })?;
-            Ok(Some(text))
+            Ok(Some(decoded))
         }
     }
 }
@@ -1112,8 +1117,13 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
         }
         let key = resolved.to_string_lossy().into_owned();
         if !states.contains_key(&key) {
-            let original = read_current(&resolved, requested)?;
-            let before_bytes = original.as_ref().map(|text| text.as_bytes().to_vec());
+            let read = read_current(&resolved, requested)?;
+            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
+            let original = read.map(|(text, _)| text);
+            let encoding = encoding.unwrap_or_default();
+            let before_bytes = original
+                .as_ref()
+                .map(|text| text_encoding::encode(text, encoding));
             states.insert(
                 key.clone(),
                 FileState {
@@ -1123,6 +1133,7 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
                     original: original.clone(),
                     current: original.clone(),
                     kind: ChangeKind::Modified,
+                    encoding,
                     before_bytes,
                 },
             );
@@ -1145,8 +1156,13 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
         }
         let dest_key = dest_resolved.to_string_lossy().into_owned();
         if dest_key != key && !states.contains_key(&dest_key) {
-            let original = read_current(&dest_resolved, &op.path)?;
-            let before_bytes = original.as_ref().map(|text| text.as_bytes().to_vec());
+            let read = read_current(&dest_resolved, &op.path)?;
+            let encoding = read.as_ref().map(|(_, encoding)| *encoding);
+            let original = read.map(|(text, _)| text);
+            let encoding = encoding.unwrap_or_default();
+            let before_bytes = original
+                .as_ref()
+                .map(|text| text_encoding::encode(text, encoding));
             states.insert(
                 dest_key.clone(),
                 FileState {
@@ -1156,6 +1172,7 @@ fn plan_patch(root: &Path, args: &Value, allow_outside: bool) -> Result<PatchPla
                     original: original.clone(),
                     current: original.clone(),
                     kind: ChangeKind::Modified,
+                    encoding,
                     before_bytes,
                 },
             );
@@ -1611,20 +1628,21 @@ fn build_hunk(
 /// hunks an approval card shows. Long diffs are cut and flagged `truncated`.
 #[must_use]
 pub fn text_diff_preview(path: &str, before: Option<&str>, after: Option<&str>) -> ApprovalPreview {
-    single_file_preview(path, before, after)
+    single_file_preview(path, before, after, Encoding::Utf8)
 }
 
 pub(crate) fn single_file_preview(
     path: &str,
     before: Option<&str>,
     after: Option<&str>,
+    encoding: Encoding,
 ) -> ApprovalPreview {
     let kind = match (before.is_some(), after.is_some()) {
         (false, true) => ChangeKind::Added,
         (true, false) => ChangeKind::Deleted,
         _ => ChangeKind::Modified,
     };
-    let before_bytes = before.map(|text| text.as_bytes().to_vec());
+    let before_bytes = before.map(|text| text_encoding::encode(text, encoding));
     let mut file = build_preview_file(0, path, kind, before, after, &before_bytes);
     let total_lines: usize = file.hunks.iter().map(|h| h.lines.len()).sum();
     let mut truncated = false;
@@ -1700,14 +1718,17 @@ impl Side {
             })
         });
         let owned = |side: Content| match side {
-            Content::Text(text) => Some(text),
+            Content::Text(text) | Content::Encoded(text, _) => Some(text),
             _ => None,
         };
+        let encoding = before.encoding();
         let (before, after) = (owned(before), owned(after));
         Self {
             path: path.to_owned(),
             kind,
-            before_bytes: before.as_ref().map(|text| text.as_bytes().to_vec()),
+            before_bytes: before
+                .as_ref()
+                .map(|text| text_encoding::encode(text, encoding)),
             before,
             after,
             unseen,
@@ -1975,8 +1996,16 @@ fn write_file_op(target: &Path, after: Option<&[u8]>, create_dirs: bool) -> std:
 #[must_use]
 pub fn line_counts(before: &[u8], after: Option<&[u8]>) -> (u32, u32) {
     tally_change(
-        &String::from_utf8_lossy(before),
-        &after.map(String::from_utf8_lossy).unwrap_or_default(),
+        &shown_text(before),
+        &after.map(shown_text).unwrap_or_default(),
+    )
+}
+
+/// `bytes` as text for line counting: decoded by their mark, lossy UTF-8 otherwise.
+fn shown_text(bytes: &[u8]) -> Cow<'_, str> {
+    text_encoding::decode(bytes).map_or_else(
+        |_| String::from_utf8_lossy(bytes),
+        |(text, _)| Cow::Owned(text),
     )
 }
 
@@ -2061,11 +2090,10 @@ pub(super) fn apply_patch(
             if let Some(preview) = shown
                 && let Some(base) = preview.base_hash.as_deref()
             {
-                let current_hash = planned
-                    .state
-                    .original
-                    .as_deref()
-                    .map(|text| content_hash(text.as_bytes()));
+                let current_hash =
+                    planned.state.original.as_deref().map(|text| {
+                        content_hash(&text_encoding::encode(text, planned.state.encoding))
+                    });
                 if current_hash.as_deref() != Some(base) {
                     return PatchResult {
                         outcome: ToolOutcome::Error(format!(
@@ -2081,12 +2109,10 @@ pub(super) fn apply_patch(
                     if next == planned.state.original {
                         continue;
                     }
-                    let after_bytes = next.as_ref().map(|text| text.as_bytes().to_vec());
-                    let before_bytes = planned
-                        .state
-                        .original
+                    let after_bytes = next
                         .as_ref()
-                        .map(|t| t.as_bytes().to_vec());
+                        .map(|text| text_encoding::encode_over(text, planned.state.encoding));
+                    let before_bytes = planned.state.before_bytes.clone();
                     if after_bytes == before_bytes {
                         continue;
                     }
@@ -2107,7 +2133,10 @@ pub(super) fn apply_patch(
                 }
             }
         } else {
-            let after_bytes = planned.after.as_ref().map(|text| text.as_bytes().to_vec());
+            let after_bytes = planned
+                .after
+                .as_ref()
+                .map(|text| text_encoding::encode_over(text, planned.state.encoding));
             let before_bytes = planned.state.before_bytes.clone();
             if after_bytes == before_bytes {
                 continue;
@@ -2163,10 +2192,7 @@ pub(super) fn apply_patch(
     let mut changes = Vec::new();
     let mut summary = Vec::new();
     for ((_, next, before, after, planned), executable) in targets.iter().zip(executable) {
-        let before_text = before
-            .as_deref()
-            .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
-            .unwrap_or_default();
+        let before_text = before.as_deref().map(shown_text).unwrap_or_default();
         let after_text = next.clone().unwrap_or_default();
         let (added, removed) = tally_change(&before_text, &after_text);
         if let Some(rel) = planned.state.rel.clone() {

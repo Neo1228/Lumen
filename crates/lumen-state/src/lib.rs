@@ -268,6 +268,12 @@ pub use lumen_orchestration::model::{
     TaskState as OrchestrationTaskState,
 };
 
+/// Make every MCP connection of this process send the stored sign-in of its server, for a
+/// headless process that serves MCP without opening a `State` (`lumen mcp proxy`).
+pub fn install_mcp_token_source(data_dir: PathBuf) {
+    settings::install_token_source(data_dir);
+}
+
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;

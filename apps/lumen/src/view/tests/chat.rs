@@ -91,26 +91,7 @@ fn transcript_lines_are_reported_where_they_are_drawn() {
     let dir = temp_dir("selgeom");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
     if let Some(session) = state.raw().sessions.first_mut() {
-        session.messages.push(Msg {
-            role: RoleKind::Assistant,
-            text: "### What's happening\n\nTwo smaller problems make it worse:\n\n- first `item` here\n\n> quoted words".into(),
-            thought: String::new(),
-            images: Vec::new(),
-            thought_secs: None,
-            worked_secs: None,
-            lead: None,
-            decisions: Vec::new(),
-            tools: Vec::new(),
-            error: false,
-            tokens: 0,
-            cached_tokens: 0,
-            cache_write_tokens: 0,
-            cost_usd: 0.0,
-            timestamp: 0,
-            omitted: 0,
-            shake: Default::default(),
-            attached: None,
-        });
+        session.messages.push(Msg::assistant("### What's happening\n\nTwo smaller problems make it worse:\n\n- first `item` here\n\n> quoted words"));
     }
     let mut runtime = Runtime::new(state, view, (1512.0, 948.0), Env::default());
     runtime.frame(0.0);
@@ -213,23 +194,8 @@ fn failed_turn_offers_retry_and_composer_shows_the_workspace_footer() {
         ] {
             session.messages.push(Msg {
                 role,
-                text: text.into(),
-                thought: String::new(),
-                images: Vec::new(),
-                thought_secs: None,
-                worked_secs: None,
-                lead: None,
-                decisions: Vec::new(),
-                tools: Vec::new(),
                 error,
-                tokens: 0,
-                cached_tokens: 0,
-                cache_write_tokens: 0,
-                cost_usd: 0.0,
-                timestamp: 0,
-                omitted: 0,
-                shake: Default::default(),
-                attached: None,
+                ..Msg::assistant(text)
             });
         }
     }

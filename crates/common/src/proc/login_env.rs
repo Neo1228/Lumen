@@ -227,7 +227,9 @@ pub fn vars_os() -> std::vec::IntoIter<(OsString, OsString)> {
         clippy::disallowed_methods,
         reason = "the one place that reads the process environment"
     )]
-    let mut vars: Vec<(OsString, OsString)> = std::env::vars_os().collect();
+    let mut vars: Vec<(OsString, OsString)> = std::env::vars_os()
+        .filter(|(name, _)| !withheld().iter().any(|own| name == own))
+        .collect();
     for (name, value) in changes().iter() {
         match vars.iter_mut().find(|(known, _)| known == OsStr::new(name)) {
             Some(slot) => slot.1.clone_from(value),
@@ -247,8 +249,35 @@ pub fn vars() -> std::vec::IntoIter<(String, String)> {
         .into_iter()
 }
 
+/// Set by a macOS desktop start that turned off the allocator's large-block cache for itself
+/// (`MallocLargeCache=0`, see `apps/lumen/src/main.rs` and the app bundle's `LSEnvironment`).
+/// Both variables are Lumen's own tuning: children get the user's environment without them.
+pub const MALLOC_TUNED: &str = "LUMEN_MALLOC_TUNED";
+const OWN_TUNING: [&str; 2] = ["MallocLargeCache", MALLOC_TUNED];
+
+/// The variables children must not inherit because Lumen set them for itself.
+#[must_use]
+pub fn withheld() -> &'static [&'static str] {
+    tuning_for(process_var(MALLOC_TUNED).is_some())
+}
+
+fn tuning_for(tuned: bool) -> &'static [&'static str] {
+    if tuned { &OWN_TUNING } else { &[] }
+}
+
+fn withhold(command: &mut Command) {
+    withhold_names(command, withheld());
+}
+
+fn withhold_names(command: &mut Command, names: &[&str]) {
+    for name in names {
+        command.env_remove(name);
+    }
+}
+
 /// Give `command` the overlay's variables. A later `env` or `env_clear` on it still wins.
 pub fn apply(command: &mut Command) {
+    withhold(command);
     for (name, value) in changes().iter() {
         command.env(name, value);
     }
@@ -282,7 +311,9 @@ pub fn system_command(program: impl AsRef<OsStr>) -> Command {
         clippy::disallowed_methods,
         reason = "system tools take the process environment"
     )]
-    Command::new(program)
+    let mut command = Command::new(program);
+    withhold(&mut command);
+    command
 }
 
 /// The overlay is process-wide, so every step runs in one test, in order.
@@ -356,5 +387,21 @@ mod tests {
         // A system tool never takes the overlay.
         let plain = system_command("ps");
         assert_eq!(plain.get_envs().count(), 0);
+    }
+
+    #[test]
+    fn lumens_own_allocator_tuning_never_reaches_a_child() {
+        assert!(
+            tuning_for(false).is_empty(),
+            "a user's own setting is passed on"
+        );
+        let mut child = system_command("tool");
+        withhold_names(&mut child, tuning_for(true));
+        let removed: Vec<(OsString, Option<OsString>)> = child
+            .get_envs()
+            .map(|(name, value)| (name.to_owned(), value.map(OsStr::to_owned)))
+            .collect();
+        assert!(removed.contains(&(OsString::from("MallocLargeCache"), None)));
+        assert!(removed.contains(&(OsString::from(MALLOC_TUNED), None)));
     }
 }

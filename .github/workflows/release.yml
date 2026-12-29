@@ -301,6 +301,9 @@ jobs:
       - name: Build Windows stage
         if: runner.os == 'Windows'
         shell: bash
+        env:
+          # The build fails instead of shipping an exe without its icon and version.
+          LUMEN_REQUIRE_WINDOWS_RESOURCE: "1"
         run: scripts/package_windows.sh
       - name: Sign Windows executable
         if: runner.os == 'Windows' && env.WINDOWS_CERTIFICATE_PFX != '' && env.WINDOWS_CERTIFICATE_PASSWORD != ''
@@ -335,6 +338,9 @@ jobs:
           test -f "$CHECK/lumen.exe"
           test -f "$CHECK/version.txt"
           "$CHECK/lumen.exe" --version
+          # The version resource that Explorer and installers read.
+          # shellcheck disable=SC2016
+          RES_EXE="$CHECK_WIN\\lumen.exe" RES_VERSION="$VERSION" powershell -NoProfile -Command '$info = (Get-Item $env:RES_EXE).VersionInfo; if ($info.ProductVersion -ne $env:RES_VERSION -or $info.ProductName -ne "Lumen") { throw "lumen.exe has no version resource: $($info.ProductVersion)" }'
           if [ -n "${WINDOWS_CERTIFICATE_PFX:-}" ]; then
             # The single quotes keep PowerShell's variables from bash.
             # shellcheck disable=SC2016

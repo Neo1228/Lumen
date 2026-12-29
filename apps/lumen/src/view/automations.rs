@@ -11,7 +11,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{ALPHA_HOVER, FS_XL, ICON_SM};
-use crate::view::theme::{ALPHA_HOVER_STRONG, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
+use crate::view::theme::{ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted,
     red, yellow,
@@ -70,80 +70,45 @@ fn weekday_label(index: u8) -> String {
 }
 
 fn primary_button(state: &State, label: &str, key: &str, icon: Option<AppIcon>, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    let fill = if hovered {
-        crate::theme_tokens::mix(t().primary, t().background, 90.0)
-    } else {
-        t().primary
-    };
-    let mut el = crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(30.0))
-        .fill(fill)
-        .radius(RADIUS_MD)
-        .center()
-        .gap(5.0);
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let mut spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Primary)
+        .height(30.0)
+        .width(width)
+        .font(FS_SMALL);
     if let Some(icon) = icon {
-        el = el.child(El::icon(icons::svg(icon), ICON_MD, t().primary_foreground));
+        spec = spec.icon(icon).icon_size(ICON_MD);
     }
-    el.child(
-        El::text(
-            fit_text(
-                label,
-                FS_SMALL,
-                width - if icon.is_some() { 34.0 } else { 16.0 },
-                false,
-            ),
-            FS_SMALL,
-            t().primary_foreground,
-        )
-        .medium()
-        .fit_content()
-        .height(Size::Fixed(17.0)),
-    )
+    Button::new(spec).build(state)
 }
 
 fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    let label = fit_text(label, FS_SMALL, width - 16.0, false);
-    crate::view::widgets::press::Pressable::new(key, label.clone())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .fill(if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_HOVER_STRONG)
-        } else {
-            Color::TRANSPARENT
-        })
-        .border(divider(), 1.0)
-        .radius(RADIUS_MD)
-        .center()
-        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Ghost)
+        .ink(fg_text())
+        .border(divider())
+        .height(28.0)
+        .width(width)
+        .font(FS_SMALL);
+    Button::new(spec).build(state)
 }
 
 fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
-    let hovered = is_hovered(state, key);
-    let label = fit_text(label, FS_SMALL, width - 12.0, false);
-    crate::view::widgets::press::Pressable::new(key, label.clone())
-        .frame(row())
-        .checked(active)
-        .size(Size::Fixed(width), Size::Fixed(26.0))
-        .fill(if active {
-            t().accent
-        } else if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        // One shape for both states; only the fill and the ink change.
-        .border(divider(), 1.0)
-        .radius(RADIUS_SM)
-        .center()
-        .child(fixed_label_medium(
-            &label,
-            FS_SMALL,
-            if active { fg_text() } else { muted() },
-            17.0,
-        ))
+    use crate::view::widgets::controls::{Button, ButtonSemantics, ButtonSpec, ButtonVariant};
+    // One shape for both states; only the fill and the ink change.
+    let mut spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Ghost)
+        .semantics(ButtonSemantics::Checked, active)
+        .border(divider())
+        .height(26.0)
+        .width(width)
+        .font(FS_SMALL)
+        .radius(RADIUS_SM);
+    if active {
+        spec = spec.fill(t().accent).ink(fg_text());
+    }
+    Button::new(spec).build(state)
 }
 
 /// Explanatory text on as many lines as `width` needs, so no language loses its ending.

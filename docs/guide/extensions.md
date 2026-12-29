@@ -150,6 +150,8 @@ For a file edit, only the files the edit names are looked at. A command, a tool 
 
 Every file a call touches is judged by the rules of the working directory and of each task folder that holds the file.
 
+Calls to the MCP servers Lumen hands to Claude Code, Codex and ACP agents also pass through [`lumen mcp proxy`](#mcp-servers-for-claude-code-codex-and-acp-agents), which runs the gates on every one of them.
+
 While a workspace has pre-tool gates, Lumen keeps Codex and ACP agents asking:
 
 - Codex runs with the approval policy `untrusted`. Its `on-request` policy runs sandboxed commands and edits inside the workspace without asking, and asks nothing in full access. In **Build** you therefore get a card for each command and patch; **Accept edits** and `auto` approvals answer what they normally answer; full access answers after the gates. Commands your own Codex exec-policy rules allow are not asked about. Codex before 0.149 also runs commands it considers safe, such as `cat` and `rg`, without asking; Lumen says so at the start of the turn. Codex 0.149 retired `untrusted` in its configuration files; the app server, which Lumen uses, still accepts it. If it refuses the policy, the turn does not start.
@@ -225,7 +227,36 @@ A server writes its own tool descriptions, and the model follows them. Lumen the
 - A server is recognised by its name, command, arguments and URL (and by the folder, for relative paths). If you change any of them, its tools count as new.
 - A damaged `mcp-tools.json` switches MCP tools off and says so. Delete the file to approve the current tools again.
 
-This covers Lumen's own agent (including direct Anthropic and Gemini models). Claude Code, Codex and ACP agents connect to MCP servers themselves, so Lumen cannot check what those servers tell them.
+This covers Lumen's own agent (including direct Anthropic and Gemini models), and the servers from Lumen's configuration that Claude Code, Codex and ACP agents use through the proxy below.
+
+### MCP servers for Claude Code, Codex and ACP agents
+
+The servers Lumen knows (its `mcp.json`, trusted workspace files and plugins) are offered to these agents too. The agent does not get the server itself. It gets `lumen mcp proxy --server <name> --root <workspace>` under the same name, so tool names stay `mcp__<server>__<tool>` and your rules in the agent still match. The server's URL, headers and sign-in token stay in the proxy and are never written into the agent's configuration.
+
+The proxy passes every message both ways: resources, prompts, completion, logging, progress, cancellation, list changes, questions and sampling requests from the server, pictures and audio. It steps in at two places:
+
+- **Listing tools**: a tool whose pinned definition changed, or that your administrator denies, is left out. A description longer than what is pinned (1,024 characters) is cut to that length.
+- **Calling a tool**: the administrator policy and the pre-tool gates run first. A refusal is a tool result marked as an error, with the reason, and the server never sees the call. The post-tool checks add their report to the result. A configured secret that comes back in a result is masked.
+
+The proxy cannot ask you, so where it judges a gate, `ask` refuses the call. It leaves to the chat what the chat does, so that a call you approved on a card is not refused afterwards. The administrator policy and tool pins always apply in the proxy.
+
+| Agent, in Build and Full | What the chat does for an MCP call | What the proxy adds |
+| --- | --- | --- |
+| Claude Code | All gates, through its hook protocol | Nothing from the gates |
+| Codex, with pre-tool gates | Asks about every call of Lumen's servers (their `default_tools_approval_mode` is `prompt`); runs the post-tool checks | A pre-tool `deny` |
+| Codex, without pre-tool gates | Post-tool checks | Pre-tool gates |
+| ACP agents | Only the calls the agent chooses to ask permission for | All gates |
+
+Limits:
+
+- An ACP agent may show you a card for a call and the proxy still refuse it, because a gate answers `ask`.
+- A Codex version that ignores `default_tools_approval_mode` does not ask about every call. A gate's `deny` still holds, but its `ask` is then not put to you.
+- A Claude Code version that does not call hooks gets the pre-tool gates only on the calls it asks about.
+- A server the proxy cannot find from the workspace (for instance from a plugin that the folder does not load) is handed to the agent directly: no pins, no gates from the proxy and no Lumen sign-in. Lumen writes a warning line for the turn.
+- Post-tool checks and masking do not apply to results fetched through MCP tasks.
+- Over HTTP, a dropped server event stream is not opened again.
+
+Servers in the agent's own configuration files do not go through the proxy. To hand Lumen's servers over directly again, without any of the checks above, add `"mcp_proxy_external": false` beside `"mcpServers"` in `<data dir>/mcp.json`.
 
 Settings also shows, under each server, how many tools it offers, the estimated tokens their definitions add to a request, and when one was last called. These figures appear after the server has been listed once. An `npx` or `uvx` command whose package has no exact version is flagged, because it can run different code on each start.
 
@@ -242,7 +273,7 @@ The provider's prompt cache matches a request from its start, and tools sit near
 
 ### Signing in
 
-An HTTP server that answers without credentials with `401` shows **Needs sign-in** in Settings → MCP servers when it offers the MCP authorization flow (RFC 9728/8414 discovery, dynamic client registration, PKCE), and **Needs a key** when it only takes a header. **Sign in** opens your browser; the token is stored in `<data dir>/tool-oauth.json` (mode 0600), refreshed when due, and sent by every agent (Lumen's own loop, Claude Code, Codex and ACP agents). **Sign out** or removing the server deletes it.
+An HTTP server that answers without credentials with `401` shows **Needs sign-in** in Settings → MCP servers when it offers the MCP authorization flow (RFC 9728/8414 discovery, dynamic client registration, PKCE), and **Needs a key** when it only takes a header. **Sign in** opens your browser; the token is stored in `<data dir>/tool-oauth.json` (mode 0600), refreshed when due, and used for every agent. Lumen's own loop sends it itself; for Claude Code, Codex and ACP agents `lumen mcp proxy` sends it, so the agent never holds it. **Sign out** or removing the server deletes it.
 
 ## Related pages
 

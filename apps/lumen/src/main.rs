@@ -118,6 +118,31 @@ fn relaunch_without_console(args: &[String]) {
     }
 }
 
+/// macOS malloc keeps freed blocks of 128 KiB and more resident in its large-block cache and
+/// rarely reuses them for a growing session store: a 2,000-message history measured 75 MB with
+/// the cache off and 176–672 MB with it on, nearly all of it "Malloc Large (empty)" in `vmmap`.
+/// libmalloc reads `MallocLargeCache` once at process start, so a desktop start that lacks it
+/// restarts itself once with it (the app bundle sets it through `LSEnvironment`, so a Dock start
+/// does not need to). `exec` keeps the process id. A value the user set is left alone, and
+/// children never inherit Lumen's own setting (`login_env::withheld`).
+#[cfg(target_os = "macos")]
+fn tune_malloc() {
+    use lumen_core::proc::login_env;
+    use std::os::unix::process::CommandExt;
+    if login_env::var_os("MallocLargeCache").is_some() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    let err = login_env::system_command(exe)
+        .args(std::env::args_os().skip(1))
+        .env("MallocLargeCache", "0")
+        .env(login_env::MALLOC_TUNED, "1")
+        .exec();
+    eprintln!("lumen: could not restart with the allocator setting: {err}");
+}
+
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -157,6 +182,11 @@ fn main() {
     // desktop lock and consumes forwarded launches; `--new-window [path]` skips the lock and
     // joins the shared window registry instead.
     let new_window = lumen_cli::open::wants_new_window(&args);
+    // Before any thread exists: the restart replaces this process.
+    #[cfg(target_os = "macos")]
+    if !headless {
+        tune_malloc();
+    }
     // A Dock, Finder or launcher start gets a stub `PATH` and none of the shell's exports, so
     // agent CLIs, `gh` and provider keys would look missing. The login shell is asked on a
     // worker while the window opens; every child and variable read sees its answer (see

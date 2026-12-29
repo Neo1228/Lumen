@@ -19,6 +19,7 @@ mod git;
 mod groups;
 mod hook;
 mod live;
+mod mcp_proxy;
 pub(crate) mod orchestrate;
 mod plugin;
 #[cfg(test)]
@@ -218,6 +219,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "open" => control::run_open(&args[1..], data_dir),
         "mcp" => match args.get(1).map(String::as_str) {
             Some("tools") => serve_tools(&args[2..], data_dir),
+            Some("proxy") => mcp_proxy::run(&args[2..], data_dir),
             Some("list") => groups::run_group(args, data_dir),
             _ => control::run_mcp(&args[1..], data_dir),
         },

@@ -340,6 +340,30 @@ impl State {
         }
     }
 
+    /// Read the lists built from refs again, keeping what is on screen until the answer lands.
+    pub(crate) fn scm_reread_ref_lists(&mut self) {
+        match self.scm.depth.view {
+            ScmView::Changes => {}
+            ScmView::History if self.scm.depth.history_limit > 0 => {
+                let limit = self.scm.depth.history_limit;
+                let current = self.scm.depth.history_current_only;
+                self.depth_spawn(move |root, t| {
+                    DepthRead::History(read_history(root, limit, current, t))
+                });
+            }
+            ScmView::History => {}
+            ScmView::Stashes => {
+                self.depth_spawn(|root, t| DepthRead::Stashes(read_stashes(root, t)));
+            }
+            ScmView::Branches => {
+                self.depth_spawn(|root, t| DepthRead::Branches(read_branches(root, t)));
+            }
+        }
+        if !self.scm.refs.is_empty() {
+            self.scm_load_refs();
+        }
+    }
+
     /// Read the recent commits again (the first page, or as many as were loaded).
     pub fn scm_history_refresh(&mut self) {
         if self.scm.depth.history_limit == 0 {

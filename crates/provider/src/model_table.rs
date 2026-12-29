@@ -45,6 +45,16 @@ pub struct ModelPricing {
     pub output_per_mtok: f64,
     /// Price of writing the prompt cache; zero means writes cost the input rate.
     pub cache_write_per_mtok: f64,
+    /// A higher rate for every token of a request whose prompt is longer than a threshold.
+    pub long_context: Option<LongContext>,
+}
+
+/// Every rate of a request is multiplied once its prompt (input plus cache reads and writes) is
+/// longer than `above_tokens`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LongContext {
+    pub above_tokens: u64,
+    pub multiplier: f64,
 }
 
 impl ModelPricing {
@@ -58,6 +68,33 @@ impl ModelPricing {
             cached_input_per_mtok,
             output_per_mtok,
             cache_write_per_mtok: 0.0,
+            long_context: None,
+        }
+    }
+
+    /// The same prices, multiplied for a prompt longer than `above_tokens`.
+    #[must_use]
+    pub const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
+        Self {
+            long_context: Some(LongContext {
+                above_tokens,
+                multiplier,
+            }),
+            ..self
+        }
+    }
+
+    /// The rates that apply to a request with `prompt_tokens` of prompt.
+    fn for_prompt(&self, prompt_tokens: u64) -> Self {
+        match self.long_context {
+            Some(long) if prompt_tokens > long.above_tokens => Self {
+                input_per_mtok: self.input_per_mtok * long.multiplier,
+                cached_input_per_mtok: self.cached_input_per_mtok * long.multiplier,
+                output_per_mtok: self.output_per_mtok * long.multiplier,
+                cache_write_per_mtok: self.cache_write_per_mtok * long.multiplier,
+                long_context: None,
+            },
+            _ => *self,
         }
     }
 
@@ -84,26 +121,28 @@ impl ModelPricing {
         cache_write_tokens: u64,
         output_tokens: u64,
     ) -> f64 {
+        let rates = self.for_prompt(input_tokens);
         let cached = cached_input_tokens.min(input_tokens);
         let written = cache_write_tokens.min(input_tokens - cached);
-        let premium = if self.cache_write_per_mtok > 0.0 {
-            self.cache_write_per_mtok - self.input_per_mtok
+        let premium = if rates.cache_write_per_mtok > 0.0 {
+            rates.cache_write_per_mtok - rates.input_per_mtok
         } else {
             0.0
         };
-        self.cost_usd(input_tokens, cached_input_tokens, output_tokens)
+        rates.cost_usd(input_tokens, cached_input_tokens, output_tokens)
             + written as f64 * premium / 1_000_000.0
     }
 
     /// Cost of one usage report. `input_tokens` is the total prompt tokens including `cached`;
     /// cached reads are billed at the cached rate and the remainder at the input rate.
     pub fn cost_usd(&self, input_tokens: u64, cached_input_tokens: u64, output_tokens: u64) -> f64 {
+        let rates = self.for_prompt(input_tokens);
         let cached = cached_input_tokens.min(input_tokens);
         let uncached = input_tokens.saturating_sub(cached);
         let per_million = |tokens: u64, price: f64| tokens as f64 * price / 1_000_000.0;
-        per_million(uncached, self.input_per_mtok)
-            + per_million(cached, self.cached_input_per_mtok)
-            + per_million(output_tokens, self.output_per_mtok)
+        per_million(uncached, rates.input_per_mtok)
+            + per_million(cached, rates.cached_input_per_mtok)
+            + per_million(output_tokens, rates.output_per_mtok)
     }
 }
 
@@ -241,6 +280,8 @@ pub(crate) enum ClaudeThinking {
 pub(crate) struct ClaudeModel {
     id: &'static str,
     pricing: ModelPricing,
+    /// Context window in tokens on Anthropic's API.
+    window: usize,
     pub(crate) thinking: ClaudeThinking,
     /// The API refuses thinking blocks once anything before them was rewritten.
     pub(crate) preserved_thinking: bool,
@@ -255,8 +296,27 @@ const fn claude(
     ClaudeModel {
         id,
         pricing: gpt(input, cached, output),
+        window: CLAUDE_FULL_WINDOW,
         thinking,
         preserved_thinking,
+    }
+}
+
+/// The 1M window of Claude 4.6 and later, at the standard rate.
+const CLAUDE_FULL_WINDOW: usize = 1_000_000;
+/// The window of Claude models before 4.6.
+const CLAUDE_OLD_WINDOW: usize = 200_000;
+
+impl ClaudeModel {
+    const fn window(self, window: usize) -> Self {
+        Self { window, ..self }
+    }
+
+    const fn long_context(self, above_tokens: u64, multiplier: f64) -> Self {
+        Self {
+            pricing: self.pricing.with_long_context(above_tokens, multiplier),
+            ..self
+        }
     }
 }
 
@@ -264,7 +324,9 @@ const fn claude(
 /// <https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration>,
 /// effort levels from <https://platform.claude.com/docs/en/build-with-claude/effort>, prices from
 /// <https://platform.claude.com/docs/en/about-claude/pricing> (Haiku 5.5 at its rate for prompts
-/// up to 100,000 tokens), preserved thinking from
+/// up to 100,000 tokens, 5x above that), context windows from
+/// <https://platform.claude.com/docs/en/build-with-claude/context-windows> and
+/// <https://support.claude.com/en/articles/8606394>, preserved thinking from
 /// <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks>.
 /// Models retired on Anthropic's own API stay for the platforms that still serve them.
 const CLAUDE_MODELS: [ClaudeModel; 22] = {
@@ -274,15 +336,15 @@ const CLAUDE_MODELS: [ClaudeModel; 22] = {
         claude("claude-mythos-5-2", (8.0, 0.20, 40.0), Adaptive, true),
         claude("claude-fable-5-1", (10.0, 0.25, 50.0), Adaptive, true),
         claude("claude-mythos-5-1", (10.0, 0.25, 50.0), Adaptive, true),
-        claude("claude-fable-5", (10.0, 1.0, 50.0), Adaptive, false),
-        claude("claude-mythos-5", (10.0, 1.0, 50.0), Adaptive, false),
+        claude("claude-fable-5", (10.0, 1.0, 50.0), Adaptive, false).window(500_000),
+        claude("claude-mythos-5", (10.0, 1.0, 50.0), Adaptive, false).window(500_000),
         claude("claude-opus-5-6", (4.0, 0.20, 20.0), Adaptive, true),
         claude("claude-opus-5-5", (4.0, 0.20, 20.0), Adaptive, true),
         claude("claude-opus-5", (5.0, 0.50, 25.0), Adaptive, false),
         claude("claude-sonnet-5-6", (2.0, 0.10, 10.0), Adaptive, true),
         claude("claude-sonnet-5-5", (2.0, 0.10, 10.0), Adaptive, true),
         claude("claude-sonnet-5", (2.0, 0.20, 10.0), Adaptive, false),
-        claude("claude-haiku-5-5", (0.10, 0.01, 0.50), Adaptive, true),
+        claude("claude-haiku-5-5", (0.10, 0.01, 0.50), Adaptive, true).long_context(100_000, 5.0),
         claude("claude-opus-4-8", (5.0, 0.50, 25.0), Adaptive, false),
         claude("claude-opus-4-7", (5.0, 0.50, 25.0), Adaptive, false),
         claude("claude-opus-4-6", (5.0, 0.50, 25.0), AdaptiveNoXhigh, false),
@@ -292,11 +354,12 @@ const CLAUDE_MODELS: [ClaudeModel; 22] = {
             AdaptiveNoXhigh,
             false,
         ),
-        claude("claude-opus-4-5", (5.0, 0.50, 25.0), BudgetAndEffort, false),
-        claude("claude-haiku-4-5", (1.0, 0.10, 5.0), Budget, false),
-        claude("claude-opus-4-1", (15.0, 1.50, 75.0), Budget, false),
-        claude("claude-sonnet-4-5", (3.0, 0.30, 15.0), Budget, false),
-        claude("claude-sonnet-4", (3.0, 0.30, 15.0), Budget, false),
+        claude("claude-opus-4-5", (5.0, 0.50, 25.0), BudgetAndEffort, false)
+            .window(CLAUDE_OLD_WINDOW),
+        claude("claude-haiku-4-5", (1.0, 0.10, 5.0), Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-opus-4-1", (15.0, 1.50, 75.0), Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-sonnet-4-5", (3.0, 0.30, 15.0), Budget, false).window(CLAUDE_OLD_WINDOW),
+        claude("claude-sonnet-4", (3.0, 0.30, 15.0), Budget, false).window(CLAUDE_OLD_WINDOW),
     ]
 };
 
@@ -328,18 +391,21 @@ pub(crate) fn claude_model(id: &str) -> Option<&'static ClaudeModel> {
 
 /// The price of a Claude id: its own row, else the newest model of its line.
 fn claude_pricing(id: &str) -> ModelPricing {
-    claude_model(id)
-        .or_else(|| {
-            let line = if id.contains("opus") {
-                "claude-opus-5-6"
-            } else if id.contains("fable") {
-                "claude-fable-5-2"
-            } else {
-                "claude-sonnet-5-6"
-            };
-            claude_model(line)
-        })
-        .map_or(UNPRICED, |model| model.pricing)
+    claude_row(id).map_or(UNPRICED, |model| model.pricing)
+}
+
+/// The row of a Claude id: its own, else the newest model of its line.
+fn claude_row(id: &str) -> Option<&'static ClaudeModel> {
+    claude_model(id).or_else(|| {
+        let line = if id.contains("opus") {
+            "claude-opus-5-6"
+        } else if id.contains("fable") {
+            "claude-fable-5-2"
+        } else {
+            "claude-sonnet-5-6"
+        };
+        claude_model(line)
+    })
 }
 
 /// Classify a model id into the estimator family. Provider names are used only as a hint.
@@ -398,7 +464,8 @@ pub fn model_info(provider: &str, id: &str) -> ModelInfo {
         };
         (window, pricing)
     } else if matches!(lower.as_str(), "opus" | "sonnet" | "fable") || lower.contains("claude") {
-        (200_000, claude_pricing(&lower))
+        let window = claude_row(&lower).map_or(CLAUDE_OLD_WINDOW, |model| model.window);
+        (window, claude_pricing(&lower))
     } else if lower.contains("gemini") {
         let normalized = normalized(&lower);
         let pricing = GEMINI_MODELS
@@ -443,6 +510,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_claude_generation_gets_its_own_window() {
+        assert_eq!(context_window("anthropic", "claude-sonnet-5-6"), 1_000_000);
+        assert_eq!(context_window("anthropic", "claude-haiku-5-5"), 1_000_000);
+        assert_eq!(context_window("anthropic", "claude-opus-4-6"), 1_000_000);
+        assert_eq!(context_window("anthropic", "claude-fable-5"), 500_000);
+        assert_eq!(context_window("anthropic", "claude-sonnet-4-5"), 200_000);
+        assert_eq!(
+            context_window("anthropic", "claude-haiku-4-5-20251001"),
+            200_000
+        );
+    }
+
+    #[test]
+    fn a_haiku_prompt_over_100k_is_priced_at_the_long_rate() {
+        let pricing = model_info("anthropic", "claude-haiku-5-5").pricing;
+        let short = pricing.cost_usd(100_000, 0, 1_000_000);
+        assert!((short - (0.01 + 0.50)).abs() < 1e-9, "{short}");
+        let long = pricing.cost_usd(100_001, 1, 1_000_000);
+        let expected = 100_000.0 * 0.50 / 1e6 + 0.05 / 1e6 + 2.50;
+        assert!((long - expected).abs() < 1e-9, "{long}");
+        let sonnet = model_info("anthropic", "claude-sonnet-5-6").pricing;
+        let wide = sonnet.cost_usd(900_000, 0, 0);
+        assert!(
+            (wide - 1.8).abs() < 1e-9,
+            "a 1M model has no long rate: {wide}"
+        );
+    }
+
+    #[test]
     fn known_families_get_their_window_and_price() {
         assert_eq!(
             context_window("opengateway", "deepseek/deepseek-v4.1-flash-eco"),
@@ -452,7 +548,7 @@ mod tests {
             context_window("lumen-native", "deepseek/deepseek-v4.1-flash-eco"),
             128_000
         );
-        assert_eq!(context_window("claude-cli", "opus"), 200_000);
+        assert_eq!(context_window("claude-cli", "opus"), 1_000_000);
         assert_eq!(context_window("codex-cli", "gpt-6.3-astra"), 400_000);
         assert_eq!(
             context_window("ollama", "llama3.2"),

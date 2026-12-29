@@ -48,18 +48,23 @@ pub fn inbox_path(bots_root: &Path) -> PathBuf {
 const LOCK_FILE: &str = "webhook-inbox.jsonl.lock";
 /// Folder of claimed events, one file each, kept until the event is handled.
 const CLAIMED_DIR: &str = "webhook-claimed";
+/// Extension of the mark beside a claim file: written, with the run id, before the action starts.
+const STARTED_EXT: &str = "started";
 /// Keys of the latest handled events, one per line.
 const HANDLED_FILE: &str = "webhook-handled.txt";
 const HANDLED_CAP: usize = 2_000;
 const LOCK_WAIT: Duration = Duration::from_secs(2);
 
-/// An event claimed for handling. It is locked while this value lives; dropping it without
-/// [`Claim::finish`] (a stop or a crash) leaves it to be claimed again.
+/// An event claimed for handling. It is locked while this value lives. Dropping it without
+/// [`Claim::finish`] (a stop or a crash) leaves it to be claimed again: ready to run when
+/// [`Claim::start`] was never called, and [`Claim::interrupted`] when it was, so that its action
+/// happens at most once.
 #[derive(Debug)]
 pub struct Claim {
     pub event: WebhookEvent,
     root: PathBuf,
     key: String,
+    interrupted: bool,
     _lock: File,
 }
 
@@ -68,6 +73,25 @@ impl Claim {
     #[must_use]
     pub fn key(&self) -> &str {
         &self.key
+    }
+
+    /// An earlier holder started the action and went away before finishing: it may have taken
+    /// effect, so it must not be run again.
+    #[must_use]
+    pub const fn interrupted(&self) -> bool {
+        self.interrupted
+    }
+
+    /// Durably mark the action as started. Call this before doing anything with side effects.
+    ///
+    /// # Errors
+    /// Fails when the mark cannot be written; the action must then not run.
+    pub fn start(&self) -> std::io::Result<()> {
+        let mark = self.root.join(CLAIMED_DIR).join(&self.key);
+        lumen_core::fsutil::write_private(
+            &mark.with_extension(STARTED_EXT),
+            format!("{}\n", crate::ids::new_id("run")),
+        )
     }
 
     /// Record the event as handled and delete it.
@@ -87,9 +111,13 @@ impl Claim {
         if lumen_core::fsutil::write_private(&self.root.join(HANDLED_FILE), text).is_err() {
             return;
         }
-        let path = self.root.join(CLAIMED_DIR).join(&self.key);
-        let _ = std::fs::remove_file(path.with_extension("json"));
-        let _ = std::fs::remove_file(path.with_extension("lock"));
+        remove_claim(&self.root.join(CLAIMED_DIR).join(&self.key));
+    }
+}
+
+fn remove_claim(path: &Path) {
+    for extension in [STARTED_EXT, "json", "lock"] {
+        let _ = std::fs::remove_file(path.with_extension(extension));
     }
 }
 
@@ -170,7 +198,8 @@ fn intake(root: &Path) {
 }
 
 /// Claim every event waiting to be handled, oldest first: new arrivals and those whose earlier
-/// holder went away. Events another holder (thread or process) is handling are skipped.
+/// holder went away (see [`Claim::interrupted`]). Events another holder (thread or process) is
+/// handling are skipped.
 #[must_use]
 pub fn claim_inbox(bots_root: &Path) -> Vec<Claim> {
     intake(bots_root);
@@ -191,11 +220,17 @@ pub fn claim_inbox(bots_root: &Path) -> Vec<Claim> {
                 let _ = std::fs::remove_file(path.with_extension("lock"));
                 return None;
             };
+            // Handled already: its holder went away between recording that and deleting it.
+            if read_handled(bots_root).contains(&key) {
+                remove_claim(&path);
+                return None;
+            }
             let event = serde_json::from_str(&text).ok()?;
             Some(Claim {
                 event,
                 root: bots_root.to_path_buf(),
                 key,
+                interrupted: path.with_extension(STARTED_EXT).exists(),
                 _lock: lock,
             })
         })
@@ -205,13 +240,14 @@ pub fn claim_inbox(bots_root: &Path) -> Vec<Claim> {
 }
 
 /// Claim and finish everything waiting, for callers that have nothing left to do once they
-/// hold the events. A runner uses [`claim_inbox`] and finishes each claim after its run.
+/// hold the events. A runner uses [`claim_inbox`], starts each claim before its run and
+/// finishes it afterwards.
 #[must_use]
 pub fn take_inbox(bots_root: &Path) -> Vec<WebhookEvent> {
     claim_inbox(bots_root)
         .into_iter()
-        .map(|claim| {
-            let event = claim.event.clone();
+        .filter_map(|claim| {
+            let event = (!claim.interrupted()).then(|| claim.event.clone());
             claim.finish();
             event
         })
@@ -324,6 +360,78 @@ mod tests {
         assert_eq!(again.len(), 1);
         again.remove(0).finish();
         assert!(claim_inbox(&root).is_empty());
+    }
+
+    #[test]
+    fn a_started_event_comes_back_only_as_interrupted() {
+        let dir = TestDir::new("bot-webhook-started");
+        let root = dir.join("bots");
+        append(&root, &event(WebhookProvider::GitHub, "push"));
+        let held = claim_inbox(&root);
+        assert!(!held[0].interrupted());
+        held[0].start().expect("mark");
+        // The process stops during the action.
+        drop(held);
+        let mut again = claim_inbox(&root);
+        assert_eq!(again.len(), 1);
+        assert!(again[0].interrupted());
+        again.remove(0).finish();
+        assert!(claim_inbox(&root).is_empty());
+        append(&root, &event(WebhookProvider::GitHub, "push"));
+        assert!(claim_inbox(&root).is_empty(), "a redelivery stays handled");
+    }
+
+    #[test]
+    fn an_event_recorded_as_handled_is_not_claimed_again() {
+        let dir = TestDir::new("bot-webhook-half-finished");
+        let root = dir.join("bots");
+        append(&root, &event(WebhookProvider::GitHub, "push"));
+        let held = claim_inbox(&root);
+        let key = held[0].key().to_owned();
+        held[0].start().expect("mark");
+        drop(held);
+        // The holder recorded it and stopped before deleting the claim.
+        std::fs::write(root.join(HANDLED_FILE), format!("{key}\n")).expect("handled");
+        assert!(claim_inbox(&root).is_empty());
+        assert_eq!(
+            std::fs::read_dir(root.join(CLAIMED_DIR))
+                .expect("dir")
+                .count(),
+            0
+        );
+    }
+
+    #[test]
+    fn two_hosts_racing_never_run_one_event_twice() {
+        let dir = TestDir::new("bot-webhook-race");
+        let root = dir.join("bots");
+        std::fs::create_dir_all(&root).expect("dir");
+        let lines: String = (0..20)
+            .map(|n| {
+                let mut one = event(WebhookProvider::GitHub, "push");
+                one.delivery = format!("d{n}");
+                format!("{}\n", encode_event(&one))
+            })
+            .collect();
+        std::fs::write(inbox_path(&root), lines).expect("write");
+        let ran = std::sync::Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            for _ in 0..2 {
+                scope.spawn(|| {
+                    for _ in 0..5 {
+                        for claim in claim_inbox(&root) {
+                            assert!(!claim.interrupted());
+                            claim.start().expect("mark");
+                            ran.lock().expect("ran").push(claim.key().to_owned());
+                            claim.finish();
+                        }
+                    }
+                });
+            }
+        });
+        let ran = ran.into_inner().expect("ran");
+        assert_eq!(ran.len(), 20);
+        assert_eq!(ran.iter().collect::<HashSet<_>>().len(), 20);
     }
 
     #[test]

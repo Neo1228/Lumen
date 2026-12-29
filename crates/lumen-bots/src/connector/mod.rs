@@ -5,6 +5,9 @@
 #[cfg(test)]
 mod delivery_tests;
 mod discord;
+#[cfg(test)]
+mod discord_backfill_tests;
+mod discord_history;
 mod imessage;
 mod lark;
 #[doc(hidden)]
@@ -83,6 +86,9 @@ impl Inbound {
 #[derive(Debug)]
 pub struct Delivery {
     pub message: Inbound,
+    /// Not zero: this is no message but the notice that this many or more earlier messages of
+    /// `message.chat` were not delivered.
+    pub missed: usize,
     receipt: mpsc::SyncSender<()>,
 }
 
@@ -96,9 +102,40 @@ impl Delivery {
 /// Hand `message` to the bot and wait for its answer. `false` when it was not accepted: the
 /// connector must then stop without confirming it.
 pub(crate) fn deliver(inbox: &Sender<Delivery>, message: Inbound) -> bool {
+    send(inbox, message, 0)
+}
+
+/// Tell the bot that `missed` or more messages of `chat` are not coming; as [`deliver`].
+pub(crate) fn deliver_missed(
+    inbox: &Sender<Delivery>,
+    kind: ConnectorKind,
+    chat: &str,
+    missed: usize,
+) -> bool {
+    let notice = Inbound {
+        kind,
+        chat: chat.to_owned(),
+        user: String::new(),
+        user_name: String::new(),
+        text: String::new(),
+        message_id: String::new(),
+        thread: None,
+        direct: false,
+        mentioned: false,
+        media: Vec::new(),
+    };
+    send(inbox, notice, missed)
+}
+
+fn send(inbox: &Sender<Delivery>, message: Inbound, missed: usize) -> bool {
     let (receipt, accepted) = mpsc::sync_channel(1);
     // Fails when the bot drops the delivery, which a stopping host does to everything queued.
-    inbox.send(Delivery { message, receipt }).is_ok() && accepted.recv().is_ok()
+    let delivery = Delivery {
+        message,
+        missed,
+        receipt,
+    };
+    inbox.send(delivery).is_ok() && accepted.recv().is_ok()
 }
 
 /// Where a connector stands.

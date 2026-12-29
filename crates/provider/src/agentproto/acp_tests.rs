@@ -274,6 +274,86 @@ fn fs_methods_are_confined_and_writes_ask_first() {
 }
 
 #[test]
+fn fs_methods_and_reported_diffs_keep_a_files_encoding() {
+    use lumen_common::text_encoding::{Encoding, encode};
+    let dir = lumen_core::testutil::TestDir::with_prefix("lumen-acp", "utf16").canonical();
+    let le = |text: &str| encode(text, Encoding::Utf16Le);
+    std::fs::write(dir.join("a.txt"), le("alpha\nbeta\n")).unwrap();
+    // Changed by the agent itself, which reports the edit as a diff.
+    std::fs::write(dir.join("d.txt"), le("new line\n")).unwrap();
+    let root_str = dir.to_string_lossy().to_string();
+    let wire = {
+        let root_str = root_str.clone();
+        connect(move |mut agent| {
+            let session = handshake(&mut agent, json!({}));
+            let prompt = agent.expect_method("session/prompt");
+            let mut next = 100;
+            let mut rpc = |agent: &mut FakeAgent, method: &str, params: Value| -> Value {
+                next += 1;
+                agent.send(
+                    json!({"jsonrpc": "2.0", "id": next, "method": method, "params": params}),
+                );
+                loop {
+                    let message = agent.read().unwrap();
+                    if message.get("id") == Some(&json!(next)) {
+                        return message;
+                    }
+                }
+            };
+            let path = format!("{root_str}/a.txt");
+            let read = rpc(
+                &mut agent,
+                "fs/read_text_file",
+                json!({"sessionId": session, "path": path}),
+            );
+            assert_eq!(read["result"]["content"], "alpha\nbeta\n");
+            let write = rpc(
+                &mut agent,
+                "fs/write_text_file",
+                json!({"sessionId": session, "path": path, "content": "alpha\ngamma\n"}),
+            );
+            assert_eq!(write["result"], json!({}));
+            update(
+                &mut agent,
+                &session,
+                json!({"sessionUpdate": "tool_call", "toolCallId": "e1", "title": "Edit",
+                    "kind": "edit", "status": "completed",
+                    "content": [{"type": "diff", "path": format!("{root_str}/d.txt"),
+                        "oldText": "old line\n", "newText": "new line\n"}]}),
+            );
+            end_turn(&mut agent, &prompt, "end_turn");
+        })
+    };
+    let (hook, _seen) = recording_hook(|request| {
+        let preview = request.preview.as_ref().expect("preview");
+        assert_eq!((preview.files[0].added, preview.files[0].removed), (1, 1));
+        ApprovalDecision::Approve
+    });
+    let mut req = request(HarnessMode::Build, Some(hook));
+    req.cwd = dir.to_path_buf();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    assert_eq!(
+        std::fs::read(dir.join("a.txt")).unwrap(),
+        le("alpha\ngamma\n")
+    );
+    for (name, before, after) in [
+        ("a.txt", "alpha\nbeta\n", "alpha\ngamma\n"),
+        ("d.txt", "old line\n", "new line\n"),
+    ] {
+        let change = events
+            .iter()
+            .find_map(|event| match event {
+                ChatEvent::FileChange(change) if change.path == name => Some(change),
+                _ => None,
+            })
+            .expect("file change");
+        assert_eq!(change.before.bytes(), Some(&le(before)[..]), "{name}");
+        assert_eq!(change.after.bytes(), Some(&le(after)[..]), "{name}");
+    }
+}
+
+#[test]
 fn denied_write_is_an_error_to_the_agent_and_touches_nothing() {
     let root = std::env::temp_dir().join(format!("lumen-acp-deny-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);

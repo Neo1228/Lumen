@@ -59,26 +59,13 @@ pub(super) fn glyph_button(
     size: f32,
     color: Color,
 ) -> El {
-    let hovered = is_hovered(state, key);
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(ACTION_BTN_PX), Size::Fixed(ACTION_BTN_PX))
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
-            glyph,
-            size,
-            if hovered {
-                t().accent_foreground
-            } else {
-                color
-            },
-        ))
+    use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
+    let spec = IconButtonSpec::new(key, label, glyph)
+        .size(ACTION_BTN_PX)
+        .icon_size(size)
+        .tone(IconButtonTone::Accent)
+        .rest_ink(color);
+    icon_button(state, spec, |_: &mut State| {})
 }
 
 /// Which of `count` tabs get a slot in a bar `room` wide, and whether the rest need the overflow
@@ -1043,16 +1030,11 @@ fn commit_block(state: &State, width: f32) -> (El, f32) {
 }
 
 fn glyph_button_small(state: &State, key: &str, glyph: &'static str, label: &str) -> El {
-    let hovered = is_hovered(state, key);
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .radius(RADIUS_SM)
-        .center()
-        .child(El::icon(glyph, ICON_XS, muted()))
+    use crate::view::widgets::controls::{IconButtonSpec, IconButtonTone, icon_button};
+    let spec = IconButtonSpec::new(key, label, glyph)
+        .icon_size(ICON_XS)
+        .tone(IconButtonTone::Accent)
+        .ink(muted())
+        .radius(RADIUS_SM);
+    icon_button(state, spec, |_: &mut State| {})
 }

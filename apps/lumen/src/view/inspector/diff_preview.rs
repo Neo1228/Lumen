@@ -298,6 +298,7 @@ pub(in crate::view) fn hunk_header(
 
 /// Small outlined button used for per-file and per-hunk approve/deny controls.
 pub(in crate::view) fn mini_button(
+    state: &State,
     key: String,
     label: &str,
     active: bool,
@@ -305,6 +306,7 @@ pub(in crate::view) fn mini_button(
     width: f32,
     toast_hovered: bool,
 ) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSpec};
     let label_w = super::fit_path::text_width(label, FS_MICRO, true);
     let w = width.max(label_w + 12.0);
     let fill = if toast_hovered {
@@ -327,18 +329,15 @@ pub(in crate::view) fn mini_button(
     } else {
         over(t().input, inspector_bg())
     };
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(w), Size::Fixed(PREVIEW_BUTTON_H))
+    let spec = ButtonSpec::new(&key, label)
         .fill(fill)
-        .border(edge, 1.0)
-        .radius(RADIUS_SM)
-        .center()
-        .child(
-            El::text(label, FS_MICRO, ink)
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(14.0)),
-        )
+        .ink(ink)
+        .border(edge)
+        .height(PREVIEW_BUTTON_H)
+        .width(w)
+        .font(FS_MICRO)
+        .radius(RADIUS_SM);
+    Button::new(spec).build(state)
 }
 
 fn inspector_bg() -> Color {

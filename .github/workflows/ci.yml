@@ -298,9 +298,14 @@ jobs:
           shared-key: windows-test
           save-if: false
       - name: Launch smoke
+        env:
+          LUMEN_REQUIRE_WINDOWS_RESOURCE: "1"
         run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
+          # The icon and version resource a release ships (build.rs finds the SDK's rc.exe).
+          # shellcheck disable=SC2016
+          RES_EXE="$(cygpath -w target/debug/lumen.exe)" powershell -NoProfile -Command '$info = (Get-Item $env:RES_EXE).VersionInfo; if ($info.ProductName -ne "Lumen" -or -not $info.ProductVersion) { throw "lumen.exe has no version resource" }'
 
   # One stable check for all of Windows.
   windows:

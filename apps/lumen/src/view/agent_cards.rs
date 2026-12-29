@@ -512,30 +512,14 @@ fn header(title: &str, cancel: El) -> El {
 
 /// A 24px ghost icon button of the question header.
 fn q_icon_button(state: &State, key: String, label: String, icon: AppIcon, enabled: bool) -> El {
-    let hovered = enabled && is_hovered(state, &key);
-    let base = t().chat_foreground;
-    let ink = if !enabled {
-        wash(base, 70)
-    } else if hovered {
-        fg_text()
-    } else {
-        dim()
-    };
-    let face = if enabled {
-        crate::view::widgets::press::Pressable::new(key, label).frame(row())
-    } else {
-        row()
-    };
-    face.size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if hovered {
-            wash(base, 13)
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .center()
-        .child(El::icon(icons::svg(icon), ICON_SM, ink))
+    use crate::view::widgets::controls::{IconButtonSpec, icon_button};
+    let spec = IconButtonSpec::new(&key, &label, icons::svg(icon))
+        .enabled(enabled)
+        .icon_size(ICON_SM)
+        .rest_ink(dim())
+        .disabled_ink(wash(t().chat_foreground, 70))
+        .radius(crate::theme_tokens::SHELL_CARD_RADIUS);
+    icon_button(state, spec, |_: &mut State| {})
 }
 
 /// The question card: header bar (question, pager, cancel), numbered options, the typed-answer

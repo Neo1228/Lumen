@@ -176,13 +176,13 @@ fn clipped(line: &str, max: usize) -> String {
     }
 }
 
-/// The stand-in for one block, or `None` when it would not be shorter.
-fn block_placeholder(block: &str, id: &str) -> Option<String> {
+/// The stand-in for one block, keeping `kept` body lines, or `None` when it would not be shorter.
+fn block_placeholder(block: &str, kept: usize, id: &str) -> Option<String> {
     let lines: Vec<&str> = block.lines().collect();
     let (first, last) = (lines.first()?, lines.last()?);
     let body = &lines[1..lines.len().saturating_sub(1).max(1)];
     let mut out = clipped(first, KEPT_LINE_CHARS);
-    for line in body.iter().take(KEPT_LINES) {
+    for line in body.iter().take(kept) {
         out.push('\n');
         out.push_str(&clipped(line, KEPT_LINE_CHARS));
     }
@@ -201,6 +201,15 @@ pub fn shake_blocks(
     min_bytes: usize,
     id: &dyn Fn(&str) -> String,
 ) -> (String, Vec<String>) {
+    cut_blocks_keeping(text, min_bytes, KEPT_LINES, id)
+}
+
+fn cut_blocks_keeping(
+    text: &str,
+    min_bytes: usize,
+    kept: usize,
+    id: &dyn Fn(&str) -> String,
+) -> (String, Vec<String>) {
     let mut out = String::new();
     let mut replaced = Vec::new();
     let mut copied = 0;
@@ -209,7 +218,7 @@ pub fn shake_blocks(
             continue;
         }
         let original = &text[block.span.clone()];
-        let Some(placeholder) = block_placeholder(original, &id(original)) else {
+        let Some(placeholder) = block_placeholder(original, kept, &id(original)) else {
             continue;
         };
         out.push_str(&text[copied..block.span.start]);
@@ -219,6 +228,44 @@ pub fn shake_blocks(
     }
     out.push_str(&text[copied..]);
     (out, replaced)
+}
+
+/// The stand-in kept in a session for a prompt with attached files (`attached`, which starts
+/// with the typed `prompt`), and the texts it replaced. Blocks of the attached files of at least
+/// `min_bytes` keep none of their lines, so no file text stays behind. Blocks of the prompt
+/// itself are cut from `prompt_min_bytes` on, as [`shake_blocks`] cuts them.
+#[must_use]
+pub fn detach_attachments(
+    attached: &str,
+    prompt: &str,
+    prompt_min_bytes: usize,
+    min_bytes: usize,
+    id: &dyn Fn(&str) -> String,
+) -> (String, Vec<String>) {
+    let typed = if attached.starts_with(prompt) {
+        prompt.len()
+    } else {
+        0
+    };
+    let (mut out, mut replaced) = shake_blocks(&attached[..typed], prompt_min_bytes, id);
+    let (files, cut) = cut_blocks_keeping(&attached[typed..], min_bytes, 0, id);
+    out.push_str(&files);
+    replaced.extend(cut);
+    (out, replaced)
+}
+
+/// The ids of the stored texts `text` names.
+#[must_use]
+pub fn stored_ids(text: &str) -> Vec<String> {
+    text.split("read_file shake:")
+        .skip(1)
+        .map(|rest| {
+            rest.chars()
+                .take_while(char::is_ascii_hexdigit)
+                .collect::<String>()
+        })
+        .filter(|id| !id.is_empty())
+        .collect()
 }
 
 /// Every call of one reply with its stored result: what a shaken tool block can be read back as.
@@ -322,6 +369,17 @@ mod tests {
         // The same text gives the same bytes, and a short block is left alone.
         assert_eq!(shake_blocks(&text, 1_000, &id).0, shaken);
         assert_eq!(shake_blocks(&text, 100_000, &id).0, text);
+    }
+
+    #[test]
+    fn detached_attachments_keep_no_line_of_a_file() {
+        let prompt = format!("see\n```log\n{}```", body(100));
+        let attached = format!("{prompt}\n\n[attached file @a]\n```\n{}```\n", body(100));
+        let (stub, replaced) = detach_attachments(&attached, &prompt, usize::MAX, 0, &id);
+        assert_eq!(replaced.len(), 1);
+        assert!(stub.starts_with(&prompt), "{stub}");
+        assert!(!stub[prompt.len()..].contains("line 0 of"), "{stub}");
+        assert_eq!(stored_ids(&stub), [id("")]);
     }
 
     #[test]

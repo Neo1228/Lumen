@@ -375,6 +375,60 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+#[test]
+fn a_partial_pick_reverts_a_marked_file_in_its_own_encoding() {
+    use lumen_common::text_encoding::{Encoding, decode, encode};
+    for encoding in [Encoding::Utf16Le, Encoding::Utf16Be, Encoding::Utf8Bom] {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-codex", "marked").canonical();
+        let (file, before, after, diff) = two_hunk_case(&dir);
+        std::fs::write(&file, encode(&before, encoding)).unwrap();
+        let wire = {
+            let (file, after, diff) = (file.clone(), after.clone(), diff.clone());
+            connect(move |mut agent| {
+                start(&mut agent);
+                notify(
+                    &mut agent,
+                    "item/started",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "inProgress")}),
+                );
+                ask(
+                    &mut agent,
+                    9,
+                    "item/fileChange/requestApproval",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "itemId": "fc1"}),
+                );
+                std::fs::write(&file, encode(&after, encoding)).unwrap();
+                notify(
+                    &mut agent,
+                    "item/completed",
+                    json!({"threadId": "thr_1", "turnId": "turn_1", "item": change_item(&file, &diff, "completed")}),
+                );
+                agent.expect_method("turn/steer");
+                completed(&mut agent, "completed");
+            })
+        };
+        let (hook, _seen) = recording_hook(|request| {
+            let preview = request.preview.as_ref().expect("a preview of the change");
+            ApprovalDecision::ApproveHunks(vec![preview.files[0].hunks[0].id.clone()])
+        });
+        let mut req = request(HarnessMode::Build, Some(hook));
+        req.cwd = dir.to_path_buf();
+        let mut events = Vec::new();
+        run(wire, &req, &mut collect(&mut events)).unwrap();
+        let bytes = std::fs::read(&file).unwrap();
+        let wanted = before.replace("line2\n", "line2 CHANGED\n");
+        assert_eq!(decode(&bytes), Ok((wanted, encoding)));
+        let change = events
+            .iter()
+            .find_map(|event| match event {
+                ChatEvent::FileChange(change) => Some(change),
+                _ => None,
+            })
+            .expect("file change");
+        assert_eq!((change.added, change.removed), (1, 1), "{encoding:?}");
+    }
+}
+
 /// A change that moves a file onto a name that already exists: the card names both paths, shows
 /// the source going away and what the destination holds now, and offers no per-hunk pick.
 #[test]

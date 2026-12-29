@@ -216,16 +216,10 @@ pub(crate) fn replay_content(msg: &Msg, shake: bool) -> String {
     } else {
         ShakeMark::default()
     };
-    let text = msg.attached.as_deref().unwrap_or(&msg.text);
     let mut content = if mark.blocks_over > 0 {
-        shake::shake_blocks(
-            text,
-            mark.blocks_over as usize,
-            &lumen_provider::spill::id_of,
-        )
-        .0
+        cut_prompt(msg, mark.blocks_over as usize).0
     } else {
-        text.to_owned()
+        msg.attached.as_deref().unwrap_or(&msg.text).to_owned()
     };
     if !msg.tools.is_empty() {
         let full = tool_activity_block(&msg.tools);
@@ -250,6 +244,17 @@ pub(crate) fn replay_content(msg: &Msg, shake: bool) -> String {
     content
 }
 
+/// The prompt of `msg` with its blocks of at least `min_bytes` cut, and the texts replaced.
+/// Attached files keep no line, so a request reads the same before and after they leave the
+/// session.
+pub(crate) fn cut_prompt(msg: &Msg, min_bytes: usize) -> (String, Vec<String>) {
+    let id = &lumen_provider::spill::id_of;
+    match &msg.attached {
+        Some(sent) => shake::detach_attachments(sent, &msg.text, min_bytes, min_bytes, id),
+        None => shake::shake_blocks(&msg.text, min_bytes, id),
+    }
+}
+
 /// Images of `msg` a request still carries.
 pub(crate) fn replayed_images(msg: &Msg, shake: bool) -> usize {
     if shake && msg.shake.images {
@@ -263,6 +268,8 @@ pub(crate) fn replayed_images(msg: &Msg, shake: bool) -> usize {
 /// what it sends instead when one of those texts cannot be stored.
 pub(crate) struct ShakenRow {
     pub(crate) texts: Vec<String>,
+    /// Ids of texts stored when attached files left the session; only the store holds them.
+    pub(crate) refs: Vec<String>,
     pub(crate) sent: String,
     pub(crate) whole: String,
 }
@@ -272,19 +279,24 @@ pub(crate) struct ShakenRow {
 pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
     let mut rows = Vec::new();
     for msg in messages.iter().skip(live_start(messages)) {
-        if msg.error || msg.shake.is_none() {
+        if msg.error || (msg.shake.is_none() && msg.attached_ref.is_none()) {
             continue;
+        }
+        let mut refs = Vec::new();
+        if let Some(id) = &msg.attached_ref {
+            refs.push(id.clone());
+            refs.extend(shake::stored_ids(
+                msg.attached.as_deref().unwrap_or_default(),
+            ));
         }
         let mut texts = Vec::new();
         if msg.shake.blocks_over > 0 {
-            let text = msg.attached.as_deref().unwrap_or(&msg.text);
-            let min = msg.shake.blocks_over as usize;
-            texts.extend(shake::shake_blocks(text, min, &lumen_provider::spill::id_of).1);
+            texts.extend(cut_prompt(msg, msg.shake.blocks_over as usize).1);
         }
         if msg.shake.tools && !msg.tools.is_empty() {
             texts.push(shake::tool_spill_text(&msg.tools));
         }
-        if texts.is_empty() {
+        if texts.is_empty() && refs.is_empty() {
             continue;
         }
         // Images stay left out either way: their note names no stored text.
@@ -295,6 +307,7 @@ pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
         };
         rows.push(ShakenRow {
             texts,
+            refs,
             sent: replay_content(msg, true),
             whole: replay_content(&unshaken, true),
         });
@@ -1278,6 +1291,31 @@ const ATTACH_BYTE_CAP: u64 = 128 * 1024;
 /// Characters of an attached file sent to the model.
 const ATTACH_CHAR_CAP: usize = 32_000;
 
+/// Whether the files `attached` adds to the typed `prompt` are longer than one attachment may
+/// be: such a prompt is never stored inline in the session.
+pub(crate) fn over_attach_cap(attached: &str, prompt: &str) -> bool {
+    attached
+        .chars()
+        .count()
+        .saturating_sub(prompt.chars().count())
+        > ATTACH_CHAR_CAP
+}
+
+/// A code fence longer than any in `content`, so that the file stays one block.
+fn fence_for(content: &str) -> String {
+    let longest = content
+        .lines()
+        .map(|line| {
+            line.trim_start_matches(' ')
+                .chars()
+                .take_while(|ch| *ch == '`')
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    "`".repeat(longest.max(2) + 1)
+}
+
 /// Extract the path from an `@path` token, ignoring wrapping and trailing punctuation.
 fn mention_path(token: &str) -> Option<&str> {
     let token = token.trim_start_matches(['(', '[', '{', '"', '\'', '`', '<']);
@@ -1349,8 +1387,9 @@ pub(crate) fn expand_mentions(raw: &str, cwd: &Path) -> String {
         match content {
             Some(content) => {
                 let content = truncate_output(&content, ATTACH_CHAR_CAP);
+                let fence = fence_for(&content);
                 expanded.push_str(&format!(
-                    "\n\n[attached file @{cleaned}]\n```\n{content}\n```\n"
+                    "\n\n[attached file @{cleaned}]\n{fence}\n{content}\n{fence}\n"
                 ));
                 attached += 1;
             }

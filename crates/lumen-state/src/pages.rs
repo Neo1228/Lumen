@@ -215,6 +215,11 @@ impl State {
             return;
         };
         self.drop_page();
+        if kind == PageKind::Settings
+            && let Some(key) = self.settings_ui.rail_focus.take()
+        {
+            self.request_focus_key(&key);
+        }
         match self.bench.center() {
             TabKind::Browser => self.browser_show_panel(),
             TabKind::Terminal => self.set_focus(FocusArea::Terminal),

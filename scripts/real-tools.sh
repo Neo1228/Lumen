@@ -60,6 +60,8 @@ fi
 if [ "${LUMEN_CHROME_E2E:-0}" = 1 ]; then
   run "Chrome: headless end-to-end" \
     cargo test "${FLAGS[@]}" -p lumen-integrations --lib real_headless_chrome_e2e -- --ignored --nocapture
+  run "Chrome: approval on the phone page" \
+    cargo test "${FLAGS[@]}" -p lumen-companion --test phone_page_e2e -- --ignored --nocapture
 else
   skip "Chrome e2e" "set LUMEN_CHROME_E2E=1 to run against an installed Chrome/Chromium"
 fi

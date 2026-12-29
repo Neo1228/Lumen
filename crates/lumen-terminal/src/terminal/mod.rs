@@ -380,6 +380,9 @@ fn local_parts(
         reason = "the one PTY builder; it gets the login shell's variables below"
     )]
     let mut cmd = CommandBuilder::new(lumen_core::host::program(program));
+    for name in lumen_core::proc::login_env::withheld() {
+        cmd.env_remove(name);
+    }
     for (name, value) in lumen_core::proc::login_env::overlay_vars() {
         cmd.env(name, value);
     }

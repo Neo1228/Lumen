@@ -699,69 +699,35 @@ fn recovery_button(
     label: &str,
     on_press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
-    let fill = if is_hovered(state, key) {
-        t().accent
-    } else {
-        t().background
-    };
-    let label_w = text_width_px(label, FS_SMALL, true).ceil() + 1.0;
-    let width = 16.0 + label_w;
-    let button = crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(24.0))
-                .border(over(t().input, fill), 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .child(
-                    El::text(label.to_owned(), FS_SMALL, fg_text())
-                        .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-                ),
-            on_press,
-        );
-    (button, width)
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let width = 16.0 + text_width_px(label, FS_SMALL, true).ceil() + 1.0;
+    let spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Outline)
+        .height(24.0)
+        .width(width)
+        .font(FS_SMALL);
+    (Button::new(spec).on_press(on_press).build(state), width)
 }
 
 /// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
 fn retry_button(state: &State) -> El {
-    let key = "msg.retry";
-    let hovered = is_hovered(state, key);
-    let fill = if hovered {
-        t().accent
-    } else if t().dark {
-        crate::theme_tokens::mix(t().input, t().background, 30.0)
-    } else {
-        t().background
-    };
-    let color = if hovered {
-        t().accent_foreground
-    } else {
-        fg_text()
-    };
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label = tr("chat.retry");
-    let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
-    crate::view::widgets::press::Pressable::new(key, tr("chat.retry_failed"))
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(16.0 + 12.0 + 4.0 + label_w), Size::Fixed(24.0))
-                .border(over(t().input, fill), 1.0)
-                .radius(RADIUS_MD)
-                .gap(4.0)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .center()
-                .child(El::icon(icons::svg(AppIcon::Refresh), ICON_SM, color))
-                .child(
-                    El::text(label.clone(), FS_SMALL, color)
-                        .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-                ),
-            |s: &mut State| {
-                s.retry_last_turn();
-            },
-        )
+    let name = tr("chat.retry_failed");
+    let width = 16.0 + 12.0 + 4.0 + text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
+    let spec = ButtonSpec::new("msg.retry", &label)
+        .name(&name)
+        .variant(ButtonVariant::Outline)
+        .icon(AppIcon::Refresh)
+        .icon_size(ICON_SM)
+        .height(24.0)
+        .width(width)
+        .font(FS_SMALL);
+    Button::new(spec)
+        .on_press(|s: &mut State| {
+            s.retry_last_turn();
+        })
+        .build(state)
 }
 
 /// Height of one "You allowed …" line under a reply.

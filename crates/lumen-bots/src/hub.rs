@@ -53,12 +53,23 @@ pub struct AccessRequest {
     pub count: u32,
 }
 
+/// Earlier messages of a chat that a connector will not deliver, to be told to the owner.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Missed {
+    pub bot_id: String,
+    pub connector: ConnectorKind,
+    pub chat: String,
+    /// At least this many.
+    pub count: usize,
+}
+
 /// The shared log.
 #[derive(Debug, Default)]
 pub struct Hub {
     events: Mutex<VecDeque<BotEvent>>,
     requests: Mutex<Vec<AccessRequest>>,
     claims: Mutex<Claims>,
+    missed: Mutex<Vec<Missed>>,
 }
 
 impl Hub {
@@ -94,6 +105,21 @@ impl Hub {
                     .cloned()
                     .collect()
             })
+            .unwrap_or_default()
+    }
+
+    /// Keep `missed` until the app words it.
+    pub fn note_missed(&self, missed: Missed) {
+        if let Ok(mut list) = self.missed.lock() {
+            list.push(missed);
+        }
+    }
+
+    /// The notices not worded yet; each is returned once.
+    pub fn take_missed(&self) -> Vec<Missed> {
+        self.missed
+            .lock()
+            .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default()
     }
 

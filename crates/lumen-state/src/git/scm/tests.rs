@@ -828,6 +828,66 @@ fn a_late_look_at_a_finished_read_does_not_stretch_the_refresh_gap() {
     );
 }
 
+/// A repository whose `main` is level with a tracking ref, watched as the app watches it.
+fn watched_refs() -> (Dir, Dir, State, crate::files::watcher::PollWatcher) {
+    let (repo, data, mut state) = seeded();
+    write(&repo.0, "a.txt", "second\n");
+    git(&repo.0, &["commit", "-q", "-am", "second"]);
+    git(
+        &repo.0,
+        &["remote", "add", "origin", "/nonexistent/remote.git"],
+    );
+    git(&repo.0, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&repo.0, &["branch", "-q", "--set-upstream-to=origin/main"]);
+    state.inspector_open = true;
+    open_panel(&mut state);
+    let mut watcher = crate::files::watcher::PollWatcher::new(repo.0.clone());
+    let _ = watcher.scan_now();
+    (repo, data, state, watcher)
+}
+
+/// A push or `git branch` run elsewhere writes only loose refs.
+#[test]
+fn a_loose_ref_update_reloads_ahead_behind_and_the_branch_list() {
+    let (repo, _data, mut state, mut watcher) = watched_refs();
+    state.scm_set_view(super::ScmView::Branches);
+    wait_until(&mut state, "the branches", |s| {
+        !s.scm.depth.branches.is_empty()
+    });
+    assert_eq!(state.scm_snapshot().map(|s| s.ahead), Some(0));
+    git(
+        &repo.0,
+        &["update-ref", "refs/remotes/origin/main", "HEAD~1"],
+    );
+    git(&repo.0, &["branch", "feature/x"]);
+    state.apply_watch_events(&watcher.scan_now());
+    wait_until(&mut state, "the new counts and branch", |s| {
+        s.scm_snapshot().is_some_and(|snap| snap.ahead == 1)
+            && s.scm.depth.branches.iter().any(|b| b.name == "feature/x")
+    });
+}
+
+#[test]
+fn a_new_tag_reloads_the_history_labels_and_the_base_picker() {
+    let (repo, _data, mut state, mut watcher) = watched_refs();
+    state.scm_load_refs();
+    state.scm_set_view(super::ScmView::History);
+    wait_until(&mut state, "the history and refs", |s| {
+        !s.scm.depth.commits.is_empty() && !s.scm.refs.is_empty()
+    });
+    git(&repo.0, &["tag", "v9"]);
+    git(&repo.0, &["branch", "later"]);
+    state.apply_watch_events(&watcher.scan_now());
+    wait_until(&mut state, "the tag and branch", |s| {
+        s.scm
+            .depth
+            .commits
+            .iter()
+            .any(|row| row.refs.iter().any(|label| label.name == "v9"))
+            && s.scm.refs.iter().any(|name| name == "later")
+    });
+}
+
 /// The panel reads on observed changes and on focus, never on a timer while unfocused.
 #[test]
 fn automatic_reads_follow_changes_and_focus() {

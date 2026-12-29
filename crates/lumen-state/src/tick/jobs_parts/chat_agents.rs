@@ -22,7 +22,23 @@ pub(super) const SLOTS: &[JobSlot] = &[
         mcp_auth_tick,
         false,
     ),
+    slot(
+        "shake_detach",
+        &["ContextState.detaching", "DetachJob.job"],
+        &["poll_shake_detach"],
+        Some(shake_detach_pending),
+        shake_detach_tick,
+        true,
+    ),
 ];
+
+fn shake_detach_pending(state: &crate::State) -> bool {
+    state.shake_detach_pending()
+}
+
+fn shake_detach_tick(state: &mut crate::State) -> bool {
+    state.poll_shake_detach()
+}
 
 fn mcp_auth_pending(state: &crate::State) -> bool {
     state.mcp_auth_pending()

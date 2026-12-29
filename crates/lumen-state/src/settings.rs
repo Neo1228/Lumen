@@ -85,6 +85,13 @@ use crate::types::{CenterTab, PickerKind};
 
 impl State {
     pub fn show_settings(&mut self) {
+        // Read before the menu closes: Settings opened from a rail menu returns to its button.
+        if self.page() != Some(PageKind::Settings) {
+            let menu = self.context_menu.as_ref().and_then(|c| c.key.clone());
+            self.settings_ui.rail_focus = menu
+                .or_else(|| self.fields.kb_focus.clone())
+                .filter(|key| key.starts_with("rail."));
+        }
         self.note_feature("settings");
         self.exit_edit_mode();
         self.picker = PickerKind::None;

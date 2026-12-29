@@ -17,9 +17,7 @@ use crate::view::theme::{
     yellow,
 };
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
-};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered, spacer};
 
 const LANE_GAP: f32 = 10.0;
 const LANE_HEADER_H: f32 = 32.0;
@@ -668,23 +666,17 @@ fn footer_button(
     aria: String,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, &key);
-    let button_w = (text_width_px(label, FS_TINY, true) + 16.0).ceil();
-    crate::view::widgets::press::Pressable::new(key, aria)
-        .rest(if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_SOFT)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(button_w), Size::Fixed(24.0))
-                .border(t().border, 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .child(fixed_label_medium(label, FS_TINY, fg_text(), 16.0)),
-            on_press,
-        )
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let width = (text_width_px(label, FS_TINY, true) + 16.0).ceil();
+    let spec = ButtonSpec::new(&key, label)
+        .name(&aria)
+        .variant(ButtonVariant::Ghost)
+        .ink(fg_text())
+        .border(t().border)
+        .height(24.0)
+        .width(width)
+        .font(FS_TINY);
+    Button::new(spec).on_press(on_press).build(state)
 }
 
 /// The line under a card that waits: Approve, or Review when the request needs a look.

@@ -149,8 +149,17 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | rust-analyzer | Working `rust-analyzer` on `PATH` | `lumen-editor` `real_rust_analyzer` ignored tests, diagnostics publishing |
 | DAP (lldb-dap) | `LUMEN_DAP_BIN` executable | `lumen-state` `real_adapter` ignored tests |
 | debugpy | `debugpy` module in `python3` | `lumen-state` `real_debugpy` ignored tests |
-| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests |
+| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests; `lumen-companion` `phone_page_e2e` (the phone page's approval flow at a 390x844 touch viewport; `LUMEN_BROWSER` names a browser outside the usual places) |
 | vim, less, top | All three installed | `lumen-terminal` `tests_programs` on a real PTY |
+
+## Render smoke
+
+`scripts/ci/render_smoke.sh` draws eight representative scenes with the installed fonts and checks each PNG (size, not flat, light or dark where the scene fixes the theme) and element tree (keys and roles). The approval diff and settings scenes also check the `--a11y` dump, which is the tree the app hands to the platform adapters, not what UI Automation or AT-SPI report (see `scripts/e2e/` for that). The `render-smoke` job in `extended.yml` runs it nightly and on manual dispatch on Ubuntu (Mesa lavapipe) and Windows (WARP) and uploads the PNGs and dumps.
+
+```sh
+cargo build -p lumen
+bash scripts/ci/render_smoke.sh
+```
 
 ## Runtime end-to-end checks
 
@@ -216,7 +225,7 @@ Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
 
 Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when the four `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and the ten `windows-shard` test slices pass (profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` to `-10`; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
-macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### Keeping CI fast
 

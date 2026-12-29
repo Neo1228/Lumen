@@ -8,13 +8,16 @@
 
 use std::collections::BTreeSet;
 
+use lumen_core::jobs::{Job, JobPoll};
+use lumen_core::session::message_fingerprint;
 use lumen_core::shake::{self, ShakeMark};
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
+use crate::chat::SPILL_DIR;
 use crate::chat_context::{
-    applies_shake, estimate_tokens_for_model, live_start, replay_content, replayed_images,
-    tool_activity_block,
+    applies_shake, cut_prompt, estimate_tokens_for_model, live_start, over_attach_cap,
+    replay_content, replayed_images, tool_activity_block,
 };
 use crate::model::{Msg, RoleKind};
 use crate::status::StatusMessage;
@@ -130,6 +133,96 @@ impl ShakePlan {
     }
 }
 
+/// The text stored under `id`, while the store still has it.
+pub(crate) fn stored_text(id: &str) -> Option<String> {
+    let file = lumen_provider::spill::resolve(&format!("{}{id}", lumen_provider::spill::SCHEME))?;
+    std::fs::read_to_string(file)
+        .ok()
+        .filter(|text| lumen_provider::spill::id_of(text) == id)
+}
+
+/// One message whose attached files are to leave its chat.
+struct Detach {
+    fingerprint: u64,
+    /// The whole prompt while it is still inline; else `attached_ref` names it.
+    attached: Option<String>,
+    attached_ref: Option<String>,
+    text: String,
+    prompt_min_bytes: usize,
+    min_bytes: usize,
+}
+
+/// The stored form a worker has written for the message of `fingerprint`.
+struct Detached {
+    fingerprint: u64,
+    id: String,
+    stand_in: String,
+    cut_tokens: u64,
+}
+
+/// A worker writing attached files of one chat to the spill store.
+pub(crate) struct DetachJob {
+    session_id: String,
+    job: Job<Vec<Detached>>,
+}
+
+/// What to do about the attached files of `msg`, when a shake mark or the size cap asks for it.
+fn detach_item(msg: &Msg) -> Option<Detach> {
+    let attached = msg.attached.as_deref()?;
+    let marked = (msg.shake.blocks_over > 0).then_some(msg.shake.blocks_over as usize);
+    let over = msg.attached_ref.is_none() && over_attach_cap(attached, &msg.text);
+    let (prompt_min_bytes, min_bytes) = match marked {
+        _ if over => (marked.unwrap_or(usize::MAX), 0),
+        Some(min) => (min, min),
+        None => return None,
+    };
+    // A stand-in with nothing left to cut stays as it is.
+    if msg.attached_ref.is_some()
+        && shake::shake_blocks(attached, min_bytes, &lumen_provider::spill::id_of)
+            .1
+            .is_empty()
+    {
+        return None;
+    }
+    Some(Detach {
+        fingerprint: message_fingerprint(msg),
+        attached: msg.attached_ref.is_none().then(|| attached.to_owned()),
+        attached_ref: msg.attached_ref.clone(),
+        text: msg.text.clone(),
+        prompt_min_bytes,
+        min_bytes,
+    })
+}
+
+/// Write the whole prompt and what is cut from it to the spill store. `None` when no file is cut
+/// or a text cannot be stored: the chat then keeps what it has. Touches the disk.
+fn store_detached(item: Detach, estimate: &dyn Fn(&str) -> usize) -> Option<Detached> {
+    let full = match &item.attached_ref {
+        Some(id) => stored_text(id)?,
+        None => item.attached?,
+    };
+    let (stand_in, cut) = shake::detach_attachments(
+        &full,
+        &item.text,
+        item.prompt_min_bytes,
+        item.min_bytes,
+        &lumen_provider::spill::id_of,
+    );
+    if cut.iter().all(|block| item.text.contains(block.as_str())) {
+        return None;
+    }
+    let stored = cut
+        .iter()
+        .chain([&full])
+        .all(|text| lumen_provider::spill::put(text).is_some());
+    stored.then(|| Detached {
+        fingerprint: item.fingerprint,
+        id: lumen_provider::spill::id_of(&full),
+        cut_tokens: estimate(&full).saturating_sub(estimate(&stand_in)) as u64,
+        stand_in,
+    })
+}
+
 fn cost(msg: &Msg, estimate: &dyn Fn(&str) -> usize) -> usize {
     estimate(&replay_content(msg, true))
         .saturating_add(replayed_images(msg, true).saturating_mul(IMAGE_TOKENS))
@@ -139,10 +232,7 @@ fn cut_blocks(msg: &Msg, min_bytes: u32) -> usize {
     if min_bytes == 0 {
         return 0;
     }
-    let text = msg.attached.as_deref().unwrap_or(&msg.text);
-    shake::shake_blocks(text, min_bytes as usize, &lumen_provider::spill::id_of)
-        .1
-        .len()
+    cut_prompt(msg, min_bytes as usize).1.len()
 }
 
 /// Where the rows a shake leaves alone begin: the prompt `kept` turns from the end.
@@ -308,25 +398,108 @@ fn idle_secs(messages: &[Msg], now: u64) -> Option<u64> {
     Some(now.saturating_sub(ended))
 }
 
-/// `(tokens saved, messages)` of the marks in force for `provider`.
+/// `(tokens saved, messages)` of the marks in force for `provider`, attached files that left the
+/// chat included: every provider gets their stand-in.
 pub(crate) fn shaken_totals(messages: &[Msg], provider: &str, model: &str) -> (usize, usize) {
-    if !applies_shake(provider) {
-        return (0, 0);
-    }
+    let applies = applies_shake(provider);
     let estimate = |text: &str| lumen_provider::estimate_tokens(provider, model, text);
     messages
         .iter()
         .skip(live_start(messages))
-        .filter(|msg| !msg.error && !msg.shake.is_none())
+        .filter(|msg| {
+            !msg.error && ((applies && !msg.shake.is_none()) || msg.attached_cut_tokens > 0)
+        })
         .fold((0, 0), |(tokens, count), msg| {
-            let mut whole = msg.clone();
-            whole.shake = ShakeMark::default();
-            let saved = cost(&whole, &estimate).saturating_sub(cost(msg, &estimate));
-            (tokens + saved, count + 1)
+            let mut saved = usize::try_from(msg.attached_cut_tokens).unwrap_or(usize::MAX);
+            if applies {
+                let mut whole = msg.clone();
+                whole.shake = ShakeMark::default();
+                let marked = cost(&whole, &estimate).saturating_sub(cost(msg, &estimate));
+                saved = saved.saturating_add(marked);
+            }
+            (tokens.saturating_add(saved), count + 1)
         })
 }
 
 impl State {
+    /// Have a worker move the attached files of the messages at `indices` out of the chat,
+    /// where a mark or the size cap asks for it. They stay inline until it has written them.
+    pub(crate) fn queue_detach(
+        &mut self,
+        session_index: usize,
+        indices: impl IntoIterator<Item = usize>,
+        provider: &str,
+        model: &str,
+    ) {
+        let Some(session) = self.sessions.get(session_index) else {
+            return;
+        };
+        let items: Vec<Detach> = indices
+            .into_iter()
+            .filter_map(|index| session.messages.get(index).and_then(detach_item))
+            .collect();
+        if items.is_empty() {
+            return;
+        }
+        let session_id = session.id.clone();
+        let (provider, model) = (provider.to_owned(), model.to_owned());
+        lumen_provider::spill::set_root(&self.data_dir.join(SPILL_DIR));
+        #[cfg(test)]
+        let gate = std::sync::Arc::clone(&self.context.detach_gate);
+        let job = Job::spawn(move || {
+            #[cfg(test)]
+            let _gate = gate.lock();
+            let estimate = |text: &str| estimate_tokens_for_model(&provider, &model, text);
+            items
+                .into_iter()
+                .filter_map(|item| store_detached(item, &estimate))
+                .collect()
+        });
+        self.context.detaching.push(DetachJob { session_id, job });
+    }
+
+    pub(crate) fn shake_detach_pending(&self) -> bool {
+        !self.context.detaching.is_empty()
+    }
+
+    /// Take the attached files a worker has written out of their messages, those that are still
+    /// as they were.
+    pub(crate) fn poll_shake_detach(&mut self) -> bool {
+        let mut changed = false;
+        for pending in std::mem::take(&mut self.context.detaching) {
+            let done = match pending.job.poll() {
+                JobPoll::Pending => {
+                    self.context.detaching.push(pending);
+                    continue;
+                }
+                JobPoll::Done(done) => done,
+                JobPoll::Lost => continue,
+            };
+            let Some(session) = self
+                .sessions
+                .iter_mut()
+                .find(|session| session.id == pending.session_id)
+            else {
+                continue;
+            };
+            for one in done {
+                for msg in &mut session.messages {
+                    if message_fingerprint(msg) == one.fingerprint {
+                        msg.attached = Some(one.stand_in.clone());
+                        msg.attached_ref = Some(one.id.clone());
+                        msg.attached_cut_tokens = one.cut_tokens;
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if changed {
+            self.context.invalidate();
+            self.save();
+        }
+        changed
+    }
+
     /// Run the automatic policy before a turn of `session_index` is built. Returns the tokens
     /// saved when it cut something.
     pub(crate) fn auto_shake(
@@ -379,6 +552,12 @@ impl State {
             return None;
         }
         plan.apply(&mut self.sessions.get_mut(session_index)?.messages);
+        self.queue_detach(
+            session_index,
+            plan.marks.iter().map(|(index, _)| *index),
+            provider,
+            model,
+        );
         self.context.invalidate();
         Some(plan.saved)
     }
@@ -426,6 +605,7 @@ impl State {
                 )
             });
         if argument != "preview" {
+            lumen_provider::spill::set_root(&self.data_dir.join(SPILL_DIR));
             // Shaking again ends what an earlier undo asked for.
             self.set_shake_held(&self.active_session_id(), false);
         }
@@ -448,31 +628,64 @@ impl State {
             plan.apply(&mut session.messages);
             session.updated = now_secs();
         }
+        self.queue_detach(
+            self.active_index(),
+            plan.marks.iter().map(|(index, _)| *index),
+            &provider,
+            &model,
+        );
         self.context.invalidate();
         self.status = StatusMessage::success(crate::i18n::tr_args("shake.status", &counts));
         self.save();
     }
 
     /// Clear every mark of the chat on screen: requests are what they were before, and the
-    /// automatic policy leaves them so.
+    /// automatic policy leaves them so. Attached files come back from the spill store; one past
+    /// the cap stays there, and one the store no longer has leaves only its prompt.
     fn undo_shake(&mut self) {
+        lumen_provider::spill::set_root(&self.data_dir.join(SPILL_DIR));
         let mut restored = 0usize;
+        let mut expired = 0usize;
         if let Some(session) = self.active_session_mut() {
             for msg in &mut session.messages {
-                if !msg.shake.is_none() {
-                    msg.shake = ShakeMark::default();
-                    restored += 1;
+                let mut changed = !msg.shake.is_none();
+                msg.shake = ShakeMark::default();
+                if let Some(id) = &msg.attached_ref {
+                    match stored_text(id) {
+                        Some(full) if !over_attach_cap(&full, &msg.text) => {
+                            msg.attached = Some(full);
+                            msg.attached_ref = None;
+                            msg.attached_cut_tokens = 0;
+                            changed = true;
+                        }
+                        Some(_) => {}
+                        None => {
+                            msg.attached = None;
+                            msg.attached_ref = None;
+                            msg.attached_cut_tokens = 0;
+                            expired += 1;
+                            changed = true;
+                        }
+                    }
                 }
+                restored += usize::from(changed);
             }
             if restored > 0 {
                 session.updated = now_secs();
             }
         }
         self.context.invalidate();
-        self.status = StatusMessage::success(crate::i18n::tr_args(
-            "shake.restored",
-            &[("messages", crate::i18n::Arg::Usize(restored))],
-        ));
+        self.status = if expired > 0 {
+            StatusMessage::info(crate::i18n::tr_args(
+                "shake.attachment_expired",
+                &[("messages", crate::i18n::Arg::Usize(expired))],
+            ))
+        } else {
+            StatusMessage::success(crate::i18n::tr_args(
+                "shake.restored",
+                &[("messages", crate::i18n::Arg::Usize(restored))],
+            ))
+        };
         if restored > 0 {
             self.set_shake_held(&self.active_session_id(), true);
             self.save();

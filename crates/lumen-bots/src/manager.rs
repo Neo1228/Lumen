@@ -272,8 +272,9 @@ impl BotManager {
         });
     }
 
-    /// Run `bot` because an accepted webhook arrived. The claim is finished when the run ends,
-    /// so an event whose run a stop or crash cut short comes back.
+    /// Run `bot` because an accepted webhook arrived. The claim is marked started before the
+    /// agent runs and finished when the run ends, so a run that a stop or crash cut short comes
+    /// back as interrupted instead of running again.
     pub fn run_webhook(&self, bot: &Bot, claim: crate::webhooks::Claim) {
         let key = format!("wh-{}-{}", claim.event.hook_id, claim.key());
         let prompt = crate::webhooks::prompt(bot, &claim.event);
@@ -287,6 +288,28 @@ impl BotManager {
             false,
             Some(claim),
         );
+    }
+
+    /// Record a webhook run that an earlier process started and did not finish (see
+    /// [`crate::webhooks::Claim::interrupted`]): `note` is listed in the activity log and kept
+    /// in the home chat, and the event is finished without running.
+    pub fn webhook_interrupted(
+        &self,
+        bot: &Bot,
+        claim: crate::webhooks::Claim,
+        label: &str,
+        note: &str,
+        now: u64,
+    ) {
+        self.note_home(bot, EventKind::Webhook, label, note, now);
+        claim.finish();
+    }
+
+    /// List `note` in the activity log and keep it in the bot's home chat under `label`.
+    pub fn note_home(&self, bot: &Bot, kind: EventKind, label: &str, note: &str, now: u64) {
+        let log = home::chat_log_path(&self.deps.store.home_dir(bot), HOME_CHAT);
+        chatlog::append(&log, &format!("[{label}]"), note, now);
+        self.deps.hub.note(&bot.id, kind, note);
     }
 
     /// Sweep finished worktrees of `bots`; returns the removed ones.
@@ -358,6 +381,16 @@ impl BotManager {
             .get(&bot.id)
             .map(|active| active.host.announce_handle());
         std::thread::spawn(move || {
+            if let Some(claim) = &claim
+                && let Err(err) = claim.start()
+            {
+                // Not marked, so not run: the claim comes back on a later tick.
+                hub.note(&bot.id, EventKind::Error, format!("{label}: {err}"));
+                if let Ok(mut set) = running.lock() {
+                    set.remove(&slot);
+                }
+                return;
+            }
             let result = scheduled(&deps, &bot, &label, &prompt, now, report);
             match result {
                 Ok((text, saved)) => {

@@ -420,29 +420,14 @@ pub(in crate::view) fn primary_button(
     width: f32,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, key);
-    let color = if hovered {
-        over(crate::view::brand::white(36), t().primary)
-    } else {
-        t().primary
-    };
-    crate::view::widgets::press::Pressable::new(key, label)
-        .rest(color)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(26.0))
-                .radius(RADIUS_SM)
-                .center()
-                .child(
-                    El::text(label, FS_SMALL, t().primary_foreground)
-                        .medium()
-                        .size(
-                            Size::Fixed(text_width_px(label, FS_SMALL, true) + 1.0),
-                            Size::Fixed(16.0),
-                        ),
-                ),
-            press,
-        )
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Primary)
+        .height(26.0)
+        .width(width)
+        .font(FS_SMALL)
+        .radius(RADIUS_SM);
+    Button::new(spec).on_press(press).build(state)
 }
 
 fn install_card(state: &State, cli: &AgentCli, content_w: f32) -> (El, f32) {

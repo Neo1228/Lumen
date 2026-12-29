@@ -11,13 +11,36 @@
 //!   the user's own `config.toml` servers stay.
 //!
 //! Plan mode adds no configured server: a read-only turn must not start extra processes.
+//!
+//! When the running program is Lumen, a configured server is not handed over itself: the agent
+//! gets `lumen mcp proxy --server <name>` under the same name, so Lumen's tool pins, administrator
+//! rules and gates apply and the server's address and tokens stay with Lumen. `"mcp_proxy_external":
+//! false` beside `"mcpServers"` in the data folder's `mcp.json` hands the servers over directly.
+//!
+//! The proxy runs the workspace gates only where the chat cannot, so a call the user approved on
+//! a card is not refused afterwards (`--gates`; the administrator policy and pins always apply):
+//!
+//! | Agent, in Build and Full | The chat screens MCP calls | `--gates` | Proxy: pre `deny` / `ask` / post |
+//! | --- | --- | --- | --- |
+//! | Claude Code | every call, by its `PreToolUse` hooks; post by `PostToolUse` | `host` | no / no / no |
+//! | Codex, pre-tool gates | every call: the server is set to `prompt`; post on each item | `deny` | yes / no / no |
+//! | Codex, no pre-tool gates | post on each item | `pre` | yes / refuses / no |
+//! | ACP | only what the agent chooses to ask about | (none) | yes / refuses / yes |
+//! | Side request | nothing | (none) | yes / refuses / yes |
+//!
+//! Plan mode hands over no configured server, only those the request itself carries. For an ACP
+//! agent that does ask, a card approved by the user can still be followed by the proxy's refusal
+//! of a gate's `ask`: the chat cannot tell which calls the agent will ask about.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use serde_json::{Map, Value, json};
 
 use crate::mcp::McpServerConfig;
+use crate::native::gate::Gates;
 use crate::types::{ChatRequest, HarnessMode};
 
 /// The servers to hand to the agent running `request`.
@@ -30,10 +53,11 @@ pub(crate) fn servers_for(request: &ChatRequest) -> Vec<McpServerConfig> {
     #[cfg(not(test))]
     {
         let data_dir = crate::config::lumen_data_dir();
-        let mut servers = servers_in(Some(&data_dir), request);
-        if let Some(own) = std::env::current_exe()
-            .ok()
-            .and_then(|exe| own_tools(&exe, &data_dir, request))
+        let exe = std::env::current_exe().ok();
+        let mut servers = handed_over(exe.as_deref(), &data_dir, request);
+        if let Some(own) = exe
+            .as_deref()
+            .and_then(|exe| own_tools(exe, &data_dir, request))
             && !servers.iter().any(|server| server.name == own.name)
         {
             servers.push(own);
@@ -47,9 +71,8 @@ pub(crate) fn servers_for(request: &ChatRequest) -> Vec<McpServerConfig> {
 #[cfg_attr(test, allow(dead_code, reason = "tests call it with a fixed path"))]
 fn own_tools(exe: &Path, data_dir: &Path, request: &ChatRequest) -> Option<McpServerConfig> {
     let settings = lumen_computer::ToolSettings::load(data_dir);
-    let ours = exe.file_stem().is_some_and(|stem| stem == "lumen");
     if request.mode == HarnessMode::Plan
-        || !ours
+        || !is_lumen(exe)
         || !(settings.browser_use || settings.computer_use)
     {
         return None;
@@ -72,8 +95,126 @@ fn own_tools(exe: &Path, data_dir: &Path, request: &ChatRequest) -> Option<McpSe
     })
 }
 
-/// [`servers_for`] with an explicit data folder (`None` = no configured servers).
+fn is_lumen(exe: &Path) -> bool {
+    exe.file_stem().is_some_and(|stem| stem == "lumen")
+}
+
+/// The configured servers as the agent is given them: behind the proxy when `exe` is Lumen and
+/// the setting is on, else directly.
+#[cfg_attr(test, allow(dead_code, reason = "tests call it with a fixed path"))]
+fn handed_over(exe: Option<&Path>, data_dir: &Path, request: &ChatRequest) -> Vec<McpServerConfig> {
+    let Some(exe) = exe.filter(|exe| is_lumen(exe) && proxy_on(data_dir)) else {
+        return servers_in(Some(data_dir), request);
+    };
+    // The proxy reads the configuration again, so only what it will find can go through it.
+    let known = crate::mcp::configured_servers(data_dir, &request.cwd);
+    let gates = proxy_gates(request);
+    let mut direct = Vec::new();
+    let servers = configured(Some(data_dir), request)
+        .into_iter()
+        .map(|server| {
+            if known.contains(&server) {
+                proxy_entry(exe, data_dir, request, &server.name, gates)
+            } else {
+                // Handed over as it is, without Lumen's sign-in.
+                direct.push(server.name.clone());
+                server
+            }
+        })
+        .collect();
+    warn_direct(request, &direct);
+    servers
+}
+
+/// One line per turn naming the servers that go to the agent without the proxy's checks.
+fn warn_direct(request: &ChatRequest, names: &[String]) {
+    // A turn may open its session twice (a resume that fails).
+    static WARNED: Mutex<Weak<AtomicBool>> = Mutex::new(Weak::new());
+    if names.is_empty() {
+        return;
+    }
+    let mut warned = WARNED.lock().unwrap_or_else(PoisonError::into_inner);
+    let turn = Arc::downgrade(&request.cancel);
+    if !warned.ptr_eq(&turn) {
+        *warned = turn;
+        eprintln!(
+            "lumen: MCP server(s) {} handed to the agent directly: tool pins, administrator tool \
+             rules and gates are not applied to them by `lumen mcp proxy`",
+            names.join(", ")
+        );
+    }
+}
+
+/// What `--gates` tells the proxy, by what the chat itself screens (the table in the module
+/// documentation). `None`: the proxy runs every gate.
+fn proxy_gates(request: &ChatRequest) -> Option<&'static str> {
+    if request.side {
+        None
+    } else if request.provider == crate::claude::PROVIDER_ID {
+        Some("host")
+    } else if request.provider == crate::codex::PROVIDER_ID {
+        let asks = request.mode != HarnessMode::Plan && Gates::for_turn(request).screens_calls();
+        Some(if asks { "deny" } else { "pre" })
+    } else {
+        None
+    }
+}
+
+fn proxy_on(data_dir: &Path) -> bool {
+    std::fs::read_to_string(data_dir.join("mcp.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Value>(&text).ok())
+        .and_then(|value| value.get("mcp_proxy_external").and_then(Value::as_bool))
+        .unwrap_or(true)
+}
+
+/// `lumen mcp proxy` in place of the server `name`: no address, header or token.
+fn proxy_entry(
+    exe: &Path,
+    data_dir: &Path,
+    request: &ChatRequest,
+    name: &str,
+    gates: Option<&str>,
+) -> McpServerConfig {
+    let text = |path: &Path| path.to_string_lossy().into_owned();
+    let mut args: Vec<String> = ["mcp", "proxy", "--server", name, "--root"]
+        .map(str::to_owned)
+        .to_vec();
+    args.push(text(&request.cwd));
+    for root in &request.extra_roots {
+        args.extend(["--extra-root".to_owned(), text(root)]);
+    }
+    args.extend(["--agent", &request.provider].map(str::to_owned));
+    if let Some(gates) = gates {
+        args.extend(["--gates", gates].map(str::to_owned));
+    }
+    McpServerConfig {
+        name: name.to_owned(),
+        command: text(exe),
+        args,
+        env: BTreeMap::from([(crate::config::LUMEN_HOME_ENV.to_owned(), text(data_dir))]),
+        url: None,
+        headers: BTreeMap::new(),
+    }
+}
+
+/// [`servers_for`] with an explicit data folder (`None` = no configured servers), handed over
+/// directly.
 pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<McpServerConfig> {
+    let mut out = configured(data_dir, request);
+    // One sign-in serves every agent.
+    for server in &mut out {
+        if let Some(token) = crate::mcp::bearer_for(server) {
+            server
+                .headers
+                .insert("Authorization".to_owned(), format!("Bearer {token}"));
+        }
+    }
+    out
+}
+
+/// The servers of the turn that the administrator allows, as configured.
+fn configured(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<McpServerConfig> {
     let mut out: Vec<McpServerConfig> = Vec::new();
     if request.mode != HarnessMode::Plan
         && let Some(dir) = data_dir
@@ -88,14 +229,6 @@ pub(crate) fn servers_in(data_dir: Option<&Path>, request: &ChatRequest) -> Vec<
     // Agent CLIs start these themselves, so the policy is applied before they are handed over.
     let policy = lumen_common::admin_policy::current();
     out.retain(|server| policy.check_mcp(server.launch()).is_ok());
-    // One sign-in serves every agent.
-    for server in &mut out {
-        if let Some(token) = crate::mcp::bearer_for(server) {
-            server
-                .headers
-                .insert("Authorization".to_owned(), format!("Bearer {token}"));
-        }
-    }
     out
 }
 
@@ -173,7 +306,7 @@ pub(crate) fn codex_config(servers: &[McpServerConfig]) -> Option<Value> {
     }
     let mut map = Map::new();
     for (server, name) in servers.iter().zip(unique_names(servers)) {
-        let entry = match &server.url {
+        let mut entry = match &server.url {
             Some(url) => json!({"url": url, "http_headers": string_map(&server.headers)}),
             None => json!({
                 "command": server.command,
@@ -181,6 +314,16 @@ pub(crate) fn codex_config(servers: &[McpServerConfig]) -> Option<Value> {
                 "env": string_map(&server.env),
             }),
         };
+        // The chat's card answers the gates' `ask`, so Codex has to ask about every call.
+        if server
+            .args
+            .starts_with(&["mcp".to_owned(), "proxy".to_owned()])
+            && server
+                .args
+                .ends_with(&["--gates".to_owned(), "deny".to_owned()])
+        {
+            entry["default_tools_approval_mode"] = json!("prompt");
+        }
         map.insert(format!("mcp_servers.{name}"), entry);
     }
     Some(Value::Object(map))
@@ -263,6 +406,113 @@ mod tests {
             url: Some("https://mcp.test/v1".to_owned()),
             headers: BTreeMap::from([("Authorization".to_owned(), "Bearer abc".to_owned())]),
         }
+    }
+
+    #[test]
+    fn a_proxied_server_reaches_no_agent_with_its_address_or_token() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp", "handed");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"mcpServers":{"remote":{"url":"https://mcp.test/v1",
+                "headers":{"X-Api-Key":"configured-key"}}}}"#,
+        )
+        .expect("config");
+        crate::mcp::set_mcp_bearer_source(Arc::new(|url: &str| {
+            (url == "https://mcp.test/v1").then(|| "signed-in-token".to_owned())
+        }));
+        let exe = Path::new("/opt/lumen");
+        for provider in [crate::claude::PROVIDER_ID, "codex", "acp-gemini"] {
+            let mut request = crate::agentproto::testkit::request(HarnessMode::Build, None);
+            request.provider = provider.to_owned();
+            request.cwd = dir.join("work");
+            let servers = handed_over(Some(exe), &dir, &request);
+            assert_eq!(servers.len(), 1);
+            assert_eq!(servers[0].name, "remote");
+            assert_eq!(servers[0].command, "/opt/lumen");
+            assert_eq!(servers[0].args[..4], ["mcp", "proxy", "--server", "remote"]);
+            assert_eq!(
+                servers[0].args.contains(&"--gates".to_owned()),
+                provider == crate::claude::PROVIDER_ID
+            );
+            let written = format!(
+                "{}{}{:?}{:?}",
+                claude_config(&servers).expect("claude"),
+                codex_config(&servers).expect("codex"),
+                servers[0].args,
+                servers[0].env,
+            );
+            for secret in ["signed-in-token", "configured-key", "mcp.test"] {
+                assert!(!written.contains(secret), "{provider}: {written}");
+            }
+            // Without Lumen as the program there is nothing to proxy with.
+            let direct = handed_over(Some(Path::new("/opt/other")), &dir, &request);
+            assert_eq!(direct[0].headers["Authorization"], "Bearer signed-in-token");
+        }
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"mcp_proxy_external":false,"mcpServers":{"remote":{"url":"https://mcp.test/v1"}}}"#,
+        )
+        .expect("config");
+        let mut request = crate::agentproto::testkit::request(HarnessMode::Build, None);
+        request.cwd = dir.join("work");
+        let off = handed_over(Some(exe), &dir, &request);
+        assert_eq!(off[0].url.as_deref(), Some("https://mcp.test/v1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_proxy_runs_only_the_gates_the_chat_cannot() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-mcp", "gates").canonical();
+        let work = dir.join("work");
+        std::fs::create_dir_all(work.join(".lumen")).expect("folder");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"mcpServers":{"files":{"command":"files-mcp"}}}"#,
+        )
+        .expect("config");
+        crate::mcp::TEST_STORE.with(|store| *store.borrow_mut() = Some(dir.to_path_buf()));
+        let entry = |provider: &str, mode, side| {
+            let mut request = crate::agentproto::testkit::request(mode, None);
+            request.provider = provider.to_owned();
+            request.cwd = work.clone();
+            request.side = side;
+            let servers = handed_over(Some(Path::new("/opt/lumen")), &dir, &request);
+            let gates = servers[0]
+                .args
+                .iter()
+                .position(|arg| arg == "--gates")
+                .map(|at| servers[0].args[at + 1].clone());
+            assert!(!servers[0].args.contains(&"--mode".to_owned()));
+            let codex = codex_config(&servers).expect("codex");
+            let prompts = codex["mcp_servers.files"]["default_tools_approval_mode"] == "prompt";
+            (gates, prompts)
+        };
+        let claude = crate::claude::PROVIDER_ID;
+        let codex = crate::codex::PROVIDER_ID;
+        let host = |gates: &str, prompts| (Some(gates.to_owned()), prompts);
+        // Without gate hooks.
+        for mode in [HarnessMode::Build, HarnessMode::Full] {
+            assert_eq!(entry(claude, mode, false), host("host", false));
+            assert_eq!(entry(codex, mode, false), host("pre", false));
+            assert_eq!(entry("acp-gemini", mode, false), (None, false));
+        }
+        std::fs::write(
+            work.join(".lumen/hooks.json"),
+            r#"{"on_pre_tool_use":["true"]}"#,
+        )
+        .expect("hooks");
+        let pending = lumen_workspace::hooks::pending_trust(&dir, &work).expect("pending");
+        lumen_workspace::hooks::trust(&dir, &pending).expect("trust");
+        for mode in [HarnessMode::Build, HarnessMode::Full] {
+            assert_eq!(entry(claude, mode, false), host("host", false));
+            // Codex is made to ask about every call, so the chat's card answers `ask`.
+            assert_eq!(entry(codex, mode, false), host("deny", true));
+            // An ACP agent asks only about what it chooses to.
+            assert_eq!(entry("acp-gemini", mode, false), (None, false));
+        }
+        // A side request has no chat screening it.
+        assert_eq!(entry(claude, HarnessMode::Build, true), (None, false));
+        crate::mcp::TEST_STORE.with(|store| *store.borrow_mut() = None);
     }
 
     #[test]

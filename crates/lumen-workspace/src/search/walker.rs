@@ -8,6 +8,8 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use lumen_common::text_encoding::{self, Encoding};
+
 use super::glob::IgnoreRules;
 use super::{
     MAX_FILE_BYTES, Prepared, RawMatch, SearchDone, SearchEngineKind, SearchEvent, SearchMatch,
@@ -29,7 +31,7 @@ pub(crate) fn run(
         if !prepared.allows(rel) {
             return ControlFlow::Continue(());
         }
-        let Some(text) = read_text(path) else {
+        let Some(text) = read_searched(path) else {
             return ControlFlow::Continue(());
         };
         let mut matches: Vec<SearchMatch> = Vec::new();
@@ -98,6 +100,23 @@ pub(crate) fn walk(
 
 /// The text of a file within the size cap that does not look binary.
 pub(crate) fn read_text(path: &Path) -> Option<String> {
+    plain_text(read_capped(path)?)
+}
+
+/// What the text search reads: [`read_text`], and files that start with a byte order mark
+/// decoded without it, as ripgrep reads them. Only for reading: the mark and encoding are lost.
+fn read_searched(path: &Path) -> Option<String> {
+    let bytes = read_capped(path)?;
+    match text_encoding::decode(&bytes) {
+        Ok((text, encoding)) if encoding != Encoding::Utf8 => {
+            (!text.contains('\0')).then_some(text)
+        }
+        _ => plain_text(bytes),
+    }
+}
+
+/// The bytes of a file within the size cap.
+fn read_capped(path: &Path) -> Option<Vec<u8>> {
     let meta = fs::metadata(path).ok()?;
     if meta.len() > MAX_FILE_BYTES {
         return None;
@@ -108,7 +127,12 @@ pub(crate) fn read_text(path: &Path) -> Option<String> {
         .take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .ok()?;
-    if bytes.len() as u64 > MAX_FILE_BYTES || bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
+    (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes)
+}
+
+/// `bytes` as UTF-8, `None` when they look binary.
+fn plain_text(bytes: Vec<u8>) -> Option<String> {
+    if bytes[..bytes.len().min(BINARY_PROBE)].contains(&0) {
         return None;
     }
     Some(match String::from_utf8(bytes) {

@@ -1045,6 +1045,13 @@ impl CheckpointState {
     }
 }
 
+/// The text of a stored blob, without a byte order mark; `None` when it is not text.
+fn decoded(bytes: &[u8]) -> Option<String> {
+    lumen_common::text_encoding::decode(bytes)
+        .ok()
+        .map(|(text, _)| text)
+}
+
 /// Write every target, putting the earlier ones back when one of them fails.
 fn apply_restore(targets: &[(PathBuf, Option<Vec<u8>>)]) -> Result<(), String> {
     let mut applied: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::new();
@@ -1398,7 +1405,7 @@ impl State {
             match hash {
                 None => Some(String::new()),
                 Some(_) if !stored => None,
-                Some(hash) => String::from_utf8(self.checkpoints.read_blob(hash).ok()?).ok(),
+                Some(hash) => decoded(&self.checkpoints.read_blob(hash).ok()?),
             }
         };
         Some((
@@ -1428,7 +1435,7 @@ impl State {
                     if bytes.len() > max_bytes {
                         return None;
                     }
-                    String::from_utf8(bytes).ok().map(Some)
+                    decoded(&bytes).map(Some)
                 }
             }
         };
@@ -1667,6 +1674,39 @@ mod tests {
         );
         assert!(!ws.join("new.txt").exists());
         assert!(!ws.join("later.txt").exists());
+    }
+
+    #[test]
+    fn a_marked_file_has_a_turn_diff() {
+        use lumen_common::text_encoding::{Encoding, encode};
+        let (mut state, _data, ws) = setup("marked");
+        state.new_session();
+        let session_id = state
+            .active_session()
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        state.checkpoint_begin_turn(&session_id, 1, &ws);
+        let files = [
+            ("le.txt", Encoding::Utf16Le),
+            ("be.txt", Encoding::Utf16Be),
+            ("bom.txt", Encoding::Utf8Bom),
+        ];
+        for (name, encoding) in files {
+            let mut edit = change(name, None, None);
+            edit.before = Some(encode("one\n", encoding)).into();
+            edit.after = Some(encode("two\n", encoding)).into();
+            state.checkpoint_record_change(&session_id, edit);
+        }
+        let turn = state.checkpoint_commit_turn(&session_id).expect("turn");
+        for (name, _) in files {
+            assert_eq!(
+                state.turn_file_texts(turn.id, name),
+                Some(("one\n".to_owned(), "two\n".to_owned())),
+                "{name}"
+            );
+            let diff = state.turn_file_diff(turn.id, name).expect("diff");
+            assert_eq!((diff.added, diff.removed), (1, 1), "{name}");
+        }
     }
 
     #[test]

@@ -955,29 +955,17 @@ pub(super) fn workspace_details_overlay(
 }
 
 fn add_notes_button(state: &State) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label = tr("overlay.details.add_notes");
-    let hovered = is_hovered(state, "details.add_notes");
-    crate::view::widgets::press::Pressable::new("details.add_notes", label.clone())
-        .rest(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(
-                    Size::Fixed(text_width_px(&label, FS_SMALL, true) + 8.0 + 14.0 + 6.0 + 8.0),
-                    Size::Fixed(24.0),
-                )
-                .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .child(El::icon(icons::svg(AppIcon::Plus), ICON_MD, fg_text()))
-                .child(El::text(label.clone(), FS_SMALL, fg_text()).medium().size(
-                    Size::Fixed(text_width_px(&label, FS_SMALL, true) + 2.0),
-                    Size::Fixed(16.0),
-                )),
-            |s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes),
-        )
+    let spec = ButtonSpec::new("details.add_notes", &label)
+        .variant(ButtonVariant::Ghost)
+        .ink(fg_text())
+        .icon(AppIcon::Plus)
+        .icon_size(ICON_MD)
+        .height(24.0)
+        .width(text_width_px(&label, FS_SMALL, true) + 8.0 + 14.0 + 6.0 + 8.0)
+        .font(FS_SMALL);
+    Button::new(spec)
+        .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Notes))
+        .build(state)
 }

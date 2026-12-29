@@ -17,8 +17,8 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row, settings_toggle_row,
 };
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM, RADIUS_MD};
-use crate::view::theme::{dim, fg_text, muted};
+use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, FS_MD, ICON_SM};
+use crate::view::theme::{fg_text, muted};
 use crate::view::widgets::disclosure_chevron;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
@@ -414,55 +414,33 @@ pub(super) fn zoom_button(
     enabled: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let hovered = enabled && crate::view::widgets::is_hovered(state, key);
-    let fg = if !enabled {
-        dim()
-    } else if hovered {
-        t().accent_foreground
-    } else {
-        fg_text()
-    };
-    let label_w = label.map_or(0.0, |text| {
-        crate::view::text::text_width_px_weight(text, 14.0, lumen_framework::FontWeight::Medium)
+    // An icon-only stepper is the same control with no visible label.
+    let text = label.unwrap_or_default();
+    let width = label.map_or(32.0, |text| {
+        20.0 + 12.0
+            + 6.0
+            + crate::view::text::text_width_px_weight(
+                text,
+                14.0,
+                lumen_framework::FontWeight::Medium,
+            )
             + 1.0
     });
-    let width = match label {
-        Some(_) => 20.0 + 12.0 + 6.0 + label_w,
-        None => 32.0,
-    };
-    let mut button = row()
-        .size(Size::Fixed(width), Size::Fixed(32.0))
-        .fill(if hovered {
-            t().accent
-        } else {
-            crate::view::settings::fields::control_fill()
-        })
-        .border(
-            if hovered {
-                t().ring
-            } else {
-                crate::view::theme::control_border()
-            },
-            1.0,
-        )
-        .radius(RADIUS_MD)
-        .center()
-        .gap(6.0)
-        .child(El::icon(icon, ICON_SM, fg));
-    if let Some(text) = label {
-        button = button.child(
-            El::text(text.to_owned(), FS_MD, fg)
-                .medium()
-                .size(Size::Fixed(label_w), Size::Fixed(20.0)),
-        );
+    let mut spec = ButtonSpec::new(key, text)
+        .name(&name)
+        .variant(ButtonVariant::Control)
+        .svg(icon)
+        .icon_size(ICON_SM)
+        .enabled(enabled)
+        .height(32.0)
+        .width(width)
+        .font(FS_MD);
+    if hovered {
+        spec = spec.ink(t().accent_foreground);
     }
-    if enabled {
-        crate::view::widgets::press::Pressable::new(key, name)
-            .frame(button)
-            .on_press(on_press)
-    } else {
-        button
-    }
+    Button::new(spec).on_press(on_press).build(state)
 }
 
 fn zoom_row(state: &State, cols: SettingsCols, kp: &str) -> El {

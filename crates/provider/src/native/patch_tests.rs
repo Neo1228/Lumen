@@ -166,3 +166,162 @@ fn patch_refuses_escape_and_symlink_paths() {
         );
     }
 }
+
+fn utf16(text: &str, little: bool) -> Vec<u8> {
+    let bytes = |unit: u16| {
+        if little {
+            unit.to_le_bytes()
+        } else {
+            unit.to_be_bytes()
+        }
+    };
+    std::iter::once(0xFEFF)
+        .chain(text.encode_utf16())
+        .flat_map(bytes)
+        .collect()
+}
+
+fn done(outcome: super::fs_tools::ToolOutcome) -> String {
+    match outcome {
+        super::fs_tools::ToolOutcome::Done(text) => text,
+        super::fs_tools::ToolOutcome::Denied(text) | super::fs_tools::ToolOutcome::Error(text) => {
+            panic!("tool failed: {text}")
+        }
+    }
+}
+
+#[test]
+fn utf16_file_is_read_as_text() {
+    let root = temp_root("utf16-read");
+    fs::write(root.join("a.txt"), utf16("alpha\nbeta 😀\n", true)).expect("write");
+    let read = |args| done(super::fs_tools::tool_read_file(&root, &args, false));
+    assert_eq!(read(json!({"path": "a.txt"})), "alpha\nbeta 😀\n");
+    assert_eq!(
+        read(json!({"path": "a.txt", "offset": 2})),
+        "    2| beta 😀\n"
+    );
+}
+
+#[test]
+fn byte_capped_utf16_read_keeps_surrogate_pairs_whole() {
+    let root = temp_root("utf16-cap");
+    // The 8 KiB line cap falls inside the four UTF-8 bytes of one of the pairs.
+    let text = format!("a{}\n", "😀".repeat(5_000));
+    fs::write(root.join("a.txt"), utf16(&text, true)).expect("write");
+    let args = json!({"path": "a.txt", "offset": 1});
+    let out = done(super::fs_tools::tool_read_file(&root, &args, false));
+    assert!(out.contains("a😀") && out.contains("line cut"), "{out}");
+    assert!(!out.contains('\u{fffd}'), "a character was split");
+}
+
+#[test]
+fn write_preview_over_utf16_shows_a_text_diff_and_keeps_the_encoding() {
+    let root = temp_root("utf16-preview");
+    let original = utf16("one\ntwo\n", true);
+    fs::write(root.join("a.txt"), &original).expect("write");
+    let args = json!({"path": "a.txt", "content": "one\nTWO\n"});
+    let preview = super::fs_tools::preview_write_or_replace(&root, "write_file", &args, false)
+        .expect("preview")
+        .expect("a change");
+    let file = &preview.files[0];
+    assert!(file.unseen.is_none());
+    assert_eq!((file.added, file.removed), (1, 1));
+    assert_eq!(
+        file.base_hash.as_deref(),
+        Some(super::fs_tools::content_hash(&original).as_str())
+    );
+    let run = super::fs_tools::run_write_file(&root, &args, false);
+    done(run.outcome);
+    assert_eq!(
+        fs::read(root.join("a.txt")).expect("read"),
+        utf16("one\nTWO\n", true)
+    );
+    let change = run.change.expect("change");
+    assert_eq!((change.added, change.removed), (1, 1));
+}
+
+#[test]
+fn replace_in_utf16_be_keeps_bom_and_encoding() {
+    let root = temp_root("utf16-be");
+    fs::write(root.join("a.txt"), utf16("one\ntwo\n", false)).expect("write");
+    let args = json!({"path": "a.txt", "old_text": "two", "new_text": "deux 😀"});
+    done(super::fs_tools::run_replace_in_file(&root, &args, false).outcome);
+    let bytes = fs::read(root.join("a.txt")).expect("read");
+    assert_eq!(&bytes[..2], &[0xFE, 0xFF]);
+    assert_eq!(bytes, utf16("one\ndeux 😀\n", false));
+}
+
+#[test]
+fn patch_keeps_utf16_and_utf8_bom_encodings() {
+    let root = temp_root("utf16-patch");
+    fs::write(root.join("a.txt"), utf16("one\r\ntwo\r\n", true)).expect("write");
+    fs::write(root.join("b.txt"), "\u{feff}one\ntwo\n").expect("write");
+    for name in ["a.txt", "b.txt"] {
+        let patch = format!("--- a/{name}\n+++ b/{name}\n@@ -1,2 +1,2 @@\n-one\n+ONE\n two\n");
+        let result = super::patch::apply_patch(&root, &json!({"patch": patch}), false, None);
+        done(result.outcome);
+        assert_eq!((result.changes[0].added, result.changes[0].removed), (1, 1));
+    }
+    assert_eq!(
+        fs::read(root.join("a.txt")).expect("read"),
+        utf16("ONE\r\ntwo\r\n", true)
+    );
+    assert_eq!(
+        fs::read(root.join("b.txt")).expect("read"),
+        "\u{feff}ONE\ntwo\n".as_bytes()
+    );
+}
+
+#[test]
+fn partial_approval_keeps_the_encoding() {
+    let root = temp_root("utf16-partial");
+    let text = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n11\n12\n";
+    let both = text.replacen("1\n", "one\n", 1).replace("12\n", "twelve\n");
+    let first = text.replacen("1\n", "one\n", 1);
+    let bom = |text: &str| format!("\u{feff}{text}").into_bytes();
+    let selection = ["f0.h0".to_owned()];
+    for (name, original, expected) in [
+        ("a.txt", utf16(text, true), utf16(&first, true)),
+        ("b.txt", bom(text), bom(&first)),
+    ] {
+        fs::write(root.join(name), &original).expect("write");
+        let calls = [
+            ("write_file", json!({"path": name, "content": both})),
+            (
+                "replace_in_file",
+                json!({"path": name, "old_text": text, "new_text": both}),
+            ),
+        ];
+        for (tool, args) in calls {
+            fs::write(root.join(name), &original).expect("write");
+            let (outcome, _) = super::approval::execute_tool_traced(
+                &root,
+                HarnessMode::Build,
+                tool,
+                &args,
+                Some(&selection),
+            );
+            done(outcome);
+            assert_eq!(
+                fs::read(root.join(name)).expect("read"),
+                expected,
+                "{tool} {name}"
+            );
+        }
+    }
+}
+
+#[test]
+fn odd_length_utf16_stays_binary() {
+    use super::unseen::Content;
+    use crate::types::UnseenWhy;
+    for bytes in [vec![0xff, 0xfe, b'a'], utf16("a\0b", true)] {
+        assert!(matches!(
+            Content::of_bytes(bytes),
+            Content::Opaque {
+                why: UnseenWhy::Binary,
+                ..
+            }
+        ));
+    }
+}

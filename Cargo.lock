@@ -2841,6 +2841,7 @@ version = "0.1.0"
 dependencies = [
  "lumen-common",
  "lumen-core",
+ "lumen-integrations",
  "lumen-platform",
  "lumen-share",
  "rcgen",

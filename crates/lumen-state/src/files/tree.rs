@@ -412,6 +412,7 @@ impl State {
         for event in events {
             if event.kind == WatchKind::Repo {
                 repo_moved = true;
+                self.scm.refs_moved = true;
                 continue;
             }
             let Ok(rel) = event.path.strip_prefix(&root) else {

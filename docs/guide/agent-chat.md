@@ -204,9 +204,24 @@ A long chat sends old tool logs, screenshots and pasted files again with every p
 - During a long tool loop, old results and long tool arguments are cleared the same way, with the same `shake:` references.
 - The Context panel shows how much is left out.
 
+### Attached files in saved chats
+
+An `@file` expansion is saved inside the chat so later turns can send it again. Lumen takes the file text out of the saved chat in two cases:
+
+- A shake cuts a block of an attached file (`/shake`, `/shake blocks` or the automatic shake).
+- The attached files of one prompt are longer than 32,000 characters. This happens when the prompt is sent.
+
+The chat then keeps only a stand-in that names `shake:<id>`, without any line of the cut files. The text itself is in `<data dir>/shake/`, where `read_file shake:<id>` and `/shake undo` find it. It is removed after 7 days without use. After that, `/shake undo` restores the typed prompt only and says the attachment has expired.
+
+- `/shake undo` never puts an expansion over 32,000 characters back into the saved chat. Later turns send the stand-in.
+- A provider without `read_file`, such as Ollama, sees only the stand-in in later turns.
+- If the text cannot be written to `<data dir>/shake/`, it stays in the chat.
+- Deleting the chat removes the stored text, unless another chat still refers to it.
+- Journal and backup copies written before the text was taken out keep it until Lumen rewrites them.
+
 ## File mentions
 
-Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention. The attached text is kept with the message, so later turns see the file as it was when you sent it.
+Typing `@` after whitespace (or at the start of the draft) opens a file popover above the composer. It ranks workspace files with the same fuzzy scorer as Quick Open (file name matches beat folder matches, `src/ma` matches by segment, recent files first) and shows up to eight rows with the folder on the right. `Up`/`Down` select, `Tab` or `Enter` replace the whole `@token` with `@path ` (an existing following space is reused), `Esc` dismisses the popover until the token changes, and a click inserts a row. The first `@` builds the file index in the background and the popover says "Indexing workspace files…" until it is ready. Paths that contain whitespace are not offered because they cannot be written as one mention. The attached text is kept with the message, so later turns see the file as it was when you sent it. [Attached files in saved chats](#attached-files-in-saved-chats) says when it moves out of the chat.
 
 ## Image previews
 
