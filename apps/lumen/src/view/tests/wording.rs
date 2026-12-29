@@ -314,7 +314,7 @@ fn shortcut_sheet_chips_show_their_whole_label() {
                 x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h
             })
         })
-        .map(|text| text.content.to_string())
+        .map(|text| text.content.clone())
         .filter(|text: &String| text.ends_with('…'))
         .collect();
     let chips = chips.len();

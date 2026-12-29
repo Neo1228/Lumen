@@ -160,7 +160,7 @@ impl State {
             CatalogSource {
                 name: "Acme".into(),
                 location: "https://plugins.acme.dev/index.json".into(),
-                key: Some(pinned.clone()),
+                key: Some(pinned),
             },
             CatalogSource {
                 name: "Community".into(),

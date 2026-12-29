@@ -104,7 +104,7 @@ pub(crate) fn shape_wanted<S: 'static>(spec: &AppSpec<S>) -> bool {
 }
 
 pub(crate) fn run_window<S: 'static>(
-    spec: AppSpec<S>,
+    spec: &AppSpec<S>,
     size: (f32, f32),
     scene: Option<&str>,
 ) -> Result<(), RunError> {
@@ -121,7 +121,7 @@ pub(crate) fn run_window<S: 'static>(
     let system = os_open::SystemRequests::install(spec.on_open_request.is_some(), &proxy);
     let mut app = WindowApp {
         system,
-        spec,
+        spec: *spec,
         width: size.0.max(1.0),
         height: size.1.max(1.0),
         scene: scene.map(str::to_owned),
@@ -375,10 +375,13 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
         }
         let attributes = Window::default_attributes()
             .with_title(self.spec.title)
-            .with_inner_size(LogicalSize::new(target_width as f64, target_height as f64))
+            .with_inner_size(LogicalSize::new(
+                f64::from(target_width),
+                f64::from(target_height),
+            ))
             .with_min_inner_size(LogicalSize::new(
-                MIN_WINDOW_W_PX as f64,
-                MIN_WINDOW_H_PX as f64,
+                f64::from(MIN_WINDOW_W_PX),
+                f64::from(MIN_WINDOW_H_PX),
             ))
             .with_visible(false);
         // The persisted preference decides, before the window exists, whether it is created with
@@ -444,7 +447,7 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
             window,
             adapter,
             event_loop,
-            self.spec,
+            &self.spec,
             self.scene.as_deref(),
             vibrancy,
         ) {

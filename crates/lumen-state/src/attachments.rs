@@ -128,7 +128,9 @@ fn prune_store(data_dir: &Path, referenced: &HashSet<String>) {
 fn store_bytes(dir: &Path, bytes: &[u8]) -> Result<String, String> {
     let hash = sha256_hex(bytes);
     if lumen_core::fsutil::ensure_private_dir(dir).is_err() {
-        return Err(lumen_i18n::tr("state.msg.could_not_create_the_attachment_folder").to_string());
+        return Err(lumen_i18n::tr(
+            "state.msg.could_not_create_the_attachment_folder",
+        ));
     }
     let path = dir.join(&hash);
     if path.is_file() {
@@ -147,7 +149,7 @@ fn store_bytes(dir: &Path, bytes: &[u8]) -> Result<String, String> {
         }
     }
     if files >= MAX_STORE_FILES || total.saturating_add(bytes.len() as u64) > MAX_STORE_BYTES {
-        return Err(lumen_i18n::tr("state.msg.image_storage_is_full").to_string());
+        return Err(lumen_i18n::tr("state.msg.image_storage_is_full"));
     }
     lumen_core::fsutil::write_private(&path, bytes).map_err(|err| {
         lumen_i18n::tr_args(

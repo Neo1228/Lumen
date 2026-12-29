@@ -104,7 +104,7 @@ pub(super) fn editor_row_marks(
             );
         }
     }
-    for (_, selection) in marks.extra.iter() {
+    for (_, selection) in &marks.extra {
         if let Some(((l1, c1), (l2, c2))) = *selection
             && (l1..=l2).contains(&line_index)
         {
@@ -125,7 +125,7 @@ pub(super) fn editor_row_marks(
             }
         }
     }
-    for (extra_caret, _) in marks.extra.iter() {
+    for (extra_caret, _) in &marks.extra {
         let (caret_line, caret_col) = *extra_caret;
         if caret_line == line_index
             && caret_col >= chunk_range.0

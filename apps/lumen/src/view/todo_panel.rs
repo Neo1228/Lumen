@@ -117,7 +117,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     let hovered = is_hovered(state, toggle_key);
     let progress_text = format!("{done}/{}", todos.len());
     let progress_w = text_width_px(&progress_text, FS_CAPTION, false).ceil() + 1.0;
-    let header = crate::view::widgets::press::Pressable::new(toggle_key, progress.clone())
+    let header = crate::view::widgets::press::Pressable::new(toggle_key, progress)
         .rest(if hovered {
             ghost_hover_fill()
         } else {

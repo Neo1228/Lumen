@@ -49,30 +49,27 @@ pub(super) fn pagination_bar(
     let prev_enabled = current > 0;
     let prev_color = if prev_enabled { fg_text() } else { dim() };
     bar = bar.child(
-        crate::view::widgets::press::Pressable::new(
-            prev_key.clone(),
-            tr("forge.tasks.pagination_prev"),
-        )
-        .rest(if prev_hover && prev_enabled {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(btn_w), Size::Fixed(30.0))
-                .radius(RADIUS_MD)
-                .center()
-                .gap(4.0)
-                .child(El::icon(CHEVRON_LEFT, ICON_MD, prev_color))
-                .child(line(
-                    tr("forge.tasks.pagination_prev"),
-                    FS_SMALL,
-                    prev_color,
-                    16.0,
-                )),
-            |s: &mut State| s.tasks_prev_page(),
-        ),
+        crate::view::widgets::press::Pressable::new(prev_key, tr("forge.tasks.pagination_prev"))
+            .rest(if prev_hover && prev_enabled {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                    .radius(RADIUS_MD)
+                    .center()
+                    .gap(4.0)
+                    .child(El::icon(CHEVRON_LEFT, ICON_MD, prev_color))
+                    .child(line(
+                        tr("forge.tasks.pagination_prev"),
+                        FS_SMALL,
+                        prev_color,
+                        16.0,
+                    )),
+                |s: &mut State| s.tasks_prev_page(),
+            ),
     );
     let entries: Vec<Option<usize>> = if pages <= 7 {
         (0..pages).map(Some).collect()
@@ -109,7 +106,7 @@ pub(super) fn pagination_bar(
                 let active = page == current;
                 bar = bar.child(
                     crate::view::widgets::press::Pressable::new(
-                        key.clone(),
+                        key,
                         tr_args(
                             "forge.tasks.pagination_page",
                             &[("page", Arg::Usize(page + 1))],
@@ -145,29 +142,26 @@ pub(super) fn pagination_bar(
     let next_enabled = current + 1 < pages;
     let next_color = if next_enabled { fg_text() } else { dim() };
     bar.child(
-        crate::view::widgets::press::Pressable::new(
-            next_key.clone(),
-            tr("forge.tasks.pagination_next"),
-        )
-        .rest(if next_hover && next_enabled {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(btn_w), Size::Fixed(30.0))
-                .radius(RADIUS_MD)
-                .center()
-                .gap(4.0)
-                .child(line(
-                    tr("forge.tasks.pagination_next"),
-                    FS_SMALL,
-                    next_color,
-                    16.0,
-                ))
-                .child(El::icon(CHEVRON_RIGHT, ICON_MD, next_color)),
-            |s: &mut State| s.tasks_next_page(),
-        ),
+        crate::view::widgets::press::Pressable::new(next_key, tr("forge.tasks.pagination_next"))
+            .rest(if next_hover && next_enabled {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(btn_w), Size::Fixed(30.0))
+                    .radius(RADIUS_MD)
+                    .center()
+                    .gap(4.0)
+                    .child(line(
+                        tr("forge.tasks.pagination_next"),
+                        FS_SMALL,
+                        next_color,
+                        16.0,
+                    ))
+                    .child(El::icon(CHEVRON_RIGHT, ICON_MD, next_color)),
+                |s: &mut State| s.tasks_next_page(),
+            ),
     )
 }

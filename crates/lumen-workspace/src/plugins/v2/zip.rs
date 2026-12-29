@@ -215,7 +215,7 @@ pub fn extract_bytes(bytes: &[u8], dest: &Path) -> Res<usize> {
             }
             parent.push_str(part);
             if files.contains(&parent) {
-                return Err(format!("\"{}\" is both a file and a folder", parent));
+                return Err(format!("\"{parent}\" is both a file and a folder"));
             }
         }
         let data = inflate(entry, bytes)?;

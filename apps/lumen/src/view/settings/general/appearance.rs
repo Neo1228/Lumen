@@ -194,7 +194,7 @@ pub(in crate::view) fn appearance_rows(state: &State, cols: SettingsCols, kp: &s
         ..cols
     };
     let pane_prefs = state.pane_prefs();
-    let system_label = tr("settings.system").to_string();
+    let system_label = tr("settings.system");
     let language_choices: Vec<(&str, &str, Lang)> = std::iter::once((
         system_label.as_str(),
         Lang::System.catalog_key(),

@@ -672,7 +672,7 @@ impl<S: 'static> AppSpec<S> {
 /// `--script`, `--scene`, `--size`, `--at`, `--scale`) and otherwise opens a
 /// native GPU window.
 pub fn run<S: 'static>(spec: AppSpec<S>) {
-    if let Err(error) = run_inner(spec) {
+    if let Err(error) = run_inner(&spec) {
         let program = if spec.title.trim().is_empty() {
             "lumen"
         } else {
@@ -683,7 +683,7 @@ pub fn run<S: 'static>(spec: AppSpec<S>) {
     }
 }
 
-fn run_inner<S: 'static>(spec: AppSpec<S>) -> Result<(), RunError> {
+fn run_inner<S: 'static>(spec: &AppSpec<S>) -> Result<(), RunError> {
     let options = parse_args(spec.size)?;
     if options.version {
         #[allow(clippy::print_stdout, reason = "`--version` prints the version line")]
@@ -709,7 +709,7 @@ fn run_inner<S: 'static>(spec: AppSpec<S>) -> Result<(), RunError> {
             // the snapshot renders; open the GPU device in parallel with that wait.
             lumen_render::prewarm_headless_device();
         }
-        return run_headless(&spec, &options);
+        return run_headless(spec, &options);
     }
     crate::window::run_window(spec, options.size, options.scene.as_deref())
 }

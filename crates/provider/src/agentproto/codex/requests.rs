@@ -370,7 +370,7 @@ impl Turn<'_> {
         let token = self.token();
         self.asks
             .insert(token, PendingAsk::McpCall { rpc_id: id.clone() });
-        let mut approval = ApprovalRequest::tool(name, message.clone());
+        let mut approval = ApprovalRequest::tool(name, message);
         approval.context.explicit = required.is_some();
         approval.context.reason = required;
         self.wire

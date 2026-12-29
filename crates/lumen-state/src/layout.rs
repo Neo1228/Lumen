@@ -198,7 +198,7 @@ impl State {
                         .unwrap_or_else(|| self.dock().root_ratio());
                     lumen_i18n::tr_args(
                         "state.msg.split_ratio_ratio",
-                        &[("ratio", lumen_i18n::Arg::Str(&format!("{:.2}", ratio)))],
+                        &[("ratio", lumen_i18n::Arg::Str(&format!("{ratio:.2}")))],
                     )
                 }
             });

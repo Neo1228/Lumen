@@ -676,7 +676,7 @@ mod tests {
     )]
     fn cold_thresholds_and_store_caps_stay_consistent() {
         assert!(COLD_MIN_MESSAGES > 0);
-        assert!((COLD_IDLE_SECS as u128) > 0);
+        assert!(u128::from(COLD_IDLE_SECS) > 0);
         assert!(
             COLD_CHECK_INTERVAL < Duration::from_secs(COLD_IDLE_SECS),
             "eviction polling must run faster than the idle threshold"

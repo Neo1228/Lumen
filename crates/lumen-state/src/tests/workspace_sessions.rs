@@ -30,7 +30,7 @@ fn switching_workspaces_saves_and_restores_each_tabs_buffers_and_inspector_tab()
     fs::write(alpha.join("a.txt"), "alpha file\n").unwrap();
     fs::write(beta.join("b.txt"), "beta file\n").unwrap();
 
-    let mut state = State::new_with_data_dir(data.clone());
+    let mut state = State::new_with_data_dir(data);
     state.models.provider = "missing-provider".into();
     state.models.model = "missing-model".into();
     state.set_workspace(&alpha);
@@ -131,7 +131,7 @@ fn workspace_snapshots_survive_a_restart() {
     }
 
     // Restart in beta (the active workspace): its own tab is restored.
-    let mut state = State::new_with_data_dir(data.clone());
+    let mut state = State::new_with_data_dir(data);
     state.models.provider = "missing-provider".into();
     state.models.model = "missing-model".into();
     assert_eq!(

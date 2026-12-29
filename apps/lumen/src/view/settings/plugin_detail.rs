@@ -228,7 +228,7 @@ fn gallery_card(state: &State, entry: &GalleryRow, kp: &str, w: f32) -> El {
                 .child(
                     row()
                         .role("note")
-                        .label(permissions.clone())
+                        .label(permissions)
                         .size(Size::Fixed(badge_w), Size::Fixed(20.0))
                         .align(Align::Center)
                         .child(

@@ -352,7 +352,7 @@ impl State {
                     detail,
                     target,
                     meta: JumpMeta {
-                        project: task.source.clone(),
+                        project: task.source,
                         ..JumpMeta::default()
                     },
                 },

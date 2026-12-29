@@ -166,7 +166,7 @@ impl TlsContext {
         let meta = read_meta(&dir.join(META_FILE));
 
         let mut existing_ca: Option<(String, String, String)> = None;
-        if let (Some(ca_pem), Some(ca_key_pem)) = (ca_pem.clone(), ca_key_pem.clone())
+        if let (Some(ca_pem), Some(ca_key_pem)) = (ca_pem, ca_key_pem)
             && let Ok(ca_fp) = parse_ca(&ca_pem)
             && KeyPair::from_pem(&ca_key_pem).is_ok()
         {
@@ -194,8 +194,8 @@ impl TlsContext {
             let Some(meta) = meta.as_ref() else {
                 return Err("tls metadata missing".into());
             };
-            let leaf_pem = leaf_pem.clone().unwrap_or_default();
-            let leaf_key_pem = leaf_key_pem.clone().unwrap_or_default();
+            let leaf_pem = leaf_pem.unwrap_or_default();
+            let leaf_key_pem = leaf_key_pem.unwrap_or_default();
             if let Ok(context) = Self::build(
                 &leaf_pem,
                 &leaf_key_pem,
@@ -566,7 +566,7 @@ mod tests {
         assert_eq!(rotated.ca_fingerprint.as_deref(), Some(ca1.as_str()));
 
         // A new host is added to the SAN list; the leaf changes again.
-        let mut more = hosts.clone();
+        let mut more = hosts;
         more.push("192.168.1.50".to_owned());
         let widened = TlsContext::local(&dir, &more, now + LEAF_DAYS * 86_400 + 10)?;
         assert_ne!(widened.fingerprint.as_deref(), Some(fp2.as_str()));

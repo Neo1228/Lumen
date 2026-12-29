@@ -206,7 +206,7 @@ mod tests {
     fn grant_binds_content_and_capabilities() {
         let dir = TestDir::new("consent");
         let caps = json!(["storage:own", {"kind": "net:fetch", "hosts": ["a.dev"]}]);
-        let m = manifest(caps.clone(), "command");
+        let m = manifest(caps, "command");
         assert_eq!(evaluate(&m, "h1", None), ConsentState::Missing);
         assert!(grant(&dir, &m, "h1", None).is_ok());
         let records = load(&dir);

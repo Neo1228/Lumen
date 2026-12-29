@@ -174,7 +174,7 @@ fn search_row(state: &State, width: f32) -> El {
         .gap(8.0)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(
-            Pressable::new("artifacts.field.search", placeholder.clone()).build(
+            Pressable::new("artifacts.field.search", placeholder).build(
                 row()
                     .role("text")
                     .size(Size::Grow(1.0), Size::Fixed(24.0))

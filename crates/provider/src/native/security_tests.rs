@@ -5,7 +5,9 @@ use crate::native::defs::{approval_detail, escape_controls};
 use crate::native::fs_tools::ToolOutcome;
 #[cfg(unix)]
 use crate::types::ChatEvent;
-use crate::types::{ApprovalDecision, ApprovalHook, ChatRequest, Effort, HarnessMode};
+use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
+#[cfg(unix)]
+use crate::types::{ChatRequest, Effort};
 use serde_json::{Value, json};
 use std::fs;
 use std::sync::Arc;

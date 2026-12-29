@@ -344,9 +344,9 @@ pub(super) fn encode_rgba(width: u32, height: u32, rgba: &[u8]) -> Option<Vec<u8
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
     ihdr.extend([8, 6, 0, 0, 0]);
-    write_chunk(&mut out, b"IHDR", &ihdr);
-    write_chunk(&mut out, b"IDAT", &stored_zlib(&raw));
-    write_chunk(&mut out, b"IEND", &[]);
+    write_chunk(&mut out, *b"IHDR", &ihdr);
+    write_chunk(&mut out, *b"IDAT", &stored_zlib(&raw));
+    write_chunk(&mut out, *b"IEND", &[]);
     Some(out)
 }
 

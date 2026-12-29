@@ -58,7 +58,7 @@ pub(super) fn hex(rgb: (u8, u8, u8)) -> String {
 pub(super) fn mix_rgb(a: (u8, u8, u8), b: (u8, u8, u8), percent: f32) -> (u8, u8, u8) {
     let p = percent.clamp(0.0, 100.0);
     let ch = |x: u8, y: u8| {
-        (x as f32 * p / 100.0 + y as f32 * (100.0 - p) / 100.0)
+        (f32::from(x) * p / 100.0 + f32::from(y) * (100.0 - p) / 100.0)
             .round()
             .clamp(0.0, 255.0) as u8
     };

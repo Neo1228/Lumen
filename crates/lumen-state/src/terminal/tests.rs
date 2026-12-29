@@ -281,13 +281,13 @@ fn cmd_f_opens_search_enter_and_n_step_and_escape_closes() {
     // line9, line90..line99 = 11 hits, first hit is the one nearest the view, "N of 11".
     assert!(bar.summary.ends_with("/11"), "{}", bar.summary);
     assert!(bar.focused);
-    let first = bar.summary.clone();
+    let first = bar.summary;
     h.state.handle_key(KeyInput::Enter);
     let bar = h.state.terminal_view().and_then(|v| v.search).expect("bar");
     assert!(!bar.focused, "Enter hands the keys to n / N");
     assert_ne!(bar.summary, first, "Enter stepped to the next hit");
     // `n` and `N` step forward and back.
-    let after_enter = bar.summary.clone();
+    let after_enter = bar.summary;
     h.state.handle_key(KeyInput::Text("n".into()));
     let next = h
         .state

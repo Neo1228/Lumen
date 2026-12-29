@@ -152,7 +152,7 @@ pub(super) fn search_row(state: &State, width: f32) -> El {
     let query = state.skills_query().to_owned();
     let placeholder = tr("skills.search_placeholder");
     let shown = if query.is_empty() {
-        placeholder.to_owned()
+        placeholder.clone()
     } else {
         query.clone()
     };
@@ -160,7 +160,7 @@ pub(super) fn search_row(state: &State, width: f32) -> El {
         .key("skills.search")
         .role("textbox")
         .focusable(true)
-        .label(placeholder.clone())
+        .label(placeholder)
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .fill(t().input)
         .border(t().ring, 1.0)

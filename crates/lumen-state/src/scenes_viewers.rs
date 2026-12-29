@@ -207,11 +207,11 @@ impl State {
         };
         let mut pages = Vec::new();
         if rendered {
-            pages.push(((3, 144), Arc::new(page_png(306, 396, 3))));
+            pages.push(((3, 144), page_png(306, 396, 3).into()));
             for page in 1..=12 {
                 pages.push((
                     (page, crate::viewer_ext::THUMB_DPI),
-                    Arc::new(page_png(51, 66, page)),
+                    page_png(51, 66, page).into(),
                 ));
             }
         }

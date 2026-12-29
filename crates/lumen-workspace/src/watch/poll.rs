@@ -253,7 +253,7 @@ impl PollWatcher {
                     entries.insert(name.clone(), stamp);
                     if is_dir {
                         if !SKIP_DIRS.contains(&name.as_str()) {
-                            self.baseline_queue.push_back(path.clone());
+                            self.baseline_queue.push_back(path);
                         }
                     } else {
                         files.push(path);
@@ -369,7 +369,7 @@ impl PollWatcher {
                 && !SKIP_DIRS.contains(&name.as_str())
                 && !self.dirs.contains_key(&path)
             {
-                delta.new.push(path.clone());
+                delta.new.push(path);
             }
             current.insert(name, stamp_of(&meta));
         }

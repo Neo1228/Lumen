@@ -218,7 +218,7 @@ fn mcp_catalog_row_click_adds_server_like_the_pill() {
 fn viewer_honours_word_wrap_and_editor_font_size() {
     use super::viewer_state;
     let long = "abcdefghij".repeat(30);
-    let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long.clone()], false);
+    let (_dir, mut state) = viewer_state("viewer-wrap", "long.txt", vec![long], false);
     assert!(state.settings_ui().prefs().word_wrap());
     let body = inspector_viewer_body(&state, 420.0, 760.0);
     fn node<'a>(el: &'a El, key: &str) -> Option<&'a El> {

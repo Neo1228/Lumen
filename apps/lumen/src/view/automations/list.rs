@@ -301,7 +301,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
     let card_h = 61.0 + 16.0 * lines as f32;
     let card = |index: usize, cat: &str, title: &str| {
         let key = format!("automations.template.{index}");
-        crate::view::widgets::press::Pressable::new(key.clone(), tr(title))
+        crate::view::widgets::press::Pressable::new(key, tr(title))
             .rest(t().card)
             .build(
                 row()

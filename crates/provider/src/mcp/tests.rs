@@ -30,9 +30,8 @@ fn parses_mcp_servers_and_top_level_shapes() {
         wrapped.warnings
     );
     assert_eq!(wrapped.servers.len(), 1);
-    let server = match wrapped.servers.first() {
-        Some(server) => server,
-        None => return,
+    let Some(server) = wrapped.servers.first() else {
+        return;
     };
     assert_eq!(server.name, "alpha");
     assert_eq!(server.command, "node");

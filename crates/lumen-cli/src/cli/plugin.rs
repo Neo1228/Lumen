@@ -234,7 +234,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                     plugins::v2::catalog::bundled(),
                 )
             });
-            let catalogs: Vec<_> = added
+            let found = added
                 .into_iter()
                 .filter(|source| {
                     parsed
@@ -248,9 +248,6 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                     Some((source, loaded))
                 })
                 .chain(seed)
-                .collect();
-            let found = catalogs
-                .into_iter()
                 .find(|(_, catalog)| catalog.entries.iter().any(|entry| entry.id == catalog_id));
             if let Some((source, catalog)) = found {
                 let Some(fingerprint) = approved else {
@@ -274,7 +271,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
                     catalog_id,
                 )
                 .map_err(io_err)?;
-                installed_from_catalog = Some((source.name.clone(), done));
+                installed_from_catalog = Some((source.name, done));
             }
             let done = if let Some((_, done)) = installed_from_catalog {
                 done

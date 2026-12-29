@@ -117,7 +117,7 @@ pub(super) fn plan_patch(
         if let Some(meta) = fs::symlink_metadata(&resolved).ok()
             && meta.file_type().is_symlink()
         {
-            return Err(format!("apply_patch refuses to edit symlink: {}", requested).into());
+            return Err(format!("apply_patch refuses to edit symlink: {requested}").into());
         }
         let key = resolved.to_string_lossy().into_owned();
         if !states.contains_key(&key) {
@@ -183,11 +183,7 @@ pub(super) fn plan_patch(
             current_content.insert(dest_key.clone(), original);
             order.push(dest_key.clone());
         }
-        let working_key = if dest_key == key {
-            key.clone()
-        } else {
-            dest_key.clone()
-        };
+        let working_key = if dest_key == key { key } else { dest_key };
         let current = current_content.get(&working_key).cloned().flatten();
         let display = &op.path;
         let next: Option<String> = match &op.kind {

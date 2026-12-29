@@ -418,7 +418,7 @@ mod linux {
         candidates.sort_by_key(|path| file_modified_secs(path));
         let path = candidates.pop()?;
         Some(OsCrash {
-            path: path.clone(),
+            path,
             summary: "core dump written".to_owned(),
             reason: Some("SIGSEGV/SIGABRT (core)".to_owned()),
             frame: None,

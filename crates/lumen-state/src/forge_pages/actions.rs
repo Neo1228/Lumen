@@ -370,7 +370,7 @@ impl State {
         self.forge.pr.reactions_loaded = false;
         if is_tracker(&self.forge.pr.source) {
             let source = self.forge.pr.source.clone();
-            let key = selector.clone();
+            let key = selector;
             self.spawn_task(
                 "forge tracker issue",
                 move || tracker_issue(&source, &key),
@@ -473,7 +473,7 @@ impl State {
         let selector = self.forge.pr.selector.clone();
         let method = self.forge.pr.merge_method;
         let number = detail.pr.number;
-        self.forge.pr.action = Some(format!("Merging #{}…", number));
+        self.forge.pr.action = Some(format!("Merging #{number}…"));
         self.forge.pr.action_error = None;
         let cwd = self.ws.cwd.clone();
         let task_selector = selector.clone();

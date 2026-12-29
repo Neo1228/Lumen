@@ -78,7 +78,7 @@ fn trusted_plugin_mcp_server_is_forwarded_to_chat_request() {
         r#"{"name":"fixture","version":"1.0.0","permissions":["mcp"],"mcp":[{"name":"fixture-srv","command":"fixture-mcp","args":["--stdio"],"env":{"A":"B"}}]}"#,
     );
     let data = dir.join("data");
-    let mut state = State::new_with_data_dir(data.clone());
+    let mut state = State::new_with_data_dir(data);
     state.set_workspace(&workspace);
     settle(&mut state); // the workspace's plugins are read off the UI thread
     state.toggle_plugin_trusted("fixture");

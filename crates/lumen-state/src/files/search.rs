@@ -74,17 +74,16 @@ fn grep_workspace_cancellable(
     }
     let chunk = files.len().div_ceil(workers);
     let mut chunks: Vec<Vec<String>> = std::thread::scope(|scope| {
-        let handles: Vec<_> = files
-            .chunks(chunk)
-            .map(|range| {
-                scope.spawn(move || {
-                    if cancelled() {
-                        return Vec::new();
-                    }
-                    grep_file_range(root, range, needle, limit, cancel)
-                })
+        // Every worker is spawned before the first join.
+        let mut handles = Vec::with_capacity(workers);
+        handles.extend(files.chunks(chunk).map(|range| {
+            scope.spawn(move || {
+                if cancelled() {
+                    return Vec::new();
+                }
+                grep_file_range(root, range, needle, limit, cancel)
             })
-            .collect();
+        }));
         handles
             .into_iter()
             .map(|handle| handle.join().unwrap_or_default())

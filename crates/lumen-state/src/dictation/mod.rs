@@ -920,7 +920,7 @@ fn read_level(path: &std::path::Path) -> f32 {
     buf.truncate(n - (n % 2));
     let mut peak = 0_i32;
     for pair in buf.as_chunks::<2>().0 {
-        let value = i16::from_le_bytes([pair[0], pair[1]]) as i32;
+        let value = i32::from(i16::from_le_bytes([pair[0], pair[1]]));
         peak = peak.max(value.abs());
     }
     (peak as f32 / 32768.0).clamp(0.0, 1.0)

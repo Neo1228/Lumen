@@ -3,13 +3,13 @@ use crate::window::chord::{chord_for, chord_repeats};
 use winit::keyboard::{Key, KeyCode, ModifiersState, NamedKey, PhysicalKey};
 
 fn named(key: NamedKey, code: KeyCode, mods: ModifiersState, mac: bool) -> Option<Chord> {
-    chord_for(&Key::Named(key), &PhysicalKey::Code(code), mods, mac)
+    chord_for(&Key::Named(key), PhysicalKey::Code(code), mods, mac)
 }
 
 fn ch(text: &str, code: KeyCode, mods: ModifiersState, mac: bool) -> Option<Chord> {
     chord_for(
         &Key::Character(text.into()),
-        &PhysicalKey::Code(code),
+        PhysicalKey::Code(code),
         mods,
         mac,
     )
@@ -78,7 +78,7 @@ mod raw {
     fn raw_char(text: &str, code: KeyCode, mods: ModifiersState, mac: bool) -> Option<RawChord> {
         raw_chord_for(
             &Key::Character(text.into()),
-            &PhysicalKey::Code(code),
+            PhysicalKey::Code(code),
             mods,
             mac,
         )

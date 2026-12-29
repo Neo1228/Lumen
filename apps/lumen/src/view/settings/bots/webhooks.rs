@@ -20,7 +20,7 @@ pub(super) fn webhook_rows(
         rows.push(settings_action_row(
             cols,
             &if hook.provider == WebhookProvider::Generic {
-                crate::view::i18n::tr("phone.webhook_other").to_string()
+                crate::view::i18n::tr("phone.webhook_other")
             } else {
                 format!("{} webhook", hook.provider.title())
             },
@@ -116,7 +116,7 @@ pub(super) fn webhook_rows(
                 kp,
                 "bots.webhook.add.generic",
                 "phone.webhook_other",
-                Some(crate::view::i18n::tr("phone.webhook_add_other").to_string()),
+                Some(crate::view::i18n::tr("phone.webhook_add_other")),
                 secret_ready,
                 |s| s.bots_add_webhook(WebhookProvider::Generic),
             ),
@@ -129,7 +129,7 @@ pub(super) fn webhook_rows(
     {
         rows.push(settings_info_row(
             "phone.webhook_other",
-            crate::view::i18n::tr("phone.webhook_other_how").to_string(),
+            crate::view::i18n::tr("phone.webhook_other_how"),
         ));
     }
     rows

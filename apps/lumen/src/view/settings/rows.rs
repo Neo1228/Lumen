@@ -613,13 +613,13 @@ pub(in crate::view) fn settings_label_col(
         .justify(Justify::Center)
         .gap(gap)
         .child(
-            El::text(tr(title).to_string(), TITLE_FS_PX, fg_text())
+            El::text(tr(title), TITLE_FS_PX, fg_text())
                 .medium()
                 .fit_content()
                 .height(Size::Fixed(TITLE_LINE_H_PX)),
         )
         .child(
-            El::text(tr(&description).to_string(), DESC_FS_PX, muted())
+            El::text(tr(&description), DESC_FS_PX, muted())
                 .fit_content()
                 .height(Size::Fixed(DESC_LINE_H_PX)),
         )

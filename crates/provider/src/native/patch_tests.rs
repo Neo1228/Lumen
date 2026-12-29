@@ -46,12 +46,11 @@ fn fake_provider_partial_hunk_approval_applies_only_selected_hunk() {
     let text = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\neleven\ntwelve\n";
     let _ = fs::write(root.join("b.txt"), text);
     let patch = "--- a/b.txt\n+++ b/b.txt\n@@ -1,4 +1,4 @@\n one\n two\n three\n-four\n+FOUR\n@@ -9,4 +9,4 @@\n nine\n ten\n eleven\n-twelve\n+TWELVE\n";
-    let (base, _requests) = match recording_stub_server(vec![
+    let Some((base, _requests)) = recording_stub_server(vec![
         (200, tool_call_reply("apply_patch", json!({"patch": patch}))),
         (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
+    ]) else {
+        return;
     };
     let hook: ApprovalHook = Arc::new(|request: ApprovalRequest| {
         let Some(preview) = request.preview else {
@@ -97,7 +96,7 @@ fn fake_provider_denied_patch_leaves_files_untouched() {
     let root = temp_root("deny");
     let _ = fs::write(root.join("c.txt"), "keep\n");
     let patch = "*** Update File: c.txt\n<<<<<<< SEARCH\nkeep\n=======\nchanged\n>>>>>>> REPLACE\n";
-    let (base, _requests) = match recording_stub_server(vec![
+    let Some((base, _requests)) = recording_stub_server(vec![
         (
             200,
             tool_call_reply(
@@ -106,9 +105,8 @@ fn fake_provider_denied_patch_leaves_files_untouched() {
             ),
         ),
         (200, final_reply("done")),
-    ]) {
-        Some(pair) => pair,
-        None => return,
+    ]) else {
+        return;
     };
     let hook: ApprovalHook = Arc::new(|request: ApprovalRequest| {
         assert_eq!(request.tool, "edit");

@@ -306,17 +306,10 @@ impl State {
             McpAuth::NeedsKey,
             McpAuth::SigningIn,
         ];
-        let names: Vec<String> = self
-            .app
-            .settings_ui
-            .mcp
-            .entries
-            .iter()
-            .filter(|entry| entry.enabled)
-            .map(|entry| entry.name.clone())
-            .collect();
-        for (name, state) in names.into_iter().zip(states) {
-            self.app.settings_ui.mcp.auth.status.insert(name, state);
+        let mcp = &mut self.app.settings_ui.mcp;
+        let enabled = mcp.entries.iter().filter(|entry| entry.enabled);
+        for (entry, state) in enabled.zip(states) {
+            mcp.auth.status.insert(entry.name.clone(), state);
         }
     }
 

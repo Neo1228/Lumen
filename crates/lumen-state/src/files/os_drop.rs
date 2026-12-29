@@ -174,13 +174,12 @@ impl State {
             return;
         };
         let what = if files.len() == 1 {
-            lumen_i18n::tr("state.msg.file_copied_to_clipboard").to_owned()
+            lumen_i18n::tr("state.msg.file_copied_to_clipboard")
         } else {
             lumen_i18n::tr_args(
                 "a11y_i18n.plural.state.msg.files_copied_to_clipboard",
                 &[("n", lumen_i18n::Arg::Usize(files.len()))],
             )
-            .to_owned()
         };
         self.spawn_task(
             "copy files",

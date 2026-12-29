@@ -102,7 +102,7 @@ fn skills_page_lists_entries_toggles_and_creates_from_template() {
         .skills_visible()
         .iter()
         .find(|entry| entry.kind == SkillKind::Skill && entry.name == "new-skill")
-        .map(|entry| entry.path.to_path_buf())
+        .map(|entry| entry.path.clone())
         .expect("new skill entry");
     assert!(
         created.is_file(),

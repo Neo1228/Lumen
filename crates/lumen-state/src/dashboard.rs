@@ -452,7 +452,7 @@ impl State {
             .find(|card| card.lane == DashboardLane::Working)
         {
             let path = card.path.clone();
-            self.dashboard_select(Some(path.clone()));
+            self.dashboard_select(Some(path));
         }
         if let Some(card) = cards
             .iter()

@@ -113,9 +113,9 @@ fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
         .or_else(|| task.gate_output.clone())
         .unwrap_or_default();
     let detail = detail.split_whitespace().collect::<Vec<_>>().join(" ");
-    let detail_text = fit_text(&detail, FS_TINY, inner_w, false).to_owned();
-    let title = fit_text(&task.title, FS_BODY, inner_w, false).to_owned();
-    let meta_text = fit_text(&meta, FS_SMALL, inner_w, false).to_owned();
+    let detail_text = fit_text(&detail, FS_TINY, inner_w, false);
+    let title = fit_text(&task.title, FS_BODY, inner_w, false);
+    let meta_text = fit_text(&meta, FS_SMALL, inner_w, false);
     let gates = if task.gates.is_empty() {
         String::new()
     } else {
@@ -708,7 +708,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
                 .align(Align::Center)
                 .child(
                     El::text(
-                        fit_text(&name, FS_SMALL, label_w, false).to_owned(),
+                        fit_text(&name, FS_SMALL, label_w, false),
                         FS_SMALL,
                         fg_text(),
                     )
@@ -825,7 +825,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
             .child(fixed_label(&summary, FS_SMALL, muted(), 17.0)),
     );
     total += 28.0;
-    let goal = fit_text(&run.meta.goal, FS_BODY, width - 8.0, false).to_owned();
+    let goal = fit_text(&run.meta.goal, FS_BODY, width - 8.0, false);
     blocks.push(
         row()
             .size(Size::Fixed(width), Size::Fixed(26.0))
@@ -954,7 +954,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         total += 26.0;
         for message in run.messages.iter().rev().take(8) {
             let line = format!("{} → {}: {}", message.from, message.to, message.subject);
-            let text = fit_text(&line, FS_SMALL, width - 170.0, false).to_owned();
+            let text = fit_text(&line, FS_SMALL, width - 170.0, false);
             blocks.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))

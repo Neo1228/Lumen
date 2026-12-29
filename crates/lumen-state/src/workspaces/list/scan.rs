@@ -135,10 +135,13 @@ pub(crate) fn read_evidence(entries: Vec<WorktreeEntry>, base: &str) -> Vec<Scan
     let mut evidence: Vec<Evidence> = Vec::with_capacity(entries.len());
     let chunk = entries.len().div_ceil(EVIDENCE_THREADS).max(1);
     std::thread::scope(|scope| {
-        let handles: Vec<_> = entries
-            .chunks(chunk)
-            .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>()))
-            .collect();
+        // Every worker is spawned before the first join.
+        let mut handles = Vec::with_capacity(EVIDENCE_THREADS);
+        handles.extend(
+            entries
+                .chunks(chunk)
+                .map(|part| scope.spawn(move || part.iter().map(read).collect::<Vec<_>>())),
+        );
         for (handle, part) in handles.into_iter().zip(entries.chunks(chunk)) {
             match handle.join() {
                 Ok(found) => evidence.extend(found),

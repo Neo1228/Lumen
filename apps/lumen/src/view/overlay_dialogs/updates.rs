@@ -399,7 +399,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .child(fixed_label_medium(&heading, FS_BODY, outcome_color, 22.0))
         .child(body_el);
     // Plain text: a bordered box read as a field to type into.
-    if let Some(url) = url.clone() {
+    if let Some(url) = url {
         let shown = crate::view::inspector::fit_path::fit_middle(&url, FS_TINY, inner_w, false);
         content = content.child(fixed_label(&shown, FS_TINY, muted(), LINE_H_SMALL));
     }

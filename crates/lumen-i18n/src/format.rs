@@ -250,9 +250,8 @@ fn render_plural(
     if !has_other {
         return Err(FormatError::MissingOther(name.to_owned()));
     }
-    let body = match chosen.or(other) {
-        Some(body) => body,
-        None => return Err(FormatError::MissingOther(name.to_owned())),
+    let Some(body) = chosen.or(other) else {
+        return Err(FormatError::MissingOther(name.to_owned()));
     };
     out.push_str(&body);
     Ok(())

@@ -593,7 +593,7 @@ impl Session {
 
     pub(super) fn emulate(&mut self, requested: Option<&str>) -> Result<(), IntegrationsError> {
         match requested {
-            None | Some("") | Some("off") | Some("none") => {
+            None | Some("" | "off" | "none") => {
                 self.fire("Emulation.clearDeviceMetricsOverride", json!({}))?;
                 self.fire(
                     "Emulation.setTouchEmulationEnabled",

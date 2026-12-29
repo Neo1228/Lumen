@@ -440,7 +440,7 @@ impl State {
             browser_use: prefs.browser_agent_use,
             computer_use: prefs.computer_use,
             computer_ask_each_action: prefs.computer_ask_each_action,
-            computer_kill_chord: prefs.computer_kill_chord.clone(),
+            computer_kill_chord: prefs.computer_kill_chord,
         };
         let dir = self.fleet.agent_launch.data_dir.clone();
         if let Err(err) = settings.save(&dir) {

@@ -400,14 +400,14 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .align(Align::Center)
                     .gap(6.0)
                     .child({
-                        let reply = tr("settings_a.inbox.quick_ok").to_string();
+                        let reply = tr("settings_a.inbox.quick_ok");
                         small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0)
                             .on_press(move |s: &mut State| {
                                 s.inbox_quick_reply(&reply);
                             })
                     })
                     .child({
-                        let reply = tr("settings_a.inbox.quick_more").to_string();
+                        let reply = tr("settings_a.inbox.quick_more");
                         small_button(
                             state,
                             &reply,

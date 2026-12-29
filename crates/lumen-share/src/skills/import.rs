@@ -126,7 +126,7 @@ pub fn import_bundle(
     freshness.bundle_created_at = unpacked.manifest.created_at;
     let mut preview = preview_from_files(&files, source_kind, source_url, digest, freshness)?;
     preview.description = unpacked.manifest.description.clone();
-    preview.bundle_name = unpacked.manifest.name.clone();
+    preview.bundle_name = unpacked.manifest.name;
     preview.archive = raw;
     Ok(preview)
 }

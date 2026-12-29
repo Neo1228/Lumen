@@ -18,12 +18,12 @@ pub(super) fn quick_open_row(
     let budget = (chat_w - 24.0 - 13.0 - 16.0).max(40.0);
     let (query, query_color, preedit_shown) = if preedit.is_empty() {
         let query_text = if raw_query.is_empty() {
-            placeholder.to_owned()
+            placeholder.as_str()
         } else {
-            raw_query.to_owned()
+            raw_query
         };
         (
-            fit_text(&query_text, FS_LABEL, budget, false),
+            fit_text(query_text, FS_LABEL, budget, false),
             if raw_query.is_empty() {
                 dim()
             } else {
@@ -46,7 +46,7 @@ pub(super) fn quick_open_row(
         .key("picker.query")
         .role("text")
         .focusable(true)
-        .label(placeholder.clone())
+        .label(placeholder)
         .access(query_access(state))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_HEADER_H))
         // `commandInputVariants`: `bg-muted/30`.

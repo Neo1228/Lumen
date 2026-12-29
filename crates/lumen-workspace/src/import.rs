@@ -97,12 +97,9 @@ pub fn import_paths(
     let mut report = ImportReport::default();
     let mut budget = Budget { files: 0, bytes: 0 };
     for source in sources {
-        let meta = match fs::symlink_metadata(source) {
-            Ok(meta) => meta,
-            Err(_) => {
-                report.skipped.push(source.display().to_string());
-                continue;
-            }
+        let Ok(meta) = fs::symlink_metadata(source) else {
+            report.skipped.push(source.display().to_string());
+            continue;
         };
         if meta.is_symlink() || !(meta.is_file() || meta.is_dir()) {
             report.skipped.push(source.display().to_string());
@@ -181,9 +178,8 @@ fn copy_dir(
         return false;
     }
     let mut all_copied = true;
-    let read = match fs::read_dir(source) {
-        Ok(read) => read,
-        Err(_) => return false,
+    let Ok(read) = fs::read_dir(source) else {
+        return false;
     };
     for entry in read.flatten() {
         let path = entry.path();

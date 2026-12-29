@@ -157,7 +157,7 @@ pub(super) fn entries_status(
                     let mut seen: std::collections::HashSet<String> =
                         std::collections::HashSet::new();
                     if let Some(tables) = doc.get("hooks").and_then(Item::as_array_of_tables) {
-                        for table in tables.iter() {
+                        for table in tables {
                             let owned = table
                                 .get("command")
                                 .and_then(Item::as_str)

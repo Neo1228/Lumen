@@ -540,7 +540,6 @@ impl State {
             None,
             REMOTE_ACTION_DEADLINE,
             {
-                let path = path.clone();
                 move |worker| {
                     let reply = worker.call(
                         "open_workspace",

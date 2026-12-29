@@ -438,7 +438,7 @@ impl Ctx<'_> {
         let mut shown = String::with_capacity(digits);
         match n {
             Some(n) => {
-                let _ = write!(shown, "{n:>digits$}", digits = digits);
+                let _ = write!(shown, "{n:>digits$}");
             }
             None => shown.extend(std::iter::repeat_n(' ', digits)),
         }

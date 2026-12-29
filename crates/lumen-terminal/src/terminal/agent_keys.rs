@@ -97,7 +97,7 @@ impl AgentKeys {
         })
     }
 
-    fn windows_csi_u(&self, host: KeyHost) -> bool {
+    fn windows_csi_u(self, host: KeyHost) -> bool {
         host.windows && self.windows_shift_enter_csi_u
     }
 }

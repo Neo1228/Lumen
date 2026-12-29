@@ -178,7 +178,7 @@ fn a_refused_untrusted_policy_is_explained_and_the_turn_does_not_start() {
             respond(&mut agent, &init["id"], json!({"userAgent": "codex/1.0"}));
             agent.expect_method("initialized");
             let thread = agent.expect_method("thread/start");
-            let mut reply = reply.clone();
+            let mut reply = reply;
             reply["id"] = thread["id"].clone();
             agent.send(reply);
             assert!(agent.read().is_none(), "no turn may start");

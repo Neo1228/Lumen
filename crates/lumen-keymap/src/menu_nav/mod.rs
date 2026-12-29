@@ -253,7 +253,7 @@ impl MenuNav {
         let current = self
             .active
             .and_then(|active| enabled.iter().position(|&i| i == active));
-        let mut order: Vec<usize> = enabled.clone();
+        let mut order: Vec<usize> = enabled;
         order.rotate_left(current.unwrap_or(0));
         if needle.chars().count() == 1
             && let Some(active) = self.active.filter(|_| current.is_some())

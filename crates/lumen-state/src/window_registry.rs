@@ -64,7 +64,7 @@ impl State {
             Err(err) => {
                 self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.focus_failed",
-                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err))],
                 ));
             }
         }
@@ -129,7 +129,7 @@ impl State {
             Err(err) => {
                 self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.open_failed",
-                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err))],
                 ));
             }
         }
@@ -161,7 +161,7 @@ impl State {
                 self.ws.windows.set_workspace(&workspace);
                 self.status = StatusMessage::error(lumen_i18n::tr_args(
                     "state.window.move_failed",
-                    &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
+                    &[("err", lumen_i18n::Arg::Str(&err))],
                 ));
             }
         }
@@ -281,7 +281,7 @@ mod tests {
         state.ws.recent_workspaces = vec![sibling.to_string_lossy().into_owned()];
         state.new_window();
         let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
-        assert_eq!(launched, vec![Some(sibling.clone())]);
+        assert_eq!(launched, vec![Some(sibling)]);
         LAUNCH_OK.store(false, Ordering::Relaxed);
         state.new_window();
         assert!(state.status.text().contains("Could not open a new window"));

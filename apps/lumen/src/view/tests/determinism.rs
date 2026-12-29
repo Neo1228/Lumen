@@ -125,7 +125,7 @@ fn render_scene(root: &Path, scene_name: &str, disturbance: &Disturbance, settle
     // The language is thread-local and a Korean scene leaves it set: a fresh process starts in
     // English, and `State::desktop_in` reads it for the first status line.
     lumen_i18n::set_current(lumen_i18n::Language::En);
-    let state = State::desktop_in(data, Some(ws.clone()), true);
+    let state = State::desktop_in(data, Some(ws), true);
 
     let mut spec = crate::app_spec().on_tick(jittered_tick);
     if !settle {

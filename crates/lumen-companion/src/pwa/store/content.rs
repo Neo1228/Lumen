@@ -33,7 +33,7 @@ pub fn publish_approval_content(data_dir: &Path, id: u64, text: &str) -> Result<
         return Ok(());
     }
     std::fs::create_dir_all(data_dir.join(CONTENT_DIR)).map_err(|err| err.to_string())?;
-    write_private_atomic(&path, text.as_bytes()).map_err(|err| err.to_string())
+    write_private_atomic(&path, text.as_bytes())
 }
 
 /// Whether the whole diff of request `id` is kept.

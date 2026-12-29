@@ -181,7 +181,6 @@ fn fs_methods_are_confined_and_writes_ask_first() {
     std::fs::write(root.join("a.txt"), "alpha\nbeta\n").unwrap();
     let root_str = root.to_string_lossy().to_string();
     let wire = {
-        let root_str = root_str.clone();
         connect(move |mut agent| {
             let session = handshake(&mut agent, json!({}));
             let prompt = agent.expect_method("session/prompt");
@@ -283,7 +282,6 @@ fn fs_methods_and_reported_diffs_keep_a_files_encoding() {
     std::fs::write(dir.join("d.txt"), le("new line\n")).unwrap();
     let root_str = dir.to_string_lossy().to_string();
     let wire = {
-        let root_str = root_str.clone();
         connect(move |mut agent| {
             let session = handshake(&mut agent, json!({}));
             let prompt = agent.expect_method("session/prompt");

@@ -418,7 +418,7 @@ mod tests {
             block.replacement(ConflictChoice::Ours),
         );
         assert_eq!(ours.content(), "top\nours one\nours two\ntail\n");
-        let mut both = parsed.clone();
+        let mut both = parsed;
         both.lines.splice(
             block.start..block.end,
             block.replacement(ConflictChoice::Both),

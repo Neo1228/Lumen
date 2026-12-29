@@ -25,7 +25,7 @@ pub(crate) enum LightboxSource {
 #[derive(Clone, Debug)]
 pub struct LightboxView {
     pub name: String,
-    pub bytes: Arc<Vec<u8>>,
+    pub bytes: Arc<[u8]>,
     /// Zero-based position and set size.
     pub position: (usize, usize),
     /// Scale over the fitted size (`1.0` = fitted).
@@ -37,7 +37,7 @@ pub struct LightboxView {
 }
 
 /// Position, name and bytes of the image on screen.
-type LightboxCurrent = (usize, String, Arc<Vec<u8>>);
+type LightboxCurrent = (usize, String, Arc<[u8]>);
 
 /// Zoom step for `+` / `-` (`IMAGE_VIEWER_ZOOM_STEP`).
 pub(crate) const LIGHTBOX_ZOOM_STEP: f32 = 1.25;
@@ -201,7 +201,7 @@ impl State {
                 (name.clone(), bytes)
             }
         };
-        let bytes = Arc::new(bytes);
+        let bytes: Arc<[u8]> = bytes.into();
         *self.preview.lightbox.current.borrow_mut() =
             Some((*index, name.clone(), Arc::clone(&bytes)));
         Some(LightboxView {

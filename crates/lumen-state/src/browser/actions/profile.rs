@@ -22,7 +22,7 @@ impl State {
     pub fn browser_emulate(&mut self, preset: Option<&str>) {
         if self.browser_send(LiveCommand::Emulate(preset.map(str::to_owned))) {
             self.preview.browser_ui.notice = Some(match preset {
-                None | Some("") | Some("off") | Some("none") => {
+                None | Some("" | "off" | "none") => {
                     lumen_i18n::tr("state.msg.device_emulation_cleared")
                 }
                 Some(id) => match lumen_integrations::browser::find_device_preset(id) {

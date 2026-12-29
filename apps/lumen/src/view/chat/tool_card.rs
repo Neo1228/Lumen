@@ -370,7 +370,7 @@ pub(in crate::view) fn tool_card(
         };
         let toggle_key = format!("tool.full.toggle.{key}");
         let hovered = is_hovered(state, &toggle_key);
-        let detail_key = full_key.clone();
+        let detail_key = full_key;
         let label_w = (text_width_px(&label, FS_SMALL, true) + 1.0).ceil();
         let button = crate::view::widgets::press::Pressable::new(toggle_key, label.clone())
             .rest(if hovered {

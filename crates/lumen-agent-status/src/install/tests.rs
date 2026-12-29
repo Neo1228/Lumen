@@ -68,11 +68,11 @@ fn a_blocking_agent_also_gets_a_gate_hook_and_loses_it_again() {
         remove(agent, &home, &data);
         assert!(!config.exists(), "{agent}");
     }
-    let gated: Vec<_> = AGENT_HOOKS
+    let gated = AGENT_HOOKS
         .iter()
         .filter(|row| row.gate_event.is_some())
-        .collect();
-    assert_eq!(gated.len(), GATED_AGENTS.len(), "one list");
+        .count();
+    assert_eq!(gated, GATED_AGENTS.len(), "one list");
     assert!(
         GATED_AGENTS.iter().all(|id| gate_event(id).is_some()),
         "one list"

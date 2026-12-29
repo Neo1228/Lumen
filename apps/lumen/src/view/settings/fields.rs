@@ -124,7 +124,7 @@ fn input(
 ) -> El {
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr(placeholder).to_string();
+    let placeholder = tr(placeholder);
     let Some(inner) = state.settings_ui().field(field) else {
         return row().size(Size::Fixed(width), Size::Fixed(height));
     };
@@ -225,8 +225,7 @@ pub(in crate::view) fn status_word_width(text: &str) -> f32 {
 
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
     let width = width.max(status_word_width(text));
-    El::text(tr(text).to_string(), DESC_FS_PX, color)
-        .size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
+    El::text(tr(text), DESC_FS_PX, color).size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
 }
 
 /// A row-height muted line of text (used for empty lists and read-only notes).

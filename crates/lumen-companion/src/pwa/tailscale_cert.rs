@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(check(&bin, &dir, NOW), Ok(true));
         // Killed between the two writes: the key of another certificate.
         let other = pem("box.tail.ts.net", 2026, 2030)?;
-        place(&dir, &(fresh.0.clone(), other.1))?;
+        place(&dir, &(fresh.0, other.1))?;
         assert_eq!(check(&bin, &dir, NOW), Ok(true));
         assert!(load_pair(&dir).is_ok());
         Ok(())

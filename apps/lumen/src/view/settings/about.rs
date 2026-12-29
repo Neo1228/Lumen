@@ -132,7 +132,7 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
             if checking {
                 format!("{}…", tr("settings.checking_2"))
             } else {
-                hint.to_owned()
+                hint
             },
         ),
     ];

@@ -243,7 +243,7 @@ fn serve(mut stream: TcpStream, routes: &Mutex<HashMap<String, Route>>, seen: &M
         let mut routes = lock(routes);
         let route = routes.get(&path).cloned();
         if let Some(Route::CutOnce(bytes, _)) = &route {
-            routes.insert(path.clone(), Route::Body(bytes.clone()));
+            routes.insert(path, Route::Body(bytes.clone()));
         }
         route
     };

@@ -13,7 +13,7 @@ impl State {
         };
         if provider != Provider::GitHub {
             self.app.settings_ui.integrations.note =
-                lumen_i18n::tr("korean.msg.glab_keeps_its_own_token_paste_a_persona").to_owned();
+                lumen_i18n::tr("korean.msg.glab_keeps_its_own_token_paste_a_persona");
             return;
         }
         let host = lumen_integrations::accounts::host_of(

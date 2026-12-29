@@ -104,7 +104,7 @@ impl Emulators {
                 Ok(list) if list.is_empty() => issue = Some(Issue::NoIosSimulators),
                 Ok(list) => devices.extend(list),
                 Err(err) => {
-                    detail = err.message.clone();
+                    detail = err.message;
                     issue = Some(Issue::SimctlUnavailable);
                 }
             }
@@ -318,7 +318,7 @@ impl Emulators {
             } else {
                 live.id.clone()
             },
-            name: live.name.clone(),
+            name: live.name,
         });
         state.save(&self.data_dir).map_err(EmulatorError::failed)?;
         Ok(session)

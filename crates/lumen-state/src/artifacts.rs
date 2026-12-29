@@ -573,7 +573,7 @@ impl State {
             self.status = StatusMessage::info(lumen_i18n::tr("artifacts.no_selected"));
             return false;
         };
-        let path = artifact.path.clone();
+        let path = artifact.path;
         self.copy_text(&path, "artifact path");
         true
     }

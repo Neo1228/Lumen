@@ -117,7 +117,7 @@ impl State {
                 ..disabled_unless(
                     entry(
                         &lumen_i18n::tr("sidebar_home.menu.delete_nested"),
-                        MenuAction::RemoveWorkspaceNested(path.clone()),
+                        MenuAction::RemoveWorkspaceNested(path),
                     ),
                     !row.main && !row.locked,
                 )

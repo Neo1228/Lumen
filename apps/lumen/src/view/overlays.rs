@@ -325,9 +325,7 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         key if key.ends_with("terminal.hint") => {
             Some(crate::view::terminal::terminal_hint_tooltip(state))
         }
-        key if key.ends_with("terminal.cwd") => {
-            state.terminal_view().and_then(|view| view.cwd.clone())
-        }
+        key if key.ends_with("terminal.cwd") => state.terminal_view().and_then(|view| view.cwd),
         key if key.ends_with("terminal.empty") || key.ends_with("terminal.empty.text") => {
             Some(tr("shell_ux.terminal.not_started"))
         }
@@ -453,7 +451,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .size(Size::Grow(1.0), Size::Fixed(h - 12.0))
             .gap(0.0)
             .child(
-                El::text(heading.clone(), FS_SMALL, fg_text())
+                El::text(heading, FS_SMALL, fg_text())
                     .semibold()
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0)),
             )

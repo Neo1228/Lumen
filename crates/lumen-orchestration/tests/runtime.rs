@@ -75,7 +75,7 @@ fn dispatches_tasks_in_dependency_order_and_collects_results() {
             workspace,
         )
         .expect("run");
-    let run_id = run.meta.id.clone();
+    let run_id = run.meta.id;
     let done = orch.drive(&run_id, 15, 20, false).expect("drive");
     assert_eq!(done.tasks.len(), 2);
     for task in &done.tasks {
@@ -115,7 +115,7 @@ fn tests_gate_command_failure_retries_then_fails() {
     let run = orch
         .start_with_specs("goal", None, None, vec![task], dir.to_path_buf())
         .expect("run");
-    let run_id = run.meta.id.clone();
+    let run_id = run.meta.id;
     let done = orch.drive(&run_id, 15, 20, false).expect("drive");
     let task = done.task("gated").expect("task");
     assert_eq!(task.state, TaskState::Failed);
@@ -200,7 +200,7 @@ fn each_task_runs_in_its_own_git_worktree() {
     // Ids end in a per-process counter, so the first run of two app launches differs only
     // earlier in the id. Their branches must not collide.
     let mut first = done.clone();
-    let mut second = done.clone();
+    let mut second = done;
     first.meta.id = "r-18f00000000-100-0".to_owned();
     second.meta.id = "r-18f00000001-101-0".to_owned();
     assert_ne!(first.short_id(), second.short_id());
@@ -231,7 +231,7 @@ fn mail_reaches_a_worker_in_its_prompt_and_after_it_exits() {
             dir.to_path_buf(),
         )
         .expect("run");
-    let run_id = run.meta.id.clone();
+    let run_id = run.meta.id;
     let send = |orch: &mut Orchestrator, body: &str| {
         orch.send(
             &run_id,

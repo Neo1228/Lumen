@@ -99,7 +99,7 @@ impl Emulators {
         }
         match live.backend {
             Backend::Android => {
-                let mut args = vec!["-s".to_owned(), live.id.clone(), "install".to_owned()];
+                let mut args = vec!["-s".to_owned(), live.id, "install".to_owned()];
                 if reinstall {
                     args.push("-r".to_owned());
                 }

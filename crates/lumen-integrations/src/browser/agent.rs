@@ -167,7 +167,7 @@ mod tests {
                 .check_url_with("javascript:alert(1)", resolver)
                 .is_err()
         );
-        let mut allowed = policy.clone();
+        let mut allowed = policy;
         assert!(allowed.allow_origin("https://app.test").unwrap());
         assert!(!allowed.allow_origin("https://app.test").unwrap());
         assert!(

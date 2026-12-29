@@ -134,11 +134,7 @@ mod tests {
             (json!("x"), None),
             (json!(true), None),
         ] {
-            assert_eq!(
-                probe(json!({"count": raw.clone()})).count,
-                expected,
-                "{raw}"
-            );
+            assert_eq!(probe(json!({"count": raw})).count, expected, "{raw}");
         }
     }
 

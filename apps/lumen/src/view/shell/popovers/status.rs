@@ -25,42 +25,40 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
         || tr("shell.popovers.quick_run"),
         |(_, label)| fit_text(label, FS_SMALL, 88.0, true),
     );
-    let mut run = crate::view::widgets::press::Pressable::new(
-        run_key.clone(),
-        tr("shell.popovers.quick_run_aria"),
-    )
-    .frame(row())
-    .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
-    .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
-    .fill(if run_hovered {
-        ghost_hover_fill()
-    } else {
-        Color::TRANSPARENT
-    })
-    .gap(4.0)
-    .padding(Edges::xy(5.0, 0.0))
-    .align(Align::Center)
-    .child(El::icon(
-        icons::svg(AppIcon::Play),
-        ICON_SM,
-        if run_hovered {
-            t().accent_foreground
-        } else {
-            muted()
-        },
-    ))
-    .child(
-        El::text(
-            label,
-            FS_SMALL,
-            if run_hovered {
-                t().accent_foreground
+    let mut run =
+        crate::view::widgets::press::Pressable::new(run_key, tr("shell.popovers.quick_run_aria"))
+            .frame(row())
+            .size(Size::Fixed(uncounted_run_w()), Size::Fixed(24.0))
+            .radius_corners([RADIUS_SM, 0.0, 0.0, RADIUS_SM])
+            .fill(if run_hovered {
+                ghost_hover_fill()
             } else {
-                muted()
-            },
-        )
-        .size(Size::Fixed(88.0), Size::Fixed(16.0)),
-    );
+                Color::TRANSPARENT
+            })
+            .gap(4.0)
+            .padding(Edges::xy(5.0, 0.0))
+            .align(Align::Center)
+            .child(El::icon(
+                icons::svg(AppIcon::Play),
+                ICON_SM,
+                if run_hovered {
+                    t().accent_foreground
+                } else {
+                    muted()
+                },
+            ))
+            .child(
+                El::text(
+                    label,
+                    FS_SMALL,
+                    if run_hovered {
+                        t().accent_foreground
+                    } else {
+                        muted()
+                    },
+                )
+                .size(Size::Fixed(88.0), Size::Fixed(16.0)),
+            );
     run = match recent {
         Some((index, _)) => run.on_press(move |s: &mut State| s.run_quick_command(index)),
         // Nothing saved yet: the Run segment opens the menu, which offers "Manage".

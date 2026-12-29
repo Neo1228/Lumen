@@ -28,17 +28,17 @@ pub(in crate::view) const ON_SCRIM_MUTED: Color = Color::rgb(200, 200, 200); // 
 /// Caption bar height.
 const BAR_H: f32 = 36.0;
 
-type Cached = (usize, usize, Arc<Image>);
+type Cached = (Arc<[u8]>, Arc<Image>);
 
 thread_local! {
-    /// The last decoded lightbox picture, keyed by its byte buffer so repaints do not decode again.
+    /// The last decoded lightbox picture, so repaints do not decode again. It holds the source
+    /// buffer: the address cannot be reused while it is the key.
     static DECODED: RefCell<Option<Cached>> = const { RefCell::new(None) };
 }
 
-fn decode(state: &State, bytes: &Arc<Vec<u8>>) -> Option<Arc<Image>> {
-    let key = (Arc::as_ptr(bytes) as usize, bytes.len());
-    if let Some((ptr, len, image)) = DECODED.with(|cache| cache.borrow().clone())
-        && (ptr, len) == key
+fn decode(state: &State, bytes: &Arc<[u8]>) -> Option<Arc<Image>> {
+    if let Some((source, image)) = DECODED.with(|cache| cache.borrow().clone())
+        && Arc::ptr_eq(&source, bytes)
     {
         return Some(image);
     }
@@ -48,7 +48,7 @@ fn decode(state: &State, bytes: &Arc<Vec<u8>>) -> Option<Arc<Image>> {
         let (width, height, rgba) = state.decode_viewer_image(bytes)?;
         Image::new(width, height, rgba)?
     };
-    DECODED.with(|cache| *cache.borrow_mut() = Some((key.0, key.1, Arc::clone(&image))));
+    DECODED.with(|cache| *cache.borrow_mut() = Some((Arc::clone(bytes), Arc::clone(&image))));
     Some(image)
 }
 
@@ -320,4 +320,38 @@ pub(in crate::view) fn image_lightbox_overlay(
     );
     stage = stage.child(bar);
     Some(modal_overlay(width, height, backdrop, stage))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A 1x1 PNG.
+    const PNG_1X1: [u8; 70] = [
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1f,
+        0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0xda, 0x63, 0xfc,
+        0xcf, 0xc0, 0x50, 0x0f, 0x00, 0x04, 0x85, 0x01, 0x80, 0x84, 0xa9, 0x8c, 0x21, 0x00, 0x00,
+        0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+
+    #[test]
+    fn decode_cache_holds_its_buffer_and_decodes_a_new_one_fresh() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-view", "lightbox-cache");
+        let state = State::new_with_data_dir(dir.join("data"));
+        let first: Arc<[u8]> = Arc::from(&PNG_1X1[..]);
+        let held = Arc::downgrade(&first);
+        let image = decode(&state, &first).expect("decodes");
+        let again = decode(&state, &first).expect("cached");
+        assert!(Arc::ptr_eq(&image, &again));
+        drop(first);
+        assert!(
+            held.upgrade().is_some(),
+            "the cache keeps the address taken"
+        );
+
+        let second: Arc<[u8]> = Arc::from(&PNG_1X1[..]);
+        let fresh = decode(&state, &second).expect("decodes");
+        assert!(!Arc::ptr_eq(&image, &fresh));
+    }
 }

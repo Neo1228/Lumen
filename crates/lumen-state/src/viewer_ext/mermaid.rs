@@ -15,7 +15,7 @@ const MAX_DIAGRAMS: usize = 24;
 
 enum Entry {
     Pending,
-    Ready(Arc<Vec<u8>>),
+    Ready(Arc<[u8]>),
     /// `mmdc` is not installed.
     Missing,
     Failed(String),
@@ -72,7 +72,7 @@ impl MermaidUi {
 
     pub(crate) fn set(&mut self, source: &str, result: Result<Option<Vec<u8>>, String>) {
         let entry = match result {
-            Ok(Some(png)) => Entry::Ready(Arc::new(png)),
+            Ok(Some(png)) => Entry::Ready(png.into()),
             Ok(None) => Entry::Missing,
             Err(err) => Entry::Failed(lumen_i18n::error_text::localize(&err)),
         };
@@ -95,7 +95,7 @@ pub(crate) fn render(
 #[derive(Clone, Debug)]
 pub enum MermaidBlockView {
     /// Rendered PNG.
-    Ready(Arc<Vec<u8>>),
+    Ready(Arc<[u8]>),
     /// Rendering is queued or running; the code block shows meanwhile.
     Pending,
     /// `mmdc` is not installed: the code block stays.

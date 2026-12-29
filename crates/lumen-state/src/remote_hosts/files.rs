@@ -170,7 +170,7 @@ impl State {
             &[("path", &path), ("host", &host.label)],
         ));
         let remote_path = path.to_owned();
-        let label = host.label.clone();
+        let label = host.label;
         self.spawn_task(
             "ssh",
             {
@@ -435,11 +435,11 @@ impl State {
         let in_chat = self
             .active_remote_chat()
             .is_some_and(|chat| chat.host == key && chat.workspace == workspace);
-        let label = host.label.clone();
+        let label = host.label;
         self.spawn_task(
             "ssh",
             {
-                let (workspace, file) = (workspace.clone(), file.clone());
+                let (workspace, file) = (workspace, file.clone());
                 move || {
                     let mut link = connect.open(Some(&workspace))?;
                     let status = link.call("git_status", json!({}))?;

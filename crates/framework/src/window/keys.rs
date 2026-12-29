@@ -24,28 +24,28 @@ mod tests {
         let space = PhysicalKey::Code(KeyCode::Space);
         let logical = Key::Named(NamedKey::Space);
         let ctrl_only = ModifiersState::CONTROL;
-        let mac = hold_chord_for(&logical, &space, ctrl_only, true)
+        let mac = hold_chord_for(&logical, space, ctrl_only, true)
             .expect("Ctrl+Space on macOS is a hold chord");
         assert_eq!(mac.key, ChordKey::Char(' '));
         assert!(mac.ctrl && !mac.mods.cmd);
-        let other = hold_chord_for(&logical, &space, ctrl_only, false)
+        let other = hold_chord_for(&logical, space, ctrl_only, false)
             .expect("Ctrl+Space elsewhere is a hold chord");
         assert_eq!(other.key, ChordKey::Char(' '));
         assert!(other.mods.cmd && !other.ctrl);
         assert_eq!(mac_norm(&mac), other_norm(&other));
         let shift_a = Key::Character("A".into());
         let key_a = PhysicalKey::Code(KeyCode::KeyA);
-        assert!(hold_chord_for(&shift_a, &key_a, ModifiersState::SHIFT, true).is_none());
+        assert!(hold_chord_for(&shift_a, key_a, ModifiersState::SHIFT, true).is_none());
         assert!(
             hold_chord_for(
                 &Key::Named(NamedKey::Control),
-                &PhysicalKey::Code(KeyCode::ControlLeft),
+                PhysicalKey::Code(KeyCode::ControlLeft),
                 ctrl_only,
                 true
             )
             .is_none()
         );
-        let cmd_space = hold_chord_for(&logical, &space, ModifiersState::SUPER, true)
+        let cmd_space = hold_chord_for(&logical, space, ModifiersState::SUPER, true)
             .expect("Cmd+Space on macOS");
         assert!(cmd_space.mods.cmd && !cmd_space.ctrl);
         assert_ne!(cmd_space, mac);
@@ -79,7 +79,7 @@ impl<S: 'static> WindowState<S> {
         }
         if let Some(chord) = hold_chord_for(
             &event.logical_key,
-            &event.physical_key,
+            event.physical_key,
             self.modifiers,
             cfg!(target_os = "macos"),
         ) {
@@ -235,10 +235,9 @@ fn control_letter(logical: &Key) -> Option<u8> {
     None
 }
 
-fn physical_control_byte(physical: &PhysicalKey) -> Option<u8> {
-    let code = match physical {
-        PhysicalKey::Code(code) => code,
-        _ => return None,
+fn physical_control_byte(physical: PhysicalKey) -> Option<u8> {
+    let PhysicalKey::Code(code) = physical else {
+        return None;
     };
     Some(match code {
         KeyCode::KeyA => 0x01,
@@ -278,7 +277,7 @@ fn physical_control_byte(physical: &PhysicalKey) -> Option<u8> {
     })
 }
 
-fn control_byte(physical: &PhysicalKey, logical: &Key) -> Option<u8> {
+fn control_byte(physical: PhysicalKey, logical: &Key) -> Option<u8> {
     if let Some(byte) = control_letter(logical) {
         return Some(byte);
     }
@@ -333,7 +332,7 @@ pub(super) enum KeyCommand {
 /// Resolve the letter through the logical key first so non-QWERTY layouts map
 /// to their printed shortcut. Fall back to the physical key for non-Latin
 /// layouts and dead keys.
-fn key_is(logical: &Key, physical: &PhysicalKey, letter: char, code: KeyCode) -> bool {
+fn key_is(logical: &Key, physical: PhysicalKey, letter: char, code: KeyCode) -> bool {
     if let Key::Character(value) = logical {
         let mut chars = value.chars();
         if let (Some(ch), None) = (chars.next(), chars.next())
@@ -345,12 +344,12 @@ fn key_is(logical: &Key, physical: &PhysicalKey, letter: char, code: KeyCode) ->
             return ch.eq_ignore_ascii_case(&letter);
         }
     }
-    matches!(physical, PhysicalKey::Code(key) if *key == code)
+    matches!(physical, PhysicalKey::Code(key) if key == code)
 }
 
 fn punctuation_is(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     value: &str,
     shifted_value: &str,
     code: KeyCode,
@@ -361,14 +360,14 @@ fn punctuation_is(
     {
         return ch == value || ch == shifted_value;
     }
-    matches!(physical, PhysicalKey::Code(key) if *key == code)
+    matches!(physical, PhysicalKey::Code(key) if key == code)
 }
 
 /// The hold combination for a modified key press, or `None` when the press is plain text, a bare
 /// modifier or carries neither the platform primary modifier nor Control (macOS).
 pub(super) fn hold_chord_for(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     modifiers: ModifiersState,
     mac: bool,
 ) -> Option<HoldChord> {
@@ -435,14 +434,14 @@ fn is_modifier_key(logical: &Key) -> bool {
     )
 }
 
-fn named_key_is(logical: &Key, physical: &PhysicalKey, named: NamedKey, code: KeyCode) -> bool {
+fn named_key_is(logical: &Key, physical: PhysicalKey, named: NamedKey, code: KeyCode) -> bool {
     matches!(logical, Key::Named(key) if *key == named)
-        || matches!(physical, PhysicalKey::Code(key) if *key == code)
+        || matches!(physical, PhysicalKey::Code(key) if key == code)
 }
 
 pub(super) fn resolve_key(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     text: Option<&str>,
     modifiers: ModifiersState,
     flags: KeyFlags,
@@ -545,7 +544,7 @@ pub(super) fn resolve_key(
 /// The command for a Ctrl/Cmd chord (the app owns the key; anything unknown is swallowed).
 fn command_chord(
     logical: &Key,
-    physical: &PhysicalKey,
+    physical: PhysicalKey,
     shift: bool,
     is_tab: bool,
     flags: KeyFlags,

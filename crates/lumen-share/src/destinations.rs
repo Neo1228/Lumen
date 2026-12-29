@@ -998,7 +998,7 @@ mod tests {
         });
         let dest = S3Destination {
             config: S3Config {
-                endpoint: base.clone(),
+                endpoint: base,
                 bucket: "bucket".into(),
                 region: "us-east-1".into(),
                 access_key: "AKID".into(),

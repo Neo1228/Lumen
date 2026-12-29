@@ -364,7 +364,7 @@ impl State {
                 self.status = StatusMessage::from(if self.clipboard_set(&target) {
                     lumen_i18n::tr("state.msg.copied_link")
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
             }
             TerminalAction::Find => {
@@ -483,7 +483,7 @@ impl State {
                 )],
             )
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 

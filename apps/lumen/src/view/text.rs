@@ -132,7 +132,7 @@ pub(super) fn humanize_tool(name: &str) -> String {
     let id = format!("tool.name.{name}");
     let known = crate::view::i18n::tr(&id);
     if known != id {
-        return known.to_string();
+        return known;
     }
     let mut out = String::new();
     for (index, part) in name

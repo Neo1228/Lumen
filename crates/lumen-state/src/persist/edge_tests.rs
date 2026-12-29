@@ -179,7 +179,7 @@ fn a_purged_chat_leaves_the_recovery_copies_and_the_others_stay() {
     let (_root, data) = data_dir("purge-copies");
     let mut state = State::new_with_data_dir(data.clone());
     let proto = state.sessions()[0].clone();
-    let mut doomed = proto.clone();
+    let mut doomed = proto;
     doomed.id = "doomed".into();
     doomed.messages = vec![Msg::user("the-secret-words")];
     state.raw().sessions.push(doomed);
@@ -276,7 +276,7 @@ fn temp_files_of_a_killed_save_are_swept_after_a_day() {
                 .expect("age");
         }
     }
-    drop(State::new_with_data_dir(data.clone()));
+    drop(State::new_with_data_dir(data));
     assert!(!old.exists() && !journal.exists());
     assert!(fresh.exists(), "may be a write in flight");
     assert!(other.exists(), "not a store file");

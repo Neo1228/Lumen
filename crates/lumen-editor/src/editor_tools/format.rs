@@ -348,13 +348,10 @@ fn run_formatter_command(
     // the helpers see EOF, then join them with a bounded poll (no extra waiter thread).
     kill_descendants(pid);
 
-    let stdin_result = match join_helper(stdin_thread, JOIN_GRACE) {
-        Some(result) => result,
-        None => {
-            return Err(format!(
-                "formatter `{command}` stdin writer failed or timed out"
-            ));
-        }
+    let Some(stdin_result) = join_helper(stdin_thread, JOIN_GRACE) else {
+        return Err(format!(
+            "formatter `{command}` stdin writer failed or timed out"
+        ));
     };
     let (stdout_bytes, stdout_exceeded) = join_helper(stdout_thread, JOIN_GRACE)
         .ok_or_else(|| format!("formatter `{command}` stdout reader timed out"))?;

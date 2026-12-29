@@ -163,11 +163,11 @@ mod tests {
         !crc
     }
 
-    fn chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+    fn chunk(kind: [u8; 4], data: &[u8]) -> Vec<u8> {
         let mut out = (data.len() as u32).to_be_bytes().to_vec();
-        out.extend_from_slice(kind);
+        out.extend_from_slice(&kind);
         out.extend_from_slice(data);
-        out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
+        out.extend_from_slice(&crc32(&[&kind, data]).to_be_bytes());
         out
     }
 
@@ -238,32 +238,32 @@ mod tests {
         ihdr.extend_from_slice(&2u32.to_be_bytes());
         ihdr.extend_from_slice(&2u32.to_be_bytes());
         ihdr.extend([8, 6, 0, 0, 0]);
-        bytes.extend(chunk(b"IHDR", &ihdr));
-        bytes.extend(chunk(b"acTL", &[0, 0, 0, 3, 0, 0, 0, 5]));
+        bytes.extend(chunk(*b"IHDR", &ihdr));
+        bytes.extend(chunk(*b"acTL", &[0, 0, 0, 3, 0, 0, 0, 5]));
         // Frame 0: full canvas red, delay 1/10, dispose background.
-        bytes.extend(chunk(b"fcTL", &fctl(0, 2, 2, 0, 0, 1, 10, 1, 0)));
+        bytes.extend(chunk(*b"fcTL", &fctl(0, 2, 2, 0, 0, 1, 10, 1, 0)));
         let red = [255u8, 0, 0, 255].repeat(2);
         let mut raw = Vec::new();
         for _ in 0..2 {
             raw.push(0);
             raw.extend_from_slice(&red);
         }
-        bytes.extend(chunk(b"IDAT", &stored_zlib(&raw)));
+        bytes.extend(chunk(*b"IDAT", &stored_zlib(&raw)));
         // Frame 1: 1x1 green at (1,0), blend over, dispose none, delay 0.
-        bytes.extend(chunk(b"fcTL", &fctl(1, 1, 1, 1, 0, 0, 0, 0, 1)));
+        bytes.extend(chunk(*b"fcTL", &fctl(1, 1, 1, 1, 0, 0, 0, 0, 1)));
         let mut green = vec![0u8];
         green.extend_from_slice(&[0, 255, 0, 255]);
         let mut fdat = 2u32.to_be_bytes().to_vec();
         fdat.extend_from_slice(&stored_zlib(&green));
-        bytes.extend(chunk(b"fdAT", &fdat));
+        bytes.extend(chunk(*b"fdAT", &fdat));
         // Frame 2: 1x1 blue at (0,1), blend over, delay 2/100.
-        bytes.extend(chunk(b"fcTL", &fctl(3, 1, 1, 0, 1, 2, 100, 0, 1)));
+        bytes.extend(chunk(*b"fcTL", &fctl(3, 1, 1, 0, 1, 2, 100, 0, 1)));
         let mut blue = vec![0u8];
         blue.extend_from_slice(&[0, 0, 255, 255]);
         let mut fdat = 4u32.to_be_bytes().to_vec();
         fdat.extend_from_slice(&stored_zlib(&blue));
-        bytes.extend(chunk(b"fdAT", &fdat));
-        bytes.extend(chunk(b"IEND", &[]));
+        bytes.extend(chunk(*b"fdAT", &fdat));
+        bytes.extend(chunk(*b"IEND", &[]));
 
         let animation = decode_animation(&bytes).expect("apng").expect("animated");
         assert_eq!(animation.frame_count(), 3);
@@ -434,10 +434,10 @@ mod tests {
         ihdr.extend_from_slice(&1u32.to_be_bytes());
         ihdr.extend_from_slice(&1u32.to_be_bytes());
         ihdr.extend([8, 2, 0, 0, 0]);
-        bytes.extend(chunk(b"IHDR", &ihdr));
-        bytes.extend(chunk(b"iCCP", &compressed_name));
-        bytes.extend(chunk(b"IDAT", &stored_zlib(&[0, 128, 128, 128])));
-        bytes.extend(chunk(b"IEND", &[]));
+        bytes.extend(chunk(*b"IHDR", &ihdr));
+        bytes.extend(chunk(*b"iCCP", &compressed_name));
+        bytes.extend(chunk(*b"IDAT", &stored_zlib(&[0, 128, 128, 128])));
+        bytes.extend(chunk(*b"IEND", &[]));
         assert_eq!(icc::icc_profile_png(&bytes), Some(profile));
         let image = decode_png(&bytes).expect("icc png");
         assert!(

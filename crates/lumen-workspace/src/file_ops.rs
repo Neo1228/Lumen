@@ -298,9 +298,8 @@ pub fn undo_in(cwd: &Path, op: &FileOp) -> Result<(), FileOpError> {
         FileOp::Created { paths, is_dir } => {
             for rel in paths {
                 let path = resolve_in(cwd, rel)?;
-                let meta = match fs::symlink_metadata(&path) {
-                    Ok(meta) => meta,
-                    Err(_) => continue,
+                let Ok(meta) = fs::symlink_metadata(&path) else {
+                    continue;
                 };
                 let result = if *is_dir || meta.is_dir() {
                     if fs::read_dir(&path).is_ok_and(|mut read| read.next().is_some()) {

@@ -131,10 +131,7 @@ pub(crate) fn push_text(owner: &AttentionOwner) -> Option<(String, String)> {
         AttentionOwner::Worker { .. } => "surfaces.push.worker",
         AttentionOwner::Chat { .. } | AttentionOwner::Agent(_) => return None,
     };
-    Some((
-        lumen_i18n::tr("surfaces.push.title").to_string(),
-        lumen_i18n::tr(body).to_string(),
-    ))
+    Some((lumen_i18n::tr("surfaces.push.title"), lumen_i18n::tr(body)))
 }
 
 fn card(item: &AttentionItem) -> Option<AttentionCard> {

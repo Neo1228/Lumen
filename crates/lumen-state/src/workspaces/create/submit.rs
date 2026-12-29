@@ -45,14 +45,11 @@ impl State {
             return;
         }
         let create = &mut self.ws.nav.create;
-        let progress = Arc::new(Mutex::new(
-            if spec.fetch {
-                lumen_i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
-            } else {
-                lumen_i18n::tr("korean.msg.creating_the_worktree")
-            }
-            .to_owned(),
-        ));
+        let progress = Arc::new(Mutex::new(if spec.fetch {
+            lumen_i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
+        } else {
+            lumen_i18n::tr("korean.msg.creating_the_worktree")
+        }));
         let worker_progress = Arc::clone(&progress);
         let data_dir = self.host.data_dir.clone();
         let (name, branch) = (spec.name.clone(), spec.branch.clone());

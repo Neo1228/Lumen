@@ -392,7 +392,7 @@ impl Predictor {
 }
 
 /// Mark `predicted` onto one snapshot row (a copy of the row's cells).
-pub(super) fn mark_row(row: &mut [TerminalCell], predicted: &PredictedCell, style: PredictStyle) {
+pub(super) fn mark_row(row: &mut [TerminalCell], predicted: PredictedCell, style: PredictStyle) {
     let Some(cell) = row.get_mut(usize::from(predicted.col)) else {
         return;
     };
@@ -597,7 +597,7 @@ mod tests {
         let mut row = vec![TerminalCell::default(); 4];
         mark_row(
             &mut row,
-            &PredictedCell {
+            PredictedCell {
                 row: 0,
                 col: 1,
                 ch: Some('x'),
@@ -608,7 +608,7 @@ mod tests {
         assert_eq!(row[1].underline, Underline::Single);
         mark_row(
             &mut row,
-            &PredictedCell {
+            PredictedCell {
                 row: 0,
                 col: 2,
                 ch: Some('y'),
@@ -619,7 +619,7 @@ mod tests {
         // Out of range is ignored.
         mark_row(
             &mut row,
-            &PredictedCell {
+            PredictedCell {
                 row: 0,
                 col: 9,
                 ch: Some('z'),

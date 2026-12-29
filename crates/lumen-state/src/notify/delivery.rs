@@ -156,7 +156,7 @@ pub(super) fn tool_display_name(name: &str) -> String {
     let id = format!("tool.name.{name}");
     let known = lumen_i18n::tr(&id);
     if known != id {
-        return known.to_string();
+        return known;
     }
     let words = name.replace(['_', '-'], " ");
     let mut chars = words.trim().chars();

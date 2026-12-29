@@ -524,11 +524,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
             } else {
                 yellow()
             };
-            marks.push((
-                mark_y(*line),
-                color,
-                format!("viewer.mark.search.{}", index),
-            ));
+            marks.push((mark_y(*line), color, format!("viewer.mark.search.{index}")));
         }
     }
     for diag in state.diagnostics_for(&viewer.path) {

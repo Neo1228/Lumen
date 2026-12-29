@@ -69,7 +69,6 @@ fn streams_items_approvals_file_changes_and_usage() {
     std::fs::write(dir.join("a.txt"), "old\n").unwrap();
     let file = dir.join("a.txt");
     let wire = {
-        let file = file.clone();
         connect(move |mut agent| {
             let turn = start(&mut agent);
             assert_eq!(turn["input"][0]["type"], "text");
@@ -305,7 +304,7 @@ fn a_file_change_card_carries_the_hunks_and_a_partial_pick_reverts_the_rest() {
     let steer_seen = Arc::new(std::sync::Mutex::new(String::new()));
     let sink = Arc::clone(&steer_seen);
     let wire = {
-        let (file, after, diff) = (file.clone(), after.clone(), diff.clone());
+        let (file, after, diff) = (file.clone(), after.clone(), diff);
         connect(move |mut agent| {
             start(&mut agent);
             notify(
@@ -383,7 +382,7 @@ fn a_partial_pick_reverts_a_marked_file_in_its_own_encoding() {
         let (file, before, after, diff) = two_hunk_case(&dir);
         std::fs::write(&file, encode(&before, encoding)).unwrap();
         let wire = {
-            let (file, after, diff) = (file.clone(), after.clone(), diff.clone());
+            let file = file.clone();
             connect(move |mut agent| {
                 start(&mut agent);
                 notify(

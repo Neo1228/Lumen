@@ -273,7 +273,7 @@ pub fn render_plan(
                 args: vec![
                     "-t".to_owned(),
                     "-s".to_owned(),
-                    ((dpi as u64 * 8).min(4096)).to_string(),
+                    ((u64::from(dpi) * 8).min(4096)).to_string(),
                     "-o".to_owned(),
                     out_dir.to_string_lossy().into_owned(),
                     pdf.to_string_lossy().into_owned(),

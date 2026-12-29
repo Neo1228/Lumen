@@ -50,7 +50,7 @@ fn next_code(bot_id: &str, now: u64) -> String {
     let counter = COUNTER.fetch_add(1, Ordering::Relaxed);
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.subsec_nanos() as u64)
+        .map(|d| u64::from(d.subsec_nanos()))
         .unwrap_or(0);
     let digest =
         lumen_common::hash::sha256_hex(format!("{bot_id}:{now}:{nanos}:{counter}").as_bytes());

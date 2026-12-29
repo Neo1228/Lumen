@@ -345,14 +345,11 @@ impl State {
         let quick = &mut self.ws.nav.quick;
         let command = quick.command.text().trim_end().to_owned();
         if command.trim().is_empty() {
-            quick.error = Some(
-                if quick.action == QuickAction::AgentPrompt {
-                    lumen_i18n::tr("korean.msg.prompt_is_required")
-                } else {
-                    lumen_i18n::tr("korean.msg.command_is_required")
-                }
-                .to_owned(),
-            );
+            quick.error = Some(if quick.action == QuickAction::AgentPrompt {
+                lumen_i18n::tr("korean.msg.prompt_is_required")
+            } else {
+                lumen_i18n::tr("korean.msg.command_is_required")
+            });
             quick.focus = QuickField::Command;
             return;
         }

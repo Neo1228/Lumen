@@ -511,7 +511,7 @@ impl State {
         self.status = crate::status::StatusMessage::from(if self.clipboard_set(id) {
             lumen_i18n::tr("git.commit.copied")
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 

@@ -37,8 +37,9 @@ pub(super) fn migrate(persisted: &mut Persisted) -> Option<String> {
         // Every earlier build saved `auto` unless the user changed it, so a stored `auto` is
         // the old default far more often than a choice. Ask again; `/approvals auto` restores it.
         persisted.approval = Cow::Borrowed("ask");
-        note =
-            Some(lumen_i18n::tr("korean.msg.tool_approvals_were_reset_to_ask_lumen_n").to_owned());
+        note = Some(lumen_i18n::tr(
+            "korean.msg.tool_approvals_were_reset_to_ask_lumen_n",
+        ));
     }
     persisted.version = PERSIST_VERSION;
     note
@@ -48,6 +49,10 @@ fn default_true() -> bool {
     true
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `skip_serializing_if` passes a reference"
+)]
 fn is_zero_usize(value: &usize) -> bool {
     *value == 0
 }
@@ -68,6 +73,10 @@ fn default_ui_zoom() -> f32 {
     1.0
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `skip_serializing_if` passes a reference"
+)]
 fn zoom_is_default(zoom: &f32) -> bool {
     (*zoom - 1.0).abs() < f32::EPSILON
 }

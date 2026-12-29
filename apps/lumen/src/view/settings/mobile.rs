@@ -76,9 +76,9 @@ fn fingerprint_groups(fingerprint: &str) -> String {
 
 fn tls_mode_label(mode: crate::state::TlsMode) -> String {
     match mode {
-        crate::state::TlsMode::Https => tr("settings.tls_https_local_ca").to_string(),
-        crate::state::TlsMode::Proxy => tr("settings.tls_https_proxy").to_string(),
-        crate::state::TlsMode::Http => tr("settings.tls_http_this_machine").to_string(),
+        crate::state::TlsMode::Https => tr("settings.tls_https_local_ca"),
+        crate::state::TlsMode::Proxy => tr("settings.tls_https_proxy"),
+        crate::state::TlsMode::Http => tr("settings.tls_http_this_machine"),
     }
 }
 
@@ -406,7 +406,7 @@ fn emulator_device_row(state: &State, cols: SettingsCols, kp: &str) -> El {
         .collect();
     if !owned.iter().any(|(_, _, selected, _)| *selected) {
         let label = if stored.is_empty() {
-            tr("settings_b.emulator.choose").to_string()
+            tr("settings_b.emulator.choose")
         } else {
             stored.to_owned()
         };
@@ -455,12 +455,12 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     let status = if running {
         match mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             Some(url) => tr_args("settings.listening_url", &[("url", Arg::Str(url.as_str()))]),
-            None => tr("settings.not_found").to_string(),
+            None => tr("settings.not_found"),
         }
     } else if let Some(error) = mobile.error() {
         error.to_owned()
     } else {
-        tr("phone.pair_desc").to_string()
+        tr("phone.pair_desc")
     };
     let mut pair_controls = Vec::new();
     if running {
@@ -599,7 +599,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     }
     if let Some(mode) = mobile.tls_mode() {
         let mode_text = if mobile.tailscale_cert() && mobile.network() {
-            tr("settings.tailscale_cert").to_string()
+            tr("settings.tailscale_cert")
         } else {
             tls_mode_label(mode)
         };
@@ -625,7 +625,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
                 state,
                 kp,
                 "tls-ca",
-                settings_info_row("settings.certificate_authority", ca_url.clone()),
+                settings_info_row("settings.certificate_authority", ca_url),
             ));
         }
     }

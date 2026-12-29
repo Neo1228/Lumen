@@ -220,7 +220,7 @@ pub(super) fn apply_unified_hunks_lf(
             .filter(|line| line.kind != ChangeKindLine::Added)
             .map(|line| line.text.clone())
             .collect();
-        let expected = hunk.old_start.saturating_sub(1) as i64 + cumulative;
+        let expected = i64::from(hunk.old_start.saturating_sub(1)) + cumulative;
         let expected = expected.max(0) as usize;
         let at = if old_block.is_empty() {
             expected.min(lines.len())
@@ -335,21 +335,18 @@ pub(super) fn apply_search_blocks_lf(
                 continue;
             }
         }
-        let (at, mode) = match find_block(&lines, &old_lines, 0) {
-            Some((at, mode)) => (at, mode),
-            None => {
-                let hint = old_lines.first().cloned().unwrap_or_default();
-                return Err(unified_error(
-                    path,
-                    format!(
-                        "search block {} did not match (first line: `{}`). Re-read the file and copy the current text exactly.\nSearch text:\n{}\nFile starts with:\n{}",
-                        block_index + 1,
-                        crate::native::defs::escape_controls(&hint),
-                        block.old.trim_end(),
-                        nearby(&lines, 0)
-                    ),
-                ));
-            }
+        let Some((at, mode)) = find_block(&lines, &old_lines, 0) else {
+            let hint = old_lines.first().cloned().unwrap_or_default();
+            return Err(unified_error(
+                path,
+                format!(
+                    "search block {} did not match (first line: `{}`). Re-read the file and copy the current text exactly.\nSearch text:\n{}\nFile starts with:\n{}",
+                    block_index + 1,
+                    crate::native::defs::escape_controls(&hint),
+                    block.old.trim_end(),
+                    nearby(&lines, 0)
+                ),
+            ));
         };
         if !block.replace_all {
             let matches = count_block_matches(&lines, &old_lines, mode);
@@ -381,7 +378,7 @@ pub(super) fn apply_search_blocks_lf(
             let replacement = if mode >= 2 {
                 reindent(&new_lines, &old_lines, lines.get(at..).unwrap_or_default())
             } else {
-                new_lines.clone()
+                new_lines
             };
             lines.splice(at..at + old_lines.len(), replacement);
         }

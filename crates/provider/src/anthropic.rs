@@ -1153,7 +1153,7 @@ mod reply_tests {
                 "claude-sonnet-4-6",
                 Effort::Max,
                 64_000,
-                adaptive.clone(),
+                adaptive,
                 json!("max"),
             ),
             // Budget only, with effort up to `high`: Opus 4.5.

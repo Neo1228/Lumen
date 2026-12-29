@@ -306,7 +306,7 @@ fn inline_row(view: &FileInlineView, width: f32, indent: f32) -> El {
     };
     let budget = (width - indent - 46.0).max(40.0);
     let shown = if view.text.is_empty() {
-        placeholder.to_owned()
+        placeholder
     } else {
         fit_text(&view.text, FS_SMALL, budget, true)
     };

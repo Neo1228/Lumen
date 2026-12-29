@@ -350,7 +350,7 @@ mod tests {
             "https://updates.invalid/releases.json"
         );
         assert!(data.join(CONFIG_FILE).is_file());
-        let reloaded = State::new_with_data_dir(data.clone());
+        let reloaded = State::new_with_data_dir(data);
         assert_eq!(
             reloaded.releases_url(),
             "https://updates.invalid/releases.json"

@@ -265,7 +265,7 @@ fn worktree_create_uses_settings_include_globs_and_trust() -> Result<(), String>
     std::fs::write(repo.join(".lumen/repo.json"), config).map_err(|e| e.to_string())?;
     let pending =
         lumen_workspace::repo_config::pending_trust(&data, &repo).ok_or("settings not pending")?;
-    lumen_workspace::repo_config::trust(&data, &pending).map_err(|e| e.to_string())?;
+    lumen_workspace::repo_config::trust(&data, &pending)?;
     let repo_string = repo.to_string_lossy().into_owned();
     run_with_data_dir(
         &strings(&[

@@ -233,7 +233,7 @@ pub fn run_op(
             ));
         }
         BrowserOp::Emulate(requested) => match requested.as_deref() {
-            None | Some("") | Some("off") | Some("none") => {
+            None | Some("" | "off" | "none") => {
                 client.clear_emulation()?;
                 outcome.device = Some(DeviceChange::Off);
                 outcome.message = Some(lumen_i18n::tr("state.msg.device_emulation_cleared"));
@@ -277,7 +277,7 @@ pub fn run_op(
                     .join(SCREENSHOTS_DIR)
                     .join(format!("shot-{}.png", screenshot_stamp())),
                 None => {
-                    return Err(lumen_i18n::tr("state.msg.screenshot_path_is_missing").to_owned());
+                    return Err(lumen_i18n::tr("state.msg.screenshot_path_is_missing"));
                 }
             };
             if let Some(parent) = target.parent()

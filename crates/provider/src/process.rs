@@ -74,31 +74,29 @@ pub(crate) struct FinishedProcess {
 /// must not leave a CLI agent editing the workspace after the request is gone.
 #[derive(Debug)]
 pub(crate) struct AbortHandle {
-    child: Option<Child>,
+    child: Child,
+    reaped: bool,
 }
 
 impl AbortHandle {
     fn new(child: Child) -> Self {
-        Self { child: Some(child) }
-    }
-
-    fn get_mut(&mut self) -> &mut Child {
-        // The child is present until `take`/reap; no other code can remove it behind `&mut self`.
-        match self.child.as_mut() {
-            Some(child) => child,
-            None => unreachable!("abort handle child already reaped"),
+        Self {
+            child,
+            reaped: false,
         }
     }
 
-    fn take(&mut self) -> Option<Child> {
-        self.child.take()
+    /// The caller waited on the child: dropping the handle must not signal its tree again.
+    fn disarm(&mut self) {
+        self.reaped = true;
     }
 
     /// Kill the child's tree and reap it; a no-op once the child was reaped.
     fn reap(&mut self) {
-        if let Some(mut child) = self.child.take() {
-            kill_child_tree(&mut child);
-            let _ = child.wait();
+        if !self.reaped {
+            self.reaped = true;
+            kill_child_tree(&mut self.child);
+            let _ = self.child.wait();
         }
     }
 }
@@ -107,16 +105,13 @@ impl std::ops::Deref for AbortHandle {
     type Target = Child;
 
     fn deref(&self) -> &Self::Target {
-        match self.child.as_ref() {
-            Some(child) => child,
-            None => unreachable!("abort handle child already reaped"),
-        }
+        &self.child
     }
 }
 
 impl std::ops::DerefMut for AbortHandle {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.get_mut()
+        &mut self.child
     }
 }
 
@@ -239,7 +234,7 @@ impl StreamingChild {
             }
             if cancel.load(Ordering::Relaxed) {
                 cancelled = true;
-                kill_child_tree(self.child.get_mut());
+                kill_child_tree(&mut self.child);
                 break self.wait_for_exit(Duration::from_secs(2));
             }
             match self.child.try_wait() {
@@ -247,7 +242,7 @@ impl StreamingChild {
                 Ok(None) => {}
                 Err(err) => {
                     wait_error = Some(err);
-                    kill_child_tree(self.child.get_mut());
+                    kill_child_tree(&mut self.child);
                     break self.child.wait().ok();
                 }
             }
@@ -266,7 +261,7 @@ impl StreamingChild {
         let stderr = join_string(self.stderr.take(), Duration::from_millis(500));
         // The child was reaped (or killed) above: do not let `AbortHandle::drop` signal a
         // possibly recycled process group after this function returns.
-        let _ = self.child.take();
+        self.child.disarm();
         FinishedProcess {
             status,
             cancelled,

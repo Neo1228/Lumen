@@ -66,7 +66,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
             top + 1.0 + DIALOG_PAD + INSTALL_HEAD_H + DIALOG_GAP + 8.0,
         )),
     );
-    let field = crate::view::widgets::press::Pressable::new(field_key, placeholder.clone())
+    let field = crate::view::widgets::press::Pressable::new(field_key, placeholder)
         .frame(row())
         .role("text")
         .size(Size::Fixed(inner), Size::Fixed(34.0))
@@ -302,19 +302,14 @@ pub(super) fn import_preview_dialog(
             },
             17.0,
         ))
-        .children(
-            warnings
-                .iter()
-                .map(|text| {
-                    fixed_label(
-                        &fit_text(text, FS_TINY, inner, false),
-                        FS_TINY,
-                        yellow(),
-                        15.0,
-                    )
-                })
-                .collect::<Vec<_>>(),
-        )
+        .children(warnings.iter().map(|text| {
+            fixed_label(
+                &fit_text(text, FS_TINY, inner, false),
+                FS_TINY,
+                yellow(),
+                15.0,
+            )
+        }))
         .child(files);
     let panel = panel.child(content).child(
         row()

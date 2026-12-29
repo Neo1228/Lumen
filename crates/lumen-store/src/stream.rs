@@ -249,8 +249,7 @@ mod tests {
                 .collect::<Vec<_>>()
                 .join(",")
         );
-        let raw =
-            serde_json::value::RawValue::from_string(joined).unwrap_or_else(|_| unreachable!());
+        let raw = serde_json::value::RawValue::from_string(joined).expect("joined blobs are JSON");
         let doc = Doc {
             version: 4,
             sessions: &*raw,

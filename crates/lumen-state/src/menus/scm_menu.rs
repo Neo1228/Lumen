@@ -78,7 +78,7 @@ fn path_rows(
 ) -> Vec<MenuEntry> {
     let absolute = root.join(path);
     let terminal_dir = if is_dir {
-        absolute.clone()
+        absolute
     } else {
         absolute
             .parent()
@@ -179,7 +179,7 @@ impl State {
                         s.status = StatusMessage::from(if ok {
                             lumen_i18n::tr("git.history.message_copied")
                         } else {
-                            crate::status::copy_failed().to_owned()
+                            crate::status::copy_failed()
                         });
                     }
                     Err(err) => s.status = StatusMessage::error(err.to_string()),

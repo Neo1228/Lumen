@@ -182,8 +182,7 @@ struct RestorePlan {
 
 impl RestorePlan {
     fn nothing_to_restore(&self, otherwise: &'static str) -> String {
-        crate::restore_guard::kept_warning(&self.kept)
-            .unwrap_or_else(|| lumen_i18n::tr(otherwise).to_string())
+        crate::restore_guard::kept_warning(&self.kept).unwrap_or_else(|| lumen_i18n::tr(otherwise))
     }
 }
 

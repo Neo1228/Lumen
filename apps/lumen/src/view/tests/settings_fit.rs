@@ -668,7 +668,7 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
                 );
             }
             // Options inside this panel must lie inside it.
-            for desc in nodes.iter() {
+            for desc in &nodes {
                 if desc.parent != Some(ni) && !ancestor_has(&nodes, desc.parent, ni) {
                     continue;
                 }

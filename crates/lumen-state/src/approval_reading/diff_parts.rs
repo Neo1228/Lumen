@@ -55,7 +55,7 @@ pub(crate) struct Readings {
 #[derive(Debug)]
 pub(super) struct CutParts {
     pub(super) cut_for: (u64, usize, usize),
-    pub(super) parts: Arc<Vec<DiffPart>>,
+    pub(super) parts: Arc<[DiffPart]>,
 }
 
 /// One screenful of a diff being read: some rows of one hunk of one file.

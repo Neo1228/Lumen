@@ -74,9 +74,9 @@ impl State {
             return false;
         };
         self.status = StatusMessage::from(if self.clipboard_set(&selected) {
-            crate::status::copied_selection().to_owned()
+            crate::status::copied_selection()
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
         true
     }

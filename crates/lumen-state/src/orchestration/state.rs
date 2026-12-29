@@ -585,7 +585,7 @@ impl State {
             workspace: "/work/lumen".to_owned(),
             created_at: 1_700_000_000,
             depth: 0,
-            config: config.clone(),
+            config,
         };
         let mut run = Run::new(meta);
         run.state = RunState::Running;

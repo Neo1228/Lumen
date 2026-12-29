@@ -510,7 +510,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     );
     let card_h = card_height(card, width);
     let card_col = col()
-        .key(format!("dashboard.card.{}", index))
+        .key(format!("dashboard.card.{index}"))
         .enter(crate::view::widgets::enter::board_card(&format!(
             "dashboard.card.{index}"
         )))
@@ -533,7 +533,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .label(card_label)
         .child(
             crate::view::widgets::press::Pressable::new(
-                format!("dashboard.card.body.{}", index),
+                format!("dashboard.card.body.{index}"),
                 tr_args("dashboard.open_aria", &[("name", Arg::Str(&card.name))]),
             )
             .build(

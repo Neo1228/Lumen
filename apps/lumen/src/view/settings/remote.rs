@@ -245,7 +245,7 @@ fn session_rows(
             ("host", lumen_i18n::Arg::Str(&host.host)),
         ],
     ))];
-    let mut status = tr(session.status.label()).to_string();
+    let mut status = tr(session.status.label());
     if let Some(error) = &session.error {
         status = format!("{status}: {error}");
     } else if session.status == RemoteStatus::Connected && !session.version.is_empty() {
@@ -551,7 +551,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .padding(Edges::xy(DIALOG_PAD, 0.0))
         .child(
-            El::text(title.clone(), FS_XL, fg_text())
+            El::text(title, FS_XL, fg_text())
                 .semibold()
                 .size(Size::Grow(1.0), Size::Fixed(26.0)),
         )

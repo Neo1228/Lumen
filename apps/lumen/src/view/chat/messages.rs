@@ -70,7 +70,7 @@ pub(in crate::view) fn assistant_items(
     // A failed reply keeps what was said; the failure gets its own card under it.
     let failure = msg.error.then(|| split_error_detail(&msg.text)).flatten();
     let said = failure.map(|(partial, _, _)| state.markdown_blocks(partial));
-    let blocks = said.as_deref().map_or(blocks, Vec::as_slice);
+    let blocks = said.as_deref().unwrap_or(blocks);
     let focus = chat.focus;
     let expanded = state.is_detail_expanded(&key);
     let toggle_key = key.clone();
@@ -240,7 +240,7 @@ pub(in crate::view) fn assistant_items(
             ToolRunHeader {
                 icon: run_icon,
                 sentence: &sentence,
-                key: key.to_string(),
+                key: key.clone(),
                 detail_key: toggle_key,
                 expanded,
                 succeeded,

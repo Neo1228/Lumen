@@ -346,7 +346,7 @@ impl State {
         if let Err(err) = self.app.settings_ui.workflow.save(&self.host.data_dir) {
             self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_workflow_settings",
-                &[("err", lumen_i18n::Arg::Str(&err.to_string()))],
+                &[("err", lumen_i18n::Arg::Str(&err))],
             ));
         }
     }

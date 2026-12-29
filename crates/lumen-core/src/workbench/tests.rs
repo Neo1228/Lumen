@@ -174,7 +174,7 @@ fn step(bench: &mut Workbench, rng: &mut Rng) -> String {
                 .map(|id| (*id).to_owned())
                 .collect();
             bench.sync_sessions(&keep);
-            for tab in bench.primary().tabs.iter() {
+            for tab in &bench.primary().tabs {
                 if let TabKind::Session(id) = tab {
                     assert!(keep.contains(id));
                 }

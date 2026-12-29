@@ -230,7 +230,7 @@ fn floating_empty_state(state: &State, width: f32, height: f32) -> El {
         for part in &keys {
             chips = chips.child(shortcut_keycap(part));
         }
-        let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label.clone())
+        let mut action = crate::view::widgets::press::Pressable::new(key.to_owned(), label)
             .frame(row())
             .size(Size::Fixed(column_w), Size::Fixed(32.0))
             .radius(RADIUS_SM)

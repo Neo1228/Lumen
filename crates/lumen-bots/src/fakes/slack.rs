@@ -209,9 +209,8 @@ fn handle(
             &json!({"ok": true, "user_id": "UBOT", "user": "fakebot", "team": "Fake Team", "team_id": "T1"}),
         ),
         "/api/apps.connections.open" if bearer == app => {
-            let mut state = match shared.lock() {
-                Ok(state) => state,
-                Err(_) => return reject(),
+            let Ok(mut state) = shared.lock() else {
+                return reject();
             };
             state.open_calls += 1;
             if let Some((status, body)) = state.open_failures.pop_front() {
@@ -221,9 +220,8 @@ fn handle(
         }
         "/api/chat.postMessage" if bearer == bot => {
             let body = request.json();
-            let mut state = match shared.lock() {
-                Ok(state) => state,
-                Err(_) => return reject(),
+            let Ok(mut state) = shared.lock() else {
+                return reject();
             };
             if let Some((status, payload, retry)) = state.post_failures.pop_front() {
                 let response = HttpResponse::status_json(status, &payload);

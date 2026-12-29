@@ -217,7 +217,7 @@ pub(super) fn comes_with(
         .gap(2.0);
     let shown = fit_text(title, FS_BODY, text_w, false);
     text = text.child(if mono {
-        El::mono(shown.clone(), FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(20.0))
+        El::mono(shown, FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(20.0))
     } else {
         fixed_label(&shown, FS_BODY, fg_text(), 20.0)
     });

@@ -45,6 +45,7 @@ pub fn spawn_reaped(mut command: Command) -> Option<u32> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(unix)]
     use super::*;
 
     /// A dropped `Child` stays a zombie after it exits; `spawn_reaped` must collect it.

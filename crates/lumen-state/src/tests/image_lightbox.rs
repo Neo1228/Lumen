@@ -17,10 +17,7 @@ fn stored_images_load_by_hash_and_reject_tampered_files() {
     let bad_sha = sha256_hex(b"other");
     fs::write(store.join(&bad_sha), b"tampered").unwrap();
     state.open_stored_image(vec![("ok.png".into(), sha), ("bad.png".into(), bad_sha)], 0);
-    assert_eq!(
-        state.image_lightbox().unwrap().bytes.as_slice(),
-        good.as_slice()
-    );
+    assert_eq!(&state.image_lightbox().unwrap().bytes[..], good.as_slice());
     state.step_image_lightbox(1);
     assert!(state.image_lightbox_open());
     assert!(state.image_lightbox().is_none(), "hash mismatch is refused");

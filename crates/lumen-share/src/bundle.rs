@@ -626,7 +626,7 @@ impl<W: Write> TarWriter<W> {
 
 fn write_octal(field: &mut [u8], value: u64) {
     let digits = field.len() - 1;
-    let text = format!("{value:0width$o}", width = digits);
+    let text = format!("{value:0digits$o}");
     let bytes = text.as_bytes();
     let start = bytes.len().saturating_sub(digits);
     field[..digits].fill(b'0');
@@ -786,7 +786,7 @@ mod tests {
         damaged[mid] ^= 0xff;
         assert!(unpack(&damaged).is_err());
 
-        let mut flipped = packed.clone();
+        let mut flipped = packed;
         flipped.manifest.entries[0].sha256 = "0".repeat(64);
         let bytes = encode_archive(&flipped.manifest, &files()).expect("encode");
         assert!(unpack(&bytes).is_err());

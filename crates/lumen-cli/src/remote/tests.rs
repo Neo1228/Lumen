@@ -121,7 +121,7 @@ fn stdio_mode_is_a_transport_switch_with_its_own_flags() {
     assert_eq!(
         parsed,
         RemoteCommand::Stdio {
-            workspace: Some(workspace.clone()),
+            workspace: Some(workspace),
             data_dir: Some(data),
         }
     );

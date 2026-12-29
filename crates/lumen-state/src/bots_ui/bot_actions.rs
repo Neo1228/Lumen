@@ -450,7 +450,7 @@ impl State {
             .iter_mut()
             .find(|b| b.id == bot_id)
         {
-            found.home_session = session_id.clone();
+            found.home_session = session_id;
         }
         self.automation.bots.save_bots();
         self.automation

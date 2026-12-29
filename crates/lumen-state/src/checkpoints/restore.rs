@@ -353,12 +353,12 @@ impl CheckpointState {
             .find(|turn| turn.id == target_turn)
             .cloned()
         else {
-            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn"));
         };
         if turn.session_id != session_id {
-            return Err(
-                lumen_i18n::tr("state.msg.that_checkpoint_belongs_to_another_session").to_string(),
-            );
+            return Err(lumen_i18n::tr(
+                "state.msg.that_checkpoint_belongs_to_another_session",
+            ));
         }
         let turns = self.session_turns(session_id, &turn.workspace);
         let position = turns
@@ -394,7 +394,7 @@ impl CheckpointState {
             .max_by_key(|turn| (turn.message_index, turn.id))
             .map(|turn| turn.workspace.clone())
         else {
-            return Err(lumen_i18n::tr("state.msg.no_checkpoints_for_this_session").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoints_for_this_session"));
         };
         let turns = self.session_turns(session_id, &workspace);
         let include = turns
@@ -402,9 +402,9 @@ impl CheckpointState {
             .take_while(|turn| turn.message_index < message_index)
             .count();
         if include == turns.len() {
-            return Err(
-                lumen_i18n::tr("state.msg.no_file_changes_in_the_rewound_turns").to_string(),
-            );
+            return Err(lumen_i18n::tr(
+                "state.msg.no_file_changes_in_the_rewound_turns",
+            ));
         }
         let plan = self.plan_restore(session_id, &workspace, include)?;
         if plan.paths.is_empty() {
@@ -435,7 +435,7 @@ impl CheckpointState {
             .find(|turn| turn.id == target_turn && turn.session_id == session_id)
             .map(|turn| turn.workspace.clone())
         else {
-            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
+            return Err(lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn"));
         };
         let turns = self.session_turns(session_id, &workspace);
         let position = turns
@@ -490,7 +490,7 @@ impl CheckpointState {
             .filter(|turn| turn.session_id == session_id)
             .nth(back.saturating_sub(1))
             .map(|turn| turn.id)
-            .ok_or_else(|| lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string())?;
+            .ok_or_else(|| lumen_i18n::tr("state.msg.no_checkpoint_for_that_turn"))?;
         self.request_turn_rewind(session_id, turn_id)
     }
 
@@ -538,9 +538,9 @@ impl CheckpointState {
     /// Apply the pending restore: the number of files and where their old contents were saved.
     pub(crate) fn confirm_rewind(&mut self) -> Result<(usize, Option<PathBuf>), String> {
         let Some(rewind) = self.rewind.take() else {
-            return Err(
-                lumen_i18n::tr("state.msg.no_file_restore_is_waiting_for_confirmation").to_string(),
-            );
+            return Err(lumen_i18n::tr(
+                "state.msg.no_file_restore_is_waiting_for_confirmation",
+            ));
         };
         let canonical = lumen_common::paths::canonicalize(&rewind.workspace).map_err(|err| {
             lumen_i18n::tr_args(
@@ -551,8 +551,7 @@ impl CheckpointState {
         if canonical.to_string_lossy() != rewind.workspace.to_string_lossy() {
             return Err(lumen_i18n::tr(
                 "state.msg.workspace_moved_since_the_checkpoint_refusing_to_restore",
-            )
-            .to_string());
+            ));
         }
         let mut targets: Vec<(PathBuf, Option<Vec<u8>>)> = Vec::with_capacity(rewind.paths.len());
         for path in &rewind.paths {

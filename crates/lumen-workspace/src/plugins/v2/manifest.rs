@@ -595,14 +595,12 @@ mod tests {
         assert!(parse_value(&ok).is_ok());
         let cmd = json!({"commands": [{"id": "a", "title": "A", "action": {"slash": "/help"}}]});
         assert!(
-            err(with(
-                json!({"execution": "data", "contributes": cmd.clone()})
-            ))
-            .contains("needs the \"declarative\"")
+            err(with(json!({"execution": "data", "contributes": cmd})))
+                .contains("needs the \"declarative\"")
         );
         assert!(parse_value(&with(json!({"contributes": cmd}))).is_ok());
         let mcp = json!({"mcpServers": [{"name": "m", "command": "mcp-bin"}]});
-        assert!(err(with(json!({"contributes": mcp.clone()}))).contains("needs the \"mcp\""));
+        assert!(err(with(json!({"contributes": mcp}))).contains("needs the \"mcp\""));
         assert!(parse_value(&with(json!({"execution": "mcp", "contributes": mcp}))).is_ok());
         let hooks = json!({"hooks": [{"event": "on_turn_complete"}]});
         assert!(
@@ -615,7 +613,7 @@ mod tests {
     fn command_profile_needs_main_and_only_it_may_have_one() {
         assert!(err(with(json!({"execution": "command"}))).contains("main: required"));
         let main = json!({"program": "python3", "args": ["server.py"]});
-        assert!(parse_value(&with(json!({"execution": "command", "main": main.clone()}))).is_ok());
+        assert!(parse_value(&with(json!({"execution": "command", "main": main}))).is_ok());
         assert!(err(with(json!({"main": main}))).contains("only the \"command\""));
         for bad in ["../x", "/bin/sh", "./a/../b", "-x", "a b"] {
             let e = err(with(
@@ -638,19 +636,19 @@ mod tests {
         let net = json!([{"kind": "net:fetch", "hosts": ["api.acme.dev"]}]);
         let main = json!({"program": "node"});
         let ok = with(
-            json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.3"}}),
+            json!({"execution": "command", "main": main, "capabilities": net, "engines": {"lumen": ">=0.1.0", "hostApi": "1.3"}}),
         );
         assert!(parse_value(&ok).is_ok());
         let old = with(
-            json!({"execution": "command", "main": main.clone(), "capabilities": net.clone(), "engines": {"lumen": ">=0.1.0", "hostApi": "1.2"}}),
+            json!({"execution": "command", "main": main, "capabilities": net, "engines": {"lumen": ">=0.1.0", "hostApi": "1.2"}}),
         );
         assert!(err(old).contains("older than"));
-        let none = with(json!({"execution": "command", "main": main, "capabilities": net.clone()}));
+        let none = with(json!({"execution": "command", "main": main, "capabilities": net}));
         assert!(err(none).contains("required when capabilities"));
         assert!(err(with(json!({"capabilities": net}))).contains("needs the \"command\""));
         assert!(err(with(json!({"execution": "command", "main": {"program": "node"}, "capabilities": ["storage:own", "storage:own"]}))).contains("listed twice"));
         let settings = json!({"settings": [{"key": "a", "title": "A", "type": "boolean"}]});
-        assert!(err(with(json!({"contributes": settings.clone()}))).contains("settings:own"));
+        assert!(err(with(json!({"contributes": settings}))).contains("settings:own"));
         let ok = with(
             json!({"contributes": settings, "capabilities": ["settings:own"], "engines": {"lumen": ">=0.1.0", "hostApi": "1.0"}}),
         );
@@ -661,13 +659,13 @@ mod tests {
     fn references_are_checked() {
         let cmds = json!([{"id": "go", "title": "Go", "action": {"slash": "/help"}}]);
         let bad_key =
-            json!({"commands": cmds.clone(), "keybindings": [{"command": "stop", "key": "Mod+K"}]});
+            json!({"commands": cmds, "keybindings": [{"command": "stop", "key": "Mod+K"}]});
         assert!(err(with(json!({"contributes": bad_key}))).contains("not a command"));
-        let dup = json!({"commands": cmds.clone(), "keybindings": [{"command": "go", "key": "Mod+K"}, {"command": "go", "key": "mod+k"}]});
+        let dup = json!({"commands": cmds, "keybindings": [{"command": "go", "key": "Mod+K"}, {"command": "go", "key": "mod+k"}]});
         assert!(err(with(json!({"contributes": dup}))).contains("bound twice"));
-        let when = json!({"commands": cmds.clone(), "keybindings": [{"command": "go", "key": "Mod+K", "when": "workspace"}]});
+        let when = json!({"commands": cmds, "keybindings": [{"command": "go", "key": "Mod+K", "when": "workspace"}]});
         assert!(err(with(json!({"contributes": when}))).contains("must match"));
-        let tree = json!({"commands": cmds.clone(), "panels": [{"id": "p", "title": "P", "tree": {"type": "button", "label": "x", "command": "nope"}}]});
+        let tree = json!({"commands": cmds, "panels": [{"id": "p", "title": "P", "tree": {"type": "button", "label": "x", "command": "nope"}}]});
         assert!(err(with(json!({"contributes": tree}))).contains("calls \"nope\""));
         let open =
             json!({"commands": [{"id": "go", "title": "Go", "action": {"panel": "missing"}}]});

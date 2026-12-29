@@ -304,7 +304,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     if let Some(detail) = &pr.detail {
         let status = &detail.pr;
         let heading = if status.title.is_empty() {
-            title.clone()
+            title
         } else {
             status.title.clone()
         };
@@ -355,7 +355,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                     .radius(RADIUS_LG)
                     .center()
                     .child(
-                        El::text(state_text.clone(), FS_SMALL, pill_ink)
+                        El::text(state_text, FS_SMALL, pill_ink)
                             .medium()
                             .size(Size::Fixed(pill_w - 16.0), Size::Fixed(16.0)),
                     ),
@@ -425,7 +425,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                         .radius(RADIUS_LG)
                         .center()
                         .child(
-                            El::text(shown.clone(), FS_TINY, muted())
+                            El::text(shown, FS_TINY, muted())
                                 .size(Size::Fixed(w - 14.0), Size::Fixed(14.0)),
                         ),
                 );
@@ -661,7 +661,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                             .radius_corners([8.0, 0.0, 0.0, 8.0])
                             .center()
                             .child(
-                                El::text(merge_label.clone(), FS_SMALL, merge_ink(mhover))
+                                El::text(merge_label, FS_SMALL, merge_ink(mhover))
                                     .medium()
                                     .size(Size::Fixed(merge_w - 16.0), Size::Fixed(16.0)),
                             ),

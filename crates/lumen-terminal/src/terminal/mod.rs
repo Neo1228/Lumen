@@ -21,7 +21,7 @@ use self::shared::{
     EXIT_WAIT_LIMIT, READ_CHUNK, READER_JOIN_LIMIT, Shared, WRITER_JOIN_LIMIT, abort_spawn, lock,
 };
 pub(crate) use self::spawn::Parts;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 use self::spawn::set_pane_env;
 use self::spawn::{clamp_grid, local_parts, pty_size};
 pub use find::{FindOptions, InvalidPattern};

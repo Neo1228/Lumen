@@ -7,7 +7,7 @@ use russh::keys::PublicKey;
 
 #[derive(Clone)]
 pub(crate) struct AuthData {
-    authorized: Arc<Vec<PublicKey>>,
+    authorized: Arc<[PublicKey]>,
     password: Option<Arc<str>>,
 }
 
@@ -15,7 +15,7 @@ impl AuthData {
     /// An empty password is "no password": it must never let a blank login through.
     pub(crate) fn new(authorized: Vec<PublicKey>, password: Option<String>) -> Self {
         Self {
-            authorized: Arc::new(authorized),
+            authorized: Arc::from(authorized),
             password: password.filter(|p| !p.is_empty()).map(Arc::from),
         }
     }

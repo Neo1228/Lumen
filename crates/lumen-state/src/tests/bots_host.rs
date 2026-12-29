@@ -43,7 +43,7 @@ fn bots_hosts_run_in_one_process_of_a_data_dir_and_move_on_when_it_exits() {
 
     let first = State::new_with_data_dir(data.clone());
     assert!(first.bots_host_running(&id));
-    let mut second = State::new_with_data_dir(data.clone());
+    let mut second = State::new_with_data_dir(data);
     assert!(!second.bots_host_running(&id));
     assert!(second.bots_hosted_elsewhere());
     assert!(!second.runs_background_services());
@@ -93,6 +93,6 @@ fn bots_schedules_stay_untouched_in_a_process_without_the_lease() {
         lumen_common::fslock::lock_file(&data.join(lumen_bots::lease::LOCK_FILE), Duration::ZERO)
             .expect("lease");
     State::headless_with_data_dir(data.clone()).tick();
-    State::new_with_data_dir(data.clone()).tick();
+    State::new_with_data_dir(data).tick();
     assert_eq!(store.load()[0].schedules[0].last_run, 1);
 }

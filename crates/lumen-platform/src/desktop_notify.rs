@@ -225,6 +225,7 @@ pub fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> bool {
 /// would otherwise block `notify-send` until its own timeout.
 #[cfg(all(unix, not(target_os = "macos")))]
 fn linux_notification_service_ready() -> bool {
+    use std::time::{Duration, Instant};
     let deadline = Instant::now() + Duration::from_secs(2);
     for program in ["gdbus", "dbus-send"] {
         if crate::process::find_program(program).is_none() {

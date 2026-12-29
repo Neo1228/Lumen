@@ -239,7 +239,7 @@ impl State {
                         )],
                     )
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
                 return true;
             }

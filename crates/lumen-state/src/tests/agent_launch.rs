@@ -2,6 +2,7 @@
 //! session resume and catalog keyboard handling.
 
 use super::support::fresh_state;
+#[cfg(unix)]
 use super::support::*;
 use crate::State;
 use crate::*;

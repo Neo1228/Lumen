@@ -136,12 +136,9 @@ impl Read for RemoteReader {
                 self.pos += n;
                 return Ok(n);
             }
-            let frame = match proto::read_frame(&mut self.input) {
-                Ok(frame) => frame,
-                Err(_) => {
-                    self.link.lost.store(true, Ordering::Release);
-                    return Ok(0);
-                }
+            let Ok(frame) = proto::read_frame(&mut self.input) else {
+                self.link.lost.store(true, Ordering::Release);
+                return Ok(0);
             };
             match frame {
                 Frame::Output(bytes) => {

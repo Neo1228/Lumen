@@ -109,7 +109,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
         .align(Align::Center)
         .gap(12.0);
-    let title_el = El::text(title.clone(), SKILL_TITLE_FS_PX, fg_text())
+    let title_el = El::text(title, SKILL_TITLE_FS_PX, fg_text())
         .semibold()
         .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
     if wraps {
@@ -281,7 +281,7 @@ fn starter_card(
             bottom: 0.0,
         })
         .child(tile);
-    let card = crate::view::widgets::press::Pressable::new(key, title.clone())
+    let card = crate::view::widgets::press::Pressable::new(key, title)
         .rest(if hovered { t().accent } else { control_fill() })
         .build(
             row()
@@ -578,7 +578,7 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
     let field_w = (cols.content_w * 0.55).clamp(160.0, 320.0).round();
     rows.push(settings_info_row(
         tr("settings.orchestration_prompt_current").as_str(),
-        config.coordinator_prompt.clone(),
+        config.coordinator_prompt,
     ));
     rows.push(settings_action_row(
         cols,

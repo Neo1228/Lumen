@@ -406,9 +406,8 @@ pub(crate) fn salvage(value: &Value) -> Option<Bot> {
         return Some(bot);
     }
     let fields = value.as_object()?;
-    let mut merged = match serde_json::to_value(Bot::default()) {
-        Ok(Value::Object(map)) => map,
-        _ => return None,
+    let Ok(Value::Object(mut merged)) = serde_json::to_value(Bot::default()) else {
+        return None;
     };
     for (key, field) in fields {
         let previous = merged.insert(key.clone(), field.clone());

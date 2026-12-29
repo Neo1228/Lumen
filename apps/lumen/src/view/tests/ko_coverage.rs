@@ -193,7 +193,7 @@ fn shard(index: usize) {
         std::fs::write(ws.join("README.md"), "# gate\n").expect("workspace");
         std::fs::write(ws.join("src/main.rs"), "fn main() {}\n").expect("workspace");
         set_current(Language::En);
-        let mut state = State::desktop_in(data, Some(ws.clone()), true);
+        let mut state = State::desktop_in(data, Some(ws), true);
         state.set_language(crate::state::Lang::Ko);
         set_current(Language::Ko);
         let runtime = lumen_framework::render_scene(

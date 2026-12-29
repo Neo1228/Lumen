@@ -74,7 +74,7 @@ fn nav_item(
 ) -> (El, f32) {
     let key = format!("{key_prefix}settings.nav.{}", pane.slug());
     let hovered = is_hovered(state, &key);
-    let title = tr(pane.title()).to_string();
+    let title = tr(pane.title());
     let tone = if active { fg_text() } else { side_fg(80.0) };
     let fill = if active {
         t().worktree_sidebar_accent
@@ -174,7 +174,7 @@ fn pane_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         }
         first = false;
         // `px-3 text-xs font-medium` at 65% of the sidebar foreground, then `space-y-1`.
-        let label = tr(group.title()).to_string();
+        let label = tr(group.title());
         out.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
@@ -288,8 +288,8 @@ fn result_row(state: &State, key_prefix: &str, index: usize, width: f32) -> Opti
     let selected = index == ui.result_index();
     let key = format!("{key_prefix}settings.result.{index}");
     let hovered = is_hovered(state, &key);
-    let title = tr(hit.entry.title).to_string();
-    let context = tr(hit.entry.pane.title()).to_string();
+    let title = tr(hit.entry.title);
+    let context = tr(hit.entry.pane.title());
     let keycap_w = if selected { 26.0 } else { 0.0 };
     let text_w = width - 24.0 - 16.0 - 8.0 - keycap_w - if selected { 8.0 } else { 0.0 };
     let fill = if selected {
@@ -398,7 +398,7 @@ fn results_list(state: &State, key_prefix: &str, width: f32) -> (Vec<El>, f32) {
         out.push(
             crate::view::widgets::press::Pressable::new(
                 format!("{key_prefix}settings.search.reset"),
-                tr("settings.clear_search").to_string(),
+                tr("settings.clear_search"),
             )
             .build(
                 row()
@@ -455,7 +455,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
     let field = SettingsField::Search;
     let focused = state.settings_ui().focus() == Some(field);
     let key = field_key(key_prefix, field);
-    let placeholder = tr("settings.search_settings").to_string();
+    let placeholder = tr("settings.search_settings");
     let inner = state.settings_ui().field(field);
     let has_text = inner.is_some_and(|f| !f.is_empty());
     let clear_w = if has_text { 28.0 } else { 0.0 };
@@ -532,7 +532,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
                 state,
                 IconButtonSpec::new(
                     &key,
-                    &tr("settings.clear_search").to_string(),
+                    &tr("settings.clear_search"),
                     icons::svg(AppIcon::Close),
                 )
                 .icon_size(ICON_SM)
@@ -568,35 +568,32 @@ pub(in crate::view) fn settings_sidebar(
         .size(Size::Fixed(width), Size::Fixed(HEADER_H))
         .padding(Edges::xy(12.0, 8.0))
         .child(
-            crate::view::widgets::press::Pressable::new(
-                back_key,
-                tr("settings.back_to_app").to_string(),
-            )
-            .rest(if back_hover {
-                fg_u8(ALPHA_TINT)
-            } else {
-                Color::TRANSPARENT
-            })
-            .build(
-                row()
-                    .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
-                    .radius(RADIUS_MD)
-                    .padding(Edges::xy(12.0, 0.0))
-                    .align(Align::Center)
-                    .gap(8.0)
-                    .child(El::icon(
-                        icons::svg(AppIcon::ArrowLeft),
-                        ICON_LG,
-                        if back_hover { fg_text() } else { side_fg(65.0) },
-                    ))
-                    .child(fixed_label_medium(
-                        &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
-                        14.0,
-                        if back_hover { fg_text() } else { side_fg(65.0) },
-                        20.0,
-                    )),
-                |s: &mut State| s.settings_back(),
-            ),
+            crate::view::widgets::press::Pressable::new(back_key, tr("settings.back_to_app"))
+                .rest(if back_hover {
+                    fg_u8(ALPHA_TINT)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .size(Size::Fixed(inner_w), Size::Fixed(ITEM_H))
+                        .radius(RADIUS_MD)
+                        .padding(Edges::xy(12.0, 0.0))
+                        .align(Align::Center)
+                        .gap(8.0)
+                        .child(El::icon(
+                            icons::svg(AppIcon::ArrowLeft),
+                            ICON_LG,
+                            if back_hover { fg_text() } else { side_fg(65.0) },
+                        ))
+                        .child(fixed_label_medium(
+                            &fit_text(&tr("settings.back_to_app"), 14.0, inner_w - 40.0, true),
+                            14.0,
+                            if back_hover { fg_text() } else { side_fg(65.0) },
+                            20.0,
+                        )),
+                    |s: &mut State| s.settings_back(),
+                ),
         );
     // `px-3 pt-1 pb-3` around the search box.
     let search = row()
@@ -678,8 +675,8 @@ pub(in crate::view) fn settings_header(
     scrolled: bool,
 ) -> El {
     let pane = state.settings_ui().pane();
-    let title = tr(pane.title()).to_string();
-    let root = tr("settings.settings").to_string();
+    let title = tr(pane.title());
+    let root = tr("settings.settings");
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(HEADER_H - 1.0))
         .padding(edges(
@@ -708,7 +705,7 @@ pub(in crate::view) fn settings_header(
         .settings_ui()
         .sub()
         .filter(|_| pane == SettingsPane::General)
-        .map(|sub| tr(sub.title()).to_string());
+        .map(|sub| tr(sub.title()));
     let crumb_budget =
         (width - 32.0 - 24.0 - 40.0 - 56.0 - if narrow { 36.0 } else { 0.0 }).max(60.0);
     let root_w = text_width_px(&root, FS_BODY, false);

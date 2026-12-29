@@ -361,33 +361,32 @@ fn toast_card(
         | ToastKind::Deleted => Live::Polite,
     };
     let close_hovered = is_hovered(state, &dismiss_key);
-    let close =
-        crate::view::widgets::press::Pressable::new(dismiss_key.clone(), tr("toast.dismiss"))
-            .rest(if close_hovered {
-                notice_secondary()
-            } else {
-                Color::TRANSPARENT
-            })
-            .build(
-                row()
-                    .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
-                    // Offsets count from the content box, inside the card's padding.
-                    .absolute(
-                        card_w - PAD_LEFT - CLOSE_RIGHT - CLOSE_SIZE,
-                        CLOSE_TOP - PAD_TOP,
-                    )
-                    .layer(2)
-                    .radius(ACTION_RADIUS)
-                    .center()
-                    .child(El::icon(
-                        icons::svg(AppIcon::Close),
-                        ICON_SM,
-                        if close_hovered { fg_text() } else { muted() },
-                    )),
-                move |s: &mut State| {
-                    s.dismiss_toast(toast_id);
-                },
-            );
+    let close = crate::view::widgets::press::Pressable::new(dismiss_key, tr("toast.dismiss"))
+        .rest(if close_hovered {
+            notice_secondary()
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .size(Size::Fixed(CLOSE_SIZE), Size::Fixed(CLOSE_SIZE))
+                // Offsets count from the content box, inside the card's padding.
+                .absolute(
+                    card_w - PAD_LEFT - CLOSE_RIGHT - CLOSE_SIZE,
+                    CLOSE_TOP - PAD_TOP,
+                )
+                .layer(2)
+                .radius(ACTION_RADIUS)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Close),
+                    ICON_SM,
+                    if close_hovered { fg_text() } else { muted() },
+                )),
+            move |s: &mut State| {
+                s.dismiss_toast(toast_id);
+            },
+        );
     let card_key = format!("toast.card.{toast_id}");
     let card = col()
         .enter(crate::view::widgets::enter::toast(&card_key))

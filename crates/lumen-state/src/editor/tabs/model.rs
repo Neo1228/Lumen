@@ -26,18 +26,14 @@ pub(crate) struct OpenBufferRecord {
     pub scroll: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<usize>,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub editing: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub active: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub preview: bool,
-}
-
-pub(super) fn is_false(value: &bool) -> bool {
-    !*value
 }
 
 /// `editor.tab.N` (not the close or dirty sub-keys) parsed as the tab index.

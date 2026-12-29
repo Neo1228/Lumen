@@ -184,7 +184,7 @@ pub(super) fn table_view(
         let hover_key = k(&format!("projects.row.{row_index}"));
         let hovered = is_hovered(state, &hover_key);
         let mut row_el = row()
-            .key(hover_key.clone())
+            .key(hover_key)
             .role("row")
             .label(project_row.title.clone())
             .size(Size::Fixed(main_w), Size::Fixed(ROW_H))
@@ -303,7 +303,7 @@ pub(super) fn table_view(
                 row()
                     .key(k(&format!("projects.group.{gi}")))
                     .role("status")
-                    .label(label.clone())
+                    .label(label)
                     .size(Size::Fixed(main_w), Size::Fixed(GROUP_H))
                     .padding(Edges::xy(GUTTER, 0.0))
                     .gap(8.0)

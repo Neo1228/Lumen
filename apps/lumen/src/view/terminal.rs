@@ -57,7 +57,7 @@ const CARD_BORDER: f32 = 1.0;
 /// Full bottom-row hint for the hover tooltip of a truncated hint.
 pub(in crate::view) fn terminal_hint_tooltip(state: &State) -> String {
     let key = mod_key();
-    if let Some(exit) = state.terminal_view().and_then(|view| view.exit.clone()) {
+    if let Some(exit) = state.terminal_view().and_then(|view| view.exit) {
         return tr_args("terminal.process_exited", &[("how", Arg::Str(&exit))]);
     }
     if state.panels().center_tab == CenterTab::Chat {

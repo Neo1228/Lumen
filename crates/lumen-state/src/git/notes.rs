@@ -462,7 +462,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&prompt) {
             lumen_i18n::tr("state.msg.copied_the_review_notes")
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 

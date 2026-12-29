@@ -222,16 +222,13 @@ impl State {
             return;
         }
         self.start_file_git_job();
-        let root = match lumen_common::paths::canonicalize(&self.ws.cwd) {
-            Ok(root) => root,
-            Err(_) => {
-                self.files.tree.dir_children.clear();
-                self.files.tree.expanded_dirs.clear();
-                self.files.tree.loading_dirs.clear();
-                self.bump_file_tree();
-                self.file_rows_changed();
-                return;
-            }
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
+            self.files.tree.dir_children.clear();
+            self.files.tree.expanded_dirs.clear();
+            self.files.tree.loading_dirs.clear();
+            self.bump_file_tree();
+            self.file_rows_changed();
+            return;
         };
         self.files.tree.epoch = self.files.tree.epoch.wrapping_add(1);
         // Start (or re-baseline) the polling watcher on the resolved root.

@@ -123,7 +123,7 @@ pub(in crate::view) fn onboarding_overlay(state: &State, width: f32, height: f32
     let title = tr("onboarding.welcome.title");
     let panel = dialog_surface("onboarding.dialog")
         .role("dialog")
-        .label(title.clone())
+        .label(title)
         .padding(Edges::all(PANEL_PAD))
         .gap(12.0)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
@@ -537,7 +537,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                     Color::TRANSPARENT
                 };
                 body = body.child(
-                    crate::view::widgets::press::Pressable::new(key, label.to_owned())
+                    crate::view::widgets::press::Pressable::new(key, label.clone())
                         .rest(fill)
                         .build(
                             row()
@@ -561,7 +561,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                                         .justify(Justify::Center)
                                         .gap(2.0)
                                         .child(
-                                            El::text(label.clone(), FS_SMALL, fg_text())
+                                            El::text(label, FS_SMALL, fg_text())
                                                 .medium()
                                                 .fit_content()
                                                 .height(Size::Fixed(16.0)),
@@ -620,7 +620,7 @@ fn step_body(state: &State, step: OnboardingStep, width: f32, extra: f32) -> El 
                 .unwrap_or_else(|| row().size(Size::Fixed(budget), Size::Fixed(18.0)));
             let field = crate::view::widgets::press::Pressable::new(
                 "onboarding.folder",
-                field_label.to_owned(),
+                field_label.clone(),
             )
             .rest(t().background)
             .build(

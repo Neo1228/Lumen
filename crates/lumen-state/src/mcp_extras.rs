@@ -43,9 +43,9 @@ impl State {
         let extra = self.mcp_extra_servers();
         let prompts = list_mcp_prompts(&cwd, &extra);
         if prompts.is_empty() {
-            self.push_system(
-                lumen_i18n::tr("korean.msg.no_mcp_prompts_available_configure_an_mc").to_string(),
-            );
+            self.push_system(lumen_i18n::tr(
+                "korean.msg.no_mcp_prompts_available_configure_an_mc",
+            ));
             return;
         }
         let mut lines = vec![lumen_i18n::tr_with(
@@ -87,9 +87,9 @@ impl State {
         let extra = self.mcp_extra_servers();
         let resources = list_mcp_resources(&cwd, &extra);
         if resources.is_empty() {
-            self.push_system(
-                lumen_i18n::tr("korean.msg.no_mcp_resources_available_configure_an").to_string(),
-            );
+            self.push_system(lumen_i18n::tr(
+                "korean.msg.no_mcp_resources_available_configure_an",
+            ));
             return;
         }
         let mut lines = vec![lumen_i18n::tr_with(

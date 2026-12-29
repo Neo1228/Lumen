@@ -250,10 +250,13 @@ fn open_area(source: &DiffSource, area: ScmArea) -> bool {
         (DiffSource::Staged, ScmArea::Staged)
             | (DiffSource::Unstaged, ScmArea::Changes)
             | (DiffSource::Untracked, ScmArea::Untracked)
-            | (DiffSource::Branch(_), ScmArea::Branch)
-            | (DiffSource::Commit(_), ScmArea::Branch)
-            | (DiffSource::Range { .. }, ScmArea::Branch)
-            | (DiffSource::Turn(_), ScmArea::Branch)
+            | (
+                DiffSource::Branch(_)
+                    | DiffSource::Commit(_)
+                    | DiffSource::Range { .. }
+                    | DiffSource::Turn(_),
+                ScmArea::Branch
+            )
     )
 }
 

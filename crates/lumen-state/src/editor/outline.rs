@@ -66,7 +66,7 @@ struct OutlineCache {
     len: usize,
     /// (buffer revision, viewer revision) the symbols were scanned at.
     rev: (u64, u64),
-    symbols: Arc<Vec<OutlineSymbol>>,
+    symbols: Arc<[OutlineSymbol]>,
 }
 
 /// Picker state and the cached outline scan of the open buffer.
@@ -133,9 +133,9 @@ pub struct StickySymbol {
 impl State {
     /// Shared outline symbols of the open buffer (scanner fallback), cached per path and text
     /// revision. Per-frame callers borrow the `Arc` instead of cloning the full symbol list.
-    fn outline_symbols_arc(&self) -> Arc<Vec<OutlineSymbol>> {
+    fn outline_symbols_arc(&self) -> Arc<[OutlineSymbol]> {
         let Some(viewer) = self.preview.viewer.as_ref() else {
-            return Arc::new(Vec::new());
+            return Arc::default();
         };
         let path = viewer.path.clone();
         let revision = (self.code.tools.text_rev, viewer.rev);
@@ -150,14 +150,14 @@ impl State {
                 return Arc::clone(&cached.symbols);
             }
         }
-        let symbols = Arc::new(
-            self.code
-                .tools
-                .outline
-                .scanner
-                .borrow_mut()
-                .scan(&outline_lang(&path), &viewer.lines),
-        );
+        let symbols: Arc<[OutlineSymbol]> = self
+            .code
+            .tools
+            .outline
+            .scanner
+            .borrow_mut()
+            .scan(&outline_lang(&path), &viewer.lines)
+            .into();
         *self.code.tools.outline.cache.borrow_mut() = Some(OutlineCache {
             path,
             len,
@@ -169,7 +169,7 @@ impl State {
 
     /// Outline symbols of the open buffer (scanner fallback), cached per path and text revision.
     pub fn outline_symbols(&self) -> Vec<OutlineSymbol> {
-        (*self.outline_symbols_arc()).clone()
+        self.outline_symbols_arc().to_vec()
     }
 
     /// The enclosing symbol of the top visible line when its own line is scrolled above the

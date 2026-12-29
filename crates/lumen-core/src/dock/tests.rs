@@ -112,9 +112,8 @@ fn close_tab_drops_empty_group_and_clamps_ratio() {
     let g1 = dock
         .split_group(TabKind::Terminal, &mut primary, 0, DockEdge::Right)
         .unwrap();
-    let root_id = match dock.layout() {
-        DockLayout::Split { id, .. } => *id,
-        _ => unreachable!(),
+    let &DockLayout::Split { id: root_id, .. } = dock.layout() else {
+        panic!("split dock has a split root");
     };
     assert!(dock.set_split_ratio(root_id, 0.99));
     assert!((dock.root_ratio() - 0.85).abs() < 0.001);

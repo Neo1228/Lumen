@@ -34,7 +34,7 @@ impl State {
                 Some(url) if s.clipboard_set(&url) => {
                     StatusMessage::success(lumen_i18n::tr("editor_files.editor.remote_url_copied"))
                 }
-                Some(_) => StatusMessage::error(crate::status::copy_failed().to_owned()),
+                Some(_) => StatusMessage::error(crate::status::copy_failed()),
                 None => StatusMessage::error(lumen_i18n::tr("git.history.no_remote")),
             };
         });

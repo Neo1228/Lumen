@@ -96,7 +96,7 @@ pub(super) fn shortcuts_overlay(
                     .center()
                     .child(
                         El::text(
-                            title.clone(),
+                            title,
                             FS_SMALL,
                             if active { accent_ink() } else { fg_body() },
                         )

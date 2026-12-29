@@ -79,7 +79,7 @@ impl TerminalSession {
                 continue;
             };
             let mut row = shared.to_vec();
-            predict::mark_row(&mut row, predicted, style);
+            predict::mark_row(&mut row, *predicted, style);
             *shared = Arc::from(row);
         }
         if let (Some((row, col)), Some(cursor)) =

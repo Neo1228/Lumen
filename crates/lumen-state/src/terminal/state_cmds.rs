@@ -120,7 +120,7 @@ impl State {
                 )],
             )
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 
@@ -205,7 +205,7 @@ impl State {
         self.status = StatusMessage::from(if ok {
             lumen_i18n::tr("state.msg.copied_terminal_output")
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 
@@ -231,7 +231,7 @@ impl State {
                         )],
                     )
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
             }
             None => self.terminal_send(b"\x03"),

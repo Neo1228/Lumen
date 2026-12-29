@@ -320,7 +320,7 @@ mod tests {
 
     fn store(sessions: Vec<Session>, counter: u64) -> Persisted {
         let text = format!(r#"{{"version":3,"counter":{counter}}}"#);
-        let mut store: Persisted = serde_json::from_str(&text).unwrap_or_else(|_| unreachable!());
+        let mut store: Persisted = serde_json::from_str(&text).unwrap();
         store.sessions = sessions;
         store
     }
@@ -352,7 +352,7 @@ mod tests {
             got = Some(store);
             true
         }));
-        let got = got.unwrap_or_else(|| unreachable!());
+        let got = got.unwrap();
         let ids: Vec<&str> = got.sessions.iter().map(|s| s.id.as_str()).collect();
         assert_eq!(
             ids,
@@ -378,7 +378,7 @@ mod tests {
             got = Some(store);
             true
         }));
-        let got = got.unwrap_or_else(|| unreachable!());
+        let got = got.unwrap();
         assert_eq!(got.sessions.len(), 1);
         assert_eq!(got.sessions[0].messages[0].text, "newer");
     }
@@ -406,7 +406,7 @@ mod tests {
 
     fn reverse(text: &[u8], max_line: usize, chunk: u64) -> Vec<Result<String, ()>> {
         ReverseLines::with_chunk(std::io::Cursor::new(text.to_vec()), max_line, chunk)
-            .unwrap_or_else(|_| unreachable!())
+            .unwrap()
             .map(|line| line.map(|bytes| String::from_utf8(bytes).unwrap_or_default()))
             .collect()
     }
@@ -464,8 +464,8 @@ mod tests {
         .join("\n");
         text.push('\n');
         let mut got = None;
-        let lines = ReverseLines::with_chunk(std::io::Cursor::new(text.into_bytes()), 1 << 20, 16)
-            .unwrap_or_else(|_| unreachable!());
+        let lines =
+            ReverseLines::with_chunk(std::io::Cursor::new(text.into_bytes()), 1 << 20, 16).unwrap();
         assert!(recover_lines(lines, |store| {
             got = Some(store);
             true

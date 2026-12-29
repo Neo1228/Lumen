@@ -275,7 +275,7 @@ impl Ctx<'_> {
                                 .radius(RADIUS_MD)
                                 .center()
                                 .child(
-                                    El::text(add_label.clone(), FS_TINY, t().primary_foreground)
+                                    El::text(add_label, FS_TINY, t().primary_foreground)
                                         .medium()
                                         .fit_content(),
                                 ),

@@ -268,11 +268,7 @@ fn a_typed_commit_message_stays_with_its_task() {
         };
         assert!(lumen_workspace::task_group::begin(&data, &group).is_ok());
     }
-    let typed = |state: &State| {
-        state
-            .task_group_view()
-            .map(|view| view.message.text().to_owned())
-    };
+    let typed = |state: &State| state.task_group_view().map(|view| view.message.text());
     state.open_task_group("one");
     state.ws.nav.tasks.message.set_text("fix the first");
     state.open_task_group("two");

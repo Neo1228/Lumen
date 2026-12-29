@@ -58,7 +58,7 @@ pub(crate) enum Outcome {
         key: String,
         page: usize,
         dpi: u32,
-        result: Result<(std::sync::Arc<Vec<u8>>, lumen_editor::pdf::PdfTool), String>,
+        result: Result<(std::sync::Arc<[u8]>, lumen_editor::pdf::PdfTool), String>,
     },
     Media {
         key: String,

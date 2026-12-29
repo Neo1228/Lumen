@@ -44,7 +44,7 @@ pub fn tool_definitions() -> Vec<Value> {
         json!({
             "name": "orchestrate_status",
             "description": "Get a run's task graph, states, dispatches and counters.",
-            "inputSchema": {"type": "object", "properties": {"run": run.clone()}}
+            "inputSchema": {"type": "object", "properties": {"run": run}}
         }),
         json!({
             "name": "orchestrate_list",
@@ -57,7 +57,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "id": {"type": "string"},
                     "title": {"type": "string"},
                     "prompt": {"type": "string"},
@@ -74,7 +74,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "from": {"type": "string"},
                     "to": {"type": "string"},
                     "kind": {"type": "string"},
@@ -91,7 +91,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "agent": {"type": "string"},
                     "peek": {"type": "boolean"}
                 },
@@ -104,7 +104,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "task": {"type": "string"},
                     "status": {"type": "string", "enum": ["ok", "failed"]},
                     "summary": {"type": "string"}
@@ -118,7 +118,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "task": {"type": "string"},
                     "approved": {"type": "boolean"},
                     "note": {"type": "string"}
@@ -132,7 +132,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "task": {"type": "string"},
                     "action": {"type": "string"},
                     "reason": {"type": "string"}
@@ -146,7 +146,7 @@ pub fn tool_definitions() -> Vec<Value> {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "run": run.clone(),
+                    "run": run,
                     "id": {"type": "string"},
                     "allow": {"type": "boolean"},
                     "reason": {"type": "string"}
@@ -157,24 +157,24 @@ pub fn tool_definitions() -> Vec<Value> {
         json!({
             "name": "orchestrate_permissions",
             "description": "List the run's worker permission requests and their answers.",
-            "inputSchema": {"type": "object", "properties": {"run": run.clone()}, "required": ["run"]}
+            "inputSchema": {"type": "object", "properties": {"run": run}, "required": ["run"]}
         }),
         json!({
             "name": "orchestrate_tick",
             "description": "Run one scheduler step: collect finished agents, evaluate gates and dispatch ready tasks.",
-            "inputSchema": {"type": "object", "properties": {"run": run.clone()}, "required": ["run"]}
+            "inputSchema": {"type": "object", "properties": {"run": run}, "required": ["run"]}
         }),
         json!({
             "name": "orchestrate_recover",
             "description": "Requeue tasks left active by a previous process from the JSONL store.",
-            "inputSchema": {"type": "object", "properties": {"run": run.clone()}, "required": ["run"]}
+            "inputSchema": {"type": "object", "properties": {"run": run}, "required": ["run"]}
         }),
         json!({
             "name": "orchestrate_cancel",
             "description": "Cancel a whole run or one task.",
             "inputSchema": {
                 "type": "object",
-                "properties": {"run": run.clone(), "task": {"type": "string"}},
+                "properties": {"run": run, "task": {"type": "string"}},
                 "required": ["run"]
             }
         }),
@@ -195,10 +195,7 @@ pub fn tool_definitions() -> Vec<Value> {
 pub fn serve(data_dir: &Path, input: impl BufRead, output: &mut impl Write) -> std::io::Result<()> {
     let mut orchestrator = Orchestrator::open(data_dir);
     for line in input.lines() {
-        let line = match line {
-            Ok(line) => line,
-            Err(_) => break,
-        };
+        let Ok(line) = line else { break };
         let trimmed = line.trim();
         if trimmed.is_empty() {
             continue;

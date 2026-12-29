@@ -253,17 +253,17 @@ fn mp4(bytes: &[u8]) -> Option<MediaInfo> {
             }
         }
     }
-    if let Some(title) = mp4_tag(bytes, b"\xa9nam") {
+    if let Some(title) = mp4_tag(bytes, *b"\xa9nam") {
         info.title = Some(title);
     }
-    if let Some(artist) = mp4_tag(bytes, b"\xa9ART") {
+    if let Some(artist) = mp4_tag(bytes, *b"\xa9ART") {
         info.artist = Some(artist);
     }
     Some(info)
 }
 
-fn mp4_tag(bytes: &[u8], marker: &[u8; 4]) -> Option<String> {
-    let at = find_bytes(bytes, marker)?;
+fn mp4_tag(bytes: &[u8], marker: [u8; 4]) -> Option<String> {
+    let at = find_bytes(bytes, &marker)?;
     let data = find_bytes(&bytes[at..], b"data")? + at;
     let size = be_u32(bytes, data.checked_sub(4)?)? as usize;
     if size < 16 {

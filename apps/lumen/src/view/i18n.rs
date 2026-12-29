@@ -387,8 +387,7 @@ mod tests {
                     if is_call {
                         if lookup(&literal).is_none() {
                             failures.push(format!(
-                                "{name}:{}: unknown catalog id {literal:?}",
-                                line_number
+                                "{name}:{line_number}: unknown catalog id {literal:?}"
                             ));
                         }
                         continue;
@@ -401,8 +400,7 @@ mod tests {
                         continue;
                     }
                     failures.push(format!(
-                        "{name}:{}: raw user-facing literal {literal:?}; use a catalog id",
-                        line_number
+                        "{name}:{line_number}: raw user-facing literal {literal:?}; use a catalog id"
                     ));
                 }
             }

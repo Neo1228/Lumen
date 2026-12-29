@@ -93,7 +93,7 @@ fn install_asks_first_runs_in_a_terminal_tab_and_detects_the_new_agent() {
     );
     state.set_maintain_plan_for_test(CommandPlan {
         kind: CommandKind::Install,
-        display: prompt.command.clone(),
+        display: prompt.command,
         program: installer.to_string_lossy().into_owned(),
         args: Vec::new(),
         via_shell: false,

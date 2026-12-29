@@ -328,7 +328,7 @@ impl State {
                 self.status = StatusMessage::from(if ok {
                     lumen_i18n::tr("state.msg.copied_the_agent_output")
                 } else {
-                    crate::status::copy_failed().to_owned()
+                    crate::status::copy_failed()
                 });
             }
         }

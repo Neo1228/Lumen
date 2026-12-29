@@ -281,7 +281,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
     };
     let action = {
         let mut button = crate::view::widgets::press::Pressable::new(
-            format!("sidebar.update.action.{}", action_key),
+            format!("sidebar.update.action.{action_key}"),
             action_label.clone(),
         )
         .frame(row())
@@ -310,7 +310,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
             .align(Align::Center)
             .gap(4.0)
             .child(
-                crate::view::widgets::press::Pressable::new("sidebar.update", text.clone())
+                crate::view::widgets::press::Pressable::new("sidebar.update", text)
                     .rest(if hovered {
                         over(tone, t().background)
                     } else {

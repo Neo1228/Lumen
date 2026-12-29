@@ -228,7 +228,7 @@ impl PendingApprovals {
                             id,
                             who: key.clone(),
                             tool: request.tool.clone(),
-                            detail: request.detail.clone(),
+                            detail: request.detail,
                             expires: now.saturating_add(timeout.as_secs()),
                         },
                         Arc::clone(&slot),

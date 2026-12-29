@@ -195,7 +195,7 @@ mod tests {
         assert_eq!(info.bits, 16);
         assert!(info.is_vad_layout());
         assert!(parse_header(&wav[..20]).is_none());
-        let mut bad = wav.clone();
+        let mut bad = wav;
         bad[20] = 3; // IEEE float format
         assert!(parse_header(&bad).is_none());
         let stereo = encode_pcm16_wav(16_000, 2, &[0, 0]);

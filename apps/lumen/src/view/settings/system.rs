@@ -312,14 +312,14 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
     rows.push(settings_group_marker("settings.telemetry"));
     rows.push(settings_info_row(
         "settings.network_use",
-        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con").to_string(),
+        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con"),
     ));
     rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
         state, cols, kp,
     ));
     rows.push(settings_info_row(
         "settings_b.privacy.telemetry_env",
-        tr("settings_b.privacy.telemetry_env_desc").to_string(),
+        tr("settings_b.privacy.telemetry_env_desc"),
     ));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
@@ -335,7 +335,7 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
             "network",
             settings_info_row(
                 "settings.provider_endpoints",
-                tr("settings.no_provider_endpoints_configured").to_string(),
+                tr("settings.no_provider_endpoints_configured"),
             ),
         ));
     }
@@ -384,7 +384,7 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
             state,
             kp,
             "secrets",
-            settings_info_row("settings.key_storage", config_note.to_string()),
+            settings_info_row("settings.key_storage", config_note),
         ));
         rows.push(settings_info_row(
             "settings.secret_storage",
@@ -446,7 +446,7 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
         );
         rows.push(settings_info_row("settings.dotenv_file", dotenv_note));
         let env_note = if secrets.env_configured.is_empty() {
-            tr("settings.no_provider_env_vars_set").to_string()
+            tr("settings.no_provider_env_vars_set")
         } else {
             secrets.env_configured.join(", ")
         };
@@ -619,7 +619,7 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
         .filter(|probe| probe.found())
         .count();
     let summary = if doctor.running() {
-        tr("settings.checking").to_string()
+        tr("settings.checking")
     } else if doctor.ran() {
         tr_args(
             "settings.found_total",
@@ -629,7 +629,7 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
             ],
         )
     } else {
-        tr("settings.not_run").to_string()
+        tr("settings.not_run")
     };
     let field_w = if cols.stacked {
         (cols.content_w - 8.0 - 76.0).max(120.0)
@@ -809,8 +809,7 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
     }
     if doctor.results().is_empty() && !doctor.running() {
         rows.push(muted_line(
-            tr("settings.tools_lumen_relies_on_found_the_way_a_new_terminal_finds_them")
-                .to_string(),
+            tr("settings.tools_lumen_relies_on_found_the_way_a_new_terminal_finds_them"),
             cols.content_w - 32.0,
         ));
     }
@@ -821,9 +820,9 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
 fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
     let Some(status) = &secrets.store else {
         return if secrets.store_loading {
-            tr("settings.secret_storage_checking").to_string()
+            tr("settings.secret_storage_checking")
         } else {
-            tr("settings.secret_storage_unloaded").to_string()
+            tr("settings.secret_storage_unloaded")
         };
     };
     let mut parts = Vec::new();
@@ -835,7 +834,7 @@ fn secret_storage_note(secrets: &crate::state::PrivacySecrets) -> String {
                 ("count", Arg::Usize(status.native_count())),
             ],
         )),
-        None => parts.push(tr("settings.secret_storage_no_native").to_string()),
+        None => parts.push(tr("settings.secret_storage_no_native")),
     }
     let mode = if status.file_owner_only {
         tr("settings.owner_only")

@@ -86,7 +86,7 @@ impl State {
                 if shown.is_empty() {
                     lumen_i18n::tr_source("all changes")
                 } else {
-                    shown.clone()
+                    shown
                 }
             )),
             Err(err) => s.push_system(lumen_i18n::tr_with(
@@ -110,7 +110,7 @@ impl State {
                     if shown.is_empty() {
                         lumen_i18n::tr_source("all changes")
                     } else {
-                        shown.clone()
+                        shown
                     }
                 ));
                 s.save();

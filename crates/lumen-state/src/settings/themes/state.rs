@@ -88,7 +88,7 @@ impl State {
     pub fn theme_slot_choices(&self, dark: bool) -> Vec<(String, bool)> {
         let current = &self.effective_theme_slot(dark);
         let mut out = vec![(
-            lumen_i18n::tr("settings_a.appearance.builtin").to_owned(),
+            lumen_i18n::tr("settings_a.appearance.builtin"),
             current == "built-in",
         )];
         out.extend(
@@ -303,18 +303,15 @@ impl State {
             return false;
         }
         let path = Path::new(trimmed);
-        let text = match crate::persist::read_capped_at(path, MAX_IMPORT_BYTES) {
-            Ok(text) => text,
-            Err(_) => {
-                self.status = StatusMessage::error(lumen_i18n::tr_args(
-                    "state.msg.could_not_read_trimmed_as_a_text_file",
-                    &[(
-                        "trimmed",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&trimmed)),
-                    )],
-                ));
-                return false;
-            }
+        let Ok(text) = crate::persist::read_capped_at(path, MAX_IMPORT_BYTES) else {
+            self.status = StatusMessage::error(lumen_i18n::tr_args(
+                "state.msg.could_not_read_trimmed_as_a_text_file",
+                &[(
+                    "trimmed",
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&trimmed)),
+                )],
+            ));
+            return false;
         };
         let stem = path
             .file_stem()

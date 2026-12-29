@@ -74,7 +74,7 @@ fn parse_meta(path: &Path, modified: u64, limits: &ScanLimits) -> Option<Session
         .unwrap_or("")
         .to_owned();
     let workspace = read_workspace(dir);
-    let mut id = dir_id.clone();
+    let mut id = dir_id;
     let mut cwd: Option<String> = workspace.get("cwd").cloned();
     let mut branch: Option<String> = workspace.get("branch").cloned();
     let mut title: Option<String> = workspace

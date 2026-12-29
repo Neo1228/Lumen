@@ -414,7 +414,7 @@ impl State {
 
     /// End preview mode on every tab (the Preview tabs setting was turned off).
     pub(crate) fn clear_preview_flags(&mut self) {
-        for slot in self.code.tools.tabs.slots.iter_mut() {
+        for slot in &mut self.code.tools.tabs.slots {
             slot.preview = false;
         }
     }

@@ -308,7 +308,7 @@ pub(super) fn template_row(
                 ),
         );
     }
-    let mut item = crate::view::widgets::press::Pressable::new(key, title.to_owned())
+    let mut item = crate::view::widgets::press::Pressable::new(key, title.clone())
         .rest(if selected || hovered {
             select_fill()
         } else {

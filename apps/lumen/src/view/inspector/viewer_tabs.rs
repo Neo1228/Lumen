@@ -134,7 +134,7 @@ pub(in crate::view) fn viewer_tab_strip(state: &State, width: f32) -> Option<El>
                         &[("title", Arg::Str(&tab.title))],
                     ),
                 )
-                .frame(row().key(close_key.clone()).role("button").label(tr_args(
+                .frame(row().key(close_key).role("button").label(tr_args(
                     "inspector.tabs.close_tab",
                     &[("title", Arg::Str(&tab.title))],
                 )))

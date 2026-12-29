@@ -402,8 +402,7 @@ impl State {
         }
         let before = self.ws.cwd.clone();
         self.set_workspace(&target);
-        if self.ws.cwd == before
-            && lumen_common::paths::canonicalize(&target).ok() != Some(before.clone())
+        if self.ws.cwd == before && lumen_common::paths::canonicalize(&target).ok() != Some(before)
         {
             self.app.onboarding.folder_error = Some(lumen_i18n::tr(
                 "korean.msg.could_not_open_that_folder_save_or_disca",
@@ -546,7 +545,7 @@ mod tests {
         assert!(!state.onboarding_visible());
         assert!(state.onboarding().seen());
         assert!(data.join(FILE).is_file());
-        let mut again = State::new_with_data_dir(data.clone());
+        let mut again = State::new_with_data_dir(data);
         again.arm_first_run_onboarding();
         assert!(!again.onboarding_visible());
         again.open_onboarding();

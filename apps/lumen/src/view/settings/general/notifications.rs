@@ -22,7 +22,7 @@ pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start:
         zoom_button(
             state,
             &format!("{kp}settings.{id}"),
-            tr(name).to_string(),
+            tr(name),
             icons::svg(icon),
             None,
             true,
@@ -506,7 +506,7 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
     ]);
     let muted = state.muted_workspace_paths();
     let summary = if muted.is_empty() {
-        tr("settings.no_workspace_is_muted").to_string()
+        tr("settings.no_workspace_is_muted")
     } else {
         tr_args(
             "settings.n_plural_one_workspace_muted_other_workspaces_muted",
@@ -552,7 +552,7 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
     }
     if muted.is_empty() {
         rows.push(muted_line(
-            tr("settings.mute_a_workspace_from_its_repository_settings").to_string(),
+            tr("settings.mute_a_workspace_from_its_repository_settings"),
             cols.content_w - 32.0,
         ));
     }

@@ -160,9 +160,8 @@ impl State {
             self.browser_send(LiveCommand::ImeComposition(String::new()));
             return true;
         }
-        let command = match key_to_live(key) {
-            Some(command) => command,
-            None => return false,
+        let Some(command) = key_to_live(key) else {
+            return false;
         };
         match key {
             KeyInput::Preedit(text) => self.preview.browser_ui.preedit.clone_from(text),

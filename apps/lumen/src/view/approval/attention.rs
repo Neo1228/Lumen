@@ -301,7 +301,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let request = request_of(state, item, chat_w);
     let armed = state.place_answers("dock", id);
     let unread = state.approval_unread(id);
-    let mut announce = owner.clone();
+    let mut announce = owner;
     for line in &request.rows {
         announce.push_str(". ");
         announce.push_str(line);

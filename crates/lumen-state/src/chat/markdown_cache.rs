@@ -10,7 +10,7 @@ pub(super) const MARKDOWN_CACHE_ENTRIES: usize = 512;
 pub(crate) const MARKDOWN_CACHE_BYTES: usize = 4 * 1024 * 1024;
 
 /// The source text and its parsed blocks.
-pub(super) type CachedMarkdown = (String, Arc<Vec<Block>>);
+pub(super) type CachedMarkdown = (String, Arc<[Block]>);
 
 /// A text at least this long is parsed from its last settled block on when it grows.
 pub(super) const MARKDOWN_STREAM_BYTES: usize = 4 * 1024;
@@ -34,14 +34,14 @@ pub(crate) struct MarkdownEntries {
 }
 
 impl MarkdownEntries {
-    pub(super) fn get(&self, key: &(u64, usize), text: &str) -> Option<Arc<Vec<Block>>> {
+    pub(super) fn get(&self, key: &(u64, usize), text: &str) -> Option<Arc<[Block]>> {
         self.map
             .get(key)
             .filter(|(cached, _)| cached == text)
             .map(|(_, blocks)| Arc::clone(blocks))
     }
 
-    pub(super) fn insert(&mut self, key: (u64, usize), text: &str, blocks: Arc<Vec<Block>>) {
+    pub(super) fn insert(&mut self, key: (u64, usize), text: &str, blocks: Arc<[Block]>) {
         if self.map.len() >= MARKDOWN_CACHE_ENTRIES
             || self.bytes.saturating_add(text.len()) > MARKDOWN_CACHE_BYTES
         {

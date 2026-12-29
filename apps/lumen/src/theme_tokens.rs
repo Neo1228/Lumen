@@ -250,7 +250,7 @@ pub(crate) const SHELL_CARD_RADIUS: f32 = RADIUS_MD;
 
 fn mix_channel(a: u8, b: u8, percent: f32) -> u8 {
     let p = percent.clamp(0.0, 100.0);
-    ((a as f32) * p / 100.0 + (b as f32) * (100.0 - p) / 100.0)
+    (f32::from(a) * p / 100.0 + f32::from(b) * (100.0 - p) / 100.0)
         .round()
         .clamp(0.0, 255.0) as u8
 }
@@ -266,7 +266,7 @@ pub(crate) fn mix(fg: Color, base: Color, percent: f32) -> Color {
 
 pub(crate) fn mix_alpha(fg: Color, percent: f32, alpha: u8) -> Color {
     let p = percent.clamp(0.0, 100.0);
-    let out_alpha = ((alpha as f32) * p / 100.0).round().clamp(0.0, 255.0) as u8;
+    let out_alpha = (f32::from(alpha) * p / 100.0).round().clamp(0.0, 255.0) as u8;
     Color::rgba(fg.r, fg.g, fg.b, out_alpha)
 }
 

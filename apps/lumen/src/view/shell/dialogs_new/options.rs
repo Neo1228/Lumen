@@ -262,7 +262,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
         .center()
         .gap(12.0)
         .child(
-            El::text(label.clone(), FS_SMALL, fade(fore))
+            El::text(label, FS_SMALL, fade(fore))
                 .medium()
                 .size(Size::Fixed(text_w + 1.0), Size::Fixed(16.0)),
         )

@@ -42,7 +42,7 @@ pub(crate) struct PdfUi {
     page: usize,
     zoom: PdfZoom,
     thumbs: bool,
-    pages: HashMap<(usize, u32), Arc<Vec<u8>>>,
+    pages: HashMap<(usize, u32), Arc<[u8]>>,
     order: Vec<(usize, u32)>,
     tool: Option<PdfTool>,
     error: Option<String>,
@@ -60,7 +60,7 @@ pub(crate) struct PdfUi {
 const REMEMBERED_DOCS: usize = 24;
 
 /// One seeded page: `(page, width)` and its PNG bytes.
-type SeedPage = ((usize, u32), Arc<Vec<u8>>);
+type SeedPage = ((usize, u32), Arc<[u8]>);
 
 impl PdfUi {
     /// Keep the shown document's page and zoom for when it comes back.
@@ -148,7 +148,7 @@ impl PdfUi {
         key: &str,
         page: usize,
         dpi: u32,
-        result: Result<(Arc<Vec<u8>>, PdfTool), String>,
+        result: Result<(Arc<[u8]>, PdfTool), String>,
     ) {
         if self.key != key {
             return;
@@ -213,9 +213,9 @@ pub(crate) fn render(
     dpi: u32,
     out_dir: &Path,
     dirs: &[PathBuf],
-) -> Result<(Arc<Vec<u8>>, PdfTool), String> {
+) -> Result<(Arc<[u8]>, PdfTool), String> {
     std::fs::create_dir_all(out_dir).map_err(|err| format!("pdf work dir: {err}"))?;
-    render_page(path, page, dpi, out_dir, dirs).map(|(png, tool)| (Arc::new(png), tool))
+    render_page(path, page, dpi, out_dir, dirs).map(|(png, tool)| (png.into(), tool))
 }
 
 /// What the PDF viewer shows.
@@ -289,7 +289,7 @@ impl State {
     }
 
     /// PNG of `page` at `dpi` when rendered; otherwise queues the render and returns `None`.
-    pub fn pdf_page_png(&self, page: usize, dpi: u32) -> Option<Arc<Vec<u8>>> {
+    pub fn pdf_page_png(&self, page: usize, dpi: u32) -> Option<Arc<[u8]>> {
         let (key, path) = self.viewer_pdf_key()?;
         let ui = &self.code.tools.ext.pdf;
         if ui.key == key
@@ -309,7 +309,7 @@ impl State {
     }
 
     /// Any rendered size of `page` with its dpi (the placeholder while the right size renders).
-    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<Vec<u8>>, u32)> {
+    pub fn pdf_page_any(&self, page: usize) -> Option<(Arc<[u8]>, u32)> {
         let ui = &self.code.tools.ext.pdf;
         ui.pages
             .iter()
@@ -319,7 +319,7 @@ impl State {
     }
 
     /// Thumbnail PNG of `page`; queues the render when it is missing.
-    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<Vec<u8>>> {
+    pub fn pdf_thumb_png(&self, page: usize) -> Option<Arc<[u8]>> {
         self.pdf_page_png(page, THUMB_DPI)
     }
 

@@ -680,6 +680,10 @@ mod event_decider {
         timed_out: bool,
     }
 
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde `with` modules require a reference"
+    )]
     pub(super) fn serialize<S: Serializer>(by: &Decider, out: S) -> Result<S::Ok, S::Error> {
         let (by, timed_out) = super::wire_decider(*by);
         Wire { by, timed_out }.serialize(out)
@@ -705,6 +709,10 @@ mod request_decider {
         timed_out: bool,
     }
 
+    #[expect(
+        clippy::trivially_copy_pass_by_ref,
+        reason = "serde `with` modules require a reference"
+    )]
     pub(super) fn serialize<S: Serializer>(
         by: &Option<Decider>,
         out: S,

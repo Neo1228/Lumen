@@ -405,7 +405,7 @@ pub(in crate::view) fn slash_popup(
                     format!("{} ({kind}) — {detail}", suggestion.command)
                 };
                 let mut line = row()
-                    .key(key.clone())
+                    .key(key)
                     .role("option")
                     .label(row_label)
                     .checked(is_selected)

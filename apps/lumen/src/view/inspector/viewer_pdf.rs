@@ -224,7 +224,7 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
     }
     meta.push_str(&format!(" · {}", percent_label(zoom)));
     let name_w = ((width - 200.0) * 0.5).clamp(48.0, 220.0);
-    let title = pdf.title.clone().unwrap_or(name);
+    let title = pdf.title.unwrap_or(name);
     let meta_w = (width - name_w - 48.0).max(60.0);
     let mut body = col()
         .key("viewer.pdf")

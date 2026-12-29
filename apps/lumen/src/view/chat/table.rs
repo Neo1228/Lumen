@@ -139,7 +139,7 @@ fn row_text(cells: &[String], widths: &TableWidths) -> RowText {
 }
 
 /// The text of a whole table for a screen reader.
-fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
+fn whole_text(headers: &[String], rows: &[Vec<String>]) -> String {
     let cells = || {
         headers
             .iter()
@@ -149,7 +149,7 @@ fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
     let shape = [headers.len() as u64];
     let key = MemoKey::new(MemoKind::TableText, cells(), &shape);
     let cost = cells().map(str::len).sum();
-    memo(key, cost, || {
+    String::clone(&memo(key, cost, || {
         std::iter::once(headers)
             .chain(rows.iter().map(Vec::as_slice))
             .map(|row| {
@@ -160,7 +160,7 @@ fn whole_text(headers: &[String], rows: &[Vec<String>]) -> Rc<String> {
             })
             .collect::<Vec<_>>()
             .join("\n")
-    })
+    }))
 }
 
 /// Char offset of every cell (header first) in the table's plain text: cells tab-separated, rows
@@ -400,7 +400,7 @@ pub(super) fn table_items(
             .child(inner);
         // Rows that are not built are not there to read: the table says all of itself.
         if windowed {
-            table = table.label((*whole_text(headers, rows)).clone());
+            table = table.label(whole_text(headers, rows));
         }
         table
     });

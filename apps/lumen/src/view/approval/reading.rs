@@ -47,7 +47,7 @@ pub(in crate::view) struct Nav {
 
 /// The diff of an approval card that folds, at the size the card has now.
 pub(in crate::view) struct DiffScreen {
-    pub(in crate::view) parts: Arc<Vec<DiffPart>>,
+    pub(in crate::view) parts: Arc<[DiffPart]>,
     /// The part on screen; `None` while the card shows its short form.
     pub(in crate::view) part: Option<usize>,
     /// The "Show all" row, or the row that moves between parts.

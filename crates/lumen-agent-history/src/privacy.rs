@@ -2,7 +2,6 @@
 //! which sources the user enabled and whether rate-limit polling is on.
 
 use std::fs;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use crate::model::SourcePrefs;

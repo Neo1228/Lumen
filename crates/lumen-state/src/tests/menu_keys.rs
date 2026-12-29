@@ -212,7 +212,7 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
     let tab_key = format!("tab.session.{id}");
     let cases: Vec<(String, Vec<&str>)> = vec![
         (
-            tab_key.clone(),
+            tab_key,
             vec![
                 "Pin Tab",
                 "Rename",

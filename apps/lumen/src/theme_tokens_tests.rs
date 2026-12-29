@@ -4,7 +4,7 @@ use super::*;
 
 fn luminance(color: Color) -> f32 {
     fn channel(value: u8) -> f32 {
-        let c = value as f32 / 255.0;
+        let c = f32::from(value) / 255.0;
         if c <= 0.03928 {
             c / 12.92
         } else {

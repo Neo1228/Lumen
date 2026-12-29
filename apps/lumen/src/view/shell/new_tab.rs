@@ -370,7 +370,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
     let input_el = row()
         .key("newtab.query")
         .role("textbox")
-        .label(placeholder.clone())
+        .label(placeholder)
         .focusable(true)
         .size(Size::Fixed(input_w), Size::Fixed(INPUT_H))
         .radius(RADIUS_SM)

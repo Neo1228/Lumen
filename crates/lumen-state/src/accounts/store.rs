@@ -77,9 +77,8 @@ pub(super) fn parse_profiles(root: &Map<String, Value>) -> Vec<AccountProfile> {
 
 pub(super) fn load_file(path: &Path) -> (Vec<AccountProfile>, String, Map<String, Value>) {
     let empty = Map::new();
-    let text = match crate::persist::read_capped_at(path, MAX_BYTES) {
-        Ok(text) => text,
-        Err(_) => return (parse_profiles(&empty), String::new(), empty),
+    let Ok(text) = crate::persist::read_capped_at(path, MAX_BYTES) else {
+        return (parse_profiles(&empty), String::new(), empty);
     };
     let Ok(Value::Object(root)) = serde_json::from_str::<Value>(&text) else {
         return (parse_profiles(&empty), String::new(), empty);

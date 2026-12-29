@@ -26,10 +26,7 @@ fn back_and_forward_walk_the_selection_history() {
     assert!(state.can_go_back() && !state.can_go_forward());
     let (a, b, c) = (id_of(&state, 0), id_of(&state, 1), id_of(&state, 2));
     state.go_back();
-    assert_eq!(
-        state.active_session().map(|s| s.id.clone()),
-        Some(c.clone())
-    );
+    assert_eq!(state.active_session().map(|s| s.id.clone()), Some(c));
     state.go_back();
     assert_eq!(state.active_session().map(|s| s.id.clone()), Some(a));
     assert!(state.can_go_forward());

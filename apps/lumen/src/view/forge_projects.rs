@@ -173,7 +173,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let picker_key = k("projects.picker.btn");
     let picker_hover = is_hovered(state, &picker_key);
     toolbar = toolbar.child(
-        crate::view::widgets::press::Pressable::new(picker_key, picker_label.clone())
+        crate::view::widgets::press::Pressable::new(picker_key, picker_label)
             .rest(if projects.picker_open || picker_hover {
                 fg_u8(ALPHA_ROW_HOVER)
             } else {
@@ -220,7 +220,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             tail
         };
         let mut field = row()
-            .key(search_key.clone())
+            .key(search_key)
             .role("text")
             .label(tr("forge.projects.filter_aria"))
             .focusable(true)

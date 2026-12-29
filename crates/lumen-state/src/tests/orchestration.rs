@@ -2,7 +2,6 @@
 //! JSONL store, recovery requeues interrupted tasks and the page opens from the palette keyword.
 
 use super::support::*;
-#[cfg(unix)]
 use crate::*;
 #[cfg(unix)]
 use std::time::Duration;
@@ -156,7 +155,7 @@ fn coordinator_approvals_setting_gates_coordinator_answers_and_user_answers_firs
     let run = orchestrator
         .start_with_specs("goal", None, None, vec![spec], data.join("work"))
         .expect("run");
-    let run_id = run.meta.id.clone();
+    let run_id = run.meta.id;
     let first = orchestrator
         .request_permission(&run_id, "a", "touch x", "need a file")
         .expect("request");

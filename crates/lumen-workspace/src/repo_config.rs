@@ -809,7 +809,7 @@ mod tests {
         assert!(fs::write(linked.join(".git"), format!("gitdir: {relative}\r\n")).is_ok());
         assert_eq!(
             main_root(&linked),
-            lumen_common::paths::canonicalize(&main).unwrap_or(main.clone())
+            lumen_common::paths::canonicalize(&main).unwrap_or(main)
         );
         let _ = fs::remove_dir_all(&dir);
     }

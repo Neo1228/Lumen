@@ -16,7 +16,7 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
         ),
     };
     if entry.blocked {
-        detail = [tr("fixup.admin.not_allowed").to_string(), detail].join(" \u{b7} ");
+        detail = [tr("fixup.admin.not_allowed"), detail].join(" \u{b7} ");
     }
     let id = &entry.name;
     let enable = !entry.enabled;
@@ -181,7 +181,7 @@ pub(super) fn note_lines(state: &State, cols: SettingsCols, name: &str) -> Vec<E
     let mut lines = Vec::new();
     if let Some(stats) = note.stats {
         let last = stats.last_call.map_or_else(
-            || tr("settings_a.mcp.never_called").to_string(),
+            || tr("settings_a.mcp.never_called"),
             |then| {
                 let then = i64::try_from(then).unwrap_or(i64::MAX);
                 tr_args(
@@ -428,10 +428,7 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
     ));
     let names = ui.workspace_servers();
     let (status, mut buttons) = match ui.trust() {
-        WorkspaceMcpTrust::NoFile => (
-            tr("settings.no_mcp_json_in_this_workspace").to_string(),
-            Vec::new(),
-        ),
+        WorkspaceMcpTrust::NoFile => (tr("settings.no_mcp_json_in_this_workspace"), Vec::new()),
         WorkspaceMcpTrust::Trusted => (
             format!("{} · {}", tr("settings.trusted"), names.join(", ")),
             vec![action_button(

@@ -346,8 +346,7 @@ impl Orchestrator {
             if task.state == TaskState::Review {
                 graph::close_active_dispatch(&mut run, task_id, DispatchStatus::Done, now_secs());
             }
-            let outcome =
-                graph::complete_gate(&mut run, task_id, approved, report.clone(), now_secs());
+            let outcome = graph::complete_gate(&mut run, task_id, approved, report, now_secs());
             if judged.is_some() {
                 name_failed_criteria(&mut run, task_id);
             }

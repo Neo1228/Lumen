@@ -468,7 +468,7 @@ impl State {
         };
         let generation = self.forge.tasks.projects.table_generation;
         let project_id = table.project_id.clone();
-        let original = table.rows.clone();
+        let original = table.rows;
         let projects = &mut self.forge.tasks.projects;
         projects.pending_mutation = true;
         projects.mutation_error = None;
@@ -476,7 +476,7 @@ impl State {
             table.rows = order;
         }
         let item_for_task = item_id.to_owned();
-        let after_for_task = after_id.clone();
+        let after_for_task = after_id;
         self.spawn_task(
             "project reorder",
             move || reorder_project_item(&project_id, &item_for_task, after_for_task.as_deref()),
@@ -515,7 +515,7 @@ impl State {
             return;
         };
         let generation = self.forge.tasks.projects.table_generation;
-        let project_id = table.project_id.clone();
+        let project_id = table.project_id;
         let item_id = item_id.to_owned();
         let field_id = field_id.to_owned();
         let projects = &mut self.forge.tasks.projects;
@@ -529,8 +529,8 @@ impl State {
         {
             row.field_values.remove(&field_id);
         }
-        let item_for_task = item_id.clone();
-        let field_for_task = field_id.clone();
+        let item_for_task = item_id;
+        let field_for_task = field_id;
         self.spawn_task(
             "project clear",
             move || clear_project_field(&project_id, &item_for_task, &field_for_task),
@@ -603,9 +603,9 @@ impl State {
         {
             row.field_values.insert(field_id.clone(), value);
         }
-        let item_for_task = item_id.clone();
-        let field_for_task = field_id.clone();
-        let value_for_task = value.clone();
+        let item_for_task = item_id;
+        let field_for_task = field_id;
+        let value_for_task = value;
         self.spawn_task(
             "project field",
             move || {

@@ -156,7 +156,7 @@ pub(super) fn facets(rows: &[&ShortcutRow], filters: Filters<'_>) -> Facets {
 
 pub(super) fn small_caps_label(text: &str) -> El {
     let shown = tr(text).to_uppercase();
-    El::text(shown.clone(), FS_TINY, muted())
+    El::text(shown, FS_TINY, muted())
         .semibold()
         .size(Size::Grow(1.0), Size::Fixed(16.0))
 }

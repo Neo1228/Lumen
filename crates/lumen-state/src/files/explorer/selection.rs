@@ -353,7 +353,7 @@ impl State {
             {
                 self.files.tree.explorer.selected.clone()
             } else {
-                vec![press.path.clone()]
+                vec![press.path]
             };
             self.files.tree.explorer.drag = Some(FileDrag { paths, over: None });
             self.files.tree.explorer.suppress_activate = true;
@@ -443,7 +443,7 @@ impl State {
             } else {
                 InlineMode::NewFile
             },
-            target: dir.clone(),
+            target: dir,
             field: inline_field(""),
         });
         self.focus_files_pane();
@@ -504,7 +504,7 @@ impl State {
             return;
         }
         let cwd = self.ws.cwd.clone();
-        let from = inline.target.clone();
+        let from = inline.target;
         let (work_from, work_to) = (from.clone(), to.clone());
         self.spawn_task(
             lumen_i18n::tr_with("korean.msg.renaming_to", &[("from", &from), ("to", &to)]),

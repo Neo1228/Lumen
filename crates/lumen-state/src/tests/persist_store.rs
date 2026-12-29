@@ -62,7 +62,7 @@ fn store_with_missing_fields_still_loads() {
     let _ = fs::create_dir_all(&data);
     let minimal = r#"{"sessions":[{"title":"Kept","messages":[{"role":"User","text":"hello"}]}]}"#;
     let _ = fs::write(data.join("sessions.json"), minimal);
-    let state = State::new_with_data_dir(data.clone());
+    let state = State::new_with_data_dir(data);
     assert_eq!(state.chats.sessions.len(), 1, "status={}", state.status);
     assert_eq!(state.chats.sessions[0].title, "Kept");
     assert_eq!(state.chats.sessions[0].messages.len(), 1);
@@ -160,7 +160,7 @@ fn draft_survives_restart_via_sidecar_and_ignores_corruption() {
     assert_eq!(state.composer.draft, "unsent thought");
     assert_eq!(state.composer.cursor, 6);
     let _ = fs::write(data.join(DRAFT_FILE), "{broken");
-    let state = State::new_with_data_dir(data.clone());
+    let state = State::new_with_data_dir(data);
     assert!(state.composer.draft.is_empty() || state.composer.draft == "unsent thought");
     let _ = fs::remove_dir_all(&dir);
 }

@@ -42,8 +42,10 @@ use lumen_terminal::terminal_store::RemoteTerminal;
 
 pub use self::askpass::{AskpassPrompt, askpass_helper};
 pub use self::chat::{TurnEnd, TurnHooks};
+#[cfg(all(test, unix))]
+use self::connect::can_multiplex;
 #[cfg(test)]
-use self::connect::{can_multiplex, stdio_args};
+use self::connect::stdio_args;
 pub use self::panel::{
     RemoteChange, RemoteFound, RemotePanel, RemoteRepo, RemoteTab, RemoteWorktree,
 };

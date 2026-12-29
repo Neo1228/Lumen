@@ -1,13 +1,13 @@
 use super::*;
 
 impl State {
-    pub fn markdown_blocks(&self, text: &str) -> Arc<Vec<Block>> {
+    pub fn markdown_blocks(&self, text: &str) -> Arc<[Block]> {
         let key = text_key(text);
         if let Some(blocks) = self.transcript.markdown_cache.borrow().get(&key, text) {
             return blocks;
         }
         let mut cache = self.transcript.markdown_cache.borrow_mut();
-        let blocks = Arc::new(cache.parse(text));
+        let blocks: Arc<[Block]> = cache.parse(text).into();
         cache.insert(key, text, Arc::clone(&blocks));
         blocks
     }

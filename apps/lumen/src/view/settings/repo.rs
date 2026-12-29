@@ -40,25 +40,25 @@ fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     let root = if loading {
         "…".to_owned()
     } else if git.root().is_empty() {
-        tr("settings.not_inside_a_git_repository").to_string()
+        tr("settings.not_inside_a_git_repository")
     } else {
         state.tilde_path(git.root())
     };
     let remote = if loading {
         "…".to_owned()
     } else if git.remote().is_empty() {
-        tr("settings.no_origin_remote").to_string()
+        tr("settings.no_origin_remote")
     } else {
         git.remote().to_owned()
     };
     let identity = if git.user().is_empty() && git.email().is_empty() {
-        tr("settings.not_set").to_string()
+        tr("settings.not_set")
     } else {
         format!("{} <{}>", git.user(), git.email())
     };
     let branch = state
         .workspace_branch()
-        .unwrap_or_else(|| tr("settings.not_inside_a_git_repository").to_string());
+        .unwrap_or_else(|| tr("settings.not_inside_a_git_repository"));
     let worktrees = tr_args(
         "settings.n_plural_one_worktree_other_worktrees",
         &[("n", Arg::Usize(git.worktrees()))],
@@ -141,7 +141,7 @@ fn trust_row(state: &State, kp: &str, cols: SettingsCols, spec: &TrustSpec) -> E
     let id = spec.id;
     let detail = tr(spec.detail);
     let (text, buttons) = match spec.status {
-        WorkspaceMcpTrust::NoFile => (tr(spec.absent).to_string(), Vec::new()),
+        WorkspaceMcpTrust::NoFile => (tr(spec.absent), Vec::new()),
         WorkspaceMcpTrust::Trusted => (
             tr_args(
                 "settings.trusted_detail",
@@ -239,7 +239,7 @@ fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 &[("value", Arg::Str(&var.value))],
             )
         } else {
-            tr("review_loop.env.local").to_string()
+            tr("review_loop.env.local")
         };
         let remove = action_button(
             state,

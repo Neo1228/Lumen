@@ -37,11 +37,11 @@ pub(super) fn dictation_language_id(language: DictationLanguage) -> (&'static st
 pub(super) fn dictation_status_summary(state: &State) -> String {
     let backends = state.dictation_backends();
     if !backends.probed {
-        return tr("settings.dictation_not_checked").to_string();
+        return tr("settings.dictation_not_checked");
     }
     let names = backends.recorder_names().join(", ");
     let recorders = if names.is_empty() {
-        tr("settings.dictation_recorders_none").to_string()
+        tr("settings.dictation_recorders_none")
     } else {
         tr_args(
             "settings.dictation_recorders_arg0",
@@ -49,7 +49,7 @@ pub(super) fn dictation_status_summary(state: &State) -> String {
         )
     };
     let local = match (&backends.whisper, &backends.whisper_model) {
-        (None, _) => tr("settings.dictation_local_none").to_string(),
+        (None, _) => tr("settings.dictation_local_none"),
         (Some(bin), None) => tr_args(
             "settings.dictation_local_no_model",
             &[("bin", Arg::Str(&file_name(bin)))],
@@ -87,7 +87,7 @@ pub(super) fn dictation_status_summary(state: &State) -> String {
             )
         }
     } else {
-        tr("settings.dictation_not_checked").to_string()
+        tr("settings.dictation_not_checked")
     };
     format!("{recorders}\n{local}\n{endpoint}")
 }

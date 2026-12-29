@@ -82,7 +82,7 @@ use updates::{update_overlay, update_popover_overlay, whats_new_overlay};
 
 fn title_line(title: &str, width: f32) -> El {
     let title = fit_text(title, 18.0, width, true);
-    El::text(title.clone(), FS_XL, fg_text())
+    El::text(title, FS_XL, fg_text())
         .semibold()
         .size(Size::Fixed(width), Size::Fixed(24.0))
 }

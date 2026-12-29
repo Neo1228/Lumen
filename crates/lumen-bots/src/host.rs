@@ -479,7 +479,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
                 connector: inbound.kind,
                 chat: inbound.chat.clone(),
                 user: inbound.user.clone(),
-                user_name: inbound.user_name.clone(),
+                user_name: inbound.user_name,
                 at: lumen_core::timeutil::now_secs(),
                 count: 1,
             });

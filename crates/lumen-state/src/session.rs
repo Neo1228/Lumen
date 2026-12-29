@@ -146,9 +146,7 @@ impl State {
         self.insert_session(0, session);
         self.chats.active = 0;
         self.follow_draft(&left);
-        self.layout
-            .bench
-            .show_in_primary(TabKind::Session(new_id.clone()));
+        self.layout.bench.show_in_primary(TabKind::Session(new_id));
         self.note_navigation(from);
         self.sync_open_tabs();
         self.chats.searching = false;
@@ -238,9 +236,7 @@ impl State {
         self.insert_session(0, fork);
         self.chats.active = 0;
         self.follow_draft(&left);
-        self.layout
-            .bench
-            .show_in_primary(TabKind::Session(fork_id.clone()));
+        self.layout.bench.show_in_primary(TabKind::Session(fork_id));
         self.note_navigation(from);
         self.sync_open_tabs();
         self.transcript.jump_to_end();

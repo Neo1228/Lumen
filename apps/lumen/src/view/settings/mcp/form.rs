@@ -74,7 +74,7 @@ pub(super) fn form_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> 
         ),
     ];
     let note = ui.form_error().map_or_else(
-        || tr("settings.saved_to_your_mcp_json_used_on_the_next_tool_call").to_string(),
+        || tr("settings.saved_to_your_mcp_json_used_on_the_next_tool_call"),
         str::to_owned,
     );
     rows.push(settings_action_row(

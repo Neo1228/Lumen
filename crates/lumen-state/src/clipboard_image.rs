@@ -373,7 +373,7 @@ mod tests {
         let tool = bin.join("wl-paste");
         fs::write(&tool, b"#!/bin/sh\nexit 0\n").unwrap();
         // `;` separates entries on Windows, where `:` belongs to the drive letter.
-        let path = std::env::join_paths([dir.join("missing"), bin.clone()]).unwrap();
+        let path = std::env::join_paths([dir.join("missing"), bin]).unwrap();
         let found = find_program_in(Some(&path), "wl-paste");
         assert_eq!(found.as_deref(), Some(tool.as_path()));
         assert!(find_program_in(Some(&path), "xclip").is_none());

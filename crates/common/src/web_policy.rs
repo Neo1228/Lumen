@@ -308,7 +308,7 @@ pub fn resolve_redirect(current: &str, location: &str) -> Result<String, String>
     let host_part = if host.contains(':') {
         format!("[{host}]")
     } else {
-        host.clone()
+        host
     };
     let port = port.unwrap_or(default_port);
     let authority = if port == default_port {

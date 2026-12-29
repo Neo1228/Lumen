@@ -145,7 +145,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
             );
             panel = panel.child(
                 crate::view::widgets::press::Pressable::new(
-                    key.clone(),
+                    key,
                     format!("{} {}", project.owner, project.title),
                 )
                 .rest(if hovered {
@@ -358,7 +358,7 @@ pub(super) fn option_overlay(
             let option_id = option.id.clone();
             let color = option_color(&option.color);
             panel = panel.child(
-                crate::view::widgets::press::Pressable::new(key.clone(), option.name.clone())
+                crate::view::widgets::press::Pressable::new(key, option.name.clone())
                     .rest(if hovered {
                         ghost_hover_fill()
                     } else {
@@ -408,7 +408,7 @@ pub(super) fn option_overlay(
             );
             let id = iteration.id.clone();
             panel = panel.child(
-                crate::view::widgets::press::Pressable::new(key.clone(), iteration.title.clone())
+                crate::view::widgets::press::Pressable::new(key, iteration.title.clone())
                     .rest(if hovered {
                         ghost_hover_fill()
                     } else {
@@ -445,29 +445,26 @@ pub(super) fn option_overlay(
     let clear_key = k("projects.option.clear");
     let clear_hover = is_hovered(state, &clear_key);
     panel = panel.child(
-        crate::view::widgets::press::Pressable::new(
-            clear_key.clone(),
-            tr("forge.projects.clear_field"),
-        )
-        .rest(if clear_hover {
-            ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
-                .radius(RADIUS_SM)
-                .padding(Edges::xy(8.0, 0.0))
-                .align(Align::Center)
-                .child(line(
-                    tr("forge.projects.clear_field"),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                )),
-            |s: &mut State| s.projects_clear_edit_field(),
-        ),
+        crate::view::widgets::press::Pressable::new(clear_key, tr("forge.projects.clear_field"))
+            .rest(if clear_hover {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            })
+            .build(
+                row()
+                    .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
+                    .radius(RADIUS_SM)
+                    .padding(Edges::xy(8.0, 0.0))
+                    .align(Align::Center)
+                    .child(line(
+                        tr("forge.projects.clear_field"),
+                        FS_SMALL,
+                        muted(),
+                        16.0,
+                    )),
+                |s: &mut State| s.projects_clear_edit_field(),
+            ),
     );
     rows += 1;
     let panel_h = 16.0 + 24.0 + rows as f32 * 28.0;

@@ -239,10 +239,10 @@ mod tests {
         assert_eq!(report.removed[0].reason, "idle");
         assert_eq!(report.removed[0].branch, "bot/ada");
         assert!(!dest.exists());
-        let root = PathBuf::from(match &bot.scope {
-            BotScope::Worktree { repo, .. } => repo,
-            _ => unreachable!(),
-        });
+        let BotScope::Worktree { repo, .. } = &bot.scope else {
+            panic!("worktree bot expected");
+        };
+        let root = PathBuf::from(repo);
         let branches = git(&root, &["branch", "--list", "bot/ada"]).unwrap_or_default();
         assert!(branches.contains("bot/ada"));
     }

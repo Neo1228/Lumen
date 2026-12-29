@@ -227,12 +227,8 @@ fn account_row(
         .align(Align::Center)
         .gap(8.0)
         .child(
-            El::text(
-                fit_text(&title, 14.0, text_w, false).to_string(),
-                FS_MD,
-                fg_text(),
-            )
-            .size(Size::Fixed(text_w), Size::Fixed(20.0)),
+            El::text(fit_text(&title, 14.0, text_w, false), FS_MD, fg_text())
+                .size(Size::Fixed(text_w), Size::Fixed(20.0)),
         )
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(control)
@@ -244,20 +240,20 @@ fn status_text(state: &State, provider: Provider) -> String {
     if !info.user.is_empty() {
         parts.push(format!("{} {}", tr("Signed in as"), info.user));
     } else if info.cli_authed {
-        parts.push(tr("Signed in through the CLI").to_string());
+        parts.push(tr("Signed in through the CLI"));
     }
     if !info.scopes.is_empty() {
         parts.push(format!("{}: {}", tr("Scopes"), info.scopes.join(", ")));
     } else if let Some(note) = provider.spec().unreported_scopes
         && !info.user.is_empty()
     {
-        parts.push(tr(note).to_string());
+        parts.push(tr(note));
     }
     if !info.rate.is_empty() {
         parts.push(format!("{}: {}", tr("Rate limit"), info.rate));
     }
     if !info.detail.is_empty() {
-        parts.push(info.detail.clone());
+        parts.push(info.detail);
     }
     parts.join(" · ")
 }
@@ -375,7 +371,7 @@ fn form_rows(state: &State, cols: SettingsCols, kp: &str, provider: Provider) ->
     ));
     if let Some(device) = ui.device().filter(|d| d.provider == provider) {
         let code = if device.user_code.is_empty() {
-            tr("Waiting for the browser").to_string()
+            tr("Waiting for the browser")
         } else {
             format!("{} {}", tr("Enter this code:"), device.user_code)
         };

@@ -140,9 +140,8 @@ fn spawn_endpoint_server(
     let handle = std::thread::spawn(move || {
         // Block until the worker connects: a loaded machine may take longer than any fixed
         // deadline to start the recorder and upload the clip. Wait for it, do not expire.
-        let (mut stream, _) = match listener.accept() {
-            Ok(accepted) => accepted,
-            Err(_) => return,
+        let Ok((mut stream, _)) = listener.accept() else {
+            return;
         };
         let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
         let buf = lumen_common::testutil::read_http_request(&mut stream);

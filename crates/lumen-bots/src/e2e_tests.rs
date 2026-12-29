@@ -254,7 +254,7 @@ fn telegram_direct_message_runs_the_agent_in_the_bot_home_and_replies() {
 fn slack_socket_mode_acks_replies_in_thread_dedupes_and_reconnects() {
     let fake = FakeSlack::start("xapp-1-A", "xoxb-1-B");
     let runner = echo();
-    let mut world = World::new(runner.clone());
+    let mut world = World::new(runner);
     let bot = world.bot(
         ConnectorKind::Slack,
         &fake.url(),

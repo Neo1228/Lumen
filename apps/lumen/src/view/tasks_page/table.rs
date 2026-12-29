@@ -349,7 +349,7 @@ pub(super) fn task_row(
         raw_id
     };
     let id_shown = {
-        let mut text = id.clone();
+        let mut text = id;
         while mono_width(&text, FS_TINY) > ID_W - 12.0 - 20.0 && text.chars().count() > 3 {
             text.pop();
         }
@@ -374,8 +374,7 @@ pub(super) fn task_row(
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
         .child(
-            El::mono(id_shown.clone(), FS_TINY, muted())
-                .size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),
+            El::mono(id_shown, FS_TINY, muted()).size(Size::Fixed(id_shown_w), Size::Fixed(15.0)),
         );
     // Title and the meta line: author, draft marker, up to three labels.
     let title = fit_text(&task.title, FS_BODY, title_w, true);
@@ -441,7 +440,7 @@ pub(super) fn task_row(
         );
     }
     let mut row_el = crate::view::widgets::press::Pressable::new(
-        key.clone(),
+        key,
         tr_args(
             "forge.tasks.row_aria",
             &[
@@ -474,7 +473,7 @@ pub(super) fn task_row(
                     .gap(2.0)
                     .justify(Justify::Center)
                     .child(
-                        El::text(title.clone(), FS_BODY, fg_text())
+                        El::text(title, FS_BODY, fg_text())
                             .medium()
                             .size(Size::Fixed(title_w), Size::Fixed(20.0)),
                     )

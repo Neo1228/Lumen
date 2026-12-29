@@ -229,37 +229,34 @@ impl AgentStatusStore {
         }
         let new_state = update.payload.state?;
 
-        let row = match self.rows.get_mut(&pane_key) {
-            Some(row) => row,
-            None => {
-                let mut row = AgentStatusRow::new(
-                    &pane_key,
-                    StatusOrigin::Hook,
-                    update.payload.clone(),
-                    new_state,
-                    now,
-                );
-                row.workspace = update.payload.workspace.clone();
-                self.rows.insert(pane_key.clone(), row);
-                let row = self.rows.get_mut(&pane_key)?;
-                row.turn_open = update.opens_turn;
-                let phase = row.phase();
-                let observed = next_phase(AgentPhase::Rest, phase);
-                let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
-                    if new_state == AgentStatusState::Done {
-                        transition_outcome(row.payload.outcome, row.payload.session_boundary)
-                            .or(Some(t))
-                    } else {
-                        Some(t)
-                    }
-                });
-                if let Some(transition) = transition {
-                    let outcome = row.payload.outcome;
-                    let row = self.rows.get(&pane_key).cloned()?;
-                    self.push_notice(&row, transition, outcome);
+        let Some(row) = self.rows.get_mut(&pane_key) else {
+            let mut row = AgentStatusRow::new(
+                &pane_key,
+                StatusOrigin::Hook,
+                update.payload.clone(),
+                new_state,
+                now,
+            );
+            row.workspace = update.payload.workspace.clone();
+            self.rows.insert(pane_key.clone(), row);
+            let row = self.rows.get_mut(&pane_key)?;
+            row.turn_open = update.opens_turn;
+            let phase = row.phase();
+            let observed = next_phase(AgentPhase::Rest, phase);
+            let transition = phase_transition(AgentPhase::Rest, observed).and_then(|t| {
+                if new_state == AgentStatusState::Done {
+                    transition_outcome(row.payload.outcome, row.payload.session_boundary)
+                        .or(Some(t))
+                } else {
+                    Some(t)
                 }
-                return Some(new_state);
+            });
+            if let Some(transition) = transition {
+                let outcome = row.payload.outcome;
+                let row = self.rows.get(&pane_key).cloned()?;
+                self.push_notice(&row, transition, outcome);
             }
+            return Some(new_state);
         };
 
         // Persist identity and prompt across sparse events.
@@ -297,7 +294,7 @@ impl AgentStatusStore {
             payload.agent_type = previous_agent_type;
         }
         if payload.workspace.is_none() {
-            payload.workspace = previous_workspace.clone();
+            payload.workspace = previous_workspace;
         }
         let is_post_tool = matches!(
             update.event_name.as_str(),

@@ -446,7 +446,7 @@ pub(in crate::view) fn rich_line_weighted(
                         .center()
                         .on_press(move |s: &mut State| s.open_chat_link(&click_path))
                         .child(
-                            El::mono(path.clone(), mono_size, t().callout_note)
+                            El::mono(path, mono_size, t().callout_note)
                                 .size(Size::Fixed(label_w), Size::Fixed(label_h)),
                         ),
                 );

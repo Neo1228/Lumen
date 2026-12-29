@@ -242,10 +242,9 @@ pub(super) fn fetch_tasks(repos: &[TaskRepo], source: &str, state: &str) -> Task
         _ => {
             let mut result = TaskFetch::default();
             if !jira_configured() {
-                result.error = Some(
-                    lumen_i18n::tr("korean.msg.not_configured_set_jira_base_url_jira_em")
-                        .to_owned(),
-                );
+                result.error = Some(lumen_i18n::tr(
+                    "korean.msg.not_configured_set_jira_base_url_jira_em",
+                ));
                 return result;
             }
             match jira_issues("", ROW_LIMIT) {

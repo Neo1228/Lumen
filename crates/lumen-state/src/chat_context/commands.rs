@@ -68,9 +68,8 @@ pub(super) fn read_agent_file(base: &Path, path: &Path) -> Option<String> {
 /// Split YAML front matter (`---` ... `---`) from the markdown body. Only flat `key: value`
 /// pairs are read; other front matter is left alone.
 pub(super) fn split_frontmatter(text: &str) -> (String, String) {
-    let (first, rest) = match text.split_once('\n') {
-        Some(pair) => pair,
-        None => return (String::new(), text.to_owned()),
+    let Some((first, rest)) = text.split_once('\n') else {
+        return (String::new(), text.to_owned());
     };
     if first.trim_end_matches('\r').trim() != "---" {
         return (String::new(), text.to_owned());

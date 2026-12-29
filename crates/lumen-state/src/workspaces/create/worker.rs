@@ -120,7 +120,7 @@ pub(crate) fn create_worker(
     }
     if cancel.load(Ordering::SeqCst) {
         push(&cancelled);
-        warnings.push(cancelled.clone());
+        warnings.push(cancelled);
         return Ok(Created::one(path, warnings));
     }
     let payload = serde_json::json!({
@@ -150,7 +150,7 @@ pub(crate) fn create_worker(
             }
         }
         if cancel.load(Ordering::SeqCst) {
-            push(&cancelled.clone());
+            push(&cancelled);
             warnings.push(cancelled.clone());
         }
     }
@@ -159,7 +159,7 @@ pub(crate) fn create_worker(
     if !script.is_empty() {
         if cancel.load(Ordering::SeqCst) {
             if !warnings.contains(&cancelled) {
-                warnings.push(cancelled.clone());
+                warnings.push(cancelled);
             }
         } else if let Some(trusted) = repo_config::load_trusted(data_dir, root) {
             let script = trusted.setup_script.trim().to_owned();
@@ -186,7 +186,7 @@ pub(crate) fn create_worker(
                 }
                 if cancel.load(Ordering::SeqCst) {
                     push(&cancelled);
-                    warnings.push(cancelled.clone());
+                    warnings.push(cancelled);
                 }
             }
         } else {

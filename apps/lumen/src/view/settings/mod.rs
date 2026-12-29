@@ -259,7 +259,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
         label_w,
     };
     rows::set_content_width(content_w);
-    let title = i18n::tr(pane.title()).to_string();
+    let title = i18n::tr(pane.title());
     let title_row = match (pane, state.settings_ui().sub()) {
         (SettingsPane::General, Some(sub)) => general_sub::sub_title(key_prefix, sub),
         _ => row()
@@ -279,7 +279,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     // Under the title: a 14px muted line (`mt-1`), then 24px to the first group. A sub-page has none.
     let description = match state.settings_ui().sub() {
         Some(_) if pane == SettingsPane::General => None,
-        _ => pane.description().map(|text| i18n::tr(text).to_string()),
+        _ => pane.description().map(i18n::tr),
     };
     let title_row = if pane == SettingsPane::Plugins {
         // The reference puts Add plugin and the overflow button at the right of the title.

@@ -161,7 +161,7 @@ impl<S: 'static> WindowState<S> {
         let info = self.runtime.hit_at(cx, cy);
         let titlebar_drag = starts_window_drag(info.as_ref());
         let hit = info.and_then(|info| info.key);
-        let callback_hit = hit.clone().filter(|key| key != "titlebar.drag");
+        let callback_hit = hit.filter(|key| key != "titlebar.drag");
         self.runtime.set_pointer_focus(cx, cy);
         self.sync_focus_callback();
         if let Some(on_pointer_down) = self.on_pointer_down {

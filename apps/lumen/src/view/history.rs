@@ -134,7 +134,7 @@ fn search_row(state: &State, width: f32) -> El {
         tr("history.search_placeholder")
     };
     let shown = if query.is_empty() {
-        placeholder.to_owned()
+        placeholder.clone()
     } else {
         query.clone()
     };
@@ -143,7 +143,7 @@ fn search_row(state: &State, width: f32) -> El {
         .key("history.search")
         .role("textbox")
         .focusable(true)
-        .label(placeholder.clone())
+        .label(placeholder)
         .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
         .fill(crate::view::settings::fields::control_fill())
         .border(crate::view::theme::control_border(), 1.0)
@@ -272,7 +272,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             )],
         )
     } else {
-        workspace.clone()
+        workspace
     };
     let model_label = if compact && state.history_model_filter().is_some() {
         tr_args(
@@ -280,7 +280,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
             &[("name", Arg::Str(&fit_text(&model, FS_SMALL, 80.0, false)))],
         )
     } else {
-        model.clone()
+        model
     };
     let pills = [
         FilterPill {

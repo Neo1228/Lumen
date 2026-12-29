@@ -142,7 +142,7 @@ pub(super) fn file_header(
             .size(Size::Fixed(name_shown_w), Size::Fixed(16.0))
             .align(Align::Center)
             .child(
-                El::text(shown_name.clone(), FS_SMALL, fg_text())
+                El::text(shown_name, FS_SMALL, fg_text())
                     .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
             )
     } else {
@@ -153,11 +153,11 @@ pub(super) fn file_header(
             )
             .align(Align::Center)
             .child(
-                El::text(shown_dir.clone(), FS_SMALL, muted())
+                El::text(shown_dir, FS_SMALL, muted())
                     .size(Size::Fixed(dir_shown_w), Size::Fixed(16.0)),
             )
             .child(
-                El::text(shown_name.clone(), FS_SMALL, fg_text())
+                El::text(shown_name, FS_SMALL, fg_text())
                     .size(Size::Fixed(name_shown_w), Size::Fixed(16.0)),
             )
     };
@@ -305,7 +305,7 @@ pub(super) fn file_header(
                 .child(
                     crate::view::widgets::press::Pressable::new(
                         format!("{key}.header"),
-                        toggle_label.clone(),
+                        toggle_label,
                     )
                     .build(
                         row()

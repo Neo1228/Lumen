@@ -287,7 +287,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
             ))
             .child(
                 El::text(
-                    tr(status).to_string(),
+                    tr(status),
                     FS_LABEL,
                     if status == "settings.active" {
                         green()
@@ -532,15 +532,15 @@ fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El>
     let mut out = Vec::new();
     let registered = state.extensions().projects.projects.len();
     let summary = if registered == 0 {
-        tr("settings.no_multi_repo_projects_yet").to_string()
+        tr("settings.no_multi_repo_projects_yet")
     } else {
-        tr_args("settings.n_registered", &[("n", Arg::Usize(registered))]).to_string()
+        tr_args("settings.n_registered", &[("n", Arg::Usize(registered))])
     };
     out.push(crate::view::settings::fields::muted_line(
         summary,
         content_w - 40.0,
     ));
-    for project in state.extensions().projects.projects.iter() {
+    for project in &state.extensions().projects.projects {
         let id = project.id.clone();
         let rename_id = project.id.clone();
         let delete_id = project.id.clone();

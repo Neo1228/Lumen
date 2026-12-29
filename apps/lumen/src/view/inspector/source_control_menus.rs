@@ -192,7 +192,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
         let _ = tip_key;
         let hovered = is_hovered(state, &key);
         let label_w = text_width(&label, FS_BODY, false) + 1.0;
-        let line = crate::view::widgets::press::Pressable::new(key.clone(), label.clone())
+        let line = crate::view::widgets::press::Pressable::new(key, label.clone())
             .rest(if hovered {
                 t().accent
             } else {
@@ -549,9 +549,6 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         width,
         height,
         scrim_el,
-        panel
-            .role("dialog")
-            .label(title_shown.clone())
-            .absolute(left, top),
+        panel.role("dialog").label(title_shown).absolute(left, top),
     ))
 }

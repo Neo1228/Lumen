@@ -375,13 +375,14 @@ impl State {
         cut_for: (usize, usize),
         cells: &dyn Fn(&PreviewHunk) -> usize,
         path_cells: usize,
-    ) -> Arc<Vec<DiffPart>> {
+    ) -> Arc<[DiffPart]> {
         let cut_for = (id, cut_for.0, cut_for.1);
         let mut kept = self.chat.approval.ui.readings.parts.borrow_mut();
         if let Some(known) = kept.as_ref().filter(|known| known.cut_for == cut_for) {
             return Arc::clone(&known.parts);
         }
-        let parts = Arc::new(approval_diff_parts(preview, cells, path_cells, cut_for.2));
+        let parts: Arc<[DiffPart]> =
+            approval_diff_parts(preview, cells, path_cells, cut_for.2).into();
         *kept = Some(CutParts {
             cut_for,
             parts: Arc::clone(&parts),

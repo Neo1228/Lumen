@@ -760,7 +760,7 @@ fn match_row(
         let replace_path = path.to_string();
         match_line = match_line.child(
             crate::view::widgets::press::Pressable::new(
-                format!("search.replace.match.{}:{}:{}", path, line, column),
+                format!("search.replace.match.{path}:{line}:{column}"),
                 tr("inspector.search.replace_match"),
             )
             .focusable(true)

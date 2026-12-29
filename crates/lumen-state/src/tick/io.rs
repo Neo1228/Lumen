@@ -224,7 +224,7 @@ impl State {
                     self.push_system(if count == 0 {
                         lumen_i18n::tr("korean.msg.diagnostics_clean_0_findings")
                     } else {
-                        format!("Diagnostics ({count}):\n{}", summary)
+                        format!("Diagnostics ({count}):\n{summary}")
                     });
                     self.code.diag.requested = false;
                 }

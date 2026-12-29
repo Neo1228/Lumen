@@ -59,7 +59,7 @@ pub(super) fn layout_children(
     }
 }
 
-fn is_flow(child: &&El) -> bool {
+fn is_flow(child: &El) -> bool {
     matches!(child.style.position, Position::Flow)
 }
 
@@ -75,13 +75,13 @@ fn layout_flow(
     scene: &mut crate::scene::Scene,
 ) {
     let row = el.style.direction == Direction::Row;
-    let flow_count = el.children.iter().filter(is_flow).count();
+    let flow_count = el.children.iter().filter(|c| is_flow(c)).count();
     let gap_total = el.style.gap * (flow_count.saturating_sub(1)) as f32;
     let main_available = (if row { inner.w } else { inner.h }) - gap_total;
     let mut fixed_sum = 0.0_f32;
     let mut grow_sum = 0.0_f32;
     let mut limited_grow = false;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let spec = (child.style.width, child.style.height);
         if let Size::Grow(weight) = main_size(spec, row) {
             grow_sum += weight.max(0.0);
@@ -105,7 +105,7 @@ fn layout_flow(
     };
     let mut cursor = (if row { inner.x } else { inner.y }) + justify_offset;
     let mut grow_index = 0_usize;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let spec = (child.style.width, child.style.height);
         let grown = if let Size::Grow(weight) = main_size(spec, row) {
             let granted = match &grants {
@@ -188,7 +188,7 @@ fn distribute(el: &El, row: bool, remaining: f32) -> Vec<f32> {
     let mut items: Vec<Item> = el
         .children
         .iter()
-        .filter(is_flow)
+        .filter(|c| is_flow(c))
         .filter_map(|child| {
             let Size::Grow(weight) = main_size((child.style.width, child.style.height), row) else {
                 return None;
@@ -321,7 +321,7 @@ pub(crate) fn natural_flow_height(el: &El, width_hint: Option<f32>) -> f32 {
     let mut main = 0.0_f32;
     let mut cross = 0.0_f32;
     let row = el.style.direction == Direction::Row;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let h = height_of(child);
         if row {
             cross = cross.max(h);
@@ -447,7 +447,7 @@ fn natural_flow_extent(el: &El, width_hint: Option<f32>, axis: Direction) -> f32
     let inner = width_hint.map(|w| (w - el.style.padding.left - el.style.padding.right).max(1.0));
     let mut extent = 0.0_f32;
     let mut count = 0_usize;
-    for child in el.children.iter().filter(is_flow) {
+    for child in el.children.iter().filter(|c| is_flow(c)) {
         let size = if horizontal {
             match child.style.width {
                 Size::Fixed(v) => v.max(0.0),

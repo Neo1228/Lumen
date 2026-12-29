@@ -153,7 +153,7 @@ pub(crate) enum CreateRoute {
 pub(crate) fn create_route(kind: Option<ForgeKind>, new: PrCreate) -> Result<CreateRoute, String> {
     match kind {
         Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps) if !new.reviewers.is_empty() => {
-            Err(tr("git.pr.reviewers_unsupported").to_owned())
+            Err(tr("git.pr.reviewers_unsupported"))
         }
         Some(ForgeKind::Bitbucket | ForgeKind::AzureDevOps | ForgeKind::Gitea) => {
             Ok(CreateRoute::Rest(new))
@@ -220,7 +220,7 @@ pub(crate) fn create_request(
             lumen_git::run_shell_in(root, &command, timeout).map_err(|e| e.to_string())
         }
         // A REST route is only picked for a detected forge.
-        (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed").to_owned()),
+        (CreateRoute::Rest(_), None) => Err(tr("git.pr.failed")),
     }
 }
 
@@ -598,7 +598,7 @@ impl State {
         });
         let root = self.scm_root();
         let timeout = crate::git::scm::remote_timeout(self.ws.shell_timeout);
-        let work_root = root.clone();
+        let work_root = root;
         let new = PrCreate {
             title,
             body,
@@ -706,7 +706,7 @@ impl State {
         self.status = StatusMessage::from(if self.clipboard_set(&url) {
             tr("git.pr.url_copied")
         } else {
-            crate::status::copy_failed().to_owned()
+            crate::status::copy_failed()
         });
     }
 }

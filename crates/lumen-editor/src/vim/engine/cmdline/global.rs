@@ -70,7 +70,7 @@ impl Vim {
             done += 1;
         }
         for mark in &marks {
-            cx.buf.marks.remove(mark);
+            cx.buf.marks.remove(*mark);
         }
         if self.message.is_none() && done > 2 {
             self.message = Some(format!(":g ran on {done} lines"));

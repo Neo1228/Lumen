@@ -195,7 +195,7 @@ fn fold_content(
         .unwrap_or_default();
     let chevron_key = format!("msg.roll.{turn_id}.fold.{}", file.path);
     let chevron_hovered = is_hovered(state, &chevron_key);
-    let toggle_fold = fold_key.clone();
+    let toggle_fold = fold_key;
     // `NativeChatDiffCard` header: a `min-h-6.5` button (file-pen, verb, name, counts, chevron)
     // beside a `size-6` copy button, `gap-2`.
     let header = row()

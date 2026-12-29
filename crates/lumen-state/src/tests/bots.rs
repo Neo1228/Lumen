@@ -194,7 +194,7 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
     let event = lumen_bots::webhooks::WebhookEvent {
         at: 10,
         bot_id: bot.id.clone(),
-        hook_id: hook.id.clone(),
+        hook_id: hook.id,
         provider: bots::WebhookProvider::GitHub,
         event: "pull_request".into(),
         delivery: "d-1".into(),
@@ -215,7 +215,7 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
         })
     );
     // A rejected event (hook event filter mismatch) is dropped without a run.
-    let mut other = event.clone();
+    let mut other = event;
     other.event = "push".into();
     std::fs::write(
         &inbox,

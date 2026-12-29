@@ -72,7 +72,7 @@ impl State {
         let text = if link.destination == DestinationKind::FileExport {
             link.local_path.clone().unwrap_or_else(|| link.url.clone())
         } else {
-            link.url.clone()
+            link.url
         };
         self.copy_text(&text, "share link");
         self.status = StatusMessage::success(lumen_i18n::tr("state.msg.share_link_copied"));
@@ -325,7 +325,7 @@ impl State {
         let shown = if link.destination == DestinationKind::FileExport {
             link.local_path.clone().unwrap_or_else(|| link.url.clone())
         } else {
-            link.url.clone()
+            link.url
         };
         self.copy_text(&shown, "skill share link");
         self.pages.skills.share_path = Some(shown.clone());

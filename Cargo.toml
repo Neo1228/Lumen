@@ -23,6 +23,20 @@ unexpected_cfgs = "warn"
 # once the warnings are fixed per crate: unused_qualifications, rust_2018_idioms.
 
 [workspace.lints.clippy]
+# Promoted 2026-12-30 after fixing every hit (counts in the PR); keep them at zero.
+mutex_atomic = "warn"
+large_types_passed_by_value = "warn"
+explicit_iter_loop = "warn"
+unreachable = "warn"
+needless_collect = "warn"
+unnested_or_patterns = "warn"
+rc_buffer = "warn"
+uninlined_format_args = "warn"
+cast_lossless = "warn"
+manual_let_else = "warn"
+trivially_copy_pass_by_ref = "warn"
+implicit_clone = "warn"
+redundant_clone = "warn"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"

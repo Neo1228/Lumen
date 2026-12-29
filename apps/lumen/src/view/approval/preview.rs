@@ -576,7 +576,7 @@ pub(super) fn approval_card_preview(
                     let deny_key = format!("approval.file.{id}.{index}.deny");
                     let allow_key = format!("approval.file.{id}.{index}.allow");
                     let deny_ids = hunk_ids.clone();
-                    let allow_ids = hunk_ids.clone();
+                    let allow_ids = hunk_ids;
                     let deny_btn = diff_preview::mini_button(
                         state,
                         deny_key.clone(),

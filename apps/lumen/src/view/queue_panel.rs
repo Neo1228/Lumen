@@ -444,7 +444,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
             SEND_SVG
         };
         line = line.child(
-            crate::view::widgets::press::Pressable::new(steer_key, send_hint.clone())
+            crate::view::widgets::press::Pressable::new(steer_key, send_hint)
                 .rest(if steer_hover {
                     ghost_hover_fill()
                 } else {

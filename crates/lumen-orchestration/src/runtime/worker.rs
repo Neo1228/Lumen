@@ -92,7 +92,7 @@ impl Orchestrator {
         let prompt = prompt(self, &run, task);
         Ok(SpawnRequest {
             run_id: run_id.to_owned(),
-            dispatch_id: dispatch.id.clone(),
+            dispatch_id: dispatch.id,
             task_id: task.id.clone(),
             prompt,
             config: reviewer,
@@ -243,7 +243,7 @@ impl Orchestrator {
         };
         let name = format!("orchestrate-{}-{}", run.short_id(), task.id);
         let spec = CreateSpec {
-            name: name.clone(),
+            name,
             branch: branch.clone(),
             base: run.meta.base_branch.clone().unwrap_or_default(),
             fetch: false,

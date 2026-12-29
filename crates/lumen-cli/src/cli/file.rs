@@ -107,7 +107,7 @@ pub(super) fn run_file(args: &[String], data_dir: Option<&Path>) -> Result<i32, 
         .read_to_end(&mut bytes)
         .map_err(|err| format!("error: io: {}: {err}", canonical.display()))?;
     if bytes.len() as u64 > MAX_FILE_BYTES {
-        return Err(format!("error: too_large: file exceeds {} bytes", MAX_FILE_BYTES).into());
+        return Err(format!("error: too_large: file exceeds {MAX_FILE_BYTES} bytes").into());
     }
     if std::str::from_utf8(&bytes).is_err() {
         return Err(format!(

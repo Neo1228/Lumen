@@ -147,7 +147,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     let close = crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(
-            &close_key.clone(),
+            &close_key,
             &tr_args("pages.close", &[("page", Arg::Str(&title))]),
             icons::svg(AppIcon::Close),
         )

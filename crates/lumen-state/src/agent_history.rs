@@ -210,7 +210,7 @@ impl State {
                 }
                 Err(_) => {}
             }
-            let codex_home = codex_dir.clone().unwrap_or_else(|| home.join(".codex"));
+            let codex_home = codex_dir.unwrap_or_else(|| home.join(".codex"));
             match read_codex_login(&codex_home) {
                 Ok(creds) => limits.push(fetch_codex_limits(&http, &creds, now)),
                 Err(_) if codex_home.is_dir() => limits.push(ProviderLimits::unavailable(

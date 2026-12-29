@@ -386,7 +386,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
             );
             right_w += 26.0;
             if !branch.current {
-                let n = name.clone();
+                let n = name;
                 right = right.child(
                     glyph_button(
                         state,

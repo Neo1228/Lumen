@@ -684,7 +684,7 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     }
     let total = apps.len();
     let draft = state.settings_ui().open_in_draft().map(str::to_owned);
-    let mut shown: Vec<OpenInApp> = apps.clone();
+    let mut shown: Vec<OpenInApp> = apps;
     if let Some(id) = &draft
         && !shown.iter().any(|app| &app.id == id)
     {

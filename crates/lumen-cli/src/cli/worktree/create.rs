@@ -212,12 +212,12 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
         .into());
     }
     let spec = lumen_workspace::worktree_scan::CreateSpec {
-        name: name.clone(),
+        name,
         branch: branch.clone(),
-        base: base.clone().unwrap_or_default().trim().to_owned(),
+        base: base.unwrap_or_default().trim().to_owned(),
         fetch,
         sparse: sparse.clone(),
-        include_globs: settings.include_globs.clone(),
+        include_globs: settings.include_globs,
         placement,
         home,
     };

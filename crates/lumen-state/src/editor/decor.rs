@@ -182,7 +182,7 @@ impl State {
             if !lines.contains(&line) {
                 continue;
             }
-            let to = from + editor.text[span.clone()].chars().count();
+            let to = from + editor.text[span].chars().count();
             decor.block_rows.push(LineSpan {
                 line,
                 from,

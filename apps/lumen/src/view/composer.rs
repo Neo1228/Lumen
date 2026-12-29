@@ -869,7 +869,7 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
         let meter = row()
             .key("ctrl.dictation.meter")
             .role("progressbar")
-            .label(status.clone())
+            .label(status)
             .access(AccessInfo::default().with_numeric(f64::from(level), 0.0, 1.0, 0.01))
             .size(Size::Fixed(meter_w), Size::Fixed(6.0))
             .fill(t().chat_inline_code_border)

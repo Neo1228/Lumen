@@ -362,7 +362,7 @@ impl State {
         };
         let root =
             lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
-        let files = checkpoint.files.clone();
+        let files = checkpoint.files;
         self.files.search_panel.replace_job = Some(ReplaceJob {
             job: Job::spawn(lumen_i18n::inherit(move || run_undo(root, files))),
             kind: ReplaceKind::Undo,

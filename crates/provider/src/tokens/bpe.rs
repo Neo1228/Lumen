@@ -296,7 +296,7 @@ fn contraction_after_apostrophe(text: &str, apostrophe: usize) -> Option<usize> 
         let second = chars.next()?;
         let pair = matches!(
             (lower, second.to_ascii_lowercase()),
-            ('l', 'l') | ('v', 'e') | ('r', 'e')
+            ('l', 'l') | ('v' | 'r', 'e')
         );
         if pair {
             return Some(apostrophe + 1 + first.len_utf8() + second.len_utf8());

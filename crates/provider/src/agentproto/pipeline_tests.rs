@@ -199,7 +199,7 @@ fn claude_writes_are_recorded_for_undo_without_any_gate() {
     let root: PathBuf = fixture.root.to_path_buf();
     std::fs::write(root.join("edit.txt"), "old\n").expect("write");
     std::fs::write(root.join("gone.txt"), "bye\n").expect("write");
-    let work = root.clone();
+    let work = root;
     let wire = connect(move |mut agent| {
         let init = agent.expect_method_type("control_request");
         let hooks = &init["request"]["hooks"];
@@ -253,7 +253,7 @@ fn claude_writes_are_recorded_for_undo_without_any_gate() {
 fn a_write_the_user_denies_is_not_attributed_to_the_agent() {
     let fixture = Fixture::new("lumen-claude-denied");
     let root: PathBuf = fixture.root.to_path_buf();
-    let work = root.clone();
+    let work = root;
     let wire = connect(move |mut agent| {
         agent.expect_method_type("control_request");
         agent.expect_method_type("user");

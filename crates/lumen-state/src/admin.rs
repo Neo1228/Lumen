@@ -114,7 +114,7 @@ fn policy_problem(policy: &AdminPolicy) -> Option<String> {
 
 fn listed(items: &[String]) -> String {
     if items.is_empty() {
-        tr("admin.none").to_string()
+        tr("admin.none")
     } else {
         items.join(", ")
     }
@@ -132,7 +132,7 @@ fn notes(policy: &AdminPolicy, pane: SettingsPane) -> Vec<String> {
     if let Some(rules) = policy.rules() {
         pane_notes(rules, pane, &mut out);
         if !out.is_empty() {
-            out.insert(0, tr("admin.managed").to_string());
+            out.insert(0, tr("admin.managed"));
         }
     }
     out
@@ -174,7 +174,7 @@ fn pane_notes(rules: &Rules, pane: SettingsPane, out: &mut Vec<String>) {
         }
         SettingsPane::Mobile => {
             if rules.companion == Some(false) {
-                out.push(tr("admin.companion_off").to_string());
+                out.push(tr("admin.companion_off"));
             }
         }
         SettingsPane::Remote => {

@@ -167,7 +167,7 @@ impl State {
                 self.browser_ask_link(url, system_opener);
                 true
             }
-            (0, false) | (1, true) | (2, true) => self.open_web_link_as(url, system_opener, true),
+            (0, false) | (1 | 2, true) => self.open_web_link_as(url, system_opener, true),
             _ => self.open_web_link_as(url, system_opener, false),
         }
     }

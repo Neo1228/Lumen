@@ -442,7 +442,7 @@ pub fn fetch(net: &dyn NetClient, url: &str, max: u64) -> Res<Vec<u8>> {
         let request = NetRequest {
             url: validated.normalized.clone(),
             host: validated.host.clone(),
-            addrs: validated.addrs.clone(),
+            addrs: validated.addrs,
             method: "GET".into(),
             headers: vec![(
                 "Accept".into(),

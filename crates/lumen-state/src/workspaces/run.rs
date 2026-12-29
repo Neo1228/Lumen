@@ -86,7 +86,7 @@ impl State {
             self.show_settings_pane(crate::SettingsPane::Repository);
             return;
         }
-        let canonical = lumen_common::paths::canonicalize(&target).unwrap_or(target.clone());
+        let canonical = lumen_common::paths::canonicalize(&target).unwrap_or(target);
         if canonical != self.ws.cwd {
             self.open_workspace_row(path);
             if canonical != self.ws.cwd {

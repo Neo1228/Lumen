@@ -72,7 +72,7 @@ pub(crate) fn cmd_recover(rest: &[String], dir: &Path) -> Result<i32, CliError> 
         let requeued: Vec<String> =
             serde_json::from_value(value.get("requeued").cloned().unwrap_or(Value::Null))
                 .map_err(runtime)?;
-        let run_id = run.meta.id.clone();
+        let run_id = run.meta.id;
         if args.switch("--drive") {
             let run = drive_live(dir, &run_id, timeout, poll, false)?;
             if args.json() {

@@ -17,7 +17,7 @@ fn resolve_char(
 ) -> KeyCommand {
     resolve_key(
         &Key::Character(logical.into()),
-        &PhysicalKey::Code(physical),
+        PhysicalKey::Code(physical),
         Some(logical),
         modifiers,
         flags,
@@ -142,7 +142,7 @@ fn escape_layers_clear_focus_after_modal_handlers() {
         ..on_key_flags()
     };
     assert_eq!(
-        resolve_key(&logical, &physical, None, ModifiersState::default(), base),
+        resolve_key(&logical, physical, None, ModifiersState::default(), base),
         KeyCommand::ClearFocus
     );
     let raw = KeyFlags {
@@ -150,7 +150,7 @@ fn escape_layers_clear_focus_after_modal_handlers() {
         ..base
     };
     assert_eq!(
-        resolve_key(&logical, &physical, None, ModifiersState::default(), raw),
+        resolve_key(&logical, physical, None, ModifiersState::default(), raw),
         KeyCommand::Deliver(KeyInput::Escape)
     );
     let text = KeyFlags {
@@ -158,7 +158,7 @@ fn escape_layers_clear_focus_after_modal_handlers() {
         ..base
     };
     assert_eq!(
-        resolve_key(&logical, &physical, None, ModifiersState::default(), text),
+        resolve_key(&logical, physical, None, ModifiersState::default(), text),
         KeyCommand::Deliver(KeyInput::Escape)
     );
     let repeat = KeyFlags {
@@ -166,7 +166,7 @@ fn escape_layers_clear_focus_after_modal_handlers() {
         ..base
     };
     assert_eq!(
-        resolve_key(&logical, &physical, None, ModifiersState::default(), repeat),
+        resolve_key(&logical, physical, None, ModifiersState::default(), repeat),
         KeyCommand::Deliver(KeyInput::Escape)
     );
 }

@@ -172,9 +172,9 @@ impl WrapIndex {
             for (offset, count) in replacement.into_iter().enumerate() {
                 let index = splice.head + offset;
                 if self.counts[index] != count {
-                    let delta = count as i64 - self.counts[index] as i64;
+                    let delta = i64::from(count) - i64::from(self.counts[index]);
                     self.counts[index] = count;
-                    self.total = (self.total as i64 + delta).max(0) as u32;
+                    self.total = (i64::from(self.total) + delta).max(0) as u32;
                     self.add(index, delta);
                 }
             }
@@ -187,7 +187,7 @@ impl WrapIndex {
     fn add(&mut self, index: usize, delta: i64) {
         let mut at = index + 1;
         while at < self.tree.len() {
-            self.tree[at] = (self.tree[at] as i64 + delta).max(0) as u32;
+            self.tree[at] = (i64::from(self.tree[at]) + delta).max(0) as u32;
             at += at.isolate_lowest_one();
         }
     }

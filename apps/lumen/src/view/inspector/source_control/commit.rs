@@ -142,7 +142,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         crate::view::widgets::press::Pressable::new(
             "scm.ai-commit",
             if pending_ai {
-                ai_label.clone()
+                ai_label
             } else {
                 tr("scm.generate_commit_short")
             },

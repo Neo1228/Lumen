@@ -492,7 +492,7 @@ fn start_action(
     for line in lines {
         words = words.child(fixed_label(&line, FS_SMALL, muted(), line_h));
     }
-    let mut item = crate::view::widgets::press::Pressable::new(key, title.clone())
+    let mut item = crate::view::widgets::press::Pressable::new(key, title)
         .rest(fill)
         .build(
             row()

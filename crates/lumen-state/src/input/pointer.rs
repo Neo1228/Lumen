@@ -596,10 +596,12 @@ impl State {
                 root,
                 over: Some((target, after)),
             }) => self.move_project_to(&root, &target, after),
-            Drag::Workspace(WorkspaceDrag::ProjectMoving { over: None, .. })
-            | Drag::Workspace(WorkspaceDrag::ProjectPressed { .. })
+            Drag::Workspace(
+                WorkspaceDrag::ProjectMoving { over: None, .. }
+                | WorkspaceDrag::ProjectPressed { .. }
+                | WorkspaceDrag::Pressed { .. },
+            )
             | Drag::Tab(TabDrag::Pressed { .. })
-            | Drag::Workspace(WorkspaceDrag::Pressed { .. })
             | Drag::Card(CardDrag::Pressed { .. })
             | Drag::None => {}
         }

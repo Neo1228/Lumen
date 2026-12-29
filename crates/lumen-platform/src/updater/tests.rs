@@ -252,7 +252,7 @@ fn a_corrupted_payload_is_rejected_and_deleted() {
     let server = FakeServer::start();
     let payload = bundle();
     publish(&server, "0.2.0", &payload, None);
-    let mut evil = payload.clone();
+    let mut evil = payload;
     evil[40] ^= 0xff;
     server.set("/dl/app.tar.gz", Route::Body(evil));
     let release = available(

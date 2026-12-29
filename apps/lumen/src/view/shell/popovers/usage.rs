@@ -137,7 +137,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
             ));
             lines.push(UsageLine::Row(
                 tr("shell.popovers.cost"),
-                format!("${:.2}", total_cost),
+                format!("${total_cost:.2}"),
                 "usage.app.cost",
             ));
         }

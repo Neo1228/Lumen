@@ -179,7 +179,7 @@ impl State {
         self.chat.context.invalidate();
         self.transcript.jump_to_end();
         let provider = spec.provider.clone();
-        let model = spec.id.clone();
+        let model = spec.id;
         let effort = self.models.effort;
         let cwd = self.ws.cwd.clone();
         let providers = std::sync::Arc::clone(&self.models.providers);

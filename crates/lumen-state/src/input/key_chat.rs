@@ -354,7 +354,7 @@ impl State {
             self.status = StatusMessage::from(if self.clipboard_set(&content) {
                 lumen_i18n::tr("state.msg.copied_file")
             } else {
-                crate::status::copy_failed().to_owned()
+                crate::status::copy_failed()
             });
         } else if !self.composer_copy_selection() {
             self.copy_last();

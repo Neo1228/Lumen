@@ -210,7 +210,7 @@ fn a_large_folder_is_compared_in_bounded_time() {
     std::fs::write(outside.join("secret.txt"), "mine\n").unwrap();
     #[cfg(unix)]
     std::os::unix::fs::symlink(&outside, ws.join("linked")).unwrap();
-    let elsewhere = outside.clone();
+    let elsewhere = outside;
     let responder: FakeResponder = Arc::new(move |request, emit| {
         std::fs::write(request.cwd.join("src/p0/f0.txt"), "changed\n").unwrap();
         std::fs::write(request.cwd.join("node_modules/p0/f0.txt"), "built\n").unwrap();

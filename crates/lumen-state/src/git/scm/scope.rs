@@ -278,7 +278,7 @@ impl State {
                     path: file.path.clone(),
                     old_path: None,
                     area: ScmArea::Branch,
-                    kind: turn_file_kind(&file.action),
+                    kind: turn_file_kind(file.action),
                     counts: Some((file.added, file.removed)),
                     conflict: None,
                 })
@@ -466,7 +466,7 @@ impl State {
     }
 }
 
-fn turn_file_kind(action: &FileAction) -> ScmKind {
+fn turn_file_kind(action: FileAction) -> ScmKind {
     match action {
         FileAction::Added => ScmKind::Added,
         FileAction::Modified => ScmKind::Modified,

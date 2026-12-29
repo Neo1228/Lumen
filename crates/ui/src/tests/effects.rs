@@ -19,9 +19,12 @@ fn near(a: f32, b: f32) -> bool {
 
 // ---- keyframed flashes ----
 
-fn flash_view(state: &bool, _: &mut Cx<bool>) -> El {
+/// Non-`Copy` view state: whether the flashing rim is shown.
+struct Open(bool);
+
+fn flash_view(state: &Open, _: &mut Cx<Open>) -> El {
     let mut root = col().w_full().h_full();
-    if *state {
+    if state.0 {
         root = root.child(
             el().key("rim")
                 .size_px(100.0, 40.0)
@@ -33,7 +36,7 @@ fn flash_view(state: &bool, _: &mut Cx<bool>) -> El {
     root
 }
 
-fn rim(rt: &Runtime<bool>) -> (Rect, u8, f32) {
+fn rim(rt: &Runtime<Open>) -> (Rect, u8, f32) {
     let p = rt
         .scene()
         .rects
@@ -45,10 +48,10 @@ fn rim(rt: &Runtime<bool>) -> (Rect, u8, f32) {
 
 #[test]
 fn a_flash_plays_its_keyframes_and_stops() {
-    let mut rt = Runtime::new(false, flash_view, (200.0, 100.0), Env::default());
+    let mut rt = Runtime::new(Open(false), flash_view, (200.0, 100.0), Env::default());
     rt.frame(0.0);
     assert!(!rt.animating());
-    *rt.state_mut() = true;
+    *rt.state_mut() = Open(true);
     rt.frame(1.0 / 60.0);
     // Started at this frame: t = 0 -> opacity 1 (255), full border.
     let (_, start_a, start_w) = rim(&rt);
@@ -59,7 +62,7 @@ fn a_flash_plays_its_keyframes_and_stops() {
     rt.frame(0.35);
     let (_, a, _) = rim(&rt);
     assert!(
-        (a as i32 - (255.0 * 0.42_f32).round() as i32).abs() <= 2,
+        (i32::from(a) - (255.0 * 0.42_f32).round() as i32).abs() <= 2,
         "{a}"
     );
     // 46% = 0.69 s: faded to zero, still finished at 1.5 s.

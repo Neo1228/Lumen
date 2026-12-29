@@ -121,7 +121,7 @@ fn items_board(state: &State, items: &[Item], cols: SettingsCols, kp: &str) -> V
                     .align(Align::Center)
                     .gap(8.0)
                     .child(
-                        El::text(label.clone(), FS_SMALL, fg_text())
+                        El::text(label, FS_SMALL, fg_text())
                             .semibold()
                             .fit_content()
                             .height(Size::Fixed(17.0)),

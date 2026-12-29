@@ -495,14 +495,15 @@ impl State {
         let Some((lines, ..)) = self.terminal_screen() else {
             return String::new();
         };
-        let tail: Vec<&str> = lines
+        let mut tail: Vec<&str> = lines
             .iter()
             .rev()
             .filter(|line| !line.trim().is_empty())
             .take(FAILURE_TAIL_LINES)
             .map(|line| line.trim_end())
             .collect();
-        tail.into_iter().rev().collect::<Vec<_>>().join("\n")
+        tail.reverse();
+        tail.join("\n")
     }
 
     /// Seed an installed agent for deterministic scenes (no CLI probe).

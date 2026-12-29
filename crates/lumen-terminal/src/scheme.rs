@@ -409,7 +409,7 @@ pub fn parse_alacritty_toml(text: &str, name: &str) -> Result<TerminalScheme, St
         match (section.as_str(), key) {
             ("colors.primary", "foreground") => fg = Some(color),
             ("colors.primary", "background") => bg = Some(color),
-            ("colors.normal", _) | ("colors.bright", _) => {
+            ("colors.normal" | "colors.bright", _) => {
                 if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
                     let offset = if section == "colors.bright" { 8 } else { 0 };
                     ansi[slot + offset] = color;
@@ -473,7 +473,7 @@ pub fn parse_alacritty_yaml(text: &str, name: &str) -> Result<TerminalScheme, St
         match (section.as_str(), key) {
             ("primary", "foreground") => fg = Some(color),
             ("primary", "background") => bg = Some(color),
-            ("normal", _) | ("bright", _) => {
+            ("normal" | "bright", _) => {
                 if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
                     let offset = if section == "bright" { 8 } else { 0 };
                     ansi[slot + offset] = color;
@@ -528,7 +528,7 @@ pub fn parse_warp_yaml(text: &str, name: &str) -> Result<TerminalScheme, String>
         match (section.as_str(), key) {
             (_, "background") => bg = Some(color),
             (_, "foreground") => fg = Some(color),
-            ("normal", _) | ("bright", _) => {
+            ("normal" | "bright", _) => {
                 if let Some((_, slot)) = names.iter().find(|(n, _)| *n == key) {
                     let offset = if section == "bright" { 8 } else { 0 };
                     ansi[slot + offset] = color;

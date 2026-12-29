@@ -404,14 +404,11 @@ impl State {
             }
             (path, String::new())
         };
-        let skill_dir = match find_skill_dir(&origin_dir) {
-            Some(dir) => dir,
-            None => {
-                if let Some(staging) = &staging {
-                    let _ = fs::remove_dir_all(staging);
-                }
-                return Err(lumen_i18n::tr("korean.msg.no_skill_md_found_in_the_source"));
+        let Some(skill_dir) = find_skill_dir(&origin_dir) else {
+            if let Some(staging) = &staging {
+                let _ = fs::remove_dir_all(staging);
             }
+            return Err(lumen_i18n::tr("korean.msg.no_skill_md_found_in_the_source"));
         };
         let skill_file = skill_dir.join("SKILL.md");
         let meta_text = fs::read_to_string(&skill_file).unwrap_or_default();
@@ -653,7 +650,7 @@ impl State {
         let commit = if fetch.staging.is_some() {
             fetch.commit
         } else {
-            meta.commit.clone()
+            meta.commit
         };
         let hash = skill_fingerprint(&dest.join("SKILL.md"));
         cleanup();

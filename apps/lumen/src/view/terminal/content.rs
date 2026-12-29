@@ -330,7 +330,7 @@ pub(super) fn terminal_content(
     // Overlays are children of the region (not the grid) so they do not shift any row.
     let mut region = region.child(grid);
     for (index, badge) in live.snapshot.exit_badges.iter().enumerate() {
-        region = region.child(exit_badge_el(badge, index, grid_w, row_h, key_prefix));
+        region = region.child(exit_badge_el(*badge, index, grid_w, row_h, key_prefix));
     }
     if let Some((top, height)) = live.thumb {
         let thumb_h = height * grid_h;
@@ -442,7 +442,7 @@ pub(super) fn paste_prompt_el(
 
 /// Per-command exit status badge at the right edge of the row where the command finished.
 pub(super) fn exit_badge_el(
-    badge: &crate::terminal::ExitBadge,
+    badge: crate::terminal::ExitBadge,
     index: usize,
     grid_w: f32,
     row_h: f32,
@@ -584,6 +584,6 @@ pub(super) fn terminal_exit_row(
 pub(in crate::view) fn terminal_title_tooltip(state: &State) -> String {
     state
         .terminal_view()
-        .and_then(|view| view.title.clone())
+        .and_then(|view| view.title)
         .unwrap_or_else(|| tr("terminal.title"))
 }

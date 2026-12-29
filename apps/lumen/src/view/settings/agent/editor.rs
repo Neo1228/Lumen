@@ -34,7 +34,7 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
     );
     let line_value = prefs.editor_line_height;
     let line_text = if line_value <= 0.0 {
-        tr("settings.auto").to_string()
+        tr("settings.auto")
     } else if line_value >= 8.0 {
         tr_args(
             "settings.value_px",
@@ -75,7 +75,7 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
         .iter()
         .map(|family| {
             if *family == TerminalFontFamily::Default {
-                tr("settings.same_as_terminal_font").to_string()
+                tr("settings.same_as_terminal_font")
             } else {
                 (*family).label().to_owned()
             }

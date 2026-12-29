@@ -38,7 +38,7 @@ pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
         let text = if count > 0 {
             format!("{name} {count}")
         } else {
-            name.clone()
+            name
         };
         let selected = view.view == filter;
         let hovered = is_hovered(state, key);

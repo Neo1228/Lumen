@@ -439,8 +439,7 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
                 .children(
                     detail
                         .iter()
-                        .map(|line| fixed_label(line, FS_SMALL, muted(), DETAIL_LINE_H))
-                        .collect::<Vec<_>>(),
+                        .map(|line| fixed_label(line, FS_SMALL, muted(), DETAIL_LINE_H)),
                 ),
         )
         .child(

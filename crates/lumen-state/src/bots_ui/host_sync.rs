@@ -43,7 +43,7 @@ impl BotsUi {
         let disk = disk_stamps(data_dir);
         let prefs = read_prefs(&prefs_path).unwrap_or_default();
         let bots = store.load();
-        let room_store = RoomStore::new(root.clone());
+        let room_store = RoomStore::new(root);
         let rooms = room_store.load();
         Self {
             store,

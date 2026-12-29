@@ -47,7 +47,7 @@ impl State {
         let mut published = Vec::new();
         for call in calls {
             let method = call.method.clone();
-            let reply = self.ipc_dispatch(&method, &call.params.clone());
+            let reply = self.ipc_dispatch(&method, &call.params);
             let ok = reply.is_ok();
             lumen_platform::crash::crumb(
                 "ipc",

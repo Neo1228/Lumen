@@ -165,8 +165,8 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
     } else {
         String::new()
     };
-    let mut open =
-        crate::view::widgets::press::Pressable::new("sidebar.checklist.open", label.clone()).build(
+    let mut open = crate::view::widgets::press::Pressable::new("sidebar.checklist.open", label)
+        .build(
             row()
                 .size(
                     Size::Grow(1.0),

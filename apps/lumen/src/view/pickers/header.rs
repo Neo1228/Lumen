@@ -165,9 +165,9 @@ pub(super) fn picker_query_row(
         let query_budget = (inner_w - fixed).max(40.0);
         let (query, query_color, preedit_shown) = if preedit.is_empty() {
             let query_text = if raw_query.is_empty() {
-                placeholder.to_owned()
+                placeholder.as_str()
             } else {
-                raw_query.to_owned()
+                raw_query
             };
             let query_color = if raw_query.is_empty() {
                 dim()
@@ -175,7 +175,7 @@ pub(super) fn picker_query_row(
                 fg_text()
             };
             (
-                fit_text(&query_text, FS_LABEL, query_budget, false),
+                fit_text(query_text, FS_LABEL, query_budget, false),
                 query_color,
                 String::new(),
             )
@@ -200,7 +200,7 @@ pub(super) fn picker_query_row(
         header = header
             .role("text")
             .focusable(true)
-            .label(placeholder.clone())
+            .label(placeholder)
             .access(query_access(state))
             .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
         if !query.is_empty() {

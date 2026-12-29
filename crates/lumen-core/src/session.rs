@@ -198,6 +198,10 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
 fn is_zero(value: &u64) -> bool {
     *value == 0
 }
@@ -738,7 +742,7 @@ mod tests {
         let mut synced = HashMap::new();
         assert!(merge_sessions(
             &mut mem,
-            vec![older.clone(), newer.clone()],
+            vec![older.clone(), newer],
             &mut synced
         ));
         assert_eq!(mem[0].id, "new");

@@ -26,7 +26,7 @@ pub(crate) struct ExitGuard {
 
 impl ExitGuard {
     /// The next close was already answered "quit".
-    pub(crate) const fn close_approved(&self) -> bool {
+    pub(crate) const fn close_approved(self) -> bool {
         self.approved
     }
 }

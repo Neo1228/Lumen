@@ -572,14 +572,15 @@ mod tests {
     fn dialog_entry_focuses_first_control_of_a_dialog_layer_only() {
         use crate::el::{col, el};
         use crate::runtime::{Cx, Env};
-        fn view(open: &bool, _: &mut Cx<bool>) -> crate::el::El {
+        struct Open(bool);
+        fn view(open: &Open, _: &mut Cx<Open>) -> crate::el::El {
             let mut root = col().w_full().h_full().child(
                 el().key("base")
                     .role("button")
                     .focusable(true)
                     .size_px(80.0, 30.0),
             );
-            if *open {
+            if open.0 {
                 root = root.child(
                     el().key("dlg")
                         .role("dialog")
@@ -600,10 +601,10 @@ mod tests {
             system_dark: true,
             scale: 1.0,
         };
-        let mut rt = Runtime::new(false, view, (200.0, 200.0), env);
+        let mut rt = Runtime::new(Open(false), view, (200.0, 200.0), env);
         rt.frame(0.0);
         assert!(!rt.enter_dialog_focus());
-        *rt.state_mut() = true;
+        *rt.state_mut() = Open(true);
         // The runtime enters the dialog by itself when its layer becomes active.
         rt.frame(0.0);
         assert_eq!(rt.focused_key(), Some("dlg.ok"));

@@ -101,8 +101,7 @@ fn history_drawer_loads_workspace_visits_and_filters_them() {
 #[test]
 fn cookie_import_reads_a_fixture_file_into_the_private_store() {
     let dir = temp_dir("cookie-import");
-    let data = dir.join("data");
-    let mut state = State::new_with_data_dir(data.clone());
+    let mut state = State::new_with_data_dir(dir.join("data"));
     let file = dir.join("cookies.txt");
     fs::write(
         &file,
@@ -141,10 +140,8 @@ fn cookie_import_reads_a_fixture_file_into_the_private_store() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(lumen_integrations::browser::store_path(&data))
-            .expect("store")
-            .permissions()
-            .mode();
+        let store = lumen_integrations::browser::store_path(&dir.join("data"));
+        let mode = fs::metadata(store).expect("store").permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
     }
     state.browser_forget_imported_cookies();

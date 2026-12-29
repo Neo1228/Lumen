@@ -658,7 +658,7 @@ impl State {
             return 0;
         }
         let count = files.len();
-        let dir_owned = dir.clone();
+        let dir_owned = dir;
         self.spawn_task(
             lumen_i18n::tr_with("korean.msg.exporting_sessions", &[("count", &count)]),
             move || {
@@ -729,7 +729,7 @@ fn slug_for(title: &str) -> String {
 }
 
 fn session_markdown(title: &str, messages: &[Msg]) -> String {
-    let mut out = format!("# {}\n\n", title);
+    let mut out = format!("# {title}\n\n");
     for msg in messages {
         let who = match msg.role {
             RoleKind::User => "User",

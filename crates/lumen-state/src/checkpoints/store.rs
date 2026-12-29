@@ -120,7 +120,7 @@ impl CheckpointState {
 
     pub(crate) fn read_blob(&self, hash: &str) -> Result<Vec<u8>, String> {
         if hash.len() != 64 || !hash.chars().all(|ch| ch.is_ascii_hexdigit()) {
-            return Err(lumen_i18n::tr("state.msg.invalid_snapshot_hash").to_string());
+            return Err(lumen_i18n::tr("state.msg.invalid_snapshot_hash"));
         }
         let path = self.objects_dir().join(hash);
         let meta = fs::metadata(&path).map_err(|err| {

@@ -77,7 +77,7 @@ impl State {
             match KernelHost::start(program, &book.kernel, &self.ws.cwd) {
                 Ok(host) => {
                     self.code.tools.ext.kernel.kernel = Some(Kernel {
-                        path: path.clone(),
+                        path,
                         name: book.kernel.clone(),
                         host,
                         running: VecDeque::new(),

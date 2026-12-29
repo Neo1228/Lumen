@@ -343,15 +343,27 @@ pub(super) fn wrapped(text: &str, size: f32, width: f32, hard_w: f32) -> Rc<Line
     })
 }
 
+/// The memoised lines of [`wrapped_plain`].
+#[derive(Default)]
+pub(super) struct PlainLines(Vec<String>);
+
+impl std::ops::Deref for PlainLines {
+    type Target = [String];
+
+    fn deref(&self) -> &[String] {
+        &self.0
+    }
+}
+
 /// `wrap_to_width` (plain text, one weight), memoised.
-pub(super) fn wrapped_plain(text: &str, size: f32, width: f32) -> Rc<Vec<String>> {
+pub(super) fn wrapped_plain(text: &str, size: f32, width: f32) -> Rc<PlainLines> {
     let key = MemoKey::new(
         MemoKind::Lines,
         [text],
         &[u64::from(size.to_bits()), u64::from(width.to_bits())],
     );
     memo(key, text.len() * 3 + 64, || {
-        crate::view::text::wrap_to_width(text, size, width, false)
+        PlainLines(crate::view::text::wrap_to_width(text, size, width, false))
     })
 }
 

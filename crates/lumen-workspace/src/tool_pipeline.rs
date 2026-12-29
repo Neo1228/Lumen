@@ -1013,11 +1013,7 @@ mod tests {
         let first = a.join("x").to_string_lossy().into_owned();
         // The call runs in the working directory, names the file absolutely or relatively, and
         // may change a file of each folder.
-        for paths in [
-            vec![target.clone()],
-            vec![relative],
-            vec![first, target.clone()],
-        ] {
+        for paths in [vec![target.clone()], vec![relative], vec![first, target]] {
             let args = serde_json::json!({"file_path": paths[0]});
             assert!(
                 matches!(pipeline.admit(&edit(&a, &args, &paths)), Verdict::Deny(_)),

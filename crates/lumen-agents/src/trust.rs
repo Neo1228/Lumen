@@ -446,13 +446,10 @@ fn grant_json_array(path: &Path, key_path: &[&str], folder: &Path) -> Result<Out
             return Ok(Outcome::Unchanged);
         }
     }
-    let edited = match jsonc::append_to_string_array(&body, key_path, &entry) {
-        Ok(text) => text,
-        Err(_) => {
-            return Ok(Outcome::Skipped(SkipReason::Unparseable(
-                path.to_path_buf(),
-            )));
-        }
+    let Ok(edited) = jsonc::append_to_string_array(&body, key_path, &entry) else {
+        return Ok(Outcome::Skipped(SkipReason::Unparseable(
+            path.to_path_buf(),
+        )));
     };
     write_file(path, &edited, existed)?;
     Ok(Outcome::Granted(path.to_path_buf()))

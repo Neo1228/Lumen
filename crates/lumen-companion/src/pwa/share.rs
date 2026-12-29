@@ -235,13 +235,12 @@ mod tests {
             headers: super::super::http::Headers::default(),
             body: Vec::new(),
         };
-        let missing = match handle(
+        let Err(missing) = handle(
             &inner,
             "/s/nope/abcdef0123456789",
             &request("/s/nope/abcdef0123456789"),
-        ) {
-            Ok(_) => return Err("missing share must 404".to_owned()),
-            Err(err) => err,
+        ) else {
+            return Err("missing share must 404".to_owned());
         };
         assert_eq!(missing.status, 404);
 
@@ -304,15 +303,13 @@ mod tests {
         let value: serde_json::Value =
             serde_json::from_slice(&manifest.body).map_err(|e| e.to_string())?;
         assert_eq!(value.get("name").and_then(|v| v.as_str()), Some("Note"));
-        let bad = match handle(&inner, "/s/id1/ffffffffffffffff", &request("")) {
-            Ok(_) => return Err("bad token must 404".to_owned()),
-            Err(err) => err,
+        let Err(bad) = handle(&inner, "/s/id1/ffffffffffffffff", &request("")) else {
+            return Err("bad token must 404".to_owned());
         };
         assert_eq!(bad.status, 404);
         store.revoke("id1").map_err(|e| e.to_string())?;
-        let revoked = match handle(&inner, &format!("/s/id1/{token}"), &request("")) {
-            Ok(_) => return Err("revoked share must 404".to_owned()),
-            Err(err) => err,
+        let Err(revoked) = handle(&inner, &format!("/s/id1/{token}"), &request("")) else {
+            return Err("revoked share must 404".to_owned());
         };
         assert_eq!(revoked.status, 404);
         Ok(())
