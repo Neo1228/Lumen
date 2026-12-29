@@ -637,17 +637,7 @@ impl Pipeline {
     #[must_use]
     pub fn forbidden(name: &str, args: &Value) -> Option<String> {
         let command = args.get("command").and_then(Value::as_str);
-        let policy = admin_policy::current();
-        // Claude Code's `Monitor` runs a shell command too.
-        let shell = if name == "Monitor" {
-            "run_command"
-        } else {
-            name
-        };
-        policy
-            .check_tool(name, command)
-            .and_then(|()| policy.check_tool(shell, command))
-            .err()
+        admin_policy::current().check_tool(name, command).err()
     }
 
     /// Whether `call` may run. The administrator's policy is asked first, then the gate hooks.

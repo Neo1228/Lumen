@@ -71,7 +71,7 @@ fn bounded(value: Option<&Value>, max: usize) -> Option<String> {
 
 impl State {
     fn plugin_unsupported(&self, plugin: &str, method: &str, why: &str) {
-        Audit::new(&self.data_dir.join("plugins")).record(
+        Audit::new(&self.host.data_dir.join("plugins")).record(
             plugin,
             method,
             None,
@@ -86,7 +86,7 @@ impl State {
             return Vec::new();
         };
         let mut rows = Vec::new();
-        for entry in registry::entries(&self.plugins, |c| c.context_menus.as_slice()) {
+        for entry in registry::entries(&self.ext.plugins, |c| c.context_menus.as_slice()) {
             if entry.item.target != target {
                 continue;
             }
@@ -111,7 +111,7 @@ impl State {
 
     /// "New terminal" rows for terminal profiles plugins contribute.
     pub(crate) fn plugin_terminal_rows(&self) -> Vec<MenuEntry> {
-        registry::entries(&self.plugins, |c| c.terminal_profiles.as_slice())
+        registry::entries(&self.ext.plugins, |c| c.terminal_profiles.as_slice())
             .into_iter()
             .enumerate()
             .map(|(index, entry)| MenuEntry {
@@ -145,7 +145,7 @@ impl State {
         } else if Path::new(path).is_absolute() {
             path.to_owned()
         } else {
-            self.cwd.join(path).display().to_string()
+            self.ws.cwd.join(path).display().to_string()
         };
         self.run_plugin_command(
             plugin,
@@ -157,6 +157,7 @@ impl State {
     /// Open a terminal with a profile a plugin contributes.
     pub(crate) fn open_plugin_terminal_profile(&mut self, plugin: &str, profile: &str) -> bool {
         let Some(v2) = self
+            .ext
             .plugins
             .iter()
             .find(|row| row.id == plugin && row.enabled && row.trusted)
@@ -188,12 +189,13 @@ impl State {
     /// Start a terminal tab whose shell the override describes.
     pub(crate) fn start_plugin_terminal(&mut self, spawn: TerminalOverride) -> bool {
         *self
+            .ext
             .plugin_host
             .terminal_override
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(spawn);
-        let had_terminal =
-            self.term.session.is_some() || self.term.tabs.iter().any(|tab| tab.session.is_some());
+        let had_terminal = self.terms.term.session.is_some()
+            || self.terms.term.tabs.iter().any(|tab| tab.session.is_some());
         let started = if had_terminal {
             if self.center_tab() != crate::CenterTab::Terminal {
                 self.open_terminal();
@@ -201,9 +203,10 @@ impl State {
             self.terminal_new_tab()
         } else {
             self.open_terminal();
-            self.term.session.is_some()
+            self.terms.term.session.is_some()
         };
-        self.plugin_host
+        self.ext
+            .plugin_host
             .terminal_override
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -219,9 +222,9 @@ impl State {
         let wanted = if Path::new(text).is_absolute() {
             PathBuf::from(text)
         } else {
-            self.cwd.join(text)
+            self.ws.cwd.join(text)
         };
-        let root = lumen_common::paths::canonicalize(&self.cwd).ok()?;
+        let root = lumen_common::paths::canonicalize(&self.ws.cwd).ok()?;
         let dir = lumen_common::paths::canonicalize(wanted).ok()?;
         (dir.is_dir() && dir.starts_with(root)).then_some(dir)
     }
@@ -304,14 +307,15 @@ impl State {
             use lumen_workspace::automations as store;
             if method == "automation.delete" {
                 let id = text("id", 128).ok_or("id is required")?;
-                store::remove(&mut self.automations, &id).map_err(|e| e.to_string())?;
-                store::save(&self.automations).map_err(|e| e.to_string())?;
+                store::remove(&mut self.automation.automations, &id).map_err(|e| e.to_string())?;
+                store::save(&self.automation.automations).map_err(|e| e.to_string())?;
                 return Ok(format!("deleted {id}"));
             }
             let existing = if method == "automation.update" {
                 let id = text("id", 128).ok_or("id is required")?;
                 Some(
-                    self.automations
+                    self.automation
+                        .automations
                         .items
                         .iter()
                         .find(|item| item.id == id)
@@ -346,9 +350,10 @@ impl State {
                 4096,
                 Some(existing.as_ref().map_or("", |a| a.precheck.as_str())),
             )?;
-            let default_workspace = existing
-                .as_ref()
-                .map_or_else(|| self.cwd.display().to_string(), |a| a.workspace.clone());
+            let default_workspace = existing.as_ref().map_or_else(
+                || self.ws.cwd.display().to_string(),
+                |a| a.workspace.clone(),
+            );
             let wanted = pick("workspace", 4096, Some(&default_workspace))?;
             let workspace = self
                 .plugin_workspace_dir(&wanted)
@@ -361,7 +366,7 @@ impl State {
                 .unwrap_or_else(|| existing.as_ref().is_some_and(|a| a.fresh_worktree));
             let item = match &existing {
                 Some(old) => store::update(
-                    &mut self.automations,
+                    &mut self.automation.automations,
                     &old.id,
                     &name,
                     &schedule,
@@ -371,7 +376,7 @@ impl State {
                     fresh,
                 ),
                 None => store::add_with_options(
-                    &mut self.automations,
+                    &mut self.automation.automations,
                     &name,
                     &schedule,
                     &workspace,
@@ -381,12 +386,12 @@ impl State {
                 ),
             }
             .map_err(|e| e.to_string())?;
-            store::save(&self.automations).map_err(|e| e.to_string())?;
+            store::save(&self.automation.automations).map_err(|e| e.to_string())?;
             Ok(item.id)
         })();
         match result {
             Ok(detail) => {
-                Audit::new(&self.data_dir.join("plugins")).record(
+                Audit::new(&self.host.data_dir.join("plugins")).record(
                     plugin,
                     method,
                     None,
@@ -402,7 +407,8 @@ impl State {
     /// The `automation.list` answer: what the user's automations are.
     pub(crate) fn plugin_automation_snapshot(&self) -> Value {
         Value::Array(
-            self.automations
+            self.automation
+                .automations
                 .items
                 .iter()
                 .map(|item| {

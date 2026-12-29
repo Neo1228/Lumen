@@ -12,18 +12,18 @@ use crate::*;
 #[test]
 fn a_failed_operation_says_so_and_changes_nothing() {
     let (mut state, _dir) = fresh_state("ops-fail");
-    fs::write(state.cwd.join("taken"), "x").unwrap();
+    fs::write(state.ws.cwd.join("taken"), "x").unwrap();
     state.handle_command("/newfile taken");
     settle(&mut state);
     assert_eq!(state.status, "taken already exists");
-    assert_eq!(fs::read_to_string(state.cwd.join("taken")).unwrap(), "x");
+    assert_eq!(fs::read_to_string(state.ws.cwd.join("taken")).unwrap(), "x");
     state.handle_command("/mv missing elsewhere");
     settle(&mut state);
     assert_eq!(state.status, "missing does not exist");
     state.handle_command("/rm nothing-here");
     settle(&mut state);
     assert_eq!(state.status, "nothing-here does not exist");
-    assert!(!state.cwd.join("elsewhere").exists());
+    assert!(!state.ws.cwd.join("elsewhere").exists());
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn a_result_for_a_workspace_left_behind_does_not_touch_the_new_one() {
     let other = dir.join("other");
     fs::create_dir_all(&other).unwrap();
     settle(&mut state);
-    let first = state.cwd.clone();
+    let first = state.ws.cwd.clone();
     state.handle_command("/newfile late.txt");
     state.set_workspace(&other);
     settle(&mut state);
@@ -42,7 +42,7 @@ fn a_result_for_a_workspace_left_behind_does_not_touch_the_new_one() {
     );
     assert!(!other.join("late.txt").exists());
     assert!(
-        state.viewer.is_none(),
+        state.preview.viewer.is_none(),
         "the new workspace's viewer is untouched"
     );
     assert!(
@@ -62,7 +62,7 @@ fn desktop(tag: &str) -> (State, TestDir) {
 
 fn cold_session_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = desktop(tag);
-    state.sessions.push(Session {
+    state.chats.sessions.push(Session {
         id: "long-1".into(),
         parent_id: None,
         title: "Long".into(),
@@ -93,6 +93,7 @@ fn settle_save(state: &mut State) {
 
 fn message_count(state: &State, id: &str) -> usize {
     state
+        .chats
         .sessions
         .iter()
         .find(|s| s.id == id)
@@ -102,13 +103,13 @@ fn message_count(state: &State, id: &str) -> usize {
 #[test]
 fn the_writer_thread_streams_a_cold_session_from_its_spill_file() {
     let (mut state, dir) = cold_session_state("stream-cold");
-    state.sessions[0].title = "renamed".into();
+    state.chats.sessions[0].title = "renamed".into();
     state.save();
     settle_save(&mut state);
     assert!(state.is_cold("long-1"), "saving does not wake it");
     let reloaded = reload(&dir);
     assert_eq!(message_count(&reloaded, "long-1"), 80);
-    assert_eq!(reloaded.sessions[0].title, "renamed");
+    assert_eq!(reloaded.chats.sessions[0].title, "renamed");
 }
 
 #[test]
@@ -120,6 +121,7 @@ fn a_store_written_by_streaming_equals_the_one_whole_value_encoding() {
     // The same state encoded as one value, the way the store was written before it streamed.
     state.hydrate_all_cold();
     let blobs = state
+        .chats
         .sessions
         .iter()
         .map(|s| serde_json::to_string(s).unwrap())
@@ -155,7 +157,7 @@ fn a_spill_file_that_changed_length_stops_the_save_and_leaves_the_store_alone() 
     let mut text = fs::read(&spill).unwrap();
     text.truncate(text.len() / 2);
     fs::write(&spill, text).unwrap();
-    state.sessions[0].title = "must not be saved without the transcript".into();
+    state.chats.sessions[0].title = "must not be saved without the transcript".into();
     state.save();
     settle_save(&mut state);
     assert_eq!(

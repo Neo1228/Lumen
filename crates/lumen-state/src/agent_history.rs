@@ -45,32 +45,34 @@ pub(crate) struct AgentHistoryState {
 
 impl State {
     fn agent_history_root(&self) -> Option<PathBuf> {
-        self.agent_history.home.clone().or_else(home_dir)
+        self.fleet.agent_history.home.clone().or_else(home_dir)
     }
 
     /// Read external agent history below `home` instead of the user's own, for view tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_agent_history_home(&mut self, home: PathBuf) {
-        self.agent_history.home = Some(home);
+        self.fleet.agent_history.home = Some(home);
     }
 
     /// Enable or disable one external source. Enabling scans that source and refreshes the
     /// search index and usage rollup; disabling drops its rows and rebuilds from the rest.
     pub fn set_agent_history_source(&mut self, source: Source, enabled: bool) {
-        let was_loaded = self.agent_history.loaded;
+        let was_loaded = self.fleet.agent_history.loaded;
         self.agent_history_ensure_loaded();
         if !was_loaded {
-            self.agent_history.prefs = load_prefs(&self.data_dir);
+            self.fleet.agent_history.prefs = load_prefs(&self.host.data_dir);
         }
-        self.agent_history.prefs.set_enabled(source, enabled);
-        let _ = save_prefs(&self.data_dir, &self.agent_history.prefs);
+        self.fleet.agent_history.prefs.set_enabled(source, enabled);
+        let _ = save_prefs(&self.host.data_dir, &self.fleet.agent_history.prefs);
         if enabled {
             self.agent_history_refresh();
         } else {
-            self.agent_history
+            self.fleet
+                .agent_history
                 .sessions
                 .retain(|meta| meta.source != source);
-            self.agent_history
+            self.fleet
+                .agent_history
                 .usage
                 .providers
                 .retain(|provider| provider.source != source);
@@ -81,23 +83,23 @@ impl State {
     /// Toggle rate-limit polling with the CLI's own credentials.
     pub fn set_agent_history_rate_polling(&mut self, enabled: bool) {
         self.agent_history_ensure_loaded();
-        self.agent_history.prefs.rate_limit_polling = enabled;
-        let _ = save_prefs(&self.data_dir, &self.agent_history.prefs);
+        self.fleet.agent_history.prefs.rate_limit_polling = enabled;
+        let _ = save_prefs(&self.host.data_dir, &self.fleet.agent_history.prefs);
         if enabled {
             self.refresh_agent_limits();
         } else {
-            self.agent_history.limits.clear();
+            self.fleet.agent_history.limits.clear();
         }
     }
 
     pub(crate) fn agent_history_ensure_loaded(&mut self) {
-        if self.agent_history.loaded {
+        if self.fleet.agent_history.loaded {
             return;
         }
-        self.agent_history.loaded = true;
-        self.agent_history.prefs = load_prefs(&self.data_dir);
-        self.agent_history.limits = read_limits_cache(&self.data_dir);
-        if !self.agent_history.prefs.enabled.is_empty() {
+        self.fleet.agent_history.loaded = true;
+        self.fleet.agent_history.prefs = load_prefs(&self.host.data_dir);
+        self.fleet.agent_history.limits = read_limits_cache(&self.host.data_dir);
+        if !self.fleet.agent_history.prefs.enabled.is_empty() {
             self.agent_history_refresh();
         }
     }
@@ -108,28 +110,29 @@ impl State {
             return;
         };
         let limits = lumen_agent_history::ScanLimits::default();
-        let prefs = self.agent_history.prefs.clone();
+        let prefs = self.fleet.agent_history.prefs.clone();
         let sessions = scan(&home, &prefs, &limits);
-        let index = refresh_index(&home, &self.data_dir, &sessions, &limits);
-        let _ = lumen_agent_history::save_index(&self.data_dir, &index);
-        let usage = scan_usage_cached(&home, &self.data_dir, &prefs, &limits);
-        self.agent_history.sessions = sessions;
-        self.agent_history.index = index;
-        self.agent_history.usage = usage;
+        let index = refresh_index(&home, &self.host.data_dir, &sessions, &limits);
+        let _ = lumen_agent_history::save_index(&self.host.data_dir, &index);
+        let usage = scan_usage_cached(&home, &self.host.data_dir, &prefs, &limits);
+        self.fleet.agent_history.sessions = sessions;
+        self.fleet.agent_history.index = index;
+        self.fleet.agent_history.usage = usage;
         self.agent_history_recompute_hits();
     }
 
     fn agent_history_recompute_hits(&mut self) {
-        self.agent_history.hits = self
+        self.fleet.agent_history.hits = self
+            .fleet
             .agent_history
             .index
-            .search(&self.agent_history.query, 24);
+            .search(&self.fleet.agent_history.query, 24);
     }
 
     /// Set the search text and refresh hits from the index.
     pub fn set_agent_history_query(&mut self, query: String) {
         self.agent_history_ensure_loaded();
-        self.agent_history.query = query;
+        self.fleet.agent_history.query = query;
         self.agent_history_recompute_hits();
     }
 
@@ -139,50 +142,52 @@ impl State {
     }
 
     pub fn agent_history_prefs(&self) -> &SourcePrefs {
-        &self.agent_history.prefs
+        &self.fleet.agent_history.prefs
     }
 
     pub fn agent_history_sessions(&self) -> &[SessionMeta] {
-        &self.agent_history.sessions
+        &self.fleet.agent_history.sessions
     }
 
     pub fn agent_history_hits(&self) -> &[SearchHit] {
-        &self.agent_history.hits
+        &self.fleet.agent_history.hits
     }
 
     pub fn agent_history_usage(&self) -> &UsageReport {
-        &self.agent_history.usage
+        &self.fleet.agent_history.usage
     }
 
     pub fn agent_history_limits(&self) -> &[ProviderLimits] {
-        &self.agent_history.limits
+        &self.fleet.agent_history.limits
     }
 
     pub fn agent_history_notice(&self) -> &str {
-        &self.agent_history.notice
+        &self.fleet.agent_history.notice
     }
 
     /// Ask the providers for their rate limits on a worker thread (only while polling is
     /// enabled); the tick picks the answer up.
     pub fn refresh_agent_limits(&mut self) {
-        if !self.agent_history.prefs.rate_limit_polling || self.agent_history.limits_job.is_some() {
+        if !self.fleet.agent_history.prefs.rate_limit_polling
+            || self.fleet.agent_history.limits_job.is_some()
+        {
             return;
         }
         let Some(home) = self.agent_history_root() else {
             return;
         };
         let now = lumen_core::timeutil::now_secs();
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         self.cli_accounts_ensure_loaded();
         let logins = self.agent_logins();
-        self.agent_history.limits_logins = logins.clone();
+        self.fleet.agent_history.limits_logins = logins.clone();
         // Test homes stand for the whole machine: its Keychain is not read.
         let keychain = !cfg!(any(test, feature = "test-support"));
         let claude_missing = crate::i18n::tr("chat_agents.usage.claude_no_login");
         let codex_missing = crate::i18n::tr("chat_agents.usage.codex_no_login");
         let (sender, receiver) = std::sync::mpsc::channel();
-        self.agent_history.limits_fetched = now;
-        self.agent_history.limits_job = Some(receiver);
+        self.fleet.agent_history.limits_fetched = now;
+        self.fleet.agent_history.limits_job = Some(receiver);
         std::thread::spawn(move || {
             let http = lumen_agent_history::ProductionHttp::new();
             let mut limits = Vec::new();
@@ -241,53 +246,56 @@ impl State {
     /// Whether a rate-limit request is in flight.
     #[must_use]
     pub const fn agent_limits_refreshing(&self) -> bool {
-        self.agent_history.limits_job.is_some()
+        self.fleet.agent_history.limits_job.is_some()
     }
 
     /// Load the cached reading, collect a finished request and start one when the reading is
     /// old. True when the screen needs a redraw.
     pub(crate) fn agent_limits_tick(&mut self) -> bool {
-        if self.scene_fixed {
+        if self.host.scene_fixed {
             return false;
         }
-        if !self.agent_history.limits_loaded {
-            self.agent_history.limits_loaded = true;
-            if !self.agent_history.loaded {
-                self.agent_history.prefs = load_prefs(&self.data_dir);
-                self.agent_history.limits = read_limits_cache(&self.data_dir);
+        if !self.fleet.agent_history.limits_loaded {
+            self.fleet.agent_history.limits_loaded = true;
+            if !self.fleet.agent_history.loaded {
+                self.fleet.agent_history.prefs = load_prefs(&self.host.data_dir);
+                self.fleet.agent_history.limits = read_limits_cache(&self.host.data_dir);
             }
-            self.agent_history.limits_fetched = self
+            self.fleet.agent_history.limits_fetched = self
+                .fleet
                 .agent_history
                 .limits
                 .iter()
                 .map(|limits| limits.updated_at)
                 .max()
                 .unwrap_or(0);
-            return !self.agent_history.limits.is_empty();
+            return !self.fleet.agent_history.limits.is_empty();
         }
-        if let Some(job) = &self.agent_history.limits_job {
+        if let Some(job) = &self.fleet.agent_history.limits_job {
             return match job.try_recv() {
                 Ok(limits) => {
-                    self.agent_history.limits = limits;
-                    self.agent_history.limits_job = None;
+                    self.fleet.agent_history.limits = limits;
+                    self.fleet.agent_history.limits_job = None;
                     true
                 }
                 Err(TryRecvError::Empty) => false,
                 Err(TryRecvError::Disconnected) => {
-                    self.agent_history.limits_job = None;
+                    self.fleet.agent_history.limits_job = None;
                     true
                 }
             };
         }
-        let mut due = self.agent_history.limits_fetched + LIMITS_POLL_SECS;
+        let mut due = self.fleet.agent_history.limits_fetched + LIMITS_POLL_SECS;
         // Another account was chosen: its figures replace the old ones at once.
-        if self.agent_history.limits_fetched > 0
-            && self.agent_history.prefs.rate_limit_polling
-            && self.agent_history.limits_logins != self.agent_logins()
+        if self.fleet.agent_history.limits_fetched > 0
+            && self.fleet.agent_history.prefs.rate_limit_polling
+            && self.fleet.agent_history.limits_logins != self.agent_logins()
         {
             due = 0;
         }
-        if self.agent_history.prefs.rate_limit_polling && lumen_core::timeutil::now_secs() >= due {
+        if self.fleet.agent_history.prefs.rate_limit_polling
+            && lumen_core::timeutil::now_secs() >= due
+        {
             self.refresh_agent_limits();
             return true;
         }
@@ -296,8 +304,8 @@ impl State {
 
     /// Fixed readings for the sidebar scene.
     pub(crate) fn seed_scene_usage(&mut self, now: u64) {
-        self.agent_history.loaded = true;
-        self.agent_history.limits = [("claude", 59.0), ("codex", 33.0), ("gemini", 21.0)]
+        self.fleet.agent_history.loaded = true;
+        self.fleet.agent_history.limits = [("claude", 59.0), ("codex", 33.0), ("gemini", 21.0)]
             .into_iter()
             .map(|(provider, used_percent)| ProviderLimits {
                 provider: provider.to_owned(),
@@ -317,7 +325,8 @@ impl State {
 
     /// Status-bar chip data for the first provider with a reading.
     pub fn agent_history_chip(&self) -> Option<lumen_agent_history::RateChip> {
-        self.agent_history
+        self.fleet
+            .agent_history
             .limits
             .iter()
             .find(|limits| limits.status == "ok")
@@ -326,12 +335,12 @@ impl State {
 
     /// Copy the resume command for a listed session.
     pub fn copy_agent_session_resume(&mut self, index: usize) -> bool {
-        let Some(meta) = self.agent_history.sessions.get(index).cloned() else {
+        let Some(meta) = self.fleet.agent_history.sessions.get(index).cloned() else {
             return false;
         };
         let command = resume_recipe(&meta).display_command();
-        if self.clipboard.set_text(&command) {
-            self.agent_history.notice = format!("Copied: {command}");
+        if self.host.clipboard.set_text(&command) {
+            self.fleet.agent_history.notice = format!("Copied: {command}");
             true
         } else {
             false
@@ -340,7 +349,7 @@ impl State {
 
     /// Resume a listed session in a terminal tab with the CLI's own resume arguments.
     pub fn resume_agent_history_session(&mut self, index: usize) -> bool {
-        let Some(meta) = self.agent_history.sessions.get(index).cloned() else {
+        let Some(meta) = self.fleet.agent_history.sessions.get(index).cloned() else {
             return false;
         };
         // Claude and Codex are launched like any agent tab: with the permission preference, a
@@ -355,9 +364,10 @@ impl State {
             if let Some(folder) = meta.cwd.as_deref().filter(|path| path.is_dir()) {
                 let folder = lumen_common::paths::canonicalize(folder)
                     .unwrap_or_else(|_| folder.to_path_buf());
-                if folder != lumen_common::paths::canonicalize(&self.cwd).unwrap_or_default() {
+                if folder != lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_default() {
                     self.set_workspace(&folder);
-                    if lumen_common::paths::canonicalize(&self.cwd).unwrap_or_default() != folder {
+                    if lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_default() != folder
+                    {
                         return false;
                     }
                 }
@@ -370,7 +380,7 @@ impl State {
             .as_ref()
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
-            .unwrap_or_else(|| self.cwd.clone());
+            .unwrap_or_else(|| self.ws.cwd.clone());
         match self.open_terminal_program_in(
             &cwd,
             &recipe.program,
@@ -380,7 +390,7 @@ impl State {
         ) {
             Ok(()) => true,
             Err(_) => {
-                self.agent_history.notice =
+                self.fleet.agent_history.notice =
                     crate::i18n::tr_with("korean.msg.could_not_start", &[("a1", &recipe.program)]);
                 false
             }
@@ -389,17 +399,17 @@ impl State {
 
     /// Import a listed session's transcript into a new Lumen chat tab.
     pub fn import_agent_session(&mut self, index: usize) -> bool {
-        let Some(meta) = self.agent_history.sessions.get(index).cloned() else {
+        let Some(meta) = self.fleet.agent_history.sessions.get(index).cloned() else {
             return false;
         };
         let limits = lumen_agent_history::ScanLimits::default();
         let Some(imported) = load_transcript(&meta, &limits) else {
-            self.agent_history.notice =
+            self.fleet.agent_history.notice =
                 crate::i18n::tr("korean.msg.this_session_has_no_readable_transcript");
             return false;
         };
         if imported.messages.is_empty() {
-            self.agent_history.notice =
+            self.fleet.agent_history.notice =
                 crate::i18n::tr("korean.msg.this_session_has_no_messages_to_import");
             return false;
         }
@@ -423,7 +433,7 @@ impl State {
             self.bind_chat_to_agent(&chat, provider, &meta.id, history_len);
         }
         self.save();
-        self.agent_history.notice = crate::i18n::tr_with(
+        self.fleet.agent_history.notice = crate::i18n::tr_with(
             "korean.msg.imported_into_a_new_chat",
             &[("a1", &meta.title)],
         );
@@ -433,7 +443,7 @@ impl State {
     /// Seed state from an explicit home + data dir for tests.
     #[cfg(any(test, feature = "test-support"))]
     pub fn agent_history_test_home(&mut self, home: PathBuf) {
-        self.agent_history.home = Some(home);
+        self.fleet.agent_history.home = Some(home);
     }
 }
 

@@ -91,6 +91,8 @@ pub struct TurnRecord {
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub cached_input_tokens: u64,
+    /// Prompt tokens written to the provider cache (included in `input_tokens`).
+    pub cache_write_tokens: u64,
     pub cost_usd: f64,
     /// Pass to [`restore_turn`]; `None` when the turn changed nothing or none was asked for.
     pub restore_point: Option<PathBuf>,

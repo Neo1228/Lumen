@@ -107,14 +107,14 @@ pub enum MermaidBlockView {
 impl State {
     /// How the Mermaid fence with `source` is drawn; asks for a render when it is new.
     pub fn mermaid_block(&self, source: &str) -> MermaidBlockView {
-        let ui = &self.tools.ext.mermaid;
+        let ui = &self.code.tools.ext.mermaid;
         match ui.entries.get(&source_hash(source)) {
             Some(Entry::Ready(png)) => MermaidBlockView::Ready(Arc::clone(png)),
             Some(Entry::Missing) => MermaidBlockView::Unavailable,
             Some(Entry::Failed(err)) => MermaidBlockView::Failed(err.clone()),
             Some(Entry::Pending) => MermaidBlockView::Pending,
             None => {
-                self.tools.ext.want(Request::Mermaid {
+                self.code.tools.ext.want(Request::Mermaid {
                     source: source.to_owned(),
                 });
                 MermaidBlockView::Pending
@@ -124,12 +124,12 @@ impl State {
 
     /// Whether the diagram names remote content that was left out of the drawing.
     pub fn mermaid_remote_blocked(&self, source: &str) -> bool {
-        self.tools.ext.mermaid.network(source) == Network::Offline && loads_remote(source)
+        self.code.tools.ext.mermaid.network(source) == Network::Offline && loads_remote(source)
     }
 
     /// Draw this diagram again with its remote content, because the user asked for it.
     pub fn load_mermaid_remote(&mut self, source: &str) {
-        let ui = &mut self.tools.ext.mermaid;
+        let ui = &mut self.code.tools.ext.mermaid;
         let key = source_hash(source);
         ui.remote.insert(key);
         ui.entries.remove(&key);
@@ -139,6 +139,6 @@ impl State {
 
     /// Changes whenever a diagram finished, for cache keys of laid-out Markdown.
     pub fn mermaid_revision(&self) -> u64 {
-        self.tools.ext.mermaid.revision
+        self.code.tools.ext.mermaid.revision
     }
 }

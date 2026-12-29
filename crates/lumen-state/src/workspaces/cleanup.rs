@@ -436,16 +436,16 @@ fn tags_for(candidate: &Candidate, now: u64) -> Vec<EvidenceTag> {
 impl State {
     /// Candidates from the current scan, keeping the choices already made.
     fn build_cleanup_candidates(&self) -> Vec<Candidate> {
-        let previous = &self.nav.cleanup.candidates;
+        let previous = &self.ws.nav.cleanup.candidates;
         let mut out = Vec::new();
-        for repo in &self.nav.list.repos {
+        for repo in &self.ws.nav.list.repos {
             let repo_name = repo
                 .root
                 .file_name()
                 .map_or_else(String::new, |name| name.to_string_lossy().into_owned());
             for item in &repo.items {
                 let path = &item.entry.path;
-                if *path == repo.root || self.cwd.starts_with(path) {
+                if *path == repo.root || self.ws.cwd.starts_with(path) {
                     continue;
                 }
                 let key = path.to_string_lossy().into_owned();
@@ -463,8 +463,8 @@ impl State {
                     evidence: item.evidence.clone(),
                     locked: item.entry.locked || in_use,
                     in_use,
-                    sleeping: self.nav.list.prefs.sleeping.contains(&key),
-                    archived: self.nav.list.prefs.archived.contains(&key),
+                    sleeping: self.ws.nav.list.prefs.sleeping.contains(&key),
+                    archived: self.ws.nav.list.prefs.archived.contains(&key),
                     selected,
                 });
             }
@@ -479,35 +479,37 @@ impl State {
 
     /// Tick exactly the listed worktrees that are in `paths`; locked ones stay out.
     pub(super) fn cleanup_select_paths(&mut self, paths: &std::collections::BTreeSet<String>) {
-        for candidate in &mut self.nav.cleanup.candidates {
+        for candidate in &mut self.ws.nav.cleanup.candidates {
             candidate.selected =
                 !candidate.locked && paths.contains(candidate.path.to_string_lossy().as_ref());
         }
     }
 
     pub fn open_cleanup(&mut self) {
-        self.nav.cleanup = CleanupState::default();
-        self.nav.cleanup.candidates = self.build_cleanup_candidates();
-        self.nav.overlay = NavOverlay::Cleanup;
+        self.ws.nav.cleanup = CleanupState::default();
+        self.ws.nav.cleanup.candidates = self.build_cleanup_candidates();
+        self.ws.nav.overlay = NavOverlay::Cleanup;
         self.request_workspace_scan();
     }
 
     /// A scan landed while the dialog may be open: refresh its rows.
     pub(super) fn cleanup_refresh_candidates(&mut self) {
         self.prune_nav_marks();
-        if self.nav.overlay != NavOverlay::Cleanup || self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.overlay != NavOverlay::Cleanup
+            || self.ws.nav.cleanup.phase != CleanupPhase::Pick
+        {
             return;
         }
-        self.nav.cleanup.candidates = self.build_cleanup_candidates();
-        self.nav.cleanup.scanned_at = Some(lumen_core::timeutil::now_secs());
+        self.ws.nav.cleanup.candidates = self.build_cleanup_candidates();
+        self.ws.nav.cleanup.scanned_at = Some(lumen_core::timeutil::now_secs());
         let last = self.cleanup_listed().len().saturating_sub(1);
-        self.nav.cleanup.cursor = self.nav.cleanup.cursor.min(last);
+        self.ws.nav.cleanup.cursor = self.ws.nav.cleanup.cursor.min(last);
     }
 
     /// Candidate indexes the dialog lists: while picking, those passing the preset and the
     /// search, in the chosen order; while confirming, every selected one.
     fn cleanup_listed(&self) -> Vec<usize> {
-        let cleanup = &self.nav.cleanup;
+        let cleanup = &self.ws.nav.cleanup;
         let now = lumen_core::timeutil::now_secs();
         let needle = cleanup.query.trim().to_lowercase();
         let mut listed: Vec<usize> = cleanup
@@ -531,10 +533,10 @@ impl State {
 
     /// The dialog as drawn; `None` while it is closed.
     pub fn cleanup_view(&self) -> Option<CleanupView> {
-        if self.nav.overlay != NavOverlay::Cleanup {
+        if self.ws.nav.overlay != NavOverlay::Cleanup {
             return None;
         }
-        let cleanup = &self.nav.cleanup;
+        let cleanup = &self.ws.nav.cleanup;
         let now = lumen_core::timeutil::now_secs();
         let confirming = cleanup.phase != CleanupPhase::Pick;
         let listed = self.cleanup_listed();
@@ -605,7 +607,7 @@ impl State {
                 .filter(|c| c.selected && c.evidence.dirty > 0)
                 .count(),
             ignored: ignored_lines(&cleanup.candidates),
-            scanning: self.nav.list.scanning(),
+            scanning: self.ws.nav.list.scanning(),
             progress,
             results: cleanup.results.clone(),
             filter: cleanup.filter,
@@ -619,38 +621,40 @@ impl State {
     }
 
     pub fn cleanup_move(&mut self, delta: i32) {
-        if self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
         let len = self.cleanup_listed().len();
         if len == 0 {
             return;
         }
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         cleanup.cursor = (cleanup.cursor as i32 + delta).clamp(0, len as i32 - 1) as usize;
     }
 
     /// Put the cursor on the row of `path` (a click) and toggle it.
     pub fn cleanup_toggle_path(&mut self, path: &str) {
-        if self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
         let listed = self.cleanup_listed();
-        if let Some(position) = listed
-            .iter()
-            .position(|index| self.nav.cleanup.candidates[*index].path.to_string_lossy() == path)
-        {
-            self.nav.cleanup.cursor = position;
+        if let Some(position) = listed.iter().position(|index| {
+            self.ws.nav.cleanup.candidates[*index]
+                .path
+                .to_string_lossy()
+                == path
+        }) {
+            self.ws.nav.cleanup.cursor = position;
             self.cleanup_toggle_cursor();
         }
     }
 
     pub fn cleanup_toggle_cursor(&mut self) {
-        if self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
         let listed = self.cleanup_listed();
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         if let Some(index) = listed.get(cleanup.cursor)
             && let Some(candidate) = cleanup.candidates.get_mut(*index)
             && !candidate.locked
@@ -661,21 +665,21 @@ impl State {
 
     /// Tick every row whose removal loses nothing.
     pub fn cleanup_select_safe(&mut self) {
-        if self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
-        for candidate in &mut self.nav.cleanup.candidates {
+        for candidate in &mut self.ws.nav.cleanup.candidates {
             candidate.selected = candidate.safe();
         }
     }
 
     /// The header checkbox: tick every unlocked listed row, or clear them when all are ticked.
     pub fn cleanup_toggle_all(&mut self) {
-        if self.nav.cleanup.phase != CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Pick {
             return;
         }
         let listed = self.cleanup_listed();
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         let all = listed
             .iter()
             .map(|index| &cleanup.candidates[*index])
@@ -690,7 +694,7 @@ impl State {
     }
 
     pub fn cleanup_set_filter(&mut self, filter: CleanupFilter) {
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         if cleanup.phase == CleanupPhase::Pick {
             cleanup.filter = filter;
             cleanup.cursor = 0;
@@ -698,7 +702,7 @@ impl State {
     }
 
     pub fn cleanup_toggle_sort(&mut self) {
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         if cleanup.phase == CleanupPhase::Pick {
             cleanup.newest_first = !cleanup.newest_first;
             cleanup.cursor = 0;
@@ -707,21 +711,21 @@ impl State {
 
     /// Give or take the keyboard from the search field.
     pub fn cleanup_focus_search(&mut self, focus: bool) {
-        if self.nav.cleanup.phase == CleanupPhase::Pick {
-            self.nav.cleanup.searching = focus;
+        if self.ws.nav.cleanup.phase == CleanupPhase::Pick {
+            self.ws.nav.cleanup.searching = focus;
         }
     }
 
     /// Scan the worktrees again (the header's Refresh).
     pub fn cleanup_refresh(&mut self) {
-        if self.nav.cleanup.phase == CleanupPhase::Pick {
+        if self.ws.nav.cleanup.phase == CleanupPhase::Pick {
             self.request_workspace_scan();
         }
     }
 
     /// Go from picking to the confirmation step.
     pub fn cleanup_review(&mut self) {
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         if cleanup.phase != CleanupPhase::Pick {
             return;
         }
@@ -741,9 +745,9 @@ impl State {
     }
 
     pub fn cleanup_back(&mut self) {
-        if self.nav.cleanup.phase == CleanupPhase::Confirm {
-            self.nav.cleanup.phase = CleanupPhase::Pick;
-            self.nav.cleanup.cursor = 0;
+        if self.ws.nav.cleanup.phase == CleanupPhase::Confirm {
+            self.ws.nav.cleanup.phase = CleanupPhase::Pick;
+            self.ws.nav.cleanup.cursor = 0;
         }
     }
 
@@ -761,8 +765,8 @@ impl State {
         let inside =
             |folder: &std::path::Path| folder.starts_with(path) || real(folder).starts_with(&root);
         self.running_agents_in(path) > 0
-            || self.turn.running().any(|(_, run)| inside(&run.cwd))
-            || self.turn.queue.iter().any(|pending| {
+            || self.chat.turn.running().any(|(_, run)| inside(&run.cwd))
+            || self.chat.turn.queue.iter().any(|pending| {
                 pending
                     .workspace
                     .as_deref()
@@ -772,11 +776,12 @@ impl State {
 
     /// Remove the confirmed worktrees on a worker.
     pub fn cleanup_confirm(&mut self) {
-        if self.nav.cleanup.phase != CleanupPhase::Confirm {
+        if self.ws.nav.cleanup.phase != CleanupPhase::Confirm {
             return;
         }
         // Work may have started since the list was drawn.
         let busy: Vec<PathBuf> = self
+            .ws
             .nav
             .cleanup
             .candidates
@@ -784,7 +789,7 @@ impl State {
             .filter(|candidate| candidate.selected && self.workspace_in_use(&candidate.path))
             .map(|candidate| candidate.path.clone())
             .collect();
-        let cleanup = &mut self.nav.cleanup;
+        let cleanup = &mut self.ws.nav.cleanup;
         if !busy.is_empty() {
             for candidate in &mut cleanup.candidates {
                 if busy.contains(&candidate.path) {
@@ -807,7 +812,7 @@ impl State {
         let progress = Arc::new(Mutex::new(crate::i18n::tr("state_fix.cleanup.starting")));
         let worker_progress = Arc::clone(&progress);
         cleanup.phase = CleanupPhase::Removing;
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         cleanup.run = Some(RemoveRun {
             job: Job::spawn(crate::i18n::inherit(move || {
                 remove_worker(&data_dir, &jobs, &worker_progress)
@@ -817,12 +822,12 @@ impl State {
     }
 
     pub(super) fn poll_cleanup(&mut self) -> bool {
-        let Some(run) = self.nav.cleanup.run.take() else {
+        let Some(run) = self.ws.nav.cleanup.run.take() else {
             return false;
         };
         match run.job.poll() {
             JobPoll::Pending => {
-                self.nav.cleanup.run = Some(run);
+                self.ws.nav.cleanup.run = Some(run);
                 true
             }
             JobPoll::Done(results) => {
@@ -853,9 +858,10 @@ impl State {
                     .filter(|result| result.outcome != CleanupOutcome::Removed)
                     .map(|result| result.name.clone())
                     .collect();
-                self.nav.cleanup.results = results;
-                self.nav.cleanup.phase = CleanupPhase::Done;
+                self.ws.nav.cleanup.results = results;
+                self.ws.nav.cleanup.phase = CleanupPhase::Done;
                 let gone: Vec<String> = self
+                    .ws
                     .nav
                     .cleanup
                     .candidates
@@ -866,24 +872,25 @@ impl State {
                 for root in gone {
                     self.drop_workspace_terminals(&root);
                 }
-                self.nav
+                self.ws
+                    .nav
                     .cleanup
                     .candidates
                     .retain(|candidate| !candidate.selected || kept.contains(&candidate.name()));
-                for candidate in &mut self.nav.cleanup.candidates {
+                for candidate in &mut self.ws.nav.cleanup.candidates {
                     candidate.selected = false;
                 }
-                self.nav.cleanup.cursor = 0;
+                self.ws.nav.cleanup.cursor = 0;
                 self.request_workspace_scan();
                 true
             }
             JobPoll::Lost => {
-                self.nav.cleanup.results = vec![CleanupResult {
+                self.ws.nav.cleanup.results = vec![CleanupResult {
                     outcome: CleanupOutcome::Failed,
                     name: String::new(),
                     text: crate::i18n::tr("korean.msg.failed_the_removal_stopped_unexpectedly"),
                 }];
-                self.nav.cleanup.phase = CleanupPhase::Done;
+                self.ws.nav.cleanup.phase = CleanupPhase::Done;
                 true
             }
         }
@@ -891,16 +898,16 @@ impl State {
 
     /// The search field has the keyboard (typed text goes to it, not to the row shortcuts).
     pub(crate) fn cleanup_searching(&self) -> bool {
-        self.nav.cleanup.phase == CleanupPhase::Pick && self.nav.cleanup.searching
+        self.ws.nav.cleanup.phase == CleanupPhase::Pick && self.ws.nav.cleanup.searching
     }
 
     pub(super) fn cleanup_pending(&self) -> bool {
-        self.nav.cleanup.run.is_some()
+        self.ws.nav.cleanup.run.is_some()
     }
 
     /// Keys while the dialog is open; always consumed.
     pub(super) fn cleanup_key(&mut self, key: &KeyInput) {
-        match self.nav.cleanup.phase {
+        match self.ws.nav.cleanup.phase {
             CleanupPhase::Removing => {}
             CleanupPhase::Done => {
                 if matches!(key, KeyInput::Escape | KeyInput::Enter) {
@@ -912,24 +919,24 @@ impl State {
                 KeyInput::Escape | KeyInput::Left | KeyInput::Backspace => self.cleanup_back(),
                 _ => {}
             },
-            CleanupPhase::Pick if self.nav.cleanup.searching => match key {
+            CleanupPhase::Pick if self.ws.nav.cleanup.searching => match key {
                 KeyInput::Escape => {
                     // First Escape clears the search, the next one closes the dialog.
-                    if self.nav.cleanup.query.is_empty() {
-                        self.nav.cleanup.searching = false;
+                    if self.ws.nav.cleanup.query.is_empty() {
+                        self.ws.nav.cleanup.searching = false;
                     } else {
-                        self.nav.cleanup.query.clear();
-                        self.nav.cleanup.cursor = 0;
+                        self.ws.nav.cleanup.query.clear();
+                        self.ws.nav.cleanup.cursor = 0;
                     }
                 }
-                KeyInput::Enter | KeyInput::Down => self.nav.cleanup.searching = false,
+                KeyInput::Enter | KeyInput::Down => self.ws.nav.cleanup.searching = false,
                 KeyInput::Backspace => {
-                    self.nav.cleanup.query.pop();
-                    self.nav.cleanup.cursor = 0;
+                    self.ws.nav.cleanup.query.pop();
+                    self.ws.nav.cleanup.cursor = 0;
                 }
                 KeyInput::Text(text) => {
-                    self.nav.cleanup.query.push_str(text);
-                    self.nav.cleanup.cursor = 0;
+                    self.ws.nav.cleanup.query.push_str(text);
+                    self.ws.nav.cleanup.cursor = 0;
                 }
                 _ => {}
             },
@@ -942,12 +949,12 @@ impl State {
                 KeyInput::Enter => self.cleanup_review(),
                 KeyInput::Text(text) if text == " " => self.cleanup_toggle_cursor(),
                 KeyInput::Text(text) if text == "a" => self.cleanup_select_safe(),
-                KeyInput::Text(text) if text == "/" => self.nav.cleanup.searching = true,
+                KeyInput::Text(text) if text == "/" => self.ws.nav.cleanup.searching = true,
                 KeyInput::Tab => {
                     let filters = CleanupFilter::ALL;
                     let at = filters
                         .iter()
-                        .position(|filter| *filter == self.nav.cleanup.filter)
+                        .position(|filter| *filter == self.ws.nav.cleanup.filter)
                         .unwrap_or(0);
                     self.cleanup_set_filter(filters[(at + 1) % filters.len()]);
                 }

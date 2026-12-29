@@ -15,8 +15,8 @@ use crate::state::{
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button, text_field};
-use crate::view::settings::general::choice_options;
+use crate::view::settings::fields::{action_button, danger_button, muted_line, text_field};
+use crate::view::settings::general::{choice_options, preview_lines};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
@@ -890,7 +890,8 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
             crate::state::MarkdownDefaultView::Split,
         ),
     ];
-    vec![
+    let mut rows = editor_import_rows(state, cols, kp);
+    rows.extend(vec![
         settings_group_marker("settings.opening_files"),
         anchored(
             state,
@@ -1239,7 +1240,76 @@ pub(super) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 State::set_markdown_default_view,
             ),
         ),
-    ]
+    ]);
+    rows
+}
+
+/// Offered only when an editor with settings is installed here.
+fn editor_import_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let editors = state.importable_editors();
+    let preview = state.editor_preview();
+    if editors.is_empty() && preview.is_none() {
+        return Vec::new();
+    }
+    let mut rows = vec![settings_group_marker("platform_cli.editor_import.title")];
+    for (index, source) in editors.iter().enumerate() {
+        rows.push(settings_action_row(
+            cols,
+            &tr_args(
+                "platform_cli.editor_import.from",
+                &[("editor", Arg::Str(source.name))],
+            ),
+            "platform_cli.editor_import.desc",
+            vec![action_button(
+                state,
+                kp,
+                &format!("editor_import.{index}"),
+                "platform_cli.transfer.preview",
+                move |s| s.preview_editor_import(index),
+            )],
+        ));
+    }
+    let Some(preview) = preview else {
+        return rows;
+    };
+    let mut lines: Vec<String> = preview
+        .changes
+        .iter()
+        .map(|line| format!("{}: {}", line.name, line.value))
+        .collect();
+    if lines.is_empty() {
+        lines.push(tr("platform_cli.editor_import.nothing"));
+    }
+    rows.extend(preview_lines(&lines, cols));
+    if !preview.unmapped.is_empty() {
+        let text = tr_args(
+            "platform_cli.editor_import.unmapped",
+            &[("list", Arg::Str(&preview.unmapped.join(", ")))],
+        );
+        rows.push(muted_line(text, cols.content_w - 32.0));
+    }
+    rows.push(settings_action_row(
+        cols,
+        "platform_cli.editor_import.confirm",
+        "platform_cli.editor_import.confirm_desc",
+        vec![
+            action_button(
+                state,
+                kp,
+                "editor_import.cancel",
+                "platform_cli.transfer.cancel",
+                State::cancel_editor_import,
+            ),
+            action_button(
+                state,
+                kp,
+                "editor_import.apply",
+                "platform_cli.transfer.apply",
+                State::apply_editor_import,
+            ),
+        ],
+    ));
+    rows
 }
 
 fn speed_label(x100: u16) -> String {

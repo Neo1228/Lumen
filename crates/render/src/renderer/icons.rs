@@ -2,6 +2,7 @@ use crate::instances::{ICON_VERTEX_FLOATS, round_clip_params, upload_instances};
 use crate::pipeline::texture_bind_group;
 use crate::renderer::Renderer;
 use lumen_ui::{Color, Rect, Scene};
+use std::hash::{Hash, Hasher};
 use wgpu::{
     BindGroup, Device, Extent3d, Origin3d, Queue, TexelCopyBufferLayout, TexelCopyTextureInfo,
     TextureAspect, TextureDescriptor, TextureDimension, TextureFormat, TextureUsages,
@@ -139,11 +140,35 @@ pub(crate) fn turned_icon_quad(
 const CLIP_EDGE_RADIUS: f32 = 0.001;
 
 /// What an icon-pipeline texture shows: a tinted SVG or a decoded image.
-#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy)]
 pub(crate) enum TextureSource {
+    /// An SVG document, identified by its address: hashing and comparing the text would read
+    /// the whole document for every icon on every frame. Equal documents at two addresses only
+    /// cost a second texture.
     Svg(&'static str),
     /// Content id of a [`lumen_ui::Image`].
     Image(u64),
+}
+
+impl PartialEq for TextureSource {
+    fn eq(&self, other: &Self) -> bool {
+        match (*self, *other) {
+            (Self::Svg(a), Self::Svg(b)) => std::ptr::eq(a, b),
+            (Self::Image(a), Self::Image(b)) => a == b,
+            _ => false,
+        }
+    }
+}
+
+impl Eq for TextureSource {}
+
+impl Hash for TextureSource {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        match *self {
+            Self::Svg(source) => (false, source.as_ptr().addr(), source.len()).hash(state),
+            Self::Image(id) => (true, id).hash(state),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

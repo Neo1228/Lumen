@@ -12,9 +12,10 @@ impl State {
     pub(super) fn poll_cli_queue(&mut self) -> bool {
         // A phone's Stop is for the process that runs that chat; the others leave it queued.
         let requests =
-            lumen_companion::cli_queue::take_where(&self.data_dir, |request| match request {
+            lumen_companion::cli_queue::take_where(&self.host.data_dir, |request| match request {
                 CliRequest::StopTurn { session } => {
-                    self.turn.busy_in(session) || (self.session_on_screen(session) && self.busy())
+                    self.chat.turn.busy_in(session)
+                        || (self.session_on_screen(session) && self.busy())
                 }
                 _ => true,
             });
@@ -58,7 +59,12 @@ impl State {
                 workspace,
             } => self.queue_remote_prompt(request, text, session, workspace),
             CliRequest::OpenSession { id } => {
-                if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
+                if let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == id)
+                {
                     self.select_session(index);
                     self.status = StatusMessage::success(crate::i18n::tr_args(
                         "state.msg.opened_session_id",
@@ -74,7 +80,7 @@ impl State {
             CliRequest::StopTurn { session } => {
                 if self.session_on_screen(&session) {
                     self.stop_turn_here();
-                } else if self.turn.busy_in(&session) {
+                } else if self.chat.turn.busy_in(&session) {
                     self.stop_chat_turn(&session);
                     self.save();
                 }
@@ -113,7 +119,7 @@ impl State {
             ),
             None => crate::i18n::tr("state.msg.queued_prompt"),
         };
-        self.turn.queue.push_back(PendingPrompt {
+        self.chat.turn.queue.push_back(PendingPrompt {
             text,
             workspace,
             session,
@@ -124,8 +130,8 @@ impl State {
             model: None,
         });
         self.status = StatusMessage::from(label);
-        if self.turn.queue.len() > MAX_PENDING_PROMPTS {
-            if let Some(dropped) = self.turn.queue.pop_front()
+        if self.chat.turn.queue.len() > MAX_PENDING_PROMPTS {
+            if let Some(dropped) = self.chat.turn.queue.pop_front()
                 && let Some(request) = dropped.remote
             {
                 self.refuse_dropped_remote(&request);

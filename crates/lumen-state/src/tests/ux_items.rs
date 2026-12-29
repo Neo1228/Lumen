@@ -19,7 +19,7 @@ fn row(state: &State, kind: TrustKind) -> Option<crate::TrustItem> {
 #[test]
 fn the_folder_review_grants_what_it_showed_and_marks_later_changes() {
     let (mut state, _dir) = fresh_state("folder-review");
-    let lumen = state.cwd.join(".lumen");
+    let lumen = state.ws.cwd.join(".lumen");
     fs::create_dir_all(&lumen).expect("folder");
     fs::write(
         lumen.join("hooks.json"),
@@ -27,7 +27,7 @@ fn the_folder_review_grants_what_it_showed_and_marks_later_changes() {
     )
     .expect("hooks");
     fs::write(
-        state.cwd.join(".envrc"),
+        state.ws.cwd.join(".envrc"),
         "export API_KEY=sk-ant-api03-abcdefghijklmnopqrstuvwxyz\n",
     )
     .expect("envrc");
@@ -38,7 +38,7 @@ fn the_folder_review_grants_what_it_showed_and_marks_later_changes() {
     let envrc = row(&state, TrustKind::Envrc).expect("envrc row");
     assert!(!envrc.preview.contains("abcdefghij"), "{}", envrc.preview);
     state.trust_accept();
-    assert!(lumen_workspace::hooks::pending_trust(&state.data_dir, &state.cwd).is_none());
+    assert!(lumen_workspace::hooks::pending_trust(&state.host.data_dir, &state.ws.cwd).is_none());
 
     state.open_trust_workspace_dialog();
     let screen = state.trust_state().expect("screen");
@@ -51,7 +51,7 @@ fn the_folder_review_grants_what_it_showed_and_marks_later_changes() {
     );
     state.trust_cancel();
 
-    fs::write(state.cwd.join(".envrc"), "export B=2\n").expect("envrc");
+    fs::write(state.ws.cwd.join(".envrc"), "export B=2\n").expect("envrc");
     state.open_trust_workspace_dialog();
     assert_eq!(
         row(&state, TrustKind::Envrc).map(|item| item.change),
@@ -62,14 +62,14 @@ fn the_folder_review_grants_what_it_showed_and_marks_later_changes() {
 #[test]
 fn a_hook_edited_while_the_screen_is_open_is_not_trusted() {
     let (mut state, _dir) = fresh_state("folder-review-race");
-    let lumen = state.cwd.join(".lumen");
+    let lumen = state.ws.cwd.join(".lumen");
     fs::create_dir_all(&lumen).expect("folder");
     let file = lumen.join("hooks.json");
     fs::write(&file, r#"{"on_turn_complete":["echo seen"]}"#).expect("hooks");
     state.open_trust_workspace_dialog();
     fs::write(&file, r#"{"on_turn_complete":["echo swapped"]}"#).expect("hooks");
     state.trust_accept();
-    assert!(lumen_workspace::hooks::pending_trust(&state.data_dir, &state.cwd).is_some());
+    assert!(lumen_workspace::hooks::pending_trust(&state.host.data_dir, &state.ws.cwd).is_some());
 }
 
 #[test]
@@ -99,7 +99,7 @@ fn exports_hide_secrets_and_home_paths_unless_raw_is_asked() {
 
     let id = state.active_session_id();
     assert!(state.history_export(&id));
-    let listed = state.data_dir.join("exports/redaction-transcript.md");
+    let listed = state.host.data_dir.join("exports/redaction-transcript.md");
     assert!(!read(&mut state, listed).contains(secret));
 
     let raw_path = dir.join("raw.md");

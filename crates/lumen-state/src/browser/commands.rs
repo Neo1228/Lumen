@@ -51,38 +51,38 @@ impl State {
             "state" | "status" => self.browser_refresh_announced(),
             "tabs" | "pages" => self.browser_tabs_refresh(),
             "back" => {
-                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                if self.preview.browser_ui.open && self.preview.browser_ui.live.is_some() {
                     self.browser_back();
                     self.push_system("Went back");
                 } else {
-                    if self.browser_ui.page.can_back {
-                        self.browser_ui.page.loading = true;
+                    if self.preview.browser_ui.page.can_back {
+                        self.preview.browser_ui.page.loading = true;
                     }
                     self.browser_run(BrowserOp::Back, true, None);
                 }
             }
             "forward" => {
-                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                if self.preview.browser_ui.open && self.preview.browser_ui.live.is_some() {
                     self.browser_forward();
                     self.push_system("Went forward");
                 } else {
-                    if self.browser_ui.page.can_forward {
-                        self.browser_ui.page.loading = true;
+                    if self.preview.browser_ui.page.can_forward {
+                        self.preview.browser_ui.page.loading = true;
                     }
                     self.browser_run(BrowserOp::Forward, true, None);
                 }
             }
             "reload" => {
-                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                if self.preview.browser_ui.open && self.preview.browser_ui.live.is_some() {
                     self.browser_reload();
                     self.push_system("Reloaded");
                 } else {
-                    self.browser_ui.page.loading = true;
+                    self.preview.browser_ui.page.loading = true;
                     self.browser_run(BrowserOp::Reload(true), true, None);
                 }
             }
             "stop" => {
-                if self.browser_ui.open && self.browser_ui.live.is_some() {
+                if self.preview.browser_ui.open && self.preview.browser_ui.live.is_some() {
                     self.browser_stop();
                     self.push_system("Stopped loading");
                 } else {
@@ -122,10 +122,10 @@ impl State {
             "annotations" => self.browser_annotations(),
             "close" | "detach" => {
                 self.browser_close_panel();
-                self.browser_profile = None;
-                self.browser_ui.active_tab = None;
-                self.browser_ui.tabs.clear();
-                self.browser_ui.status = BrowserStatus::Disconnected {
+                self.preview.browser_profile = None;
+                self.preview.browser_ui.active_tab = None;
+                self.preview.browser_ui.tabs.clear();
+                self.preview.browser_ui.status = BrowserStatus::Disconnected {
                     port: None,
                     reason: crate::i18n::tr("korean.msg.detached_by_user"),
                 };
@@ -209,7 +209,7 @@ impl State {
             match token {
                 "--clip" | "--clipboard" => clipboard = true,
                 _ if path.is_none() && !token.starts_with('-') => {
-                    path = Some(common::absolute_in(&self.cwd, token));
+                    path = Some(common::absolute_in(&self.ws.cwd, token));
                 }
                 other => {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -224,13 +224,13 @@ impl State {
             }
         }
         if path.is_none() && !clipboard {
-            path = Some(self.cwd.join(DEFAULT_SCREENSHOT_FILE));
+            path = Some(self.ws.cwd.join(DEFAULT_SCREENSHOT_FILE));
         }
         self.browser_screenshot_to(path, clipboard);
     }
 
     fn browser_history(&mut self) {
-        match history(&self.cwd, &self.data_dir, HISTORY_SHOWN) {
+        match history(&self.ws.cwd, &self.host.data_dir, HISTORY_SHOWN) {
             Ok(entries) if entries.is_empty() => {
                 self.push_system(crate::i18n::tr(
                     "korean.msg.no_browser_history_for_this_workspace",
@@ -264,8 +264,8 @@ impl State {
             ));
             return;
         }
-        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
-        let target_id = self.browser_ui.active_tab.clone();
+        let (cwd, data_dir) = (self.ws.cwd.clone(), self.host.data_dir.clone());
+        let target_id = self.preview.browser_ui.active_tab.clone();
         self.spawn_task(
             "browser design",
             move || capture_design(&cwd, &data_dir, target_id.as_deref(), &selector),
@@ -289,7 +289,7 @@ impl State {
             ));
             return;
         }
-        match remove_annotation(&self.cwd, &self.data_dir, id) {
+        match remove_annotation(&self.ws.cwd, &self.host.data_dir, id) {
             Ok(true) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.removed_annotation_id",
@@ -315,7 +315,7 @@ impl State {
     }
 
     fn browser_annotations(&mut self) {
-        match annotations(&self.cwd, &self.data_dir) {
+        match annotations(&self.ws.cwd, &self.host.data_dir) {
             Ok(items) if items.is_empty() => {
                 self.push_system(crate::i18n::tr(
                     "korean.msg.no_design_annotations_for_this_workspace",
@@ -346,8 +346,8 @@ impl State {
     pub(super) fn attach_browser_profile(&mut self, profile: BrowserProfile) -> bool {
         let current = self.task_workspace_is_current();
         if current {
-            self.browser_ui.status = BrowserStatus::Connected { port: profile.port };
-            self.browser_profile = Some(profile);
+            self.preview.browser_ui.status = BrowserStatus::Connected { port: profile.port };
+            self.preview.browser_profile = Some(profile);
         }
         current
     }

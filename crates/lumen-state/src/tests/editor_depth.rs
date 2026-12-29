@@ -22,7 +22,7 @@ fn chord(ch: char, shift: bool, alt: bool) -> Chord {
 }
 
 fn caret(state: &State) -> usize {
-    state.editor.as_ref().map_or(0, |e| e.cursor)
+    state.code.editor.as_ref().map_or(0, |e| e.cursor)
 }
 
 #[test]
@@ -39,7 +39,7 @@ fn find_walks_matches_with_wraparound_and_reports_the_position() {
         (3, Some(1)),
         "typing selects the first match from the caret"
     );
-    assert_eq!(state.editor.as_ref().and_then(|e| e.anchor), Some(4));
+    assert_eq!(state.code.editor.as_ref().and_then(|e| e.anchor), Some(4));
     state.handle_key(KeyInput::Enter);
     assert_eq!(
         caret(&state),
@@ -63,7 +63,7 @@ fn find_walks_matches_with_wraparound_and_reports_the_position() {
     assert_eq!(state.editor_bar().map(|b| b.total), Some(2));
     state.handle_key(KeyInput::Escape);
     assert!(
-        state.editor_bar().is_none() && state.edit_mode,
+        state.editor_bar().is_none() && state.code.edit_mode,
         "Esc closes the bar, not the editor"
     );
 }
@@ -145,7 +145,7 @@ fn crlf_files_keep_crlf_through_an_edit_and_a_save() {
     let (mut state, dir) = fresh_state("depth-crlf");
     fs::write(dir.join("workspace/win.txt"), b"one\r\ntwo\r\n").expect("fixture");
     state.open_file("win.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
     assert_eq!(text(&state), "one\ntwo\n", "the buffer is LF");
     state.handle_key(KeyInput::Down);
@@ -193,9 +193,9 @@ fn a_file_over_the_limit_is_refused_with_a_read_only_message() {
     let big = "x".repeat(2 * 1024 * 1024 + 10);
     fs::write(dir.join("workspace/big.txt"), big).expect("fixture");
     state.open_file("big.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
-    assert!(!state.edit_mode && state.editor.is_none());
+    assert!(!state.code.edit_mode && state.code.editor.is_none());
     assert!(state.status.contains("read-only"), "{}", state.status);
 }
 

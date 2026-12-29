@@ -228,12 +228,12 @@ fn export(program: &PasteProgram) -> Result<Option<Vec<u8>>, String> {
 impl State {
     /// True while a clipboard image export is in flight.
     pub(crate) fn clipboard_image_pending(&self) -> bool {
-        self.clipboard_image.rx.is_some()
+        self.composer.clipboard_image.rx.is_some()
     }
 
     #[cfg(all(test, unix))]
     pub(crate) fn set_clipboard_image_program(&mut self, program: Option<PasteProgram>) {
-        self.clipboard_image.test_program = Some(program);
+        self.composer.clipboard_image.test_program = Some(program);
     }
 
     /// Request the clipboard image off the UI thread; the polled result stages a composer image.
@@ -248,12 +248,12 @@ impl State {
     }
 
     fn start_clipboard_image_export(&mut self, terminal: bool) {
-        if self.clipboard_image.rx.is_some() {
+        if self.composer.clipboard_image.rx.is_some() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
             return;
         }
         #[cfg(all(test, unix))]
-        let program = match self.clipboard_image.test_program.clone() {
+        let program = match self.composer.clipboard_image.test_program.clone() {
             Some(program) => program,
             None => detect_program(),
         };
@@ -283,36 +283,36 @@ impl State {
             ));
             return;
         }
-        self.clipboard_image.rx = Some(rx);
-        self.clipboard_image.terminal = terminal;
+        self.composer.clipboard_image.rx = Some(rx);
+        self.composer.clipboard_image.terminal = terminal;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_clipboard_image"));
     }
 
     /// Poll a finished clipboard image export; true when the result changed visible state.
     pub(crate) fn poll_clipboard_image(&mut self) -> bool {
-        let Some(rx) = self.clipboard_image.rx.as_ref() else {
+        let Some(rx) = self.composer.clipboard_image.rx.as_ref() else {
             return false;
         };
         let outcome = match rx.try_recv() {
             Ok(result) => result,
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => {
-                self.clipboard_image.rx = None;
+                self.composer.clipboard_image.rx = None;
                 self.status = StatusMessage::error(crate::i18n::tr(
                     "state.msg.clipboard_image_reader_stopped",
                 ));
                 return true;
             }
         };
-        self.clipboard_image.rx = None;
-        let to_terminal = std::mem::take(&mut self.clipboard_image.terminal);
+        self.composer.clipboard_image.rx = None;
+        let to_terminal = std::mem::take(&mut self.composer.clipboard_image.terminal);
         match outcome {
             Ok(Some(bytes)) if to_terminal => {
                 self.terminal_paste_image_bytes(&bytes, "pasted image");
                 true
             }
             Ok(Some(bytes)) => {
-                if self.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
+                if self.composer.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.at_most_max_images_per_message_images_per_message",
                         &[(
@@ -326,7 +326,7 @@ impl State {
                 }
                 match attachment_from_bytes("pasted image", &bytes) {
                     Ok(image) => {
-                        self.pending_images.push(image);
+                        self.composer.pending_images.push(image);
                         self.set_focus(crate::types::FocusArea::Chat);
                         self.status = StatusMessage::success(crate::i18n::tr(
                             "state.msg.pasted_image_from_clipboard",

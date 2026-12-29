@@ -4,12 +4,13 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::state::i18n::Arg;
-use crate::view::chat::tools::{ToolPhase, tool_row_target, tool_row_verb};
+use crate::view::chat::tools::tool_row_target;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
 use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
+use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 
 /// Height of one queue row (`py-1` around a 13px line at 20px leading, plus the 8px row padding).
@@ -74,56 +75,124 @@ pub(in crate::view) fn turn_line_height(state: &State) -> f32 {
     }
 }
 
-/// "Working 2m 10s · cargo test": how long the turn has run and its current step.
+/// "Running tests · 2m 10s · cargo test": the current step in plain words, how long the turn
+/// has run and what the step is on. A turn gone quiet says so and offers a way on.
 pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
     let width = chat_w.max(160.0);
     let Some((secs, step)) = state.turn_activity() else {
         return row().size(Size::Grow(1.0), Size::Fixed(0.0));
     };
-    let mut text = tr_args(
-        "chat_agents.turn.working_for",
-        &[(
-            "duration",
-            Arg::Str(&crate::view::text::format_duration(secs.max(1))),
-        )],
-    );
-    if let Some((name, detail)) = step {
-        text.push_str(" · ");
-        text.push_str(&step_text(&name, &detail));
+    if let Some(quiet) = state.turn_stalled_secs() {
+        return stalled_line(state, width, quiet);
     }
+    let duration = crate::view::text::format_duration(secs.max(1));
+    let text = if state.turn_waits_for_you() {
+        [tr("ui_polish.step.waiting"), duration].join(" · ")
+    } else if let Some((name, detail)) = step {
+        let (words, target) = plain_step(&name, &detail);
+        let mut parts = vec![words, duration];
+        parts.extend((!target.is_empty()).then_some(target));
+        parts.join(" · ")
+    } else {
+        tr_args(
+            "chat_agents.turn.working_for",
+            &[("duration", Arg::Str(&duration))],
+        )
+    };
     let shown = fit_text(&text, FS_SMALL, width - 16.0, false);
+    turn_row(width, text).child(
+        El::text(shown, FS_SMALL, muted())
+            .fit_content()
+            .height(Size::Fixed(16.0)),
+    )
+}
+
+fn turn_row(width: f32, label: String) -> El {
     row()
         .key("chat.turn.activity")
         .role("status")
-        .label(text)
+        .label(label)
         .size(Size::Fixed(width), Size::Fixed(TURN_LINE_H))
         .padding(edges(8.0, 0.0, 8.0, 0.0))
         .align(Align::Center)
+}
+
+/// Nothing has happened for a while: say so, with the two ways out.
+fn stalled_line(state: &State, width: f32, quiet: u64) -> El {
+    let text = tr_args(
+        "ui_polish.stall.title",
+        &[(
+            "duration",
+            Arg::Str(&crate::view::text::format_duration(quiet)),
+        )],
+    );
+    let button = |key: &str, label: String, press: fn(&mut State)| {
+        let width = (text_width_px(&label, FS_SMALL, true) + 20.0).ceil();
+        let el = Button::new(
+            ButtonSpec::new(key, &label)
+                .variant(ButtonVariant::Outline)
+                .size(ButtonSize::Sm24)
+                .width(width),
+        )
+        .on_press(press)
+        .build(state);
+        (el, width)
+    };
+    let (steer, steer_w) = button(
+        "chat.turn.steer",
+        tr("ui_polish.stall.steer"),
+        State::steer_stalled_turn,
+    );
+    let (stop, stop_w) = button("chat.turn.stop", tr("ui_polish.stall.stop"), State::stop);
+    let shown = fit_text(
+        &text,
+        FS_SMALL,
+        width - 16.0 - steer_w - stop_w - 16.0,
+        false,
+    );
+    turn_row(width, text)
+        .gap(8.0)
         .child(
-            El::text(shown, FS_SMALL, muted())
+            El::text(shown, FS_SMALL, t().warning_text)
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         )
+        .child(steer)
+        .child(stop)
 }
 
-/// The running call as its tool row words it: a command alone, else what is being done to what.
-/// Internal tool names never show.
-fn step_text(name: &str, detail: &str) -> String {
+/// The running call in words anyone reads, and what it is on. Internal tool names never show.
+fn plain_step(name: &str, detail: &str) -> (String, String) {
+    use icons::ToolCategory as C;
     let category = icons::tool_category(name);
     let target = tool_row_target(category, name, detail);
-    if category == icons::ToolCategory::Command && !target.is_empty() {
-        return target;
-    }
-    let verb = tool_row_verb(category, ToolPhase::Running).unwrap_or_else(|| {
-        match name
-            .strip_prefix("mcp__")
-            .and_then(|rest| rest.split_once("__"))
-        {
-            Some((server, tool)) => [server, tool].join(" / "),
-            None => humanize_tool(name),
-        }
-    });
-    [verb, target].join(" ").trim_end().to_owned()
+    let using = |tool: String| tr_args("ui_polish.step.tool", &[("tool", Arg::Str(&tool))]);
+    let words = match category {
+        C::Command if runs_tests(&target) => tr("ui_polish.step.testing"),
+        C::Command => tr("ui_polish.step.command"),
+        C::Read | C::ListFiles => tr("ui_polish.step.reading"),
+        C::Search => tr("ui_polish.step.searching"),
+        C::FileChange => tr("ui_polish.step.editing"),
+        C::WebSearch | C::WebFetch => tr("ui_polish.step.web"),
+        C::SubAgent => tr("ui_polish.step.helper"),
+        C::Mcp | C::TodoList | C::Other => using(
+            match name
+                .strip_prefix("mcp__")
+                .and_then(|rest| rest.split_once("__"))
+            {
+                Some((server, tool)) => [server, tool].join(" / "),
+                None => humanize_tool(name),
+            },
+        ),
+    };
+    (words, target)
+}
+
+/// Whether a command line runs a test suite.
+fn runs_tests(command: &str) -> bool {
+    command.split_whitespace().any(|word| {
+        matches!(word, "test" | "nextest" | "pytest" | "jest" | "vitest") || word.ends_with(":test")
+    })
 }
 
 /// Whether the pointer is over row `index` or one of its tool buttons.
@@ -480,8 +549,12 @@ mod tests {
     #[test]
     fn the_running_step_names_no_internal_tool() {
         assert_eq!(
-            step_text("run_command", "run_command cargo test"),
-            "cargo test"
+            plain_step("run_command", "run_command cargo test"),
+            ("Running tests".to_owned(), "cargo test".to_owned())
+        );
+        assert_eq!(
+            plain_step("run_command", "run_command ls -la").0,
+            "Running a command"
         );
         for (name, detail) in [
             ("read_file", "read_file src/retry.rs"),
@@ -489,7 +562,8 @@ mod tests {
             ("edit", "edit src/retry.rs"),
             ("mcp__files__stat", "mcp__files__stat {}"),
         ] {
-            let text = step_text(name, detail);
+            let (words, target) = plain_step(name, detail);
+            let text = format!("{words} {target}");
             assert!(!text.contains(name), "{name}: {text}");
         }
     }

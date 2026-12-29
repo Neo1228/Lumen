@@ -293,7 +293,7 @@ impl State {
     /// All loaded custom themes, sorted by display name.
     #[must_use]
     pub fn custom_themes(&self) -> &[LoadedTheme] {
-        &self.settings_ui.themes.loaded
+        &self.app.settings_ui.themes.loaded
     }
 
     /// The active custom theme, when one is selected and still on disk.
@@ -313,12 +313,13 @@ impl State {
             }
             slot
         } else {
-            &self.settings_ui.prefs.theme_id
+            &self.app.settings_ui.prefs.theme_id
         };
         if id.is_empty() {
             return None;
         }
-        self.settings_ui
+        self.app
+            .settings_ui
             .themes
             .loaded
             .iter()
@@ -339,8 +340,9 @@ impl State {
                 pane.theme_light_slot.clone()
             };
         }
-        let id = &self.settings_ui.prefs.theme_id;
+        let id = &self.app.settings_ui.prefs.theme_id;
         let matches = self
+            .app
             .settings_ui
             .themes
             .loaded
@@ -356,12 +358,12 @@ impl State {
     /// Move a single chosen theme into its appearance slot before a slot changes, so picking
     /// one slot does not drop what the other appearance showed.
     pub(crate) fn adopt_theme_slots(&mut self) {
-        if self.settings_ui.prefs.theme_id.is_empty() {
+        if self.app.settings_ui.prefs.theme_id.is_empty() {
             return;
         }
         let light = self.effective_theme_slot(false);
         let dark = self.effective_theme_slot(true);
-        self.settings_ui.prefs.theme_id.clear();
+        self.app.settings_ui.prefs.theme_id.clear();
         self.save_prefs();
         self.edit_pane_prefs(|p| {
             p.theme_light_slot = light;
@@ -377,7 +379,8 @@ impl State {
             current == "built-in",
         )];
         out.extend(
-            self.settings_ui
+            self.app
+                .settings_ui
                 .themes
                 .loaded
                 .iter()
@@ -391,7 +394,8 @@ impl State {
         if index == 0 {
             return "built-in".to_owned();
         }
-        self.settings_ui
+        self.app
+            .settings_ui
             .themes
             .loaded
             .iter()
@@ -410,12 +414,13 @@ impl State {
     /// The built-in palette's darkness: the OS appearance in System mode, else the stored choice.
     #[must_use]
     pub fn base_theme_dark(&self) -> bool {
-        if self.settings_ui.prefs.follow_system_theme {
-            self.settings_ui
+        if self.app.settings_ui.prefs.follow_system_theme {
+            self.app
+                .settings_ui
                 .os_dark
                 .load(std::sync::atomic::Ordering::Relaxed)
         } else {
-            self.theme_dark
+            self.app.theme_dark
         }
     }
 
@@ -437,12 +442,13 @@ impl State {
     /// Re-scan the themes directory; true when the loaded themes changed.
     pub(crate) fn poll_themes(&mut self) -> bool {
         let os_dark = self
+            .app
             .settings_ui
             .os_dark
             .load(std::sync::atomic::Ordering::Relaxed);
-        let os_changed = self.settings_ui.prefs.follow_system_theme
-            && self.settings_ui.os_dark_seen.replace(os_dark) != os_dark;
-        if self.settings_ui.themes.refresh(&self.data_dir) || os_changed {
+        let os_changed = self.app.settings_ui.prefs.follow_system_theme
+            && self.app.settings_ui.os_dark_seen.replace(os_dark) != os_dark;
+        if self.app.settings_ui.themes.refresh(&self.host.data_dir) || os_changed {
             self.mark_dirty();
             true
         } else {
@@ -455,6 +461,7 @@ impl State {
         let id = id.trim();
         if !id.is_empty()
             && !self
+                .app
                 .settings_ui
                 .themes
                 .loaded
@@ -467,9 +474,9 @@ impl State {
             ));
             return;
         }
-        self.settings_ui.prefs.theme_id = id.to_owned();
+        self.app.settings_ui.prefs.theme_id = id.to_owned();
         if let Some(theme) = self.active_theme() {
-            self.theme_dark = theme.dark;
+            self.app.theme_dark = theme.dark;
             self.save();
         }
         let message = crate::i18n::tr_args(
@@ -479,7 +486,7 @@ impl State {
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(self.active_theme_label()))),
             )],
         );
-        if let Err(err) = self.settings_ui.prefs.save(&self.data_dir) {
+        if let Err(err) = self.app.settings_ui.prefs.save(&self.host.data_dir) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.prefs.save_failed",
                 &[(
@@ -496,11 +503,12 @@ impl State {
     /// the themes folder. Each entry is its display name and whether it is the active one.
     #[must_use]
     pub fn colour_theme_choices(&self) -> Vec<(String, bool)> {
-        let current = &self.settings_ui.prefs.theme_id;
-        let builtin = if self.theme_dark { "Dark" } else { "Light" };
+        let current = &self.app.settings_ui.prefs.theme_id;
+        let builtin = if self.app.theme_dark { "Dark" } else { "Light" };
         let mut out = vec![(builtin.to_owned(), current.is_empty())];
         out.extend(
-            self.settings_ui
+            self.app
+                .settings_ui
                 .themes
                 .loaded
                 .iter()
@@ -513,7 +521,7 @@ impl State {
     pub fn set_colour_theme_index(&mut self, index: usize) {
         let id = match index.checked_sub(1) {
             None => String::new(),
-            Some(at) => match self.settings_ui.themes.loaded.get(at) {
+            Some(at) => match self.app.settings_ui.themes.loaded.get(at) {
                 Some(loaded) => loaded.id.clone(),
                 None => return,
             },
@@ -525,13 +533,14 @@ impl State {
     pub fn step_colour_theme(&mut self, delta: i32) {
         let mut ids: Vec<String> = vec![String::new()];
         ids.extend(
-            self.settings_ui
+            self.app
+                .settings_ui
                 .themes
                 .loaded
                 .iter()
                 .map(|loaded| loaded.id.clone()),
         );
-        let current = self.settings_ui.prefs.theme_id.clone();
+        let current = self.app.settings_ui.prefs.theme_id.clone();
         let at = ids.iter().position(|id| *id == current).unwrap_or(0) as i32;
         let len = ids.len() as i32;
         let next = ((at + delta).rem_euclid(len)) as usize;
@@ -546,7 +555,7 @@ impl State {
         if let Some(scheme) = self.terminal_scheme() {
             return scheme.colors();
         }
-        if self.settings_ui.prefs.terminal_follows_app_theme {
+        if self.app.settings_ui.prefs.terminal_follows_app_theme {
             let palette = if self.theme_is_dark() {
                 TerminalPalette::Midnight
             } else {
@@ -569,7 +578,7 @@ impl State {
                 ansi,
             };
         }
-        self.settings_ui.prefs.terminal_palette().colors()
+        self.app.settings_ui.prefs.terminal_palette().colors()
     }
 
     /// Import a theme or terminal colour scheme from `path`. iTerm2 `.itermcolors`, Alacritty
@@ -648,7 +657,7 @@ impl State {
                 }
             }
         };
-        let dir = themes_dir(&self.data_dir);
+        let dir = themes_dir(&self.host.data_dir);
         if let Err(err) = std::fs::create_dir_all(&dir) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_create_themes_folder_err",
@@ -684,7 +693,7 @@ impl State {
             ));
             return false;
         }
-        self.settings_ui.themes = ThemesUi::load(&self.data_dir);
+        self.app.settings_ui.themes = ThemesUi::load(&self.host.data_dir);
         self.set_theme_id(&id);
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "state.msg.imported_theme_arg0",

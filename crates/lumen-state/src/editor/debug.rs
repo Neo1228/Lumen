@@ -3,6 +3,7 @@
 //! Adapter I/O is [`lumen_editor::debug::Client`]; this module owns what the UI shows.
 
 mod config;
+pub(crate) use config::strip_jsonc;
 mod reverse;
 mod shell_line;
 mod store;
@@ -810,18 +811,18 @@ impl State {
         if p.is_absolute() {
             p.to_path_buf()
         } else {
-            self.cwd.join(p)
+            self.ws.cwd.join(p)
         }
     }
 
     /// Load the saved breakpoints of the workspace once (and again when the workspace changes).
     fn ensure_debug_loaded(&mut self) {
-        if self.tools.debug.loaded_for.as_deref() == Some(self.cwd.as_path()) {
+        if self.code.tools.debug.loaded_for.as_deref() == Some(self.ws.cwd.as_path()) {
             return;
         }
-        let saved = store::load(&self.data_dir, &self.cwd);
-        let dbg = &mut self.tools.debug;
-        dbg.loaded_for = Some(self.cwd.clone());
+        let saved = store::load(&self.host.data_dir, &self.ws.cwd);
+        let dbg = &mut self.code.tools.debug;
+        dbg.loaded_for = Some(self.ws.cwd.clone());
         dbg.breakpoints = saved.breakpoints;
         dbg.function_bps = saved.functions;
         dbg.exception_filters = saved.exceptions;
@@ -833,8 +834,8 @@ impl State {
     }
 
     fn save_debug_state(&mut self) {
-        let saved = self.tools.debug.saved();
-        if let Err(err) = store::save(&self.data_dir, &self.cwd, &saved) {
+        let saved = self.code.tools.debug.saved();
+        if let Err(err) = store::save(&self.host.data_dir, &self.ws.cwd, &saved) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.breakpoints_were_not_saved_err",
                 &[(
@@ -847,11 +848,11 @@ impl State {
 
     /// Move the open file's breakpoints with the lines edits pushed up or down.
     fn follow_breakpoint_edits(&mut self) -> bool {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
         let path = self.absolute_of(&editor.path);
-        let debug = &mut self.tools.debug;
+        let debug = &mut self.code.tools.debug;
         if !debug.breakpoints.contains_key(&path) {
             debug.placed_in.remove(&path);
             return false;
@@ -893,11 +894,12 @@ impl State {
 
     /// Zero-based breakpoint lines of the open file.
     pub fn editor_breakpoints(&self) -> Vec<usize> {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
         };
         let path = self.absolute_of(&editor.path);
-        self.tools
+        self.code
+            .tools
             .debug
             .breakpoints
             .get(&path)
@@ -907,11 +909,11 @@ impl State {
 
     /// Breakpoints of the open file with the mark the gutter draws for each.
     pub fn editor_breakpoint_marks(&self) -> Vec<(usize, BpMark)> {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
         };
         let path = self.absolute_of(&editor.path);
-        let dbg = &self.tools.debug;
+        let dbg = &self.code.tools.debug;
         dbg.breakpoints
             .get(&path)
             .map(|lines| {
@@ -932,8 +934,8 @@ impl State {
 
     /// The zero-based line the debuggee is stopped at, when it is in the open file.
     pub fn editor_debug_line(&self) -> Option<usize> {
-        let editor = self.editor.as_ref()?;
-        let dbg = &self.tools.debug;
+        let editor = self.code.editor.as_ref()?;
+        let dbg = &self.code.tools.debug;
         if dbg.phase != Some(Phase::Stopped) {
             return None;
         }
@@ -951,7 +953,7 @@ impl State {
     }
 
     pub fn debug_view(&self) -> Option<DebugView> {
-        let dbg = &self.tools.debug;
+        let dbg = &self.code.tools.debug;
         dbg.open.then(|| DebugView {
             phase: dbg.phase(),
             adapter: dbg.adapter.clone(),
@@ -976,7 +978,7 @@ impl State {
     }
 
     fn breakpoint_rows(&self) -> Vec<BpRow> {
-        let dbg = &self.tools.debug;
+        let dbg = &self.code.tools.debug;
         dbg.flat_breakpoints()
             .into_iter()
             .map(|entry| match entry {
@@ -1031,16 +1033,17 @@ impl State {
 
     #[cfg(test)]
     pub(crate) fn set_debug_adapter_for_test(&mut self, command: PathBuf, args: Vec<String>) {
-        self.tools.debug.adapter_override = Some((command, args));
+        self.code.tools.debug.adapter_override = Some((command, args));
     }
 
     pub fn debug_panel_open(&self) -> bool {
-        self.tools.debug.open
+        self.code.tools.debug.open
     }
 
     /// Breakpoint lines of `path` (the gutter and the debug panel both draw these).
     pub fn breakpoints_in(&self, path: &Path) -> Vec<usize> {
-        self.tools
+        self.code
+            .tools
             .debug
             .breakpoints
             .get(path)
@@ -1051,13 +1054,14 @@ impl State {
     /// Toggle the breakpoint on a zero-based line of the open file (gutter click, Cmd+Opt+B).
     pub fn toggle_breakpoint(&mut self, line: usize) {
         self.ensure_debug_loaded();
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let path = self.absolute_of(&editor.path);
         // Lines shift under edits made since the last tick.
         self.follow_breakpoint_edits();
         let lines = self
+            .code
             .tools
             .debug
             .breakpoints
@@ -1068,7 +1072,7 @@ impl State {
             lines.insert(line, BpSpec::default());
         }
         if lines.is_empty() {
-            self.tools.debug.breakpoints.remove(&path);
+            self.code.tools.debug.breakpoints.remove(&path);
         }
         // Remember the text the line number refers to.
         self.follow_breakpoint_edits();
@@ -1095,7 +1099,7 @@ impl State {
     /// Set (or replace) the breakpoint on a line with its condition, hit count and log message.
     fn set_breakpoint_with(&mut self, line: usize, spec: BpSpec) {
         self.ensure_debug_loaded();
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.open_a_file_in_the_editor_to_set_a_breakpoint",
             ));
@@ -1108,7 +1112,8 @@ impl State {
             _ => "Breakpoint",
         };
         self.follow_breakpoint_edits();
-        self.tools
+        self.code
+            .tools
             .debug
             .breakpoints
             .entry(path.clone())
@@ -1134,7 +1139,7 @@ impl State {
     /// Persist and, with a live session, send the breakpoints of `path`.
     fn breakpoints_changed(&mut self, path: &Path) {
         self.save_debug_state();
-        if self.tools.debug.live() {
+        if self.code.tools.debug.live() {
             self.send_breakpoints(path);
         }
     }
@@ -1147,7 +1152,7 @@ impl State {
     }
 
     fn caret_line(&self) -> Option<usize> {
-        let editor = self.editor.as_ref()?;
+        let editor = self.code.editor.as_ref()?;
         Some(
             editor.text[..editor.cursor.min(editor.text.len())]
                 .matches('\n')
@@ -1157,6 +1162,7 @@ impl State {
 
     fn send_breakpoints(&mut self, path: &Path) {
         let items: Vec<Value> = self
+            .code
             .tools
             .debug
             .breakpoints
@@ -1164,7 +1170,7 @@ impl State {
             .map(|set| set.iter().map(|(l, spec)| spec.request_item(*l)).collect())
             .unwrap_or_default();
         let arguments = json!({"source": {"path": path.to_string_lossy()}, "breakpoints": items});
-        self.tools.debug.send(
+        self.code.tools.debug.send(
             "setBreakpoints",
             arguments,
             Purpose::Breakpoints(path.to_path_buf()),
@@ -1173,6 +1179,7 @@ impl State {
 
     fn send_function_breakpoints(&mut self) {
         let items: Vec<Value> = self
+            .code
             .tools
             .debug
             .function_bps
@@ -1185,7 +1192,7 @@ impl State {
                 item
             })
             .collect();
-        self.tools.debug.send(
+        self.code.tools.debug.send(
             "setFunctionBreakpoints",
             json!({"breakpoints": items}),
             Purpose::FunctionBreakpoints,
@@ -1193,9 +1200,9 @@ impl State {
     }
 
     fn send_exception_breakpoints(&mut self) {
-        let filters: Vec<&String> = self.tools.debug.exception_filters.iter().collect();
+        let filters: Vec<&String> = self.code.tools.debug.exception_filters.iter().collect();
         let arguments = json!({"filters": filters});
-        self.tools.debug.send(
+        self.code.tools.debug.send(
             "setExceptionBreakpoints",
             arguments,
             Purpose::ExceptionBreakpoints,
@@ -1231,7 +1238,7 @@ impl State {
             ));
             return;
         }
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if let Some(at) = dbg.function_bps.iter().position(|f| f.name == name) {
             dbg.function_bps.remove(at);
             self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -1255,7 +1262,7 @@ impl State {
             ));
         }
         self.save_debug_state();
-        if self.tools.debug.live() {
+        if self.code.tools.debug.live() {
             self.send_function_breakpoints();
         }
     }
@@ -1264,7 +1271,7 @@ impl State {
     /// adapter's filters are listed.
     fn debug_exception_command(&mut self, tail: &str) {
         self.ensure_debug_loaded();
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         let words: Vec<&str> = tail.split_whitespace().collect();
         if words.is_empty() {
             let listed: Vec<String> = if dbg.exception_options.is_empty() {
@@ -1311,10 +1318,11 @@ impl State {
             &[(
                 "arg0",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                    &(if self.tools.debug.exception_filters.is_empty() {
+                    &(if self.code.tools.debug.exception_filters.is_empty() {
                         "none".to_owned()
                     } else {
-                        self.tools
+                        self.code
+                            .tools
                             .debug
                             .exception_filters
                             .iter()
@@ -1326,7 +1334,7 @@ impl State {
             )],
         ));
         self.save_debug_state();
-        if self.tools.debug.live() {
+        if self.code.tools.debug.live() {
             self.send_exception_breakpoints();
         }
     }
@@ -1334,7 +1342,7 @@ impl State {
     /// `/debug watch <expression>` adds one; `/debug unwatch <n|expression>` removes one.
     fn debug_watch_command(&mut self, tail: &str, remove: bool) {
         self.ensure_debug_loaded();
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if tail.is_empty() {
             self.status = StatusMessage::info(if remove {
                 crate::i18n::tr("state.msg.debug_unwatch_number_or_expression")
@@ -1385,8 +1393,8 @@ impl State {
             ));
         }
         self.save_debug_state();
-        if self.tools.debug.phase() == Some(Phase::Stopped) {
-            self.tools.debug.refresh_watches();
+        if self.code.tools.debug.phase() == Some(Phase::Stopped) {
+            self.code.tools.debug.refresh_watches();
         }
     }
 
@@ -1401,13 +1409,13 @@ impl State {
             .map_or((rest, ""), |(w, t)| (w, t.trim()));
         match word {
             "" | "panel" => {
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 dbg.open = if word.is_empty() {
                     !dbg.live() || !dbg.open
                 } else {
                     !dbg.open
                 };
-                if self.tools.debug.open {
+                if self.code.tools.debug.open {
                     self.status = StatusMessage::info(self.debug_usage());
                 }
             }
@@ -1417,12 +1425,12 @@ impl State {
             "watch" => self.debug_watch_command(tail, false),
             "unwatch" => self.debug_watch_command(tail, true),
             "clear" => {
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 let paths: Vec<PathBuf> = dbg.breakpoints.keys().cloned().collect();
                 dbg.breakpoints.clear();
                 dbg.function_bps.clear();
                 self.save_debug_state();
-                if self.tools.debug.live() {
+                if self.code.tools.debug.live() {
                     for path in &paths {
                         self.send_breakpoints(path);
                     }
@@ -1486,9 +1494,9 @@ impl State {
         if mods.cmd || mods.alt || !matches!(n, 5 | 9..=11) {
             return false;
         }
-        let editor = self.edit_mode && self.editor.is_some();
-        let debugging = self.tools.debug.live() || self.tools.debug.open;
-        let blocked = self.picker != PickerKind::None || self.context_menu.is_some();
+        let editor = self.code.edit_mode && self.code.editor.is_some();
+        let debugging = self.code.tools.debug.live() || self.code.tools.debug.open;
+        let blocked = self.palette.picker != PickerKind::None || self.frame.context_menu.is_some();
         if blocked || !(editor || (debugging && !self.terminal_input_active())) {
             return false;
         }
@@ -1526,13 +1534,13 @@ impl State {
 
     fn launch_variables(&self) -> config::Variables {
         config::Variables {
-            workspace: self.cwd.clone(),
-            file: self.editor.as_ref().map(|e| self.absolute_of(&e.path)),
+            workspace: self.ws.cwd.clone(),
+            file: self.code.editor.as_ref().map(|e| self.absolute_of(&e.path)),
         }
     }
 
     fn debug_list_configs(&mut self) {
-        self.tools.debug.open = true;
+        self.code.tools.debug.open = true;
         match config::load_launch(&self.launch_variables()) {
             Ok(launch) if launch.configs.is_empty() && launch.compounds.is_empty() => {
                 self.status = StatusMessage::info(crate::i18n::tr(
@@ -1567,7 +1575,7 @@ impl State {
     /// `/debug run [name]`: a launch configuration or compound by name (the first configuration
     /// without a name); with none in the workspace, the open file in its language's adapter.
     pub(crate) fn debug_run(&mut self, name: &str) {
-        self.tools.debug.open = true;
+        self.code.tools.debug.open = true;
         let launch = match config::load_launch(&self.launch_variables()) {
             Ok(launch) => launch,
             Err(err) => {
@@ -1651,7 +1659,7 @@ impl State {
 
     /// Run the open file where its language's adapter can start the source itself.
     fn debug_run_open_file(&mut self) {
-        let Some(path) = self.editor.as_ref().map(|e| self.absolute_of(&e.path)) else {
+        let Some(path) = self.code.editor.as_ref().map(|e| self.absolute_of(&e.path)) else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.nothing_to_run_add_lumen_launch_json_or_open_a_file_or_d_915ff98",
             ));
@@ -1708,7 +1716,7 @@ impl State {
         let mut body = cfg.body.clone();
         if let Some(map) = body.as_object_mut() {
             map.entry("cwd")
-                .or_insert_with(|| json!(self.cwd.to_string_lossy()));
+                .or_insert_with(|| json!(self.ws.cwd.to_string_lossy()));
         }
         let program = body
             .get("program")
@@ -1785,7 +1793,7 @@ impl State {
         }
         self.terminal_leave_remote();
         let dialect = self.terminal_dialect();
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         dbg.open = true;
         dbg.next_task += 1;
         let marker = format!("__LUMEN_TASK_DONE_{}__", dbg.next_task);
@@ -1809,7 +1817,7 @@ impl State {
 
     /// Check the terminal for the pre-launch task's exit marker; start its sessions on success.
     fn poll_prelaunch(&mut self) -> bool {
-        let Some(prelaunch) = self.tools.debug.prelaunch.as_ref() else {
+        let Some(prelaunch) = self.code.tools.debug.prelaunch.as_ref() else {
             return false;
         };
         let marker = format!("{}:", prelaunch.marker);
@@ -1827,11 +1835,12 @@ impl State {
         let Some(code) = code else {
             return false;
         };
-        let Some(prelaunch) = self.tools.debug.prelaunch.take() else {
+        let Some(prelaunch) = self.code.tools.debug.prelaunch.take() else {
             return false;
         };
         if code == 0 {
-            self.tools
+            self.code
+                .tools
                 .debug
                 .log(format!("pre-launch task {} finished", prelaunch.name));
             self.debug_start_sessions(prelaunch.sessions);
@@ -1850,7 +1859,7 @@ impl State {
                 ],
             );
             self.status = StatusMessage::error(text.clone());
-            self.tools.debug.log_as(Category::Error, text);
+            self.code.tools.debug.log_as(Category::Error, text);
         }
         true
     }
@@ -1858,7 +1867,7 @@ impl State {
     /// `/debug attach <adapter> <pid|host:port|program>`. A `debugpy --listen` server speaks
     /// DAP directly on its port, so debugpy host:port connects to it as a TCP client.
     pub(crate) fn debug_attach(&mut self, adapter: &str, target: &str) {
-        self.tools.debug.open = true;
+        self.code.tools.debug.open = true;
         if adapter.is_empty() || target.is_empty() {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.debug_attach_adapter_pid_host_port_program",
@@ -1881,7 +1890,7 @@ impl State {
             });
             return;
         }
-        let arguments = attach_arguments(adapter, target, &self.cwd);
+        let arguments = attach_arguments(adapter, target, &self.ws.cwd);
         self.debug_begin(Session {
             adapter: adapter.to_owned(),
             request: "attach".into(),
@@ -1892,8 +1901,8 @@ impl State {
     }
 
     pub(crate) fn debug_start(&mut self, adapter: &str, program: &str, args: &[String]) {
-        self.tools.debug.open = true;
-        let arguments = launch_arguments(adapter, program, args, &self.cwd);
+        self.code.tools.debug.open = true;
+        let arguments = launch_arguments(adapter, program, args, &self.ws.cwd);
         self.debug_begin(Session {
             adapter: adapter.to_owned(),
             request: "launch".into(),
@@ -1906,7 +1915,7 @@ impl State {
     /// `/debug restart`: end the session and start the same one again (running its
     /// `preLaunchTask` again when it has one).
     fn debug_restart(&mut self) {
-        let Some(session) = self.tools.debug.session.clone() else {
+        let Some(session) = self.code.tools.debug.session.clone() else {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.no_debug_session_to_restart"));
             return;
@@ -1930,7 +1939,7 @@ impl State {
         let adapter = session.adapter.clone();
         let adapter = adapter.as_str();
         let spec: Option<&AdapterSpec> = ADAPTERS.iter().find(|a| a.name == adapter);
-        let pinned = self.tools.debug.adapter_override.is_some();
+        let pinned = self.code.tools.debug.adapter_override.is_some();
         let (client, tcp_port) = if let Some((host, port)) = session.connect.clone() {
             let client = Client::connect_tcp(&host, port).map_err(StartError::Failed)?;
             (client, Some(port))
@@ -1938,7 +1947,7 @@ impl State {
             // The test hook speaks TCP only when its arguments carry a port placeholder; a
             // real adapter is TCP when its spec says so.
             let (command, cmd_args, spec_tcp) = if let Some(over) =
-                self.tools.debug.adapter_override.clone()
+                self.code.tools.debug.adapter_override.clone()
             {
                 // The test hook names its adapter; a real adapter must be known.
                 if spec.is_none() && !(cfg!(test) && adapter == "stub") {
@@ -2003,12 +2012,12 @@ impl State {
                     .iter()
                     .any(|a| a.contains(lumen_editor::debug::PORT_PLACEHOLDER));
             if tcp {
-                let (client, port) = Client::spawn_tcp_with_port(&command, &cmd_args, &self.cwd)
+                let (client, port) = Client::spawn_tcp_with_port(&command, &cmd_args, &self.ws.cwd)
                     .map_err(StartError::Failed)?;
                 (client, Some(port))
             } else {
                 (
-                    Client::spawn(&command, &cmd_args, &self.cwd).map_err(StartError::Failed)?,
+                    Client::spawn(&command, &cmd_args, &self.ws.cwd).map_err(StartError::Failed)?,
                     None,
                 )
             }
@@ -2036,11 +2045,11 @@ impl State {
     /// Start a root session, replacing every session of the previous run.
     fn debug_begin(&mut self, session: Session) {
         self.ensure_debug_loaded();
-        self.tools.debug.open = true;
+        self.code.tools.debug.open = true;
         self.debug_end_all("");
         match self.debug_build_session(session) {
             Ok(parked) => {
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 dbg.parked = vec![None];
                 dbg.active = 0;
                 dbg.restore_active(parked);
@@ -2051,7 +2060,7 @@ impl State {
                     &[(
                         "name",
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                            &(self.tools.debug.program),
+                            &(self.code.tools.debug.program),
                         )),
                     )],
                 ));
@@ -2070,7 +2079,7 @@ impl State {
         match self.debug_build_session(session) {
             Ok(parked) => {
                 let label = parked.program.clone();
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 dbg.open = true;
                 if dbg.parked.is_empty() {
                     dbg.parked.push(None);
@@ -2095,11 +2104,11 @@ impl State {
                 ));
             }
             Err(StartError::UnknownAdapter(text)) => {
-                self.tools.debug.log_as(Category::Error, text.clone());
+                self.code.tools.debug.log_as(Category::Error, text.clone());
                 self.status = StatusMessage::error(text);
             }
             Err(StartError::Failed(text)) => {
-                self.tools.debug.log_as(Category::Error, text.clone());
+                self.code.tools.debug.log_as(Category::Error, text.clone());
                 self.status = StatusMessage::error(text);
             }
         }
@@ -2124,28 +2133,30 @@ impl State {
             .unwrap_or("launch")
             .to_owned();
         let kind = configuration["type"].as_str().unwrap_or("");
-        let parent = self.tools.debug.adapter.clone();
+        let parent = self.code.tools.debug.adapter.clone();
         let adapter = adapter_for_type(kind).map_or_else(|| parent.clone(), |s| s.name.to_owned());
         let mut body = configuration.clone();
         if let Some(map) = body.as_object_mut() {
             map.entry("cwd")
-                .or_insert_with(|| json!(self.cwd.to_string_lossy()));
+                .or_insert_with(|| json!(self.ws.cwd.to_string_lossy()));
         }
         let label = body["name"].as_str().unwrap_or(&name).to_owned();
         // A debugpy subprocess connects back to this adapter's server listener; the new
         // session is a second DAP client on the same TCP adapter.
         let connect = if adapter == "debugpy" {
-            self.tools
+            self.code
+                .tools
                 .debug
                 .tcp_port
                 .map(|port| ("127.0.0.1".to_owned(), port))
         } else {
             None
         };
-        self.tools
+        self.code
+            .tools
             .debug
             .log_as(Category::Console, format!("starting child session {label}"));
-        self.tools.debug.pending_children.push(Session {
+        self.code.tools.debug.pending_children.push(Session {
             adapter,
             request,
             arguments: body,
@@ -2156,14 +2167,14 @@ impl State {
     }
 
     fn debug_control(&mut self, command: &str) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if !dbg.live() {
             // Nothing is running: `continue` starts the last session again.
             if command == "continue"
                 && let Some(session) = dbg.session.clone()
             {
                 self.debug_replay(session);
-            } else if command == "continue" && self.edit_mode {
+            } else if command == "continue" && self.code.edit_mode {
                 self.debug_run("");
             } else {
                 self.status = StatusMessage::info(crate::i18n::tr(
@@ -2188,7 +2199,7 @@ impl State {
     }
 
     fn debug_evaluate(&mut self, expression: &str) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if expression.is_empty() || !dbg.live() || dbg.phase != Some(Phase::Stopped) {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.evaluate_needs_a_stopped_program_debug_eval_expression",
@@ -2206,7 +2217,7 @@ impl State {
 
     /// Select a stack frame: show its scopes and open its file at its line.
     pub fn debug_select_frame(&mut self, index: usize) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         let Some(frame) = dbg.frames.get(index).cloned() else {
             return;
         };
@@ -2220,12 +2231,12 @@ impl State {
 
     /// Select another session of this run (the session switcher in the Debug panel).
     pub fn debug_switch_session(&mut self, index: usize) {
-        if index >= self.tools.debug.parked.len() || index == self.tools.debug.active {
+        if index >= self.code.tools.debug.parked.len() || index == self.code.tools.debug.active {
             return;
         }
-        self.tools.debug.switch_to(index);
-        let label = self.tools.debug.program.clone();
-        let live = self.tools.debug.live();
+        self.code.tools.debug.switch_to(index);
+        let label = self.code.tools.debug.program.clone();
+        let live = self.code.tools.debug.live();
         self.status = StatusMessage::info(if live {
             crate::i18n::tr_args(
                 "state.msg.debug_session_label",
@@ -2249,7 +2260,8 @@ impl State {
     /// The inline value shown at the end of a zero-based editor line, when the debugger stopped
     /// in the open file and a local was assigned on it.
     pub fn editor_inline_value(&self, line: usize) -> Option<String> {
-        self.tools
+        self.code
+            .tools
             .debug
             .inline_values
             .iter()
@@ -2261,17 +2273,17 @@ impl State {
     /// from the Locals scope the adapter answered for the current stack frame; each is placed
     /// at the last line up to the stop where the variable is assigned.
     pub(super) fn refresh_inline_values(&mut self) {
-        let dbg = &self.tools.debug;
-        let Some(editor) = self.editor.as_ref() else {
-            self.tools.debug.inline_values.clear();
+        let dbg = &self.code.tools.debug;
+        let Some(editor) = self.code.editor.as_ref() else {
+            self.code.tools.debug.inline_values.clear();
             return;
         };
         if dbg.phase != Some(Phase::Stopped) {
-            self.tools.debug.inline_values.clear();
+            self.code.tools.debug.inline_values.clear();
             return;
         }
         let Some(frame) = dbg.frames.get(dbg.frame) else {
-            self.tools.debug.inline_values.clear();
+            self.code.tools.debug.inline_values.clear();
             return;
         };
         let (open, stopped) = (
@@ -2283,7 +2295,7 @@ impl State {
                 lumen_common::paths::canonicalize(&stopped).is_ok_and(|s| s == open)
             });
         if !same {
-            self.tools.debug.inline_values.clear();
+            self.code.tools.debug.inline_values.clear();
             return;
         }
         // Locals: rows under a depth-0 scope named like "Locals"; if the adapter names scopes
@@ -2322,7 +2334,7 @@ impl State {
         let stop = frame.line.saturating_sub(1);
         let lines: Vec<&str> = editor.text.split('\n').collect();
         if lines.is_empty() {
-            self.tools.debug.inline_values.clear();
+            self.code.tools.debug.inline_values.clear();
             return;
         }
         let stop = stop.min(lines.len() - 1);
@@ -2346,12 +2358,12 @@ impl State {
             .into_iter()
             .map(|(line, texts)| (line, texts.join("  ")))
             .collect();
-        self.tools.debug.inline_values = values;
+        self.code.tools.debug.inline_values = values;
     }
 
     /// Show another thread's stack.
     pub fn debug_select_thread(&mut self, id: i64) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if dbg.phase != Some(Phase::Stopped) || !dbg.threads.iter().any(|t| t.id == id) {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.threads_can_be_selected_while_the_program_is_paused",
@@ -2371,7 +2383,7 @@ impl State {
 
     /// Expand or collapse a variables row; children are fetched on first expansion.
     pub fn debug_toggle_variable(&mut self, id: u64) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         let Some(at) = dbg.row_of(id) else {
             return;
         };
@@ -2407,27 +2419,27 @@ impl State {
             "debug.stop" => self.debug_stop(&crate::i18n::tr("state.msg.debug_session_stopped")),
             "debug.restart" => self.debug_restart(),
             "debug.close" => {
-                self.tools.debug.open = false;
-                self.tools.debug.console_focus = false;
+                self.code.tools.debug.open = false;
+                self.code.tools.debug.console_focus = false;
             }
-            "debug.console.focus" => self.tools.debug.console_focus = true,
+            "debug.console.focus" => self.code.tools.debug.console_focus = true,
             "debug.watch.add" => {
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 dbg.console_input = "/watch ".into();
                 dbg.console_focus = true;
             }
             "debug.scroll.up" => {
-                let dbg = &mut self.tools.debug;
+                let dbg = &mut self.code.tools.debug;
                 dbg.scroll = dbg.scroll.saturating_sub(3);
             }
-            "debug.scroll.down" => self.tools.debug.scroll += 3,
+            "debug.scroll.down" => self.code.tools.debug.scroll += 3,
             _ => {
                 if let Some(name) = key.strip_prefix("debug.section.") {
                     let Some(section) = Section::ALL.iter().find(|s| s.id() == name) else {
                         return false;
                     };
-                    self.tools.debug.section = *section;
-                    self.tools.debug.scroll = 0;
+                    self.code.tools.debug.section = *section;
+                    self.code.tools.debug.scroll = 0;
                 } else if let Some(index) = key
                     .strip_prefix("debug.frame.")
                     .and_then(|n| n.parse().ok())
@@ -2470,22 +2482,29 @@ impl State {
     }
 
     fn debug_remove_watch(&mut self, id: u64) {
-        self.tools.debug.watches.retain(|w| w.id != id);
+        self.code.tools.debug.watches.retain(|w| w.id != id);
         self.save_debug_state();
     }
 
     /// A row of the Breakpoints list: open it (or toggle an exception filter), or remove it.
     fn debug_breakpoint_row(&mut self, index: usize, remove: bool) {
-        let Some(entry) = self.tools.debug.flat_breakpoints().into_iter().nth(index) else {
+        let Some(entry) = self
+            .code
+            .tools
+            .debug
+            .flat_breakpoints()
+            .into_iter()
+            .nth(index)
+        else {
             return;
         };
         match entry {
             BpEntry::Source(path, line, _) => {
                 if remove {
-                    if let Some(lines) = self.tools.debug.breakpoints.get_mut(&path) {
+                    if let Some(lines) = self.code.tools.debug.breakpoints.get_mut(&path) {
                         lines.remove(&line);
                         if lines.is_empty() {
-                            self.tools.debug.breakpoints.remove(&path);
+                            self.code.tools.debug.breakpoints.remove(&path);
                         }
                     }
                     self.breakpoints_changed(&path);
@@ -2500,10 +2519,10 @@ impl State {
                 }
             }
             BpEntry::Function(at) => {
-                if remove && at < self.tools.debug.function_bps.len() {
-                    self.tools.debug.function_bps.remove(at);
+                if remove && at < self.code.tools.debug.function_bps.len() {
+                    self.code.tools.debug.function_bps.remove(at);
                     self.save_debug_state();
-                    if self.tools.debug.live() {
+                    if self.code.tools.debug.live() {
                         self.send_function_breakpoints();
                     }
                 }
@@ -2514,13 +2533,14 @@ impl State {
 
     /// End the session (stopping it also ends a launched debuggee; an attached one is left).
     pub(crate) fn debug_stop(&mut self, message: &str) {
-        self.tools.debug.prelaunch = None;
+        self.code.tools.debug.prelaunch = None;
         self.debug_end_all(message);
     }
 
     /// End every session (user stop, or a new root session replacing the old run).
     fn debug_end_all(&mut self, message: &str) {
         let terminate = !self
+            .code
             .tools
             .debug
             .session
@@ -2528,7 +2548,7 @@ impl State {
             .is_some_and(Session::detaches);
         self.debug_end_active(message, terminate);
         let mut clients: Vec<Client> = Vec::new();
-        for slot in self.tools.debug.parked.iter_mut().flatten() {
+        for slot in self.code.tools.debug.parked.iter_mut().flatten() {
             if let Some(mut client) = slot.client.take() {
                 let terminate = !slot.session.as_ref().is_some_and(Session::detaches);
                 client.disconnect(terminate);
@@ -2548,7 +2568,7 @@ impl State {
                     }
                 }));
         }
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         dbg.parked.clear();
         dbg.active = 0;
         if dbg.session.is_some() {
@@ -2561,7 +2581,7 @@ impl State {
     /// End only the active session: `disconnect` (with `terminate`, which ends the debuggee),
     /// then the adapter process goes off-thread.
     fn debug_end_active(&mut self, message: &str, terminate: bool) {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if let Some(mut client) = dbg.client.take() {
             client.disconnect(terminate);
             let _ = std::thread::Builder::new()
@@ -2571,7 +2591,7 @@ impl State {
                 self.status = StatusMessage::info(message.to_owned());
             }
         }
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         dbg.requests.clear();
         dbg.frames.clear();
         dbg.threads.clear();
@@ -2589,24 +2609,25 @@ impl State {
 
     /// When the active session ended and another one is live, switch to that one.
     fn select_live_if_ended(&mut self) {
-        if self.tools.debug.client.is_some() {
+        if self.code.tools.debug.client.is_some() {
             return;
         }
-        let Some(index) = self
-            .tools
-            .debug
-            .parked
-            .iter()
-            .enumerate()
-            .find_map(|(index, slot)| {
-                slot.as_ref()
-                    .filter(|slot| slot.client.is_some())
-                    .map(|_| index)
-            })
+        let Some(index) =
+            self.code
+                .tools
+                .debug
+                .parked
+                .iter()
+                .enumerate()
+                .find_map(|(index, slot)| {
+                    slot.as_ref()
+                        .filter(|slot| slot.client.is_some())
+                        .map(|_| index)
+                })
         else {
             return;
         };
-        self.tools.debug.switch_to(index);
+        self.code.tools.debug.switch_to(index);
         self.refresh_inline_values();
     }
 
@@ -2615,32 +2636,32 @@ impl State {
         self.ensure_debug_loaded();
         let mut changed = self.follow_breakpoint_edits();
         changed |= self.poll_prelaunch();
-        let count = self.tools.debug.parked.len();
-        self.tools.debug.polling = true;
+        let count = self.code.tools.debug.parked.len();
+        self.code.tools.debug.polling = true;
         if count > 0 {
             for index in 0..count {
-                let active = self.tools.debug.active;
+                let active = self.code.tools.debug.active;
                 if index == active {
                     changed |= self.poll_active_session();
                 } else {
-                    self.tools.debug.switch_to(index);
+                    self.code.tools.debug.switch_to(index);
                     changed |= self.poll_active_session();
-                    if index < self.tools.debug.parked.len() {
-                        self.tools.debug.switch_to(active);
+                    if index < self.code.tools.debug.parked.len() {
+                        self.code.tools.debug.switch_to(active);
                     }
                 }
             }
         }
-        self.tools.debug.polling = false;
-        let children = std::mem::take(&mut self.tools.debug.pending_children);
+        self.code.tools.debug.polling = false;
+        let children = std::mem::take(&mut self.code.tools.debug.pending_children);
         for session in children {
             changed = true;
             self.debug_spawn_child(session, true);
         }
-        if count > 0 || !self.tools.debug.parked.is_empty() {
-            let was = self.tools.debug.active;
+        if count > 0 || !self.code.tools.debug.parked.is_empty() {
+            let was = self.code.tools.debug.active;
             self.select_live_if_ended();
-            if self.tools.debug.active != was {
+            if self.code.tools.debug.active != was {
                 changed = true;
             }
         }
@@ -2649,7 +2670,7 @@ impl State {
 
     /// Poll one session (the active fields). Returns whether its adapter reported anything.
     fn poll_active_session(&mut self) -> bool {
-        let Some(client) = self.tools.debug.client.as_mut() else {
+        let Some(client) = self.code.tools.debug.client.as_mut() else {
             return false;
         };
         let messages = client.poll();
@@ -2663,7 +2684,7 @@ impl State {
                     message,
                     command,
                 } => {
-                    let Some(purpose) = self.tools.debug.requests.remove(&token) else {
+                    let Some(purpose) = self.code.tools.debug.requests.remove(&token) else {
                         continue;
                     };
                     if success {
@@ -2679,7 +2700,7 @@ impl State {
                     arguments,
                 } => self.debug_reverse_request(seq, &command, &arguments),
                 Message::Exited(reason) => {
-                    self.tools.debug.log(reason.clone());
+                    self.code.tools.debug.log(reason.clone());
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.debugging_ended_reason",
                         &[(
@@ -2688,6 +2709,7 @@ impl State {
                         )],
                     ));
                     let terminate = !self
+                        .code
                         .tools
                         .debug
                         .session
@@ -2707,9 +2729,16 @@ impl State {
             message.to_owned()
         };
         match purpose {
-            Purpose::Evaluate => self.tools.debug.log_as(Category::Error, text),
+            Purpose::Evaluate => self.code.tools.debug.log_as(Category::Error, text),
             Purpose::Watch(id) => {
-                if let Some(w) = self.tools.debug.watches.iter_mut().find(|w| w.id == id) {
+                if let Some(w) = self
+                    .code
+                    .tools
+                    .debug
+                    .watches
+                    .iter_mut()
+                    .find(|w| w.id == id)
+                {
                     w.value = text;
                     w.error = true;
                 }
@@ -2722,11 +2751,12 @@ impl State {
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&text)),
                     )],
                 ));
-                self.tools.debug.log_as(Category::Error, text);
+                self.code.tools.debug.log_as(Category::Error, text);
                 self.debug_stop("");
             }
             _ => {
-                self.tools
+                self.code
+                    .tools
                     .debug
                     .log_as(Category::Error, format!("{command}: {text}"));
                 self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -2744,7 +2774,7 @@ impl State {
         let mut refresh_inline = false;
         let mut save = false;
         {
-            let dbg = &mut self.tools.debug;
+            let dbg = &mut self.code.tools.debug;
             match purpose {
                 Purpose::Initialize => {
                     dbg.exception_options = parse_exception_filters(body);
@@ -2853,7 +2883,7 @@ impl State {
         let mut save = false;
         let mut end = false;
         {
-            let dbg = &mut self.tools.debug;
+            let dbg = &mut self.code.tools.debug;
             match name {
                 "initialized" => {
                     let paths: Vec<PathBuf> = dbg.breakpoints.keys().cloned().collect();
@@ -2870,18 +2900,18 @@ impl State {
                     if exceptions {
                         self.send_exception_breakpoints();
                     }
-                    self.tools.debug.send(
+                    self.code.tools.debug.send(
                         "configurationDone",
                         json!({}),
                         Purpose::ConfigurationDone,
                     );
-                    self.tools.debug.phase = Some(Phase::Running);
+                    self.code.tools.debug.phase = Some(Phase::Running);
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.debugging_arg0",
                         &[(
                             "arg0",
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                                &(self.tools.debug.program),
+                                &(self.code.tools.debug.program),
                             )),
                         )],
                     ));
@@ -2989,13 +3019,14 @@ impl State {
             .map(|c| format!(" (exit {c})"))
             .unwrap_or_default();
         let terminate = !self
+            .code
             .tools
             .debug
             .session
             .as_ref()
             .is_some_and(Session::detaches);
         self.debug_end_active("", terminate);
-        if !self.tools.debug.polling {
+        if !self.code.tools.debug.polling {
             self.select_live_if_ended();
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -3009,7 +3040,7 @@ impl State {
 
     /// Typed text for the console input of the Debug panel, while it has the focus.
     pub(crate) fn debug_console_key(&mut self, key: &KeyInput) -> bool {
-        let dbg = &mut self.tools.debug;
+        let dbg = &mut self.code.tools.debug;
         if !dbg.console_focus {
             return false;
         }
@@ -3056,7 +3087,7 @@ impl State {
                 }
                 if let Some(command) = line.strip_prefix('/') {
                     self.handle_debug_command(command);
-                } else if !self.tools.debug.live() {
+                } else if !self.code.tools.debug.live() {
                     self.status = StatusMessage::info(crate::i18n::tr(
                         "state.msg.no_debug_session_run_starts_one_watch_expr_adds_a_watch",
                     ));
@@ -3075,7 +3106,7 @@ impl State {
             return;
         }
         let path = self.absolute_of(&frame.path);
-        let Ok(root) = lumen_common::paths::canonicalize(&self.cwd) else {
+        let Ok(root) = lumen_common::paths::canonicalize(&self.ws.cwd) else {
             return;
         };
         let real = lumen_common::paths::canonicalize(&path).unwrap_or(path);
@@ -3083,21 +3114,21 @@ impl State {
             return;
         };
         let relative = crate::util::relative_text(relative);
-        let current = self.editor.as_ref().map(|e| self.absolute_of(&e.path));
+        let current = self.code.editor.as_ref().map(|e| self.absolute_of(&e.path));
         let same = current
             .as_deref()
             .is_some_and(|c| lumen_common::paths::canonicalize(c).is_ok_and(|c| c == real));
         if same {
             self.set_caret_line(frame.line.saturating_sub(1));
         } else {
-            self.tools.reenter_edit = self.edit_mode;
-            self.tools.goto_after_open = Some((frame.line.saturating_sub(1) as u32, 0));
+            self.code.tools.reenter_edit = self.code.edit_mode;
+            self.code.tools.goto_after_open = Some((frame.line.saturating_sub(1) as u32, 0));
             self.open_file(&format!("{relative}#L{}", frame.line));
         }
     }
 
     fn set_caret_line(&mut self, line: usize) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let mut at = 0;

@@ -274,7 +274,7 @@ impl State {
             command: command.to_owned(),
             bound_to: bound_to.to_owned(),
         };
-        self.settings_ui.git.approvals = vec![
+        self.app.settings_ui.git.approvals = vec![
             saved("cargo test --workspace", ""),
             saved(
                 "sh scripts/build.sh --release",
@@ -306,11 +306,13 @@ impl State {
     /// Scene: the image lightbox over the chat, zoomed and rotated once, with its controls.
     pub(crate) fn scene_chat_lightbox(&mut self) {
         self.scene_chat_rich();
-        self.pending_images.push(lumen_provider::ImageAttachment {
-            name: "diagram.png".into(),
-            media_type: "image/png".into(),
-            data: LIGHTBOX_PNG.into(),
-        });
+        self.composer
+            .pending_images
+            .push(lumen_provider::ImageAttachment {
+                name: "diagram.png".into(),
+                media_type: "image/png".into(),
+                data: LIGHTBOX_PNG.into(),
+            });
         self.open_pending_image(0);
         self.zoom_image_lightbox(1.25);
         self.rotate_image_lightbox(true);

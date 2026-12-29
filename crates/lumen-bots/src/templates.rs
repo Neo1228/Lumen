@@ -98,7 +98,7 @@ impl SkillAsset {
 
     /// Body in the chosen language.
     #[must_use]
-    pub fn body_in(&self, korean: bool) -> &'static str {
+    pub(crate) fn body_in(&self, korean: bool) -> &'static str {
         if korean {
             self.korean().map_or(self.body, |(_, body)| body)
         } else {

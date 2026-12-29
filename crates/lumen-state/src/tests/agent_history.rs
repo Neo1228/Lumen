@@ -50,16 +50,16 @@ fn enabling_source_scans_searches_copies_imports_and_persists_prefs() {
         Some("claude --resume 11111111-1111-1111-1111-111111111111")
     );
 
-    let before = state.sessions.len();
+    let before = state.chats.sessions.len();
     assert!(state.import_agent_session(0));
-    assert_eq!(state.sessions.len(), before + 1);
+    assert_eq!(state.chats.sessions.len(), before + 1);
     let active = state.active_session().expect("active session");
     assert_eq!(active.title, "Review the cache policy");
     assert_eq!(active.messages.len(), 2);
     assert_eq!(active.messages[0].role, lumen_core::session::RoleKind::User);
     assert!(active.messages[1].text.contains("least recently used"));
 
-    let prefs_file = state.data_dir.join("agent-history.json");
+    let prefs_file = state.host.data_dir.join("agent-history.json");
     let saved = fs::read_to_string(&prefs_file).expect("prefs written");
     assert!(saved.contains("claude"));
     #[cfg(unix)]

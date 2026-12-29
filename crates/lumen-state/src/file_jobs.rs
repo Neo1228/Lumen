@@ -114,7 +114,7 @@ impl State {
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(describe(&kind)))),
             )],
         ));
-        self.file_jobs.push(FileJob {
+        self.files.file_jobs.push(FileJob {
             kind,
             job,
             cancel,
@@ -125,17 +125,17 @@ impl State {
 
     /// Cancel every running file job (Esc, `/cancel`). True when one was running.
     pub fn cancel_file_jobs(&mut self) -> bool {
-        for job in &self.file_jobs {
+        for job in &self.files.file_jobs {
             job.cancel.store(true, Ordering::Relaxed);
         }
-        !self.file_jobs.is_empty()
+        !self.files.file_jobs.is_empty()
     }
 
     /// Show progress and land finished jobs. True when anything changed.
     pub(crate) fn poll_file_jobs(&mut self) -> bool {
         let mut changed = false;
         let mut finished = Vec::new();
-        for (index, job) in self.file_jobs.iter_mut().enumerate() {
+        for (index, job) in self.files.file_jobs.iter_mut().enumerate() {
             match job.job.poll() {
                 JobPoll::Pending => {
                     let count = job.done.load(Ordering::Relaxed);
@@ -164,7 +164,7 @@ impl State {
             }
         }
         for (index, result) in finished.into_iter().rev() {
-            let job = self.file_jobs.remove(index);
+            let job = self.files.file_jobs.remove(index);
             let count = job.done.load(Ordering::Relaxed);
             changed = true;
             self.land_file_job(&job.kind, count, result);

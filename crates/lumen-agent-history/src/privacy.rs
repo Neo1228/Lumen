@@ -3,7 +3,6 @@
 
 use std::fs;
 #[cfg(unix)]
-use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use crate::model::SourcePrefs;
@@ -37,22 +36,5 @@ pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent)?;
     }
-    let temp = path.with_extension("tmp");
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .open(&temp)?;
-        file.write_all(bytes)?;
-        file.sync_all()?;
-    }
-    #[cfg(not(unix))]
-    {
-        fs::write(&temp, bytes)?;
-    }
-    fs::rename(temp, path)
+    lumen_core::fsutil::write_private(path, bytes)
 }

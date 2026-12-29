@@ -14,7 +14,7 @@ fn state_with_sessions(name: &str, count: usize) -> (State, TestDir) {
 }
 
 fn id_of(state: &State, index: usize) -> String {
-    state.sessions[index].id.clone()
+    state.chats.sessions[index].id.clone()
 }
 
 #[test]
@@ -48,10 +48,18 @@ fn history_is_bounded_and_skips_deleted_sessions() {
         state.select_session(0);
         state.select_session(1);
     }
-    assert!(state.session_nav.back.len() <= session_nav::MAX_HISTORY);
+    assert!(state.chats.session_nav.back.len() <= session_nav::MAX_HISTORY);
     // A history entry whose session is gone is skipped, not repointed.
-    state.session_nav.back.insert(0, Place::Chat("gone".into()));
-    state.session_nav.back.push(Place::Chat("also-gone".into()));
+    state
+        .chats
+        .session_nav
+        .back
+        .insert(0, Place::Chat("gone".into()));
+    state
+        .chats
+        .session_nav
+        .back
+        .push(Place::Chat("also-gone".into()));
     state.go_back();
     assert!(state.active_session().is_some());
 }

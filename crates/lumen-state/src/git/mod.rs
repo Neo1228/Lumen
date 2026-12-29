@@ -141,8 +141,8 @@ impl State {
         command: String,
         done: impl FnOnce(&mut State, Result<String, GitError>) + 'static,
     ) {
-        let cwd = self.cwd.clone();
-        let timeout = self.shell_timeout;
+        let cwd = self.ws.cwd.clone();
+        let timeout = self.ws.shell_timeout;
         let label = command.clone();
         self.spawn_task(label, move || run_shell_in(&cwd, &command, timeout), done);
     }

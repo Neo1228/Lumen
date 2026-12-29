@@ -85,7 +85,7 @@ impl State {
                 &[("other", &other)],
             )),
         };
-        if let Some(client) = self.tools.debug.client.as_mut() {
+        if let Some(client) = self.code.tools.debug.client.as_mut() {
             client.respond(seq, command, result);
         }
     }
@@ -104,7 +104,8 @@ impl State {
         }
         self.terminal_leave_remote();
         self.terminal_send(format!("{line}\r").as_bytes());
-        self.tools
+        self.code
+            .tools
             .debug
             .log(format!("running in the terminal: {line}"));
         Ok(json!({}))

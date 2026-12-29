@@ -1,8 +1,8 @@
 //! Floating terminal panel: one shell per workspace, panel geometry and open state.
 //!
 //! The floating shell uses the same [`TerminalState`] and actions as a docked terminal: while
-//! the panel is open that state lives in `State::term` (group [`FLOATING_GROUP`]) and the docked
-//! pane's state waits in `State::term_panes`. Closing or switching workspace stashes the shell
+//! the panel is open that state lives in `State::terms.term` (group [`FLOATING_GROUP`]) and the docked
+//! pane's state waits in `State::terms.term_panes`. Closing or switching workspace stashes the shell
 //! in the per-workspace map, so it keeps running and its tabs/scrollback come back intact.
 
 use std::collections::BTreeMap;
@@ -127,27 +127,30 @@ impl FloatingTerminalState {
 impl State {
     /// Canonical workspace key for per-workspace floating state.
     pub fn floating_workspace_key(&self) -> String {
-        lumen_common::paths::canonicalize(&self.cwd)
-            .unwrap_or_else(|_| self.cwd.clone())
+        lumen_common::paths::canonicalize(&self.ws.cwd)
+            .unwrap_or_else(|_| self.ws.cwd.clone())
             .to_string_lossy()
             .into_owned()
     }
 
     /// Whether the floating terminal panel is open.
     pub fn floating_terminal_open(&self) -> bool {
-        self.floating.open
+        self.terms.floating.open
     }
 
     /// Whether the floating terminal panel is maximized.
     pub fn floating_terminal_maximized(&self) -> bool {
-        self.floating.open && self.floating.maximized
+        self.terms.floating.open && self.terms.floating.maximized
     }
 
     /// Window-space bounds where the floating panel is drawn: maximized or its per-workspace
     /// remembered rectangle, clamped to the current window.
     pub fn floating_terminal_bounds(&self) -> FloatingBounds {
-        let viewport = (self.viewport.0.max(240.0), self.viewport.1.max(240.0));
-        if self.floating.maximized {
+        let viewport = (
+            self.layout.viewport.0.max(240.0),
+            self.layout.viewport.1.max(240.0),
+        );
+        if self.terms.floating.maximized {
             return FloatingBounds {
                 left: MAXIMIZED_MARGIN,
                 top: TITLEBAR_SAFE_TOP,
@@ -155,7 +158,12 @@ impl State {
                 height: (viewport.1 - TITLEBAR_SAFE_TOP - MAXIMIZED_BOTTOM_GAP).max(FLOATING_MIN_H),
             };
         }
-        if let Some(&saved) = self.floating.bounds.get(&self.floating.active_key) {
+        if let Some(&saved) = self
+            .terms
+            .floating
+            .bounds
+            .get(&self.terms.floating.active_key)
+        {
             return clamp_bounds(saved, viewport);
         }
         default_bounds(viewport)
@@ -163,12 +171,12 @@ impl State {
 
     /// Toggle the floating terminal panel; its shell keeps running while minimized.
     pub fn toggle_floating_terminal(&mut self) {
-        if !self.floating.open && !self.pane_prefs().floating_terminal_enabled {
+        if !self.terms.floating.open && !self.pane_prefs().floating_terminal_enabled {
             self.status =
                 StatusMessage::info(crate::i18n::tr("terminal_browser.floating.disabled"));
             return;
         }
-        if self.floating.open {
+        if self.terms.floating.open {
             self.close_floating_terminal();
         } else {
             self.open_floating_terminal();
@@ -177,33 +185,42 @@ impl State {
 
     /// Show the floating terminal, restoring this workspace's shell or starting one.
     pub fn open_floating_terminal(&mut self) {
-        if self.floating.open || !self.pane_prefs().floating_terminal_enabled {
+        if self.terms.floating.open || !self.pane_prefs().floating_terminal_enabled {
             return;
         }
         self.close_nav_overlay();
-        self.context_menu = None;
+        self.frame.context_menu = None;
         self.sync_terminal_pane();
         let dock_group = self.active_terminal_group();
-        if self.terminal_tab_open() || self.term.session.is_some() || !self.term.tabs.is_empty() {
-            let mut dock = std::mem::take(&mut self.term);
+        if self.terminal_tab_open()
+            || self.terms.term.session.is_some()
+            || !self.terms.term.tabs.is_empty()
+        {
+            let mut dock = std::mem::take(&mut self.terms.term);
             dock.group = dock_group;
             dock.grid_report.set(None);
-            self.term_panes.insert(dock_group, dock);
+            self.terms.term_panes.insert(dock_group, dock);
         }
         let key = self.floating_workspace_key();
-        self.floating.active_key = key.clone();
-        self.floating.open = true;
-        self.floating.maximized = self
+        self.terms.floating.active_key = key.clone();
+        self.terms.floating.open = true;
+        self.terms.floating.maximized = self
+            .terms
             .floating
             .maximized_by_workspace
             .get(&key)
             .copied()
             .unwrap_or(false);
-        let workspace = self.floating.sessions.remove(&key).unwrap_or_default();
+        let workspace = self
+            .terms
+            .floating
+            .sessions
+            .remove(&key)
+            .unwrap_or_default();
         let mut terminal = workspace.terminal;
         terminal.group = FLOATING_GROUP;
-        self.term = terminal;
-        self.term.grid_report.set(None);
+        self.terms.term = terminal;
+        self.terms.term.grid_report.set(None);
         self.ensure_floating_shell();
         self.set_focus(FocusArea::Terminal);
         self.status = StatusMessage::info(crate::i18n::tr("terminal.floating_opened"));
@@ -212,29 +229,37 @@ impl State {
 
     /// Minimize the floating terminal, keeping its shell and tabs for this workspace.
     pub fn close_floating_terminal(&mut self) {
-        if !self.floating.open {
+        if !self.terms.floating.open {
             return;
         }
-        let key = self.floating.active_key.clone();
-        let mut terminal = std::mem::take(&mut self.term);
+        let key = self.terms.floating.active_key.clone();
+        let mut terminal = std::mem::take(&mut self.terms.term);
         terminal.group = FLOATING_GROUP;
         terminal.grid_report.set(None);
-        let maximized = self.floating.maximized;
-        self.floating
+        let maximized = self.terms.floating.maximized;
+        self.terms
+            .floating
             .sessions
             .insert(key.clone(), FloatingWorkspace { terminal });
-        self.floating.maximized_by_workspace.insert(key, maximized);
-        self.floating.open = false;
-        self.floating.maximized = false;
+        self.terms
+            .floating
+            .maximized_by_workspace
+            .insert(key, maximized);
+        self.terms.floating.open = false;
+        self.terms.floating.maximized = false;
         let dock_group = self.active_terminal_group();
-        let mut dock = self.term_panes.remove(&dock_group).unwrap_or_default();
+        let mut dock = self
+            .terms
+            .term_panes
+            .remove(&dock_group)
+            .unwrap_or_default();
         if !self.terminal_tab_open() {
             dock.shutdown();
             dock = TerminalState::default();
         }
         dock.group = dock_group;
-        self.term = dock;
-        self.term.grid_report.set(None);
+        self.terms.term = dock;
+        self.terms.term.grid_report.set(None);
         self.adopt_orphan_terminal_panes();
         if self.focus() == FocusArea::Terminal {
             self.set_focus(FocusArea::Chat);
@@ -251,10 +276,10 @@ impl State {
     /// Put the floating panel back at its default size and place and restore it from maximized,
     /// for every workspace.
     pub fn reset_floating_terminal_layout(&mut self) {
-        self.floating.bounds.clear();
-        self.floating.maximized = false;
-        self.floating.maximized_by_workspace.clear();
-        self.floating.save();
+        self.terms.floating.bounds.clear();
+        self.terms.floating.maximized = false;
+        self.terms.floating.maximized_by_workspace.clear();
+        self.terms.floating.save();
         self.status =
             StatusMessage::info(crate::i18n::tr("terminal_browser.floating.layout_reset"));
         self.mark_dirty();
@@ -269,93 +294,105 @@ impl State {
 
     /// Maximize or restore the floating panel; remembers the choice per workspace.
     pub fn toggle_floating_terminal_maximized(&mut self) {
-        if !self.floating.open {
+        if !self.terms.floating.open {
             return;
         }
-        self.floating.maximized = !self.floating.maximized;
-        self.floating
-            .maximized_by_workspace
-            .insert(self.floating.active_key.clone(), self.floating.maximized);
-        self.floating.save();
+        self.terms.floating.maximized = !self.terms.floating.maximized;
+        self.terms.floating.maximized_by_workspace.insert(
+            self.terms.floating.active_key.clone(),
+            self.terms.floating.maximized,
+        );
+        self.terms.floating.save();
         self.mark_dirty();
     }
 
     fn ensure_floating_shell(&mut self) {
-        if self.term.session.is_some() || !self.term.tabs.is_empty() || self.term.restored.is_some()
+        if self.terms.term.session.is_some()
+            || !self.terms.term.tabs.is_empty()
+            || self.terms.term.restored.is_some()
         {
             return;
         }
         let (rows, cols) = self.terminal_grid_size();
         match self.open_configured_shell(rows, cols) {
             Ok(session) => {
-                self.term.session = Some(session);
-                self.term.grid = (rows, cols);
-                self.term.dirty = true;
-                self.terminal_error = None;
+                self.terms.term.session = Some(session);
+                self.terms.term.grid = (rows, cols);
+                self.terms.term.dirty = true;
+                self.terms.terminal_error = None;
             }
-            Err(err) => self.terminal_error = Some(crate::error_text::localize(&err)),
+            Err(err) => self.terms.terminal_error = Some(crate::error_text::localize(&err)),
         }
     }
 
     /// Stash the current workspace's floating shell and restore the new workspace's shell.
     pub(crate) fn floating_switch_workspace(&mut self, previous_key: &str) {
-        if !self.floating.open {
+        if !self.terms.floating.open {
             return;
         }
-        let mut current = std::mem::take(&mut self.term);
+        let mut current = std::mem::take(&mut self.terms.term);
         current.group = FLOATING_GROUP;
         current.grid_report.set(None);
-        let maximized = self.floating.maximized;
-        self.floating.sessions.insert(
+        let maximized = self.terms.floating.maximized;
+        self.terms.floating.sessions.insert(
             previous_key.to_owned(),
             FloatingWorkspace { terminal: current },
         );
-        self.floating
+        self.terms
+            .floating
             .maximized_by_workspace
             .insert(previous_key.to_owned(), maximized);
         let key = self.floating_workspace_key();
-        self.floating.active_key = key.clone();
-        self.floating.maximized = self
+        self.terms.floating.active_key = key.clone();
+        self.terms.floating.maximized = self
+            .terms
             .floating
             .maximized_by_workspace
             .get(&key)
             .copied()
             .unwrap_or(false);
-        let workspace = self.floating.sessions.remove(&key).unwrap_or_default();
+        let workspace = self
+            .terms
+            .floating
+            .sessions
+            .remove(&key)
+            .unwrap_or_default();
         let mut terminal = workspace.terminal;
         terminal.group = FLOATING_GROUP;
-        self.term = terminal;
-        self.term.grid_report.set(None);
+        self.terms.term = terminal;
+        self.terms.term.grid_report.set(None);
         self.ensure_floating_shell();
     }
 
     /// Live bounds while dragging/resizing: replace the active workspace rectangle.
     pub(crate) fn set_floating_live_bounds(&mut self, bounds: FloatingBounds) {
-        self.floating
+        self.terms
+            .floating
             .bounds
-            .insert(self.floating.active_key.clone(), bounds);
+            .insert(self.terms.floating.active_key.clone(), bounds);
     }
 
     /// Commit a drag/resize: persist the rectangle for this workspace.
     pub(crate) fn commit_floating_bounds(&mut self) {
-        self.floating.save();
+        self.terms.floating.save();
     }
     /// Deterministic scene: floating panel open over the chat with no PTY started.
     pub(crate) fn scene_floating_terminal(&mut self) {
         self.show_in_primary_terminal_for_scene();
-        self.floating.active_key = self.floating_workspace_key();
-        self.floating.open = true;
-        self.floating.maximized = false;
-        self.term = TerminalState {
+        self.terms.floating.active_key = self.floating_workspace_key();
+        self.terms.floating.open = true;
+        self.terms.floating.maximized = false;
+        self.terms.term = TerminalState {
             group: FLOATING_GROUP,
             ..TerminalState::default()
         };
-        self.term.grid_report.set(None);
+        self.terms.term.grid_report.set(None);
         self.set_focus(FocusArea::Terminal);
     }
 
     fn show_in_primary_terminal_for_scene(&mut self) {
-        self.bench
+        self.layout
+            .bench
             .show_in_primary(lumen_core::tabs::TabKind::Terminal);
         self.apply_active_tab();
     }

@@ -16,6 +16,9 @@
 )]
 
 pub mod admin_policy;
+pub mod base64;
+pub mod civil;
+pub mod fs_atomic;
 pub mod fslock;
 pub mod guarded;
 pub mod hash;
@@ -23,7 +26,10 @@ pub mod host;
 pub mod mcp_server;
 pub mod net_proxy;
 pub mod paths;
+pub mod percent;
 pub mod proc;
+pub mod random;
+pub mod safe_mode;
 pub mod sandbox;
 pub mod secret_paths;
 pub mod secrets;

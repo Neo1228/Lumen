@@ -349,8 +349,8 @@ impl State {
     /// The New button: back to the chat with `/forge create-issue ` ready to complete.
     pub fn begin_new_issue(&mut self) {
         self.close_page();
-        self.draft = "/forge create-issue ".to_owned();
-        self.cursor = self.draft.len();
+        self.composer.draft = "/forge create-issue ".to_owned();
+        self.composer.caret_to_end();
         self.focus_composer();
         self.set_focus(crate::types::FocusArea::Chat);
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.task_new_issue_hint"));
@@ -408,7 +408,7 @@ impl State {
         };
         self.forge.tasks.start_menu = None;
         self.open_new_workspace();
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return;
         }
         match task.source.as_str() {
@@ -420,7 +420,7 @@ impl State {
                 } else {
                     task.url.clone()
                 };
-                self.nav.create.link.set_text(&selector);
+                self.ws.nav.create.link.set_text(&selector);
                 self.new_workspace_lookup_link();
             }
             _ => {

@@ -105,6 +105,10 @@ fn stream_completion(
     if let Some(effort) = crate::openai_compat::reasoning_effort(request) {
         body["reasoning_effort"] = json!(effort);
     }
+    if let Some(prefix) = crate::prefix::PrefixWatch::new(request) {
+        let wire = body["messages"].as_array().map_or(&[][..], Vec::as_slice);
+        prefix.observe(request, &Value::Null, wire, emit);
+    }
     let builder = agent
         .post(&url)
         .header("Authorization", &format!("Bearer {key}"))
@@ -126,7 +130,7 @@ fn stream_completion(
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
         }
-        if process_sse_payload(&payload, &mut state, emit)? {
+        if process_sse_payload(payload, &mut state, emit)? {
             break;
         }
     }

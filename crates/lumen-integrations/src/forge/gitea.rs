@@ -54,7 +54,7 @@ impl GiteaClient {
     /// Client for a remote whose host matches a configured account (or `LUMEN_GITEA_URL` and
     /// `LUMEN_GITEA_TOKEN`). `None` when the host is not a configured Gitea.
     #[must_use]
-    pub fn for_remote(owner: &str, repo: &str, host: &str) -> Option<Self> {
+    pub(crate) fn for_remote(owner: &str, repo: &str, host: &str) -> Option<Self> {
         if let Some(cred) = crate::accounts::credential(Provider::Gitea, host)
             && !cred.account.base_url.is_empty()
             && cred.account.host() == host.to_ascii_lowercase()

@@ -29,7 +29,7 @@ use crate::secrets::SecretStore;
 use crate::store::BotStore;
 
 /// Messages that may wait behind a run in one conversation.
-pub const MAX_QUEUE: usize = 3;
+pub(crate) const MAX_QUEUE: usize = 3;
 /// Streamed text is sent in blocks once this many characters wait at a paragraph break.
 const STREAM_FLUSH: usize = 1200;
 
@@ -178,7 +178,7 @@ impl BotHost {
 
     /// Keys of the conversations with a run in progress.
     #[must_use]
-    pub fn active_keys(&self) -> Vec<String> {
+    pub(crate) fn active_keys(&self) -> Vec<String> {
         self.shared
             .runs
             .lock()
@@ -188,7 +188,7 @@ impl BotHost {
 
     /// A function that posts `text` to the first allowed chat of every connector; it holds the
     /// host's connections only through the shared posters, so it may outlive a restart.
-    pub fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {
+    pub(crate) fn announce_handle(&self) -> Box<dyn Fn(&str) + Send> {
         let shared = self.shared.clone();
         Box::new(move |text| announce(&shared, text))
     }

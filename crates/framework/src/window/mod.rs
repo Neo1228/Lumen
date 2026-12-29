@@ -288,6 +288,15 @@ impl<S: 'static> WindowApp<S> {
 }
 
 impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
+    fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        // A start that failed is not a normal end.
+        if self.error.is_none()
+            && let (Some(on_exit), Some(state)) = (self.spec.on_exit, self.state.as_mut())
+        {
+            on_exit(state.runtime.state_mut_clean());
+        }
+    }
+
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::SystemRequest => self.deliver_system_requests(event_loop),

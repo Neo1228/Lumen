@@ -109,12 +109,12 @@ impl State {
     /// The view calls this once per frame with every selectable line it drew (replacing the
     /// previous frame's lines).
     pub fn report_selectable_lines(&self, lines: Vec<SelectableLine>) {
-        *self.selection.lines.borrow_mut() = lines;
+        *self.transcript.selection.lines.borrow_mut() = lines;
     }
 
     /// The view calls this once per frame with the lines of the Markdown preview of `path`.
     pub fn report_preview_lines(&self, path: &str, lines: Vec<SelectableLine>) {
-        let mut preview = self.selection.preview.borrow_mut();
+        let mut preview = self.transcript.selection.preview.borrow_mut();
         preview.0.clear();
         preview.0.push_str(path);
         preview.1 = lines;
@@ -122,21 +122,21 @@ impl State {
 
     fn position_at(&self, x: f32, y: f32, preview: bool) -> Option<TextPos> {
         if preview {
-            position_in(&self.selection.preview.borrow().1, x, y)
+            position_in(&self.transcript.selection.preview.borrow().1, x, y)
         } else {
-            position_in(&self.selection.lines.borrow(), x, y)
+            position_in(&self.transcript.selection.lines.borrow(), x, y)
         }
     }
 
     /// True when `(x, y)` is on drawn selectable text.
     pub fn selectable_text_at(&self, x: f32, y: f32) -> bool {
-        on_text(&self.selection.lines.borrow(), x, y)
-            || on_text(&self.selection.preview.borrow().1, x, y)
+        on_text(&self.transcript.selection.lines.borrow(), x, y)
+            || on_text(&self.transcript.selection.preview.borrow().1, x, y)
     }
 
     /// The Markdown behind the open file's preview.
     fn preview_source(&self) -> Option<String> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         Some(match self.viewer_notebook_lines() {
             Some(lines) => lines.join("\n"),
             None => viewer.lines.join("\n"),
@@ -168,7 +168,7 @@ impl State {
     /// The file whose Markdown preview holds the selection.
     pub(crate) fn preview_selection_path(&self) -> Option<&str> {
         self.selection_bounds()?;
-        self.selection.current.as_ref()?.doc.as_deref()
+        self.transcript.selection.current.as_ref()?.doc.as_deref()
     }
 
     /// Press on transcript text: start a drag selection. Returns false (and clears any selection)
@@ -181,11 +181,11 @@ impl State {
     /// selection (`shift` extends the existing one from its anchor), two select the word, three
     /// the paragraph (text between blank lines).
     pub fn selection_pointer_down_ext(&mut self, x: f32, y: f32, shift: bool, clicks: u8) -> bool {
-        let previous = self.selection.current.take();
+        let previous = self.transcript.selection.current.take();
         let extending = shift && previous.is_some();
         // The preview and the transcript sit side by side: the press picks which one.
         let doc = {
-            let preview = self.selection.preview.borrow();
+            let preview = self.transcript.selection.preview.borrow();
             let hit = on_text(&preview.1, x, y)
                 || extending
                     && previous.as_ref().is_some_and(|prev| prev.doc.is_some())
@@ -197,6 +197,7 @@ impl State {
         };
         // Shift-click may land right of a short line; plain presses must hit the glyphs.
         let on_row = self
+            .transcript
             .selection
             .lines
             .borrow()
@@ -206,7 +207,7 @@ impl State {
             || if extending {
                 on_row
             } else {
-                on_text(&self.selection.lines.borrow(), x, y)
+                on_text(&self.transcript.selection.lines.borrow(), x, y)
             };
         if !allowed {
             return false;
@@ -223,7 +224,7 @@ impl State {
         {
             selection.head = pos;
             selection.dragging = true;
-            self.selection.current = Some(selection);
+            self.transcript.selection.current = Some(selection);
             return true;
         }
         let (anchor, head, dragging) = match clicks {
@@ -250,7 +251,7 @@ impl State {
                 None => (pos, pos, true),
             },
         };
-        self.selection.current = Some(ChatSelection {
+        self.transcript.selection.current = Some(ChatSelection {
             session_id,
             doc,
             anchor,
@@ -263,6 +264,7 @@ impl State {
     /// Drag: move the selection head. True when the visible selection changed.
     pub fn selection_pointer_move(&mut self, x: f32, y: f32) -> bool {
         let preview = self
+            .transcript
             .selection
             .current
             .as_ref()
@@ -270,7 +272,7 @@ impl State {
         let Some(pos) = self.position_at(x, y, preview) else {
             return false;
         };
-        match self.selection.current.as_mut() {
+        match self.transcript.selection.current.as_mut() {
             Some(selection) if selection.dragging && selection.head != pos => {
                 selection.head = pos;
                 true
@@ -281,31 +283,36 @@ impl State {
 
     /// Release: end the drag. A press without movement leaves no selection.
     pub fn selection_pointer_up(&mut self) {
-        if let Some(selection) = self.selection.current.as_mut() {
+        if let Some(selection) = self.transcript.selection.current.as_mut() {
             selection.dragging = false;
             if selection.anchor == selection.head {
-                self.selection.current = None;
+                self.transcript.selection.current = None;
             }
         }
     }
 
     /// True while a drag selection is in progress (the view keeps rebuilding on moves).
     pub fn selection_dragging(&self) -> bool {
-        self.selection
+        self.transcript
+            .selection
             .current
             .as_ref()
             .is_some_and(|selection| selection.dragging)
     }
 
     pub fn clear_chat_selection(&mut self) {
-        self.selection.current = None;
+        self.transcript.selection.current = None;
     }
 
     /// Whether the transcript selection covers any of message `from` or a later one.
     pub(crate) fn selection_reaches(&self, from: usize) -> bool {
-        self.selection.current.as_ref().is_some_and(|selection| {
-            selection.doc.is_none() && selection.anchor.max(selection.head).msg >= from
-        })
+        self.transcript
+            .selection
+            .current
+            .as_ref()
+            .is_some_and(|selection| {
+                selection.doc.is_none() && selection.anchor.max(selection.head).msg >= from
+            })
     }
 
     /// Select the whole transcript of the active session.
@@ -321,7 +328,7 @@ impl State {
         let last_len = self
             .message_plain_text(count - 1)
             .map_or(0, |text| text.chars().count());
-        self.selection.current = Some(ChatSelection {
+        self.transcript.selection.current = Some(ChatSelection {
             session_id,
             doc: None,
             anchor: TextPos { msg: 0, offset: 0 },
@@ -335,9 +342,13 @@ impl State {
 
     /// Ordered `(start, end)` of the live selection of the active session.
     fn selection_bounds(&self) -> Option<(TextPos, TextPos)> {
-        let selection = self.selection.current.as_ref()?;
+        let selection = self.transcript.selection.current.as_ref()?;
         let shown = match &selection.doc {
-            Some(path) => self.viewer.as_ref().is_some_and(|v| &v.path == path),
+            Some(path) => self
+                .preview
+                .viewer
+                .as_ref()
+                .is_some_and(|v| &v.path == path),
             None => selection.session_id == self.active_session()?.id,
         };
         if !shown || selection.anchor == selection.head {
@@ -361,7 +372,7 @@ impl State {
         line_start: usize,
         line_len: usize,
     ) -> Option<(usize, usize)> {
-        if self.selection.current.as_ref()?.doc.is_some() {
+        if self.transcript.selection.current.as_ref()?.doc.is_some() {
             return None;
         }
         self.columns_in(msg, line_start, line_len)
@@ -374,7 +385,7 @@ impl State {
         line_start: usize,
         line_len: usize,
     ) -> Option<(usize, usize)> {
-        self.selection.current.as_ref()?.doc.as_ref()?;
+        self.transcript.selection.current.as_ref()?.doc.as_ref()?;
         self.columns_in(block, line_start, line_len)
     }
 
@@ -397,7 +408,7 @@ impl State {
     /// The selected text; messages are separated by a blank line.
     pub fn chat_selection_text(&self) -> Option<String> {
         let (start, end) = self.selection_bounds()?;
-        let blocks = match self.selection.current.as_ref()?.doc {
+        let blocks = match self.transcript.selection.current.as_ref()?.doc {
             Some(_) => Some(self.preview_blocks()?),
             None => None,
         };

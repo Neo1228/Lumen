@@ -303,9 +303,9 @@ impl State {
             return;
         }
         let root = self.scm_root();
-        let timeout = self.shell_timeout;
+        let timeout = self.ws.shell_timeout;
         self.scm.depth.jobs.push(DepthJob {
-            cwd: self.cwd.clone(),
+            cwd: self.ws.cwd.clone(),
             job: Job::spawn(crate::i18n::inherit(move || work(&root, timeout))),
         });
     }
@@ -425,7 +425,7 @@ impl State {
                 JobPoll::Pending => self.scm.depth.jobs.push(running),
                 JobPoll::Lost => {}
                 JobPoll::Done(read) => {
-                    if running.cwd == self.cwd {
+                    if running.cwd == self.ws.cwd {
                         self.apply_depth_read(read);
                         changed = true;
                     }

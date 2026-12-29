@@ -4,7 +4,7 @@
 //! category, default chords per platform) and the function that runs it. Chord dispatch, the
 //! Shortcuts pane, `/keys`, conflict detection and `keybindings.json` all read the merged table,
 //! so the owner edits nothing else. The title doubles as the catalog lookup key in the Shortcuts
-//! pane: add a message to `i18n/parts/<owner>.rs` whose English text is exactly the title.
+//! pane: add a message to `crates/lumen-i18n/src/parts/<owner>.rs` whose English text is exactly the title.
 //!
 //! Ids are `<area>.<verb>` like the base rows and must be unique across the base table and every
 //! part (the `keymap` tests check it).

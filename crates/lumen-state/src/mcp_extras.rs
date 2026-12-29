@@ -35,11 +35,11 @@ impl State {
     }
 
     fn mcp_extra_servers(&self) -> Vec<lumen_provider::McpServerConfig> {
-        plugin_mcp_servers(&self.plugins)
+        plugin_mcp_servers(&self.ext.plugins)
     }
 
     fn handle_mcp_prompts(&mut self) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let extra = self.mcp_extra_servers();
         let prompts = list_mcp_prompts(&cwd, &extra);
         if prompts.is_empty() {
@@ -83,7 +83,7 @@ impl State {
     }
 
     fn handle_mcp_resources(&mut self) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let extra = self.mcp_extra_servers();
         let resources = list_mcp_resources(&cwd, &extra);
         if resources.is_empty() {
@@ -130,7 +130,7 @@ impl State {
             }
             _ => (None, rest.to_string()),
         };
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let extra = self.mcp_extra_servers();
         match read_mcp_resource(&cwd, &extra, server.as_deref(), &uri) {
             Ok(text) => {
@@ -151,7 +151,7 @@ impl State {
     }
 
     fn handle_mcp_prompt(&mut self, server: &str, name: &str, rest: &str) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let extra = self.mcp_extra_servers();
         let prompts = list_mcp_prompts(&cwd, &extra);
         let Some(prompt) = prompts.iter().find(|prompt| {

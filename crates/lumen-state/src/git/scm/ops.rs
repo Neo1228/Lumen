@@ -505,7 +505,7 @@ impl State {
     }
 
     fn scm_timeout(&self) -> Duration {
-        self.shell_timeout
+        self.ws.shell_timeout
     }
 
     fn scm_op(

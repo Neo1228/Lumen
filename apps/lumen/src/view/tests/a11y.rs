@@ -120,7 +120,7 @@ fn approval_card_is_an_alert_with_its_decision_buttons() {
     let card = format!("approval.card.{id}");
     assert_eq!(role_of(&runtime, &card), "alert");
     let label = label_of(&runtime, &card);
-    assert!(label.contains("Run this command?"), "{label}");
+    assert!(label.contains("Runs a command"), "{label}");
     assert_eq!(
         role_of(&runtime, &format!("approval.approve.{id}")),
         "button"

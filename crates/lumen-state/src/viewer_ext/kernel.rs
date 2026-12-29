@@ -63,6 +63,7 @@ impl State {
             return;
         }
         let reusable = self
+            .code
             .tools
             .ext
             .kernel
@@ -70,11 +71,11 @@ impl State {
             .as_ref()
             .is_some_and(|kernel| kernel.path == path && kernel.name == book.kernel);
         if !reusable {
-            self.tools.ext.kernel.kernel = None;
-            let program = self.tools.ext.kernel.program.clone();
-            match KernelHost::start(program, &book.kernel, &self.cwd) {
+            self.code.tools.ext.kernel.kernel = None;
+            let program = self.code.tools.ext.kernel.program.clone();
+            match KernelHost::start(program, &book.kernel, &self.ws.cwd) {
                 Ok(host) => {
-                    self.tools.ext.kernel.kernel = Some(Kernel {
+                    self.code.tools.ext.kernel.kernel = Some(Kernel {
                         path: path.clone(),
                         name: book.kernel.clone(),
                         host,
@@ -87,7 +88,7 @@ impl State {
                 }
             }
         }
-        let Some(kernel) = &mut self.tools.ext.kernel.kernel else {
+        let Some(kernel) = &mut self.code.tools.ext.kernel.kernel else {
             return;
         };
         for request in cells {
@@ -102,6 +103,7 @@ impl State {
     /// Run the code cell the editor's caret is in.
     pub fn notebook_run_at_caret(&mut self) {
         let Some(index) = self
+            .code
             .editor
             .as_ref()
             .filter(|editor| editor.notebook.is_some())
@@ -114,7 +116,7 @@ impl State {
 
     /// Stop the kernel: the running cell is abandoned and the next run starts clean.
     pub fn notebook_stop_kernel(&mut self) {
-        if self.tools.ext.kernel.kernel.take().is_some() {
+        if self.code.tools.ext.kernel.kernel.take().is_some() {
             self.status = StatusMessage::info(i18n::tr("editor_files.notebook.stopped"));
         }
     }
@@ -122,11 +124,18 @@ impl State {
     /// Whether the open notebook has a kernel.
     #[must_use]
     pub fn notebook_has_kernel(&self) -> bool {
-        self.tools.ext.kernel.kernel.as_ref().is_some_and(|kernel| {
-            self.viewer
-                .as_ref()
-                .is_some_and(|viewer| viewer.path == kernel.path)
-        })
+        self.code
+            .tools
+            .ext
+            .kernel
+            .kernel
+            .as_ref()
+            .is_some_and(|kernel| {
+                self.preview
+                    .viewer
+                    .as_ref()
+                    .is_some_and(|viewer| viewer.path == kernel.path)
+            })
     }
 
     /// Cells of the open notebook that are running or queued.
@@ -135,7 +144,8 @@ impl State {
         if !self.notebook_has_kernel() {
             return BTreeSet::new();
         }
-        self.tools
+        self.code
+            .tools
             .ext
             .kernel
             .kernel
@@ -157,7 +167,7 @@ impl State {
 
     /// Apply finished cells. True when something visible changed.
     pub(crate) fn poll_notebook_kernel(&mut self) -> bool {
-        let Some(kernel) = &mut self.tools.ext.kernel.kernel else {
+        let Some(kernel) = &mut self.code.tools.ext.kernel.kernel else {
             return false;
         };
         let events = kernel.host.events();
@@ -179,16 +189,16 @@ impl State {
                     count,
                 } => self.apply_cell_outputs(&path, index, &source, outputs, count),
                 KernelEvent::NoPython => {
-                    self.tools.ext.kernel.kernel = None;
+                    self.code.tools.ext.kernel.kernel = None;
                     self.status = StatusMessage::error(i18n::tr("editor_files.notebook.no_python"));
                 }
                 KernelEvent::Failed(detail) => {
-                    self.tools.ext.kernel.kernel = None;
+                    self.code.tools.ext.kernel.kernel = None;
                     self.notebook_kernel_failed(&detail);
                 }
             }
         }
-        if !self.tools.ext.kernel.pending() && self.tools.ext.kernel.kernel.is_some() {
+        if !self.code.tools.ext.kernel.pending() && self.code.tools.ext.kernel.kernel.is_some() {
             self.status = StatusMessage::success(i18n::tr("editor_files.notebook.done"));
         }
         true
@@ -205,6 +215,7 @@ impl State {
         count: Option<u64>,
     ) {
         if let Some(editor) = self
+            .code
             .editor
             .as_mut()
             .filter(|editor| editor.path == path && editor.notebook.is_some())
@@ -219,7 +230,7 @@ impl State {
             return;
         }
         let Ok(mut file) =
-            lumen_editor::editor::load(&self.cwd, path, crate::editor::NOTEBOOK_MAX_BYTES)
+            lumen_editor::editor::load(&self.ws.cwd, path, crate::editor::NOTEBOOK_MAX_BYTES)
         else {
             return;
         };
@@ -228,21 +239,26 @@ impl State {
             return;
         };
         file.notebook = Some(json.clone());
-        if let Err(err) = file.save(&self.cwd) {
+        if let Err(err) = file.save(&self.ws.cwd) {
             self.status = StatusMessage::error(i18n::tr_args(
                 "state.msg.save_failed_err",
                 &[("err", Arg::Str(&i18n::display_arg(&err)))],
             ));
             return;
         }
-        if let Some(viewer) = self.viewer.as_mut().filter(|viewer| viewer.path == path) {
+        if let Some(viewer) = self
+            .preview
+            .viewer
+            .as_mut()
+            .filter(|viewer| viewer.path == path)
+        {
             viewer.lines = std::sync::Arc::new(json.lines().map(str::to_owned).collect());
         }
         self.bump_notebook_view();
     }
 
     fn bump_notebook_view(&mut self) {
-        if let Some(viewer) = &mut self.viewer {
+        if let Some(viewer) = &mut self.preview.viewer {
             viewer.rev = viewer.rev.wrapping_add(1);
         }
     }

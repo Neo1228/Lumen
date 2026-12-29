@@ -199,7 +199,7 @@ impl State {
             return;
         }
         let needle = q.to_lowercase();
-        let Some(viewer) = self.viewer.as_mut() else {
+        let Some(viewer) = self.preview.viewer.as_mut() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file"));
             return;
         };
@@ -219,7 +219,7 @@ impl State {
         if let Some(&line) = viewer.search_matches.get(viewer.search_index) {
             let path = viewer.path.clone();
             let total = viewer.search_matches.len();
-            self.viewer_scroll = (line as f32 * 20.0).max(0.0);
+            self.preview.viewer_scroll = (line as f32 * 20.0).max(0.0);
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.arg0_match_arg1_arg2_at_line_arg3",
                 &[
@@ -270,25 +270,26 @@ impl State {
             }
         };
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let display = query.to_owned();
         if self
+            .files
             .grep_job
             .as_ref()
             .is_some_and(|pending| pending.root == root && pending.query == display)
         {
             return; // the same search is already in flight
         }
-        if let Some(previous) = self.grep_job.take() {
+        if let Some(previous) = self.files.grep_job.take() {
             previous.cancel.store(true, Ordering::Relaxed);
         }
-        let cached =
-            (self.quick_root.as_deref() == Some(root.as_path())).then(|| self.quick_index.clone());
+        let cached = (self.palette.quick_root.as_deref() == Some(root.as_path()))
+            .then(|| self.palette.quick_index.clone());
         let worker_root = root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         self.status = StatusMessage::info(crate::i18n::tr("inspector.search.searching"));
-        self.grep_job = Some(GrepJob {
+        self.files.grep_job = Some(GrepJob {
             job: Job::spawn(move || {
                 if worker_cancel.load(Ordering::Relaxed) {
                     return (Vec::new(), None);
@@ -318,7 +319,7 @@ impl State {
     }
 
     pub(crate) fn poll_grep_job(&mut self) -> bool {
-        let Some(pending) = self.grep_job.as_ref() else {
+        let Some(pending) = self.files.grep_job.as_ref() else {
             return false;
         };
         let outcome = match pending.job.poll() {
@@ -326,12 +327,12 @@ impl State {
             JobPoll::Done(outcome) => Some(outcome),
             JobPoll::Lost => None,
         };
-        let Some(mut done) = self.grep_job.take() else {
+        let Some(mut done) = self.files.grep_job.take() else {
             return false;
         };
         let done_root = std::mem::take(&mut done.root);
         let current_root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current_root != done_root {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
@@ -344,8 +345,8 @@ impl State {
             return true;
         };
         if let Some(index) = built {
-            self.quick_index = index;
-            self.quick_root = Some(done_root);
+            self.palette.quick_index = index;
+            self.palette.quick_root = Some(done_root);
         }
         if results.is_empty() {
             self.status = StatusMessage::info(crate::i18n::tr_args(

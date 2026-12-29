@@ -169,7 +169,7 @@ pub struct RunRecord {
 
 /// The name of the baseline's second run.
 #[must_use]
-pub fn repeat_name(baseline: &str) -> String {
+pub(crate) fn repeat_name(baseline: &str) -> String {
     format!("{baseline} (A/A)")
 }
 

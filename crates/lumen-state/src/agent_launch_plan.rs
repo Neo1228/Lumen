@@ -111,7 +111,7 @@ impl State {
             permission,
         } = *choices;
         let permission = permission_of(
-            permission.unwrap_or_else(|| self.agent_launch.prefs.permission_for(row.id)),
+            permission.unwrap_or_else(|| self.fleet.agent_launch.prefs.permission_for(row.id)),
         );
         let mut req = LaunchRequest::new(row.spec, Platform::current());
         req.program = Some(program);
@@ -143,10 +143,10 @@ impl State {
     /// folder it starts in. Refusals (a home folder, a damaged config, an explicit "untrusted")
     /// leave the agent to ask.
     pub(crate) fn pre_trust_for_launch(&mut self, row: &AgentCli, user_env: &[(String, String)]) {
-        if !self.agent_launch.prefs.trust_folders || row.spec.trust.is_none() {
+        if !self.fleet.agent_launch.prefs.trust_folders || row.spec.trust.is_none() {
             return;
         }
-        let Some(home) = self.agent_launch.sessions_home().or_else(home_dir) else {
+        let Some(home) = self.fleet.agent_launch.sessions_home().or_else(home_dir) else {
             return;
         };
         let mut env: Vec<(String, String)> = TRUST_ENV
@@ -164,7 +164,7 @@ impl State {
             platform: Platform::current(),
             now_secs: lumen_core::timeutil::now_secs(),
         };
-        match trust::grant_for(row.spec, &self.cwd, &ctx) {
+        match trust::grant_for(row.spec, &self.ws.cwd, &ctx) {
             Ok(Outcome::Granted(_) | Outcome::Unchanged | Outcome::Skipped(_)) => {}
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -183,7 +183,7 @@ impl State {
 
     /// The terminal output at the moment of a failure, bounded for the card.
     pub(crate) fn terminal_output_full(&self) -> String {
-        let Some(session) = self.term.session.as_ref() else {
+        let Some(session) = self.terms.term.session.as_ref() else {
             return String::new();
         };
         let text = session.transcript(FULL_OUTPUT_LINES).join("\n");
@@ -201,18 +201,20 @@ impl State {
     /// prompt, press Enter after the settle time, and once more after the agent's retry delay.
     /// True when something happened.
     pub(crate) fn poll_post_start(&mut self) -> bool {
-        let Some(run) = self.agent_launch.post_start.as_mut() else {
+        let Some(run) = self.fleet.agent_launch.post_start.as_mut() else {
             return false;
         };
         let session = match run.hidden_run {
             None => self
+                .terms
                 .term
                 .session
                 .as_mut()
                 .filter(|session| session.process_id() == run.process_id),
-            Some(id) => std::iter::once(&mut self.term)
+            Some(id) => std::iter::once(&mut self.terms.term)
                 .chain(
-                    self.parked_terminals
+                    self.terms
+                        .parked_terminals
                         .workspaces
                         .values_mut()
                         .flat_map(std::collections::BTreeMap::values_mut),
@@ -220,11 +222,11 @@ impl State {
                 .find_map(|pane| pane.agent_session_mut(id)),
         };
         let Some(session) = session else {
-            self.agent_launch.post_start = None;
+            self.fleet.agent_launch.post_start = None;
             return true;
         };
         if session.exit_info().is_some() {
-            self.agent_launch.post_start = None;
+            self.fleet.agent_launch.post_start = None;
             return true;
         }
         let now = Instant::now();
@@ -256,7 +258,7 @@ impl State {
                     };
                     true
                 } else {
-                    self.agent_launch.post_start = None;
+                    self.fleet.agent_launch.post_start = None;
                     true
                 }
             }
@@ -276,7 +278,7 @@ impl State {
                     acted = true;
                 }
                 if submit_at.is_none() && retry_at.is_none() {
-                    self.agent_launch.post_start = None;
+                    self.fleet.agent_launch.post_start = None;
                     return true;
                 }
                 run.phase = Phase::Pasted {
@@ -293,7 +295,7 @@ impl State {
     /// Carry out one follow-up action of the failure card (`index` into its action list).
     pub fn agent_failure_act(&mut self, index: usize) {
         use lumen_agents::failure::FailureAction;
-        let Some(failure) = self.agent_launch.failure.clone() else {
+        let Some(failure) = self.fleet.agent_launch.failure.clone() else {
             return;
         };
         let Some(action) = failure.actions.get(index) else {
@@ -362,7 +364,7 @@ impl State {
         let title = row
             .as_ref()
             .map_or_else(|| program.clone(), |row| format!("{} sign in", row.name));
-        self.agent_launch.failure = None;
+        self.fleet.agent_launch.failure = None;
         let _ = self.open_terminal_program(&program, rest, &env, &title);
     }
 }

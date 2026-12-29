@@ -10,15 +10,18 @@ use crate::*;
 
 fn open_in_vim(tag: &str, text: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    fs::write(state.cwd.join("note.txt"), text).expect("write fixture");
+    fs::write(state.ws.cwd.join("note.txt"), text).expect("write fixture");
     state.set_vim_mode(true);
     state.open_file("note.txt");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "note.txt")
+        s.preview
+            .viewer
+            .as_ref()
+            .is_some_and(|v| v.path == "note.txt")
     });
     state.enter_edit_mode();
     assert!(
-        state.edit_mode && state.editor.is_some(),
+        state.code.edit_mode && state.code.editor.is_some(),
         "{}",
         state.status
     );
@@ -76,7 +79,7 @@ fn ex_write_saves_and_wq_leaves_edit_mode_and_q_refuses_unsaved_changes() {
     let (mut state, dir) = open_in_vim("vimed-ex", "alpha\nbeta\n");
     keys(&mut state, "xjx");
     keys(&mut state, ":q<CR>");
-    assert!(state.edit_mode, "{}", state.status);
+    assert!(state.code.edit_mode, "{}", state.status);
     assert!(state.status.contains("E37"), "{}", state.status);
     keys(&mut state, ":w<CR>");
     assert_eq!(
@@ -84,7 +87,7 @@ fn ex_write_saves_and_wq_leaves_edit_mode_and_q_refuses_unsaved_changes() {
         "lpha\neta\n"
     );
     assert!(
-        state.edit_mode && state.editor.as_ref().is_some_and(|e| !e.dirty),
+        state.code.edit_mode && state.code.editor.as_ref().is_some_and(|e| !e.dirty),
         "saving keeps editing"
     );
     keys(&mut state, "x:wq<CR>");
@@ -92,7 +95,7 @@ fn ex_write_saves_and_wq_leaves_edit_mode_and_q_refuses_unsaved_changes() {
         fs::read_to_string(dir.join("workspace/note.txt")).unwrap_or_default(),
         "lpha\nta\n"
     );
-    assert!(!state.edit_mode, "{}", state.status);
+    assert!(!state.code.edit_mode, "{}", state.status);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -105,11 +108,11 @@ fn q_bang_discards_and_ex_substitute_edits_with_one_undo_step() {
     keys(&mut state, "u");
     assert_eq!(text(&state), "foo bar\nfoo baz\n");
     assert!(
-        state.editor.as_ref().is_some_and(|e| !e.dirty),
+        state.code.editor.as_ref().is_some_and(|e| !e.dirty),
         "undoing back to the saved text is clean again"
     );
     keys(&mut state, "dd:q!<CR>");
-    assert!(!state.edit_mode && state.editor.is_none());
+    assert!(!state.code.edit_mode && state.code.editor.is_none());
     assert_eq!(
         fs::read_to_string(dir.join("workspace/note.txt")).unwrap_or_default(),
         "foo bar\nfoo baz\n"

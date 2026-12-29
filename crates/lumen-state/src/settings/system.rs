@@ -338,23 +338,23 @@ impl State {
         &mut self,
         probe: impl FnOnce(&Path, &str) -> Vec<ToolProbe> + Send + 'static,
     ) {
-        if self.settings_ui.doctor.running {
+        if self.app.settings_ui.doctor.running {
             return;
         }
-        self.settings_ui.doctor.running = true;
-        let cwd = self.cwd.clone();
+        self.app.settings_ui.doctor.running = true;
+        let cwd = self.ws.cwd.clone();
         let shell = if self.pane_prefs().terminal_shell_mode != "custom"
-            || self.settings_ui.prefs.terminal_shell.trim().is_empty()
+            || self.app.settings_ui.prefs.terminal_shell.trim().is_empty()
         {
             lumen_terminal::terminal::shell::default_shell().program
         } else {
-            self.settings_ui.prefs.terminal_shell.trim().to_owned()
+            self.app.settings_ui.prefs.terminal_shell.trim().to_owned()
         };
         self.spawn_task(
             crate::i18n::tr("korean.msg.checking_tools"),
             move || probe(&cwd, &shell),
             |state, results| {
-                let doctor = &mut state.settings_ui.doctor;
+                let doctor = &mut state.app.settings_ui.doctor;
                 doctor.results = results;
                 doctor.running = false;
                 doctor.ran = true;
@@ -378,8 +378,8 @@ impl State {
     /// small file reads and stay inline.
     pub(crate) fn refresh_git_facts(&mut self) {
         self.refresh_repo_settings();
-        let hooks = if lumen_workspace::hooks::hooks_file(&self.cwd).is_file() {
-            match lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd) {
+        let hooks = if lumen_workspace::hooks::hooks_file(&self.ws.cwd).is_file() {
+            match lumen_workspace::hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) {
                 Some(pending) => WorkspaceMcpTrust::Pending {
                     changed: pending.changed,
                 },
@@ -388,10 +388,10 @@ impl State {
         } else {
             WorkspaceMcpTrust::NoFile
         };
-        self.settings_ui.git.hooks = Some(hooks);
+        self.app.settings_ui.git.hooks = Some(hooks);
         self.refresh_saved_approvals();
-        self.settings_ui.git.include_entries =
-            std::fs::read_to_string(self.cwd.join(lumen_core::paths::WORKTREE_INCLUDE_FILE))
+        self.app.settings_ui.git.include_entries =
+            std::fs::read_to_string(self.ws.cwd.join(lumen_core::paths::WORKTREE_INCLUDE_FILE))
                 .ok()
                 .map(|text| {
                     text.lines()
@@ -399,11 +399,11 @@ impl State {
                         .filter(|line| !line.is_empty() && !line.starts_with('#'))
                         .count()
                 });
-        if self.settings_ui.git.loading {
+        if self.app.settings_ui.git.loading {
             return;
         }
-        self.settings_ui.git.loading = true;
-        let cwd = self.cwd.clone();
+        self.app.settings_ui.git.loading = true;
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             crate::i18n::tr("korean.msg.reading_repository"),
             move || {
@@ -412,7 +412,7 @@ impl State {
                     .unwrap_or_default()
             },
             |state, output| {
-                let git = &mut state.settings_ui.git;
+                let git = &mut state.app.settings_ui.git;
                 git.root.clear();
                 git.remote.clear();
                 git.user.clear();
@@ -425,18 +425,19 @@ impl State {
     }
 
     fn refresh_saved_approvals(&mut self) {
-        self.settings_ui.git.approvals = crate::approval_rules::list(&self.data_dir, &self.cwd)
-            .into_iter()
-            .map(|rule| SavedApproval {
-                bound_to: crate::approval_rules::bound_to(&rule.binding),
-                command: rule.command,
-            })
-            .collect();
+        self.app.settings_ui.git.approvals =
+            crate::approval_rules::list(&self.host.data_dir, &self.ws.cwd)
+                .into_iter()
+                .map(|rule| SavedApproval {
+                    bound_to: crate::approval_rules::bound_to(&rule.binding),
+                    command: rule.command,
+                })
+                .collect();
     }
 
     /// Revoke the remembered command at `index` of [`GitFacts::approvals`].
     pub fn revoke_saved_approval(&mut self, index: usize) {
-        if crate::approval_rules::forget(&self.data_dir, &self.cwd, index) {
+        if crate::approval_rules::forget(&self.host.data_dir, &self.ws.cwd, index) {
             self.settings_note(crate::i18n::tr("chat_agents.approval.forgot"));
         }
         self.refresh_saved_approvals();
@@ -444,7 +445,7 @@ impl State {
 
     /// Hooks trust for the Repository pane.
     pub fn hooks_trust_workspace(&mut self) {
-        match lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd) {
+        match lumen_workspace::hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) {
             None => self.settings_note(crate::i18n::tr(
                 "state.msg.there_are_no_workspace_hooks_to_trust",
             )),
@@ -457,9 +458,9 @@ impl State {
             {
                 self.open_trust_workspace_dialog();
             }
-            Some(pending) => match lumen_workspace::hooks::trust(&self.data_dir, &pending) {
+            Some(pending) => match lumen_workspace::hooks::trust(&self.host.data_dir, &pending) {
                 Ok(()) => {
-                    self.hooks_announced = None;
+                    self.ext.forget_hooks_announcement();
                     self.refresh_git_facts();
                     self.settings_note(crate::i18n::tr(
                         "state.msg.workspace_hooks_trusted_they_run_on_the_events_they_name",
@@ -479,9 +480,9 @@ impl State {
     }
 
     pub fn hooks_untrust_workspace(&mut self) {
-        match lumen_workspace::hooks::untrust(&self.data_dir, &self.cwd) {
+        match lumen_workspace::hooks::untrust(&self.host.data_dir, &self.ws.cwd) {
             Ok(()) => {
-                self.hooks_announced = None;
+                self.ext.forget_hooks_announcement();
                 self.refresh_git_facts();
                 self.settings_note(crate::i18n::tr(
                     "state.msg.workspace_hooks_are_no_longer_trusted",
@@ -501,15 +502,12 @@ impl State {
 
     /// Whether desktop notifications are silenced for the active workspace.
     pub fn workspace_muted(&self) -> bool {
-        self.is_workspace_muted(&self.cwd)
+        self.is_workspace_muted(&self.ws.cwd)
     }
 
     pub fn set_workspace_muted(&mut self, muted: bool) {
-        let key = self.cwd.to_string_lossy().into_owned();
-        self.muted_workspaces.retain(|entry| entry != &key);
-        if muted {
-            self.muted_workspaces.push(key);
-        }
+        let key = self.ws.cwd.to_string_lossy().into_owned();
+        self.attention.set_muted(&key, muted);
         self.settings_note(if muted {
             crate::i18n::tr("state.settings.workspace_muted")
         } else {
@@ -520,11 +518,11 @@ impl State {
 
     /// Workspaces whose notifications are silenced, as stored.
     pub fn muted_workspace_paths(&self) -> &[String] {
-        &self.muted_workspaces
+        self.attention.muted_workspaces()
     }
 
     pub fn unmute_workspace_path(&mut self, path: &str) {
-        self.muted_workspaces.retain(|entry| entry != path);
+        self.attention.set_muted(path, false);
         self.save();
     }
 
@@ -532,7 +530,10 @@ impl State {
     /// files them under Script Editor and drops them silently until that entry is allowed.
     pub fn open_notification_settings(&mut self) {
         let url = "x-apple.systempreferences:com.apple.Notifications-Settings.extension";
-        if cfg!(target_os = "macos") && !self.headless && !crate::os_ui::open_settings_page(url) {
+        if cfg!(target_os = "macos")
+            && !self.host.headless
+            && !crate::os_ui::open_settings_page(url)
+        {
             self.status =
                 StatusMessage::error(crate::i18n::tr("settings_a.notify.open_system_failed"));
         }
@@ -557,7 +558,7 @@ impl State {
             &session_id,
             None,
         );
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let decision = self.dispatch_desktop("test", &cwd, &title, &body, true);
         self.settings_note(if decision.desktop {
             crate::i18n::tr("settings_a.notify.handed_off")
@@ -587,10 +588,7 @@ impl State {
         if path.is_empty() {
             return;
         }
-        self.muted_workspaces.retain(|entry| entry != path);
-        if muted {
-            self.muted_workspaces.push(path.to_owned());
-        }
+        self.attention.set_muted(path, muted);
         self.settings_note(if muted {
             crate::i18n::tr_args(
                 "state.msg.workspace_muted_path",
@@ -612,16 +610,16 @@ impl State {
     }
 
     pub(crate) fn refresh_data_size(&mut self) {
-        if self.settings_ui.privacy.loading {
+        if self.app.settings_ui.privacy.loading {
             return;
         }
-        self.settings_ui.privacy.loading = true;
-        let dir = self.data_dir.clone();
+        self.app.settings_ui.privacy.loading = true;
+        let dir = self.host.data_dir.clone();
         self.spawn_task(
             crate::i18n::tr("korean.msg.measuring_data"),
             move || dir_size(&dir),
             |state, (bytes, truncated)| {
-                let privacy = &mut state.settings_ui.privacy;
+                let privacy = &mut state.app.settings_ui.privacy;
                 privacy.bytes = Some(bytes);
                 privacy.truncated = truncated;
                 privacy.loading = false;
@@ -631,7 +629,7 @@ impl State {
 
     /// The directory Lumen keeps sessions, settings and trust grants in.
     pub fn data_dir(&self) -> &Path {
-        &self.data_dir
+        &self.host.data_dir
     }
 
     /// Delete every session, leaving one empty one (asks for a second press).
@@ -639,8 +637,8 @@ impl State {
         if !self.settings_confirm(Confirm::ClearHistory) {
             return;
         }
-        while self.sessions.len() > 1 {
-            let last = self.sessions.len() - 1;
+        while self.chats.sessions.len() > 1 {
+            let last = self.chats.sessions.len() - 1;
             self.delete_session_now(last, true);
         }
         self.delete_current_now(true);
@@ -651,7 +649,7 @@ impl State {
         if !self.settings_confirm(Confirm::ClearInbox) {
             return;
         }
-        self.inbox.clear();
+        self.attention.inbox.clear();
         self.settings_note(crate::i18n::tr("state.msg.notifications_cleared"));
         self.save();
     }
@@ -660,8 +658,8 @@ impl State {
         if !self.settings_confirm(Confirm::ClearRecents) {
             return;
         }
-        self.recent_files.clear();
-        self.recent_workspaces.clear();
+        self.ws.recent_files.clear();
+        self.ws.recent_workspaces.clear();
         self.settings_note(crate::i18n::tr(
             "state.msg.recent_files_and_workspaces_cleared",
         ));
@@ -673,7 +671,10 @@ impl State {
         if !self.settings_confirm(Confirm::ForgetTrust) {
             return;
         }
-        let path = self.data_dir.join(lumen_core::paths::WORKSPACE_TRUST_FILE);
+        let path = self
+            .host
+            .data_dir
+            .join(lumen_core::paths::WORKSPACE_TRUST_FILE);
         match std::fs::remove_file(&path) {
             Ok(()) => self.settings_note(crate::i18n::tr("state.msg.workspace_trust_forgotten")),
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -690,8 +691,8 @@ impl State {
                 return;
             }
         }
-        self.hooks_announced = None;
-        self.mcp_announced = None;
+        self.ext.forget_hooks_announcement();
+        self.ext.forget_mcp_announcement();
         self.mcp_reload();
         self.refresh_git_facts();
     }
@@ -763,7 +764,7 @@ impl State {
             std::env::consts::OS
         ));
         report.push_str("Environment doctor:\n");
-        for probe in self.settings_ui.doctor.results() {
+        for probe in self.app.settings_ui.doctor.results() {
             report.push_str(&format!(
                 "  {}: {}\n",
                 probe.name,
@@ -820,8 +821,8 @@ impl State {
 
     /// SetPanesC43: endpoints the configured model providers contact.
     pub fn provider_endpoints(&self) -> Vec<(&'static str, String, bool)> {
-        let mut out = self.providers.network_endpoints();
-        let custom = self.settings_ui.prefs.dictation_endpoint.trim();
+        let mut out = self.models.providers.network_endpoints();
+        let custom = self.app.settings_ui.prefs.dictation_endpoint.trim();
         if !custom.is_empty() {
             out.push(("Dictation", custom.to_owned(), true));
         }
@@ -862,14 +863,15 @@ impl State {
             dotenv_exists,
             env_configured,
             keychain: self
+                .app
                 .settings_ui
                 .privacy
                 .secrets
                 .as_ref()
                 .is_some_and(|status| status.native.is_some()),
-            store: self.settings_ui.privacy.secrets.clone(),
-            plaintext_keys: self.settings_ui.privacy.plaintext_keys,
-            store_loading: self.settings_ui.privacy.secrets_loading,
+            store: self.app.settings_ui.privacy.secrets.clone(),
+            plaintext_keys: self.app.settings_ui.privacy.plaintext_keys,
+            store_loading: self.app.settings_ui.privacy.secrets_loading,
         }
     }
 }

@@ -473,16 +473,16 @@ impl ContextState {
 impl State {
     /// Bounded project memory files for the active workspace (cached per workspace).
     pub(crate) fn memory_files(&self) -> Vec<MemoryFile> {
-        let cached = self.context.memory.borrow();
+        let cached = self.chat.context.memory.borrow();
         if let Some(cache) = cached.as_ref()
-            && cache.cwd == self.cwd
+            && cache.cwd == self.ws.cwd
         {
             return cache.files.clone();
         }
         drop(cached);
-        let files = pinned_memory_files(&self.cwd, &self.content_pins());
-        *self.context.memory.borrow_mut() = Some(MemoryCache {
-            cwd: self.cwd.clone(),
+        let files = pinned_memory_files(&self.ws.cwd, &self.content_pins());
+        *self.chat.context.memory.borrow_mut() = Some(MemoryCache {
+            cwd: self.ws.cwd.clone(),
             files: files.clone(),
         });
         files
@@ -496,11 +496,11 @@ impl State {
     }
 
     fn cached_usage(&self) -> Option<ContextUsage> {
-        if self.context.poll_background() {
-            *self.context.usage.borrow_mut() = None;
+        if self.chat.context.poll_background() {
+            *self.chat.context.usage.borrow_mut() = None;
         }
         let session = self.active_session();
-        let cached = self.context.usage.borrow();
+        let cached = self.chat.context.usage.borrow();
         let cache = cached.as_ref()?;
         self.context_key_matches(
             &cache.key,
@@ -515,7 +515,7 @@ impl State {
     /// Open the Context panel (composer footer chip, `/context`).
     pub fn open_context_panel(&mut self) {
         // Reload memory files and usage when the panel opens.
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.set_picker(PickerKind::Context);
     }
 
@@ -649,17 +649,20 @@ impl State {
             session.id.clone(),
             session.messages.len(),
             session.updated,
-            self.provider.clone(),
-            self.model.clone(),
+            self.models.provider.clone(),
+            self.models.model.clone(),
         );
-        if let Some(cache) = self.context.shaken.borrow().as_ref()
+        if let Some(cache) = self.chat.context.shaken.borrow().as_ref()
             && cache.key == key
         {
             return cache.totals;
         }
-        let totals =
-            crate::chat_shake::shaken_totals(&session.messages, &self.provider, &self.model);
-        *self.context.shaken.borrow_mut() = Some(ShakenCache { key, totals });
+        let totals = crate::chat_shake::shaken_totals(
+            &session.messages,
+            &self.models.provider,
+            &self.models.model,
+        );
+        *self.chat.context.shaken.borrow_mut() = Some(ShakenCache { key, totals });
         totals
     }
 
@@ -675,19 +678,19 @@ impl State {
             && key.message_count == message_count
             && key.updated == updated
             && key.last_len == last_len
-            && key.provider == self.provider
-            && key.model == self.model
-            && key.draft_len == self.draft.len()
-            && key.cwd == self.cwd
-            && key.mode == self.mode
+            && key.provider == self.models.provider
+            && key.model == self.models.model
+            && key.draft_len == self.composer.draft.len()
+            && key.cwd == self.ws.cwd
+            && key.mode == self.models.mode
     }
 
     /// Tick hook: poll background count/download jobs and drop the summary cache when one landed.
     pub(crate) fn drain_context_jobs(&mut self) -> bool {
-        let changed = self.context.poll_background();
-        let rested = self.context.remote_rested();
+        let changed = self.chat.context.poll_background();
+        let rested = self.chat.context.remote_rested();
         if changed || rested {
-            *self.context.usage.borrow_mut() = None;
+            *self.chat.context.usage.borrow_mut() = None;
         }
         if rested {
             // Recounting the chat on screen starts the request.
@@ -698,31 +701,31 @@ impl State {
 
     /// The prompt just sent is counted without waiting for it to rest.
     pub(crate) fn count_sent_prompt(&mut self) {
-        self.context.remote.borrow_mut().now = true;
-        *self.context.usage.borrow_mut() = None;
+        self.chat.context.remote.borrow_mut().now = true;
+        *self.chat.context.usage.borrow_mut() = None;
         self.context_usage();
     }
 
     /// Context panel facts for the active session and selected model.
     pub fn context_summary(&self) -> ContextSummary {
-        if self.context.poll_background() {
-            *self.context.usage.borrow_mut() = None;
+        if self.chat.context.poll_background() {
+            *self.chat.context.usage.borrow_mut() = None;
         }
         let session = self.active_session();
         let message_count = session.map_or(0, |s| s.messages.len());
         let updated = session.map_or(0, |s| s.updated);
         let last_len = last_len(session);
-        if let Some(cache) = self.context.usage.borrow().as_ref()
+        if let Some(cache) = self.chat.context.usage.borrow().as_ref()
             && self.context_key_matches(&cache.key, session, message_count, updated, last_len)
         {
             return cache.summary.clone();
         }
 
-        let info = model_info(&self.provider, &self.model);
+        let info = model_info(&self.models.provider, &self.models.model);
         let window_tokens = info.context_window;
         let reserve = output_reserve(window_tokens);
         let budget = input_budget(window_tokens);
-        let base = base_system_prompt(&self.cwd, self.mode, self.goal());
+        let base = base_system_prompt(&self.ws.cwd, self.models.mode, self.goal());
         let memory = self.memory_files();
         let breakdown = self.token_breakdown(session, &base, &memory);
         let system_tokens = breakdown.system;
@@ -774,8 +777,8 @@ impl State {
             None => (0, false, 0, 0, 0, 0, 0.0),
         };
         let summary = ContextSummary {
-            provider: self.provider.clone(),
-            model: self.model.clone(),
+            provider: self.models.provider.clone(),
+            model: self.models.model.clone(),
             model_label: self.model_label(),
             family: info.family.name().to_owned(),
             usage,
@@ -791,8 +794,8 @@ impl State {
                 .iter()
                 .map(|file| MemoryFileInfo {
                     tokens: lumen_provider::estimate_tokens(
-                        &self.provider,
-                        &self.model,
+                        &self.models.provider,
+                        &self.models.model,
                         &file.text,
                     ),
                     ..MemoryFileInfo::from(file)
@@ -802,17 +805,17 @@ impl State {
             session_cached_tokens,
             session_cost,
         };
-        *self.context.usage.borrow_mut() = Some(UsageCache {
+        *self.chat.context.usage.borrow_mut() = Some(UsageCache {
             key: CacheKey {
                 session_id: session.map(|s| s.id.clone()).unwrap_or_default(),
                 message_count,
                 updated,
                 last_len,
-                provider: self.provider.clone(),
-                model: self.model.clone(),
-                draft_len: self.draft.len(),
-                cwd: self.cwd.clone(),
-                mode: self.mode,
+                provider: self.models.provider.clone(),
+                model: self.models.model.clone(),
+                draft_len: self.composer.draft.len(),
+                cwd: self.ws.cwd.clone(),
+                mode: self.models.mode,
             },
             summary: summary.clone(),
         });
@@ -838,24 +841,27 @@ impl State {
         base: &str,
         memory: &[MemoryFile],
     ) -> TokenParts {
-        let counter = self.context.token_counter(&self.data_dir);
-        let exact_encoding = counter.encoding_for(&self.provider, &self.model);
+        let counter = self.chat.context.token_counter(&self.host.data_dir);
+        let exact_encoding = counter.encoding_for(&self.models.provider, &self.models.model);
         let exact_vocab = exact_encoding.is_some_and(|encoding| counter.vocab_ready(encoding));
-        let count_tokens =
-            |text: &str| counter.count_text(&self.provider, &self.model, text).tokens;
+        let count_tokens = |text: &str| {
+            counter
+                .count_text(&self.models.provider, &self.models.model, text)
+                .tokens
+        };
         let system = count_tokens(base).saturating_add(SYSTEM_OVERHEAD_TOKENS);
         let memory_tokens: usize = memory
             .iter()
             .map(|file| count_tokens(&file.text))
             .sum::<usize>()
             .saturating_add(memory.len() * 12);
-        let mut counts = self.context.message_counts.borrow_mut();
+        let mut counts = self.chat.context.message_counts.borrow_mut();
         let mut scope = DefaultHasher::new();
-        (&self.provider, &self.model, exact_vocab).hash(&mut scope);
+        (&self.models.provider, &self.models.model, exact_vocab).hash(&mut scope);
         session.map(|session| &session.id).hash(&mut scope);
         counts.reset_for(scope.finish());
         counts.begin(session.map_or((0, 0), |s| (s.messages.len(), s.updated)));
-        let shake = applies_shake(&self.provider);
+        let shake = applies_shake(&self.models.provider);
         // What the replayed history is made of, for the remote count's cache.
         let mut replayed = DefaultHasher::new();
         let history = session.map_or(0, |session| {
@@ -882,7 +888,7 @@ impl State {
                 })
                 .sum()
         });
-        let draft = count_tokens(&self.draft);
+        let draft = count_tokens(&self.composer.draft);
         let used = system
             .saturating_add(memory_tokens)
             .saturating_add(history)
@@ -909,36 +915,40 @@ impl State {
         replayed: u64,
         parts: &mut TokenParts,
     ) {
-        let now = std::mem::take(&mut self.context.remote.borrow_mut().now);
-        if parts.exact || !provider_count_available(&self.provider) {
+        let now = std::mem::take(&mut self.chat.context.remote.borrow_mut().now);
+        if parts.exact || !provider_count_available(&self.models.provider) {
             return;
         }
-        if parts.history == 0 && self.draft.trim().is_empty() {
+        if parts.history == 0 && self.composer.draft.trim().is_empty() {
             return;
         }
         let key = self.remote_key(base, memory, replayed);
-        let Some(measured) = self.context.cached_remote(key) else {
+        let Some(measured) = self.chat.context.cached_remote(key) else {
             let installed = self
+                .models
                 .providers
-                .find(&self.provider, &self.model)
+                .find(&self.models.provider, &self.models.model)
                 .is_some_and(|spec| spec.available);
             if installed
-                && !self.context.remote_down(&self.provider, &self.model)
-                && self.context.remote_due(key, now)
+                && !self
+                    .chat
+                    .context
+                    .remote_down(&self.models.provider, &self.models.model)
+                && self.chat.context.remote_due(key, now)
             {
                 let prompt = self.remote_prompt(base, memory);
                 if !prompt.1.is_empty() {
-                    self.context.start_remote(
+                    self.chat.context.start_remote(
                         key,
-                        self.provider.clone(),
-                        self.model.clone(),
+                        self.models.provider.clone(),
+                        self.models.model.clone(),
                         prompt,
                     );
                 }
             }
             return;
         };
-        self.context.remote.borrow_mut().waiting = None;
+        self.chat.context.remote.borrow_mut().waiting = None;
         let scaled = scale_breakdown(
             [parts.system, parts.memory, parts.history, parts.draft],
             parts.used,
@@ -966,18 +976,26 @@ impl State {
             return;
         };
         let installed = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .is_some_and(|spec| spec.available);
         if installed {
-            self.context.start_vocab(encoding, Arc::clone(counter));
+            self.chat.context.start_vocab(encoding, Arc::clone(counter));
         }
     }
 
     /// Identifies the prompt a remote count would send, from hashes already at hand.
     fn remote_key(&self, base: &str, memory: &[MemoryFile], replayed: u64) -> u64 {
         let mut key = DefaultHasher::new();
-        (&self.provider, &self.model, base, replayed, &self.draft).hash(&mut key);
+        (
+            &self.models.provider,
+            &self.models.model,
+            base,
+            replayed,
+            &self.composer.draft,
+        )
+            .hash(&mut key);
         for file in memory {
             (&file.display, &file.text).hash(&mut key);
         }
@@ -1000,7 +1018,7 @@ impl State {
         }
         let mut messages: Vec<(Role, String)> = Vec::new();
         let mut image_tokens = 0usize;
-        let shake = applies_shake(&self.provider);
+        let shake = applies_shake(&self.models.provider);
         if let Some(session) = self.active_session() {
             for msg in session.messages.iter().skip(live_start(&session.messages)) {
                 if msg.error {
@@ -1023,30 +1041,30 @@ impl State {
                 push_remote_message(&mut messages, role, content);
             }
         }
-        if !self.draft.trim().is_empty() {
-            push_remote_message(&mut messages, Role::User, self.draft.clone());
+        if !self.composer.draft.trim().is_empty() {
+            push_remote_message(&mut messages, Role::User, self.composer.draft.clone());
         }
         (system, messages, image_tokens)
     }
 
     /// Calibrate the heuristic against measured provider input tokens from a completed turn.
     pub(crate) fn record_token_calibration(&self, measured_input: u64) {
-        if measured_input == 0 || self.provider == "fake" {
+        if measured_input == 0 || self.models.provider == "fake" {
             return;
         }
         let usage = self.context_summary().usage;
         if usage.exact {
             return;
         }
-        let counter = self.context.token_counter(&self.data_dir);
+        let counter = self.chat.context.token_counter(&self.host.data_dir);
         if counter.record_measured(
-            &self.provider,
-            &self.model,
+            &self.models.provider,
+            &self.models.model,
             usage.used_tokens,
             measured_input as usize,
         ) {
-            *self.context.message_counts.borrow_mut() = MessageCounts::default();
-            *self.context.usage.borrow_mut() = None;
+            *self.chat.context.message_counts.borrow_mut() = MessageCounts::default();
+            *self.chat.context.usage.borrow_mut() = None;
         }
     }
 }
@@ -1326,9 +1344,9 @@ mod tests {
         let dir = temp_dir("indicator-exact");
         plant_o200k(&dir);
         let mut state = State::new_with_data_dir(dir.to_path_buf());
-        state.provider = "opengateway".into();
-        state.model = "gpt-5".into();
-        state.draft = "hi there".into();
+        state.models.provider = "opengateway".into();
+        state.models.model = "gpt-5".into();
+        state.composer.draft = "hi there".into();
         let summary = state.context_summary();
         assert!(
             summary.usage.exact,
@@ -1348,9 +1366,9 @@ mod tests {
 
         let other = temp_dir("indicator-estimated");
         let mut state = State::new_with_data_dir(other.to_path_buf());
-        state.provider = "opengateway".into();
-        state.model = "gpt-5".into();
-        state.draft = "hi there".into();
+        state.models.provider = "opengateway".into();
+        state.models.model = "gpt-5".into();
+        state.composer.draft = "hi there".into();
         let summary = state.context_summary();
         assert!(
             !summary.usage.exact,
@@ -1367,16 +1385,16 @@ mod tests {
     fn remote_key_changes_with_model_text_and_history() {
         let dir = temp_dir("remote-key");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
-        state.provider = "anthropic".into();
-        state.model = "claude-sonnet-5-6".into();
+        state.models.provider = "anthropic".into();
+        state.models.model = "claude-sonnet-5-6".into();
         let base = state.remote_key("sys", &[], 1);
         assert_eq!(base, state.remote_key("sys", &[], 1));
         assert_ne!(base, state.remote_key("other", &[], 1));
         assert_ne!(base, state.remote_key("sys", &[], 2), "history changed");
-        state.draft = "hello".into();
+        state.composer.draft = "hello".into();
         assert_ne!(base, state.remote_key("sys", &[], 1));
-        state.draft.clear();
-        state.model = "claude-opus-5-6".into();
+        state.composer.draft.clear();
+        state.models.model = "claude-opus-5-6".into();
         assert_ne!(base, state.remote_key("sys", &[], 1));
     }
 
@@ -1461,35 +1479,38 @@ mod tests {
             })
             .collect();
         let count = |state: &State| {
-            *state.context.usage.borrow_mut() = None;
+            *state.chat.context.usage.borrow_mut() = None;
             state.context_summary().history_tokens
         };
         let state_with = |messages: &[crate::model::Msg]| {
             let mut state = State::new_with_data_dir(dir.to_path_buf());
-            state.provider = "opengateway".into();
-            state.model = "deepseek/deepseek-v4.1-flash-eco".into();
-            state.sessions[0].messages = messages.to_vec();
+            state.models.provider = "opengateway".into();
+            state.models.model = "deepseek/deepseek-v4.1-flash-eco".into();
+            state.chats.sessions[0].messages = messages.to_vec();
             state
         };
         let mut state = state_with(&history);
         let first = count(&state);
         // Early messages (outside the rehashed tail), edited without the chat saying so.
-        state.sessions[0].messages[1]
+        state.chats.sessions[0].messages[1]
             .text
             .push_str(" and more words than before");
-        state.sessions[0].messages[2].tools[0].result = "gamma delta epsilon ".repeat(90);
-        state.sessions[0].messages[3].shake.tools = true;
+        state.chats.sessions[0].messages[2].tools[0].result = "gamma delta epsilon ".repeat(90);
+        state.chats.sessions[0].messages[3].shake.tools = true;
         let edited = count(&state);
         assert_ne!(edited, first);
-        assert_eq!(edited, count(&state_with(&state.sessions[0].messages)));
+        assert_eq!(
+            edited,
+            count(&state_with(&state.chats.sessions[0].messages))
+        );
         // The newest reply rewritten in place at the same length.
-        let last = &mut state.sessions[0].messages[11].tools[0].result;
+        let last = &mut state.chats.sessions[0].messages[11].tools[0].result;
         let len = last.len();
         last.clear();
         last.push_str(&"x".repeat(len));
         assert_eq!(
             count(&state),
-            count(&state_with(&state.sessions[0].messages))
+            count(&state_with(&state.chats.sessions[0].messages))
         );
     }
 
@@ -1497,9 +1518,9 @@ mod tests {
     fn measured_usage_calibrates_the_heuristic_and_stays_estimated() {
         let dir = temp_dir("calibrate");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
-        state.provider = "opengateway".into();
-        state.model = "deepseek/deepseek-v4.1-flash-eco".into();
-        state.draft = "word ".repeat(300);
+        state.models.provider = "opengateway".into();
+        state.models.model = "deepseek/deepseek-v4.1-flash-eco".into();
+        state.composer.draft = "word ".repeat(300);
         let before = state.context_summary();
         assert!(!before.usage.exact);
         let heuristic = before.usage.used_tokens;

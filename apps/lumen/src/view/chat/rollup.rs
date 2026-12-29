@@ -19,7 +19,7 @@ use crate::view::theme::{
 };
 use crate::view::theme::{ICON_MD, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
-use crate::view::widgets::{blank, is_hovered};
+use crate::view::widgets::{blank, fixed_label, is_hovered};
 
 /// Files listed before "Show N more" (`NATIVE_CHAT_TURN_DIFF_FILE_LIMIT`).
 const FILE_LIMIT: usize = 20;
@@ -61,12 +61,15 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
         return 0;
     };
     let mut hash = turn.id.wrapping_mul(0x9e37_79b9) ^ ((turn.files.len() as u64) << 17);
-    if state
+    // The undo button's words depend on whether a later turn changed files.
+    hash ^= u64::from(state.turn_has_later_changes(turn.id)) << 1;
+    if let Some(rewind) = state
         .pending_file_rewind()
-        .is_some_and(|pending| pending.target_turn == Some(turn.id))
+        .filter(|pending| pending.target_turn == Some(turn.id))
     {
         hash ^= 1;
         hash ^= (state.restore_changed_warning().map_or(0, |text| text.len()) as u64) << 33;
+        hash ^= (rewind.paths.len() as u64) << 49 ^ u64::from(rewind.undo) << 2;
     }
     for n in 0..turn.files.len() {
         if state.is_detail_expanded(&file_key(session_id, index, n)) {
@@ -457,6 +460,33 @@ fn file_row(
         .child(chevron)
 }
 
+/// Files a pending restore names one by one.
+const PREVIEW_FILES: usize = 6;
+
+/// What a pending restore will do to each file, the rest counted.
+fn preview_lines(paths: &[lumen_state::RewindPath]) -> Vec<String> {
+    let mut lines: Vec<String> = paths
+        .iter()
+        .take(PREVIEW_FILES)
+        .map(|path| {
+            let id = match path.action {
+                FileAction::Added => "ui_polish.undo.will_recreate",
+                FileAction::Deleted => "ui_polish.undo.will_remove",
+                FileAction::Modified => "ui_polish.undo.will_restore",
+            };
+            let name = lumen_core::visible::reveal(&path.path);
+            tr_args(id, &[("path", Arg::Str(&name))])
+        })
+        .collect();
+    if paths.len() > PREVIEW_FILES {
+        lines.push(tr_args(
+            "ui_polish.undo.preview_more",
+            &[("n", Arg::Usize(paths.len() - PREVIEW_FILES))],
+        ));
+    }
+    lines
+}
+
 /// The rollup card, or `None` when the turn changed no files.
 pub(in crate::view) fn rollup_item(
     state: &State,
@@ -477,9 +507,6 @@ pub(in crate::view) fn rollup_item(
         turn.files.len().min(FILE_LIMIT)
     };
     let remaining = turn.files.len() - shown;
-    let pending = state
-        .pending_file_rewind()
-        .is_some_and(|pending| pending.target_turn == Some(turn.id));
 
     // Header: title, totals, then the turn actions at the right edge.
     let title = tr_args(
@@ -496,7 +523,12 @@ pub(in crate::view) fn rollup_item(
     let review_key = format!("msg.roll.{}.review", turn.id);
     let restore_key = format!("msg.changes.{}.restore", turn.id);
     let review_label = tr("chat.turn_diff.review");
-    let restore_label = tr("chat.restore_files");
+    // Undoing an earlier turn takes the later ones back too, and the button says so.
+    let restore_label = tr(if state.turn_has_later_changes(turn.id) {
+        "ui_polish.undo.button_from"
+    } else {
+        "ui_polish.undo.button"
+    });
     let turn_id = turn.id;
     let review = diff_preview::mini_button(
         state,
@@ -520,7 +552,7 @@ pub(in crate::view) fn rollup_item(
         is_hovered(state, &restore_key),
     )
     .on_press(move |s: &mut State| {
-        s.request_restore_turn_files(turn_id);
+        s.request_undo_turn_files(turn_id);
     });
     // `NativeChatCardHideButton`: a `size-6` ghost icon at the end of the header that turns the
     // summary off for every turn (Settings > Agent turns it back on).
@@ -615,10 +647,40 @@ pub(in crate::view) fn rollup_item(
                 ),
         );
     }
-    if pending {
+    if let Some(rewind) = state
+        .pending_file_rewind()
+        .filter(|rewind| rewind.target_turn == Some(turn.id))
+    {
         let confirm_key = format!("msg.changes.{}.confirm", turn.id);
         let cancel_key = format!("msg.changes.{}.cancel", turn.id);
-        let confirm_label = tr("chat.confirm_restore");
+        let (confirm_label, question) = if rewind.undo {
+            let question = if state.turn_has_later_changes(turn.id) {
+                "ui_polish.undo.question_from"
+            } else {
+                "ui_polish.undo.question"
+            };
+            ("ui_polish.undo.confirm", question)
+        } else {
+            ("chat.confirm_restore", "ui_polish.restore.question")
+        };
+        let confirm_label = tr(confirm_label);
+        // What each file gets, before anything is written.
+        let preview = preview_lines(&rewind.paths);
+        let preview_h = preview.len() as f32 * WARNING_LINE_H;
+        total += preview_h;
+        let mut block = col()
+            .size(Size::Fixed(inner_w), Size::Fixed(preview_h))
+            .gap(0.0)
+            .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0));
+        for line in preview {
+            block = block.child(fixed_label(
+                &fit_text(&line, FS_SMALL, inner_w - 2.0 * HEADER_PAD_X, false),
+                FS_SMALL,
+                muted(),
+                WARNING_LINE_H,
+            ));
+        }
+        body = body.child(block);
         let confirm = diff_preview::mini_button(
             state,
             confirm_key.clone(),
@@ -669,7 +731,7 @@ pub(in crate::view) fn rollup_item(
                 .align(Align::Center)
                 .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
                 .child(
-                    El::text(tr("chat.restore_confirm"), FS_SMALL, fg_body())
+                    El::text(tr(question), FS_SMALL, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
                 )
                 .child(confirm)

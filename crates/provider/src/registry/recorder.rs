@@ -47,11 +47,15 @@ fn names_secret_file(detail: &str) -> bool {
 struct Turn<'a> {
     ledger: Option<PathBuf>,
     model: &'a str,
+    /// The request is a side request: its own usage is an auxiliary call.
+    side: bool,
     root: &'a Path,
     record: TurnRecord,
     /// Changes by resolved path, first `before` and last `after`.
     files: Vec<(PathBuf, TurnFile)>,
     by_path: HashMap<PathBuf, usize>,
+    /// Cache-write tokens announced for the next usage report.
+    cache_write: u64,
     /// Details of running calls: a finished event may only preview the result.
     running: HashMap<String, String>,
     reply: String,
@@ -136,6 +140,8 @@ impl Turn<'_> {
         self.record.input_tokens = self.record.input_tokens.saturating_add(input);
         self.record.output_tokens = self.record.output_tokens.saturating_add(output);
         self.record.cached_input_tokens = self.record.cached_input_tokens.saturating_add(cached);
+        let written = std::mem::take(&mut self.cache_write);
+        self.record.cache_write_tokens = self.record.cache_write_tokens.saturating_add(written);
         self.record.cost_usd += usd;
         self.write(json!({
             "kind": "usage",
@@ -144,6 +150,7 @@ impl Turn<'_> {
             "input_tokens": input,
             "output_tokens": output,
             "cached_tokens": cached,
+            "cache_write_tokens": written,
             "cost_usd": usd,
         }));
     }
@@ -155,6 +162,15 @@ impl Turn<'_> {
                 let path = resolved(self.root, &change.path);
                 self.file(path, change.clone(), false);
             }
+            ChatEvent::CacheWrite { tokens } => {
+                self.cache_write = self.cache_write.saturating_add(*tokens);
+            }
+            ChatEvent::CacheBreak { cause, prefix } => self.write(json!({
+                "kind": "cache_break",
+                "cause": cause.as_str(),
+                "prefix": prefix,
+                "model": self.model,
+            })),
             ChatEvent::Usage {
                 input_tokens,
                 output_tokens,
@@ -162,9 +178,14 @@ impl Turn<'_> {
                 cost_usd,
             } => {
                 let model = self.model;
+                let purpose = if self.side {
+                    crate::Purpose::Side.as_str()
+                } else {
+                    "turn"
+                };
                 self.usage(
                     model,
-                    "turn",
+                    purpose,
                     *input_tokens,
                     *output_tokens,
                     *cached_input_tokens,
@@ -254,7 +275,9 @@ impl ProviderRegistry {
         let mut turn = Turn {
             ledger,
             model: &request.model,
+            side: request.side,
             root,
+            cache_write: 0,
             record: TurnRecord::default(),
             files: Vec::new(),
             by_path: HashMap::new(),
@@ -270,16 +293,19 @@ impl ProviderRegistry {
                 "model": request.model,
             }));
         }
-        let before: Option<Vec<WorkspaceSnapshot>> =
-            (crate::admin::is_agent_cli(&request.provider) && !request.side)
-                .then(|| roots.iter().map(|root| capture_workspace(root)).collect());
+        let before: Option<Vec<WorkspaceSnapshot>> = (super::table::lookup(&request.provider)
+            .is_some_and(|row| row.runs_own_tools)
+            && !request.side)
+            .then(|| roots.iter().map(|root| capture_workspace(root)).collect());
         let mut asked = request.clone();
         if let Some(path) = &turn.ledger {
             asked.approval = asked.approval.map(|hook| noted(hook, path.clone()));
         }
-        let result = self.send(&asked, &mut |event| {
-            turn.observe(&event);
-            emit(event);
+        let result = crate::in_conversation(&recording.session, || {
+            self.send(&asked, &mut |event| {
+                turn.observe(&event);
+                emit(event);
+            })
         });
         if let Some(before) = before {
             let own = lumen_common::paths::canonicalize(data_dir)

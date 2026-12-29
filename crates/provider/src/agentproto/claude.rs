@@ -21,6 +21,7 @@ use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, TICK};
 use crate::claude::ClaudeParser;
 use crate::config::{DETAIL_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::decide::NO_APPROVER;
 use crate::emit::{cancelled, fail};
 use crate::native::Side;
 use crate::native::gate::{self, Gates};
@@ -670,7 +671,7 @@ impl Turn<'_> {
                 self.about_to_run(&tool, tool_use_id(&body), &input);
                 json!({"behavior": "allow", "updatedInput": input})
             } else {
-                json!({"behavior": "deny", "message": "No approval channel is available for this request"})
+                json!({"behavior": "deny", "message": NO_APPROVER})
             };
             return self.respond(&request_id, Ok(payload));
         };

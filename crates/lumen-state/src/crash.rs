@@ -163,12 +163,12 @@ impl State {
     /// The crash record waiting to be shown, if the previous run left one.
     #[must_use]
     pub fn crash_report(&self) -> Option<&CrashReport> {
-        self.crash_report.as_ref()
+        self.app.crash_report.as_ref()
     }
 
     /// Read `crash.json` from the data directory at startup.
     pub(crate) fn load_crash_report(&mut self) {
-        let path = crash_path(&self.data_dir);
+        let path = crash_path(&self.host.data_dir);
         let Ok(file) = fs::File::open(&path) else {
             return;
         };
@@ -199,19 +199,19 @@ impl State {
                 ..CrashReport::default()
             })
         };
-        self.crash_report = Some(report);
+        self.app.crash_report = Some(report);
     }
 
     /// Dismiss the crash dialog and remove the local crash file.
     pub fn dismiss_crash_report(&mut self) {
-        if self.crash_report.take().is_some() {
-            let _ = fs::remove_file(crash_path(&self.data_dir));
+        if self.app.crash_report.take().is_some() {
+            let _ = fs::remove_file(crash_path(&self.host.data_dir));
         }
     }
 
     /// Open the data folder that holds the crash record.
     pub fn open_crash_folder(&mut self) {
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         if open_folder(&dir) {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.opened_arg0",
@@ -233,7 +233,7 @@ impl State {
 
     /// Keys while the crash dialog is open: Escape/Enter dismiss it, everything else is consumed.
     pub(crate) fn crash_key(&mut self, key: &KeyInput) -> bool {
-        if self.crash_report.is_none() {
+        if self.app.crash_report.is_none() {
             return false;
         }
         if matches!(key, KeyInput::Escape | KeyInput::Enter) {

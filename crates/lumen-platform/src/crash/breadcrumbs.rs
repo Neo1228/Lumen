@@ -31,7 +31,7 @@ fn clip(text: &str, max: usize) -> String {
 
 /// Attach a durable breadcrumb file under `data_dir/crashes/` and load what survived the
 /// previous process, so a crash or signal carries the events leading up to it.
-pub fn install_store(data_dir: &std::path::Path) {
+pub(crate) fn install_store(data_dir: &std::path::Path) {
     let dir = data_dir.join("crashes");
     let path = dir.join("breadcrumbs.json");
     if let Ok(text) = std::fs::read_to_string(&path)

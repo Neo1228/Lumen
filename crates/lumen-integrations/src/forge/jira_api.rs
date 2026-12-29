@@ -199,7 +199,7 @@ impl JiraClient {
                     });
                 }
                 401 => {
-                    return Err(IntegrationsError::Http(
+                    return Err(IntegrationsError::Rejected(
                         "Jira rejected the credentials; check the email and API token (Server/Data Center: use a personal access token)".into(),
                     ));
                 }

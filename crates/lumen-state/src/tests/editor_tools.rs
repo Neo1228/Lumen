@@ -16,17 +16,24 @@ fn dirty_editor_is_preserved_when_reentering_edit_mode() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.open_file("note.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
-    assert!(state.edit_mode);
+    assert!(state.code.edit_mode);
     state.handle_key(KeyInput::Text("X".into()));
     state.exit_edit_mode();
-    assert!(!state.edit_mode);
-    assert!(state.editor.as_ref().is_some_and(|editor| editor.dirty));
-    state.enter_edit_mode();
-    assert!(state.edit_mode);
+    assert!(!state.code.edit_mode);
     assert!(
         state
+            .code
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.dirty)
+    );
+    state.enter_edit_mode();
+    assert!(state.code.edit_mode);
+    assert!(
+        state
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.dirty && editor.text.starts_with('X'))
@@ -42,10 +49,10 @@ fn save_bang_overwrites_after_disk_conflict() {
     state.open_file("note.txt");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
-    if let Some(editor) = state.editor.as_mut() {
+    if let Some(editor) = state.code.editor.as_mut() {
         editor.text = "mine\n".into();
         editor.dirty = true;
     }
@@ -66,11 +73,12 @@ fn save_bang_overwrites_after_disk_conflict() {
 #[test]
 fn format_result_is_discarded_when_buffer_changed_meanwhile() {
     let (mut state, _dir) = editing_state("fmt-stale", "let a = 1;\n");
-    state.tools.format_runner = slow_upper;
+    state.code.tools.format_runner = slow_upper;
     state.handle_command("/format");
     state.handle_key(KeyInput::Text("x".into()));
     state.settle_background_jobs(CEILING);
     let text = state
+        .code
         .editor
         .as_ref()
         .map(|e| e.text.clone())
@@ -85,7 +93,7 @@ fn format_result_is_discarded_when_buffer_changed_meanwhile() {
 #[test]
 fn format_on_save_aborts_when_formatter_fails() {
     let (mut state, dir) = editing_state("fmt-save-fail", "let a = 1;\n");
-    state.tools.format_runner = failing_format;
+    state.code.tools.format_runner = failing_format;
     state.set_format_on_save(true);
     state.save_editor(false);
     state.settle_background_jobs(CEILING);
@@ -94,7 +102,7 @@ fn format_on_save_aborts_when_formatter_fails() {
         "{}",
         state.status
     );
-    assert!(state.edit_mode);
+    assert!(state.code.edit_mode);
     assert_eq!(
         fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
         "let a = 1;\n"
@@ -104,13 +112,13 @@ fn format_on_save_aborts_when_formatter_fails() {
 #[test]
 fn format_on_save_cancels_when_buffer_changes_while_formatting() {
     let (mut state, dir) = editing_state("fmt-save-stale", "let a = 1;\n");
-    state.tools.format_runner = slow_upper;
+    state.code.tools.format_runner = slow_upper;
     state.set_format_on_save(true);
     state.save_editor(false);
     state.handle_key(KeyInput::Text("x".into()));
     state.settle_background_jobs(CEILING);
     assert!(state.status.contains("Save cancelled"), "{}", state.status);
-    assert!(state.edit_mode);
+    assert!(state.code.edit_mode);
     assert_eq!(
         fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
         "let a = 1;\n"
@@ -136,19 +144,29 @@ fn opening_another_file_while_editor_dirty_is_blocked() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.open_file("one.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
     state.handle_key(KeyInput::Text("X".into()));
-    assert!(state.editor.as_ref().is_some_and(|editor| editor.dirty));
+    assert!(
+        state
+            .code
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.dirty)
+    );
     state.open_file("two.txt");
     assert!(
         state.status.contains("Unsaved edits"),
         "status={}",
         state.status
     );
-    assert_eq!(state.tree.pending_open, 0);
+    assert_eq!(state.files.tree.pending_open, 0);
     assert_eq!(
-        state.viewer.as_ref().map(|viewer| viewer.path.as_str()),
+        state
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.as_str()),
         Some("one.txt")
     );
     let _ = fs::remove_dir_all(&dir);
@@ -200,14 +218,14 @@ fn saving_keeps_the_buffer_the_caret_and_the_undo_history() {
         fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
         "XYone\n"
     );
-    let editor = state.editor.as_ref();
-    assert!(state.edit_mode && editor.is_some_and(|e| !e.dirty && e.cursor == 2));
+    let editor = state.code.editor.as_ref();
+    assert!(state.code.edit_mode && editor.is_some_and(|e| !e.dirty && e.cursor == 2));
     state.handle_key(KeyInput::Text("Z".into()));
-    assert!(state.editor.as_ref().is_some_and(|e| e.dirty));
+    assert!(state.code.editor.as_ref().is_some_and(|e| e.dirty));
     state.handle_key(KeyInput::Undo);
     state.handle_key(KeyInput::Undo);
     assert_eq!(
-        state.editor.as_ref().map(|e| e.text.as_str()),
+        state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("one\n"),
         "undo reaches back past the save"
     );

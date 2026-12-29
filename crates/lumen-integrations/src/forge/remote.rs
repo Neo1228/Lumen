@@ -69,7 +69,7 @@ impl ForgeRemote {
             return None;
         }
         let (host, project) = (&self.host, self.project_path());
-        let path = encode_path(path);
+        let path = lumen_common::percent::encode(path, b"/");
         let range = last > first;
         let anchor = |sep: &str| {
             if range {
@@ -137,19 +137,6 @@ impl ForgeRemote {
             ForgeKind::Unknown => None,
         }
     }
-}
-
-/// Percent-encode a repository path, keeping its slashes.
-fn encode_path(path: &str) -> String {
-    let mut out = String::with_capacity(path.len());
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 /// Classify a host name (lower-case, without port) into a forge family.

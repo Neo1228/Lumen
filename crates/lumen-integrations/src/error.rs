@@ -19,6 +19,10 @@ pub enum IntegrationsError {
     /// An HTTP request or response failed.
     #[error("{0}")]
     Http(String),
+    /// The host did not accept the credentials (HTTP 401 or a sign-in page): the account has to be
+    /// connected again, and retrying does not help.
+    #[error("{0}")]
+    Rejected(String),
     /// A child command failed, timed out or exceeded its output cap.
     #[error("{0}")]
     Command(String),
@@ -37,6 +41,7 @@ impl IntegrationsError {
             | Self::Json(s)
             | Self::Config(s)
             | Self::Http(s)
+            | Self::Rejected(s)
             | Self::Command(s)
             | Self::Io(s)
             | Self::Protocol(s) => s,

@@ -1,60 +1,21 @@
-//! Localisation: a message catalog with stable ids, dependency-free formatting and
-//! locale-aware numbers, dates and relative times.
+//! Localisation for application state: the `lumen-i18n` catalog plus the parts of rendering that
+//! need state (`Settings > Pane` references, plugin language packs, per-OS key names, errors from
+//! lower crates, local time and the system language).
 //!
-//! English is the source language and lives in the catalog. Every other language is a sparse
-//! overlay in its own module (`lang_<code>.rs`) that falls back to English per message. New
-//! messages are not added to those frozen files: each owner adds them, with all ten translations,
-//! to its own `parts/<owner>.rs` (see `docs/development/parallel-work.md`). The
-//! `language` module carries the data-driven language facts (code, native name, plural rule,
-//! date/number format, direction, coverage). The view keeps the current language in
-//! [`set_current`] once per frame, and state code passes the language it resolved from its
-//! preferences, so background work never picks up another instance's language.
+//! New messages go to `crates/lumen-i18n/src/parts/<owner>.rs`, not here. Everything `lumen-i18n`
+//! exports is re-exported, so callers keep using `i18n::` paths.
 
-mod catalog;
-mod format;
-mod lang_de;
-mod lang_es;
-mod lang_fr;
-mod lang_ja;
-mod lang_ko;
-mod lang_pt;
-mod lang_ru;
-mod lang_tr;
-mod lang_zh;
-mod lang_zh_hant;
-mod language;
-mod numbers;
-mod parts;
-mod plural;
+mod detect;
 #[cfg(test)]
 mod status_lint;
 #[cfg(test)]
 mod tests;
 
-pub use catalog::{Message, catalog, lookup};
-pub use format::{Arg, FormatError, argument_names, attach_particle, plural_selectors, render};
 #[cfg(test)]
-pub(crate) use language::first_supported_quoted_tag;
-pub(crate) use language::seed_os_language;
-pub use language::{
-    ClockStyle, Direction, Language, LanguageSpec, LocaleCoverage, SHIPPED_MIN_PERCENT, coverage,
-    current, detect_system_language, normalize_tag, resolve, set_current, template_for,
-};
-pub use numbers::{
-    format_clock, format_date, format_datetime, format_datetime_at, format_float, format_number,
-    format_time, message_time, relative_time,
-};
-pub use plural::PluralRule;
-
-/// True when `id` names a catalog message.
-pub(crate) fn has_message(id: &str) -> bool {
-    lookup(id).is_some()
-}
-
-/// The stable id of the first catalog message whose English source equals `source`.
-pub fn id_for_source(source: &str) -> Option<&'static str> {
-    catalog().iter().find(|m| m.source == source).map(|m| m.id)
-}
+pub(crate) use detect::first_supported_quoted_tag;
+pub(crate) use detect::seed_os_language;
+pub use detect::{detect_system_language, preference, resolve};
+pub use lumen_i18n::*;
 
 /// The localized `Settings > Pane` of every `{settings_<slug>}` placeholder `template` holds.
 /// A cross-reference is built from the pane's own title, so it cannot name a pane that is gone.
@@ -180,17 +141,6 @@ pub fn tr(id: &str) -> String {
     tr_args(id, &[])
 }
 
-/// Wrap a thread body so messages it builds use the spawning thread's language.
-pub(crate) fn inherit<T>(body: impl FnOnce() -> T) -> impl FnOnce() -> T {
-    let language = current();
-    move || {
-        set_current(language);
-        body()
-    }
-}
-
-/// Render any displayable value as an argument string.
-///
 /// Render one catalog message in the current language, filling each named placeholder with the
 /// display form of its value, so paths, names and counts read exactly as the caller prints them.
 pub fn tr_with(id: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
@@ -201,12 +151,6 @@ pub fn tr_with(id: &str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
         .map(|((name, _), value)| (*name, Arg::Str(value)))
         .collect();
     tr_args(id, &args)
-}
-
-/// State status messages often format a field, a path or a count for one placeholder; this keeps
-/// that conversion in one place so call sites stay concise and allocation-correct.
-pub fn display_arg(value: &impl std::fmt::Display) -> String {
-    value.to_string()
 }
 
 /// Render the catalog message whose English source equals `source`, or return it unchanged.
@@ -238,4 +182,31 @@ pub fn count(language: Language, n: usize, one_id: &str, many_id: &str) -> Strin
         many_id
     };
     text_args(language, id, &[("n", Arg::Usize(n))])
+}
+
+/// A date and clock time in the language's convention, in the viewer's local time zone and
+/// clock style (`Dec 19, 2026 · 2:05 PM`, `2026년 12월 19일 오후 2:05`, `19. Dez. 2026 · 14:05`).
+pub fn format_datetime(language: Language, unix_secs: i64) -> String {
+    format_datetime_at(
+        language,
+        unix_secs,
+        // The offset of that day, so a date across a DST change keeps its own clock time.
+        crate::notify::local_utc_offset_minutes_at(unix_secs),
+    )
+}
+
+/// The time under a chat message: today's clock time, `Yesterday <time>` for the day before,
+/// else the short date with the time (the year too when it is not the current one). `then_local`
+/// and `now_local` are Unix seconds already shifted into the viewer's time zone.
+pub fn message_time(language: Language, then_local: i64, now_local: i64) -> String {
+    message_time_with(language, then_local, now_local, |id, args| {
+        text_args(language, id, args)
+    })
+}
+
+/// A relative time between `then_secs` and `now_secs` in the largest fitting unit.
+pub fn relative_time(language: Language, then_secs: i64, now_secs: i64) -> String {
+    relative_time_with(then_secs, now_secs, |id, args| {
+        text_args(language, id, args)
+    })
 }

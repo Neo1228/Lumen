@@ -362,7 +362,7 @@ impl State {
                 .map_or_else(|| base.clone(), |remote| format!("{remote}/{base}"))
         };
         let root = self.scm_root();
-        let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
+        let timeout = crate::git::scm::remote_timeout(self.ws.shell_timeout);
         self.spawn_task(
             "pull request diff",
             move || {
@@ -406,13 +406,14 @@ impl State {
             prefs.commit_conventional(),
             &prefs.commit_hint,
         );
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
         let started = self.start_chat(index, prompt);
         let session = self.active_session_id();
         let message = self
+            .chats
             .sessions
             .get(index)
             .map_or(0, |session| session.messages.len().saturating_sub(1));
@@ -432,10 +433,11 @@ impl State {
             return false;
         };
         let message = *message;
-        if self.turn.busy_in(session) {
+        if self.chat.turn.busy_in(session) {
             return false;
         }
         let reply = self
+            .chats
             .sessions
             .iter()
             .find(|known| known.id == *session)
@@ -597,7 +599,7 @@ impl State {
             (s.upstream.is_none() || s.ahead > 0).then_some((remote, s.upstream.is_some()))
         });
         let root = self.scm_root();
-        let timeout = crate::git::scm::remote_timeout(self.shell_timeout);
+        let timeout = crate::git::scm::remote_timeout(self.ws.shell_timeout);
         let work_root = root.clone();
         let new = PrCreate {
             title,
@@ -628,7 +630,7 @@ impl State {
                 dialog.created = Some(url.clone());
                 self.status = StatusMessage::success(tr("git.pr.created"));
                 if self.settings_ui().workflow().pr_open_after_create && url.starts_with("http") {
-                    (self.term.link_opener)(&url);
+                    (self.terms.term.link_opener)(&url);
                 }
                 self.scm_refresh_now();
             }
@@ -694,7 +696,7 @@ impl State {
             return;
         };
         if url.starts_with("http") {
-            (self.term.link_opener)(&url);
+            (self.terms.term.link_opener)(&url);
         }
     }
 
@@ -789,7 +791,7 @@ mod tests {
         state.new_session();
         let index = state.active_index();
         let reply = lumen_core::session::Msg::assistant("feat: add search\n\nSearches the index.");
-        state.sessions[index].messages.push(reply);
+        state.chats.sessions[index].messages.push(reply);
         state.scm.depth.pr = Some(PrDialog {
             title: "Topic".to_owned(),
             reviewers: String::new(),
@@ -804,7 +806,7 @@ mod tests {
             error: None,
             created: None,
             generated: true,
-            drafting: Some(Some((state.sessions[index].id.clone(), 0))),
+            drafting: Some(Some((state.chats.sessions[index].id.clone(), 0))),
         });
         assert!(state.scm_poll_ai_pr());
         let dialog = state.scm.depth.pr.as_ref();

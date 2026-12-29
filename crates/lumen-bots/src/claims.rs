@@ -7,11 +7,11 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 /// How long one code stays valid, in seconds.
-pub const CLAIM_TTL_SECS: u64 = 3600;
+pub(crate) const CLAIM_TTL_SECS: u64 = 3600;
 /// Length of the rolling wrong-guess window, in seconds.
-pub const GUESS_WINDOW_SECS: u64 = 3600;
+pub(crate) const GUESS_WINDOW_SECS: u64 = 3600;
 /// Wrong guesses allowed per bot in the window before guessing locks.
-pub const MAX_WRONG: u32 = 5;
+pub(crate) const MAX_WRONG: u32 = 5;
 
 /// What a `pair …` message meant.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

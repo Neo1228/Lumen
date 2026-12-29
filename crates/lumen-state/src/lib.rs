@@ -41,6 +41,8 @@ pub mod approval_reading;
 mod approval_reply;
 pub mod approval_risk;
 mod approval_rules;
+mod approval_steer;
+mod approval_summary;
 mod approvals;
 mod artifacts;
 mod attach_picker;
@@ -69,6 +71,8 @@ mod clipboard;
 mod clipboard_image;
 mod clock;
 mod command_sandbox;
+mod starter_tasks;
+mod turn_stall;
 pub use lumen_common::sandbox::Level as CommandSandboxLevel;
 mod common;
 mod composer_field;
@@ -78,16 +82,22 @@ mod context_info;
 mod crash;
 mod dap;
 mod dashboard;
+pub mod data_removal;
 mod deep_links;
 mod dictation;
 mod dock;
 mod draft;
 mod drag;
+pub mod editor_import;
 mod model_catalog;
 mod os_ui;
+pub mod profile_backup;
+pub mod safe_mode;
+pub use settings::{EditorPreview, PreviewLine};
 mod user_input_cards;
 pub use drag::WorkspaceDropZone;
 mod continue_in;
+mod cost;
 mod editor;
 pub mod editor_files_parts;
 mod emulator_screen;
@@ -104,6 +114,7 @@ mod forge_pages;
 mod git;
 pub mod git_parts;
 mod goal_check;
+mod groups;
 mod history;
 mod history_cli;
 mod hooks_trust;
@@ -174,6 +185,7 @@ mod skill_review;
 mod skills;
 mod slash;
 mod slash_popup;
+pub use cost::{BreakTotal, UsageParts, UsageSummary};
 mod spend_limit;
 pub use spend_limit::SPEND_LIMIT_CHOICES;
 mod stats;
@@ -241,10 +253,12 @@ pub use self::agents::AgentRun;
 pub use self::agents::RunState;
 pub use self::app_menu::{AppMenuAction, AppMenuId, AppMenuItem, AppMenuState};
 pub use self::approval_reply::{APPROVAL_REPLY_KEY, QUESTION_TYPED_PREFIX};
+pub use self::approval_summary::{ApprovalSummary, Undo};
 pub use self::approvals::ApprovalMode;
 pub use self::artifacts::{ARTIFACTS_SHOWN, Artifact, ArtifactActionFilter, ArtifactPreview};
 pub use self::attachments::COMPOSER_CHIPS_H;
 pub use self::bots_ui::{AgentChoice, BotChatRow, BotPage, BotPrefs, BotRow, TemplatesUi};
+pub use self::errors::{ErrorAction, split_error_detail};
 pub use self::goal_check::GoalStatus;
 pub use self::plugin_catalog::{
     Gallery as PluginGallery, GalleryAction, GalleryRow, GallerySource,
@@ -257,6 +271,7 @@ pub use self::plugin_host::{
 pub use self::sidebar_plan::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
 };
+pub use self::starter_tasks::Starter;
 pub use self::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_orchestration::model::{
@@ -526,38 +541,28 @@ pub use lumen_terminal::daemon::{
 pub use lumen_workspace::automations::{Automation, CatchUp, RunStatus};
 pub use lumen_workspace::{open_in, worktree_sources};
 
-use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
+#[cfg(test)]
+use std::cell::RefCell;
+#[cfg(test)]
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 
-use lumen_editor::diagnostics::Diagnostic;
-use lumen_provider::{Effort, HarnessMode, ModelSpec, ProviderRegistry};
+use lumen_provider::{ModelSpec, ProviderRegistry};
 
 use lumen_core::dock::PRIMARY_GROUP;
-use lumen_core::jobs::Job;
 use lumen_core::timeutil::now_secs;
-use lumen_core::workbench::Workbench;
-use lumen_integrations::keepawake::{KeepAwakeGuard, KeepAwakeMode};
 
-use crate::approvals::ApprovalState;
-use crate::chat::MarkdownCache;
-use crate::clipboard::SystemClipboard;
-use crate::dap::DapState;
-use crate::drag::Drag;
-use crate::editor::EditorToolsState;
-use crate::files::{FileTreeState, GrepJob};
-use crate::lsp::DiagState;
-use crate::menus::MenuSession;
-use crate::model::{NEW_SESSION_TITLE, RewindBackup};
-use crate::palette::QuickJob;
-use crate::persist::{PersistState, default_inspector_width, default_sidebar_width};
+use crate::groups::*;
+use crate::model::NEW_SESSION_TITLE;
+use crate::persist::PersistState;
 use crate::sample::seed_sample_data;
-use crate::terminal::TerminalState;
-use crate::tick::ExternalPollState;
-use crate::turn_machine::TurnRegistry;
-use crate::types::{ContextMenuState, FocusArea, FocusedSeam, ViewerState};
+use crate::types::FocusArea;
+#[cfg(test)]
+use crate::types::{ContextMenuState, ViewerState};
 use crate::util::{home_dir, tilde_display};
 
 pub const DEFAULT_SIZE: (f32, f32) = (1568.0, 1005.0);
@@ -620,304 +625,57 @@ pub(crate) fn ease_in_out(t: f32) -> f32 {
     bezier(0.0, 1.0, 0.5 * (lo + hi)).clamp(0.0, 1.0)
 }
 
+/// All application state, one sub-struct per concern (see [`groups`] and
+/// `docs/architecture/state.md`).
 pub struct State {
-    pub(crate) sessions: Vec<Session>,
-    pub(crate) active: usize,
-    pub(crate) draft: String,
-    pub(crate) cursor: usize,
-    pub(crate) preedit: String,
-    pub(crate) search_preedit: String,
-    pub(crate) search: String,
-    /// A policy the settings only display, set by the `settings-managed` scene. It can add locks
-    /// on screen; it never replaces or loosens the system policy.
-    pub(crate) scene_policy: Option<Arc<lumen_common::admin_policy::AdminPolicy>>,
-    pub(crate) searching: bool,
-    pub(crate) picker: PickerKind,
-    pub(crate) picker_index: usize,
-    providers: Arc<ProviderRegistry>,
-    pub(crate) provider: String,
-    pub(crate) model: String,
-    pub(crate) effort: Effort,
-    pub(crate) mode: HarnessMode,
+    /// The session list, the open one, usage totals, undo buffers and the sidebar search.
+    pub(crate) chats: ChatList,
+    /// The unsent message and everything that feeds it.
+    pub(crate) composer: Composer,
+    /// Provider, model, effort and mode, and what the providers report.
+    pub(crate) models: ModelChoice,
+    /// Running turns, approvals, checkpoints, spend and todos.
+    pub(crate) chat: ChatRuntime,
+    /// Presentation of the open transcript.
+    pub(crate) transcript: Transcript,
+    /// Window size, panes, tabs, focus, drags and list scroll offsets.
+    pub(crate) layout: Layout,
+    /// Pointer, hover, open menus and one-shot motion cues.
+    pub(crate) frame: FrameState,
+    /// Pickers, Quick Open and Jump, with their indexes and jobs.
+    pub(crate) palette: Palette,
+    /// The editor buffer, its preferences, LSP, DAP and diagnostics.
+    pub(crate) code: CodeTools,
+    /// The viewer, lightbox, browser panel and device screen.
+    pub(crate) preview: Preview,
+    /// Shown, split, parked and floating terminals.
+    pub(crate) terms: Terminals,
+    /// Agents: runs, CLI catalog, status, history and orchestration.
+    pub(crate) fleet: Fleet,
+    /// The open folder, the other workspaces and their lists.
+    pub(crate) ws: WorkspaceState,
+    /// File tree, file jobs, trash and workspace search.
+    pub(crate) files: FileOps,
+    /// Plugins and the trust prompts for hooks and MCP.
+    pub(crate) ext: Extensions,
+    /// Work that starts without a prompt: automations and bots.
+    pub(crate) automation: AutomationState,
+    /// Inbox, toasts, sounds, keep-awake and the pet.
+    pub(crate) attention: Attention,
+    /// App-wide settings, keys, updates, platform services and dialogs.
+    pub(crate) app: AppShell,
+    /// What the hosting process provides: data directory, clipboard, tasks and scene flags.
+    pub(crate) host: Host,
+    /// The status line; almost every concern writes it.
     pub(crate) status: StatusMessage,
-    pub(crate) info: workspace_info::WorkspaceInfo,
-    pub(crate) selection: selection::SelectionState,
-    pub(crate) scroll_up: f32,
-    chat_scroll_extra: Cell<f32>,
-    pub(crate) chat_extras: chat_extras::ChatExtras,
-    pub(crate) model_catalog: model_catalog::ModelCatalogState,
-    /// Code blocks whose lines wrap, keyed by view-chosen block key; owned by `code_wrap_session`, never persisted.
-    code_wrap_blocks: HashSet<String>,
-    code_wrap_session: String,
-    /// Transcripts removed by `/rewind`, newest last, so a rewind can be restored.
-    rewind_backups: Vec<RewindBackup>,
-    /// Measured (content, visible) height of the worker sheet output, set by the view; 0 until reported.
-    worker_sheet_metrics: Cell<(f32, f32)>,
-    extents: extents::ScrollExtents,
-    transcript_last_total: Cell<f32>,
-    transcript_last_view: Cell<f32>,
-    transcript_last_session: RefCell<String>,
-    pub(crate) viewport: (f32, f32),
-    pub(crate) sidebar_open: bool,
-    /// The user opened the sidebar in a window narrow enough to fold it.
-    pub(crate) sidebar_peek: bool,
-    /// The inspector drawer of a window too narrow for an inspector column is showing.
-    pub(crate) inspector_peek: bool,
-    pub(crate) inspector_open: bool,
-    pub(crate) inspector_wide: bool,
-    pub(crate) sidebar_width: f32,
-    inspector_width: f32,
-    pub(crate) pointer: (f32, f32),
-    pub(crate) sidebar_scroll: usize,
-    /// The pointer drag in progress: a resize or a carried tab.
-    pub(crate) drag: Drag,
-    /// Lane and card keys the views registered for board drags.
-    pub(crate) board_spots: kanban::BoardSpots,
-    /// Every tab, pane and focus fact in one value; the centre view is derived from it.
-    pub(crate) bench: Workbench,
-    focused_seam: Option<FocusedSeam>,
-    /// Key of the element a shortcut asks the window to focus (`AppSpec::focus_request`).
-    pub(crate) pending_focus_key: Option<String>,
-    /// Expanded split pane, drawn over the whole dock card until collapsed.
-    pub(crate) expanded_group: Option<u32>,
-    pending_window_command: Option<lumen_input::WindowCommand>,
-    pub(crate) context_menu: Option<ContextMenuState>,
-    pub(crate) menu: MenuSession,
-    pub(crate) clipboard: Box<dyn Clipboard>,
-    pub(crate) worker_sheet: Option<u32>,
-    pub(crate) worker_sheet_scroll: f32,
-    pub(crate) files_scroll: usize,
-    pub(crate) viewer: Option<ViewerState>,
-    /// Image viewer controls: zoom, pan, rotation, checkerboard, playback frame.
-    pub(crate) image_view: ImageView,
-    pub(crate) viewer_scroll: f32,
-    pub(crate) viewer_preview: bool,
-    /// Markdown preview side by side with the source in the viewer.
-    pub(crate) viewer_split_preview: bool,
-    /// Serial of the editor reveal flash (a link opened an already-visible document).
-    pub(crate) editor_reveal_flash: Option<u64>,
-    /// Serial of the terminal pane focus rim flash.
-    pub(crate) pane_focus_serial: u64,
-    /// Serial of the chat composer glow (text handed to the composer to finish).
-    pub(crate) composer_glow: Option<u64>,
-    /// Smooth scroll to the settings target (`behavior: 'smooth'`, 200 ms ease-in-out).
-    pub(crate) settings_glide: Option<ScrollGlide>,
-    /// Set once a named scene was applied: scrolls jump instead of gliding, so a scene renders
-    /// the same at any frame time.
-    pub(crate) scene_snap_scrolls: bool,
-    /// Why the running scene could not be built; a headless run fails with it.
-    pub(crate) scene_failure: Option<String>,
-    /// Set once a named scene was applied: what the host would answer (toolchain probes, the
-    /// shell's window title) is replaced by fixed values, so a scene renders the same anywhere.
-    pub(crate) scene_fixed: bool,
-    /// The login shell's answer this window last read keys and logins after
-    /// (`lumen_common::proc::login_env::generation`).
-    pub(crate) login_env_seen: u64,
-    /// Smooth scroll of the code viewer to a jumped symbol.
-    pub(crate) viewer_glide: Option<ScrollGlide>,
-    /// Workspace the reveal action brought into view: path, when, serial.
-    pub(crate) workspace_reveal: Option<(String, Instant, u64)>,
-    workspace_reveal_serial: u64,
-    pub(crate) agents: Vec<AgentRun>,
-    pub(crate) selected_agent: Option<u32>,
-    agent_sessions: HashMap<u32, String>,
-    agent_workspaces: HashMap<u32, PathBuf>,
-    /// External CLI agent catalog: detection, launch settings, sessions and failures.
-    agent_launch: agent_launch::AgentLaunchState,
-    /// External agent status: hooks, OSC 7501, title/process fallback and installer state.
-    agent_status: agent_status::AgentStatusTracker,
-    /// External session history, usage rollups and rate-limit readings.
-    agent_history: agent_history::AgentHistoryState,
-    /// Composer voice dictation: backends, recording/transcription pipeline and input level.
-    dictation: dictation::DictationState,
-    pub(crate) approval_mode: ApprovalMode,
-    pub(crate) keepawake_mode: KeepAwakeMode,
-    keepawake_guard: Option<KeepAwakeGuard>,
-    pub(crate) notifications: bool,
-    pub(crate) sample_data: bool,
-    /// A headless state (CLI, remote, daemon): desktop-only startup and tick work stays off.
-    headless: bool,
-    pub(crate) theme_dark: bool,
-    pub(crate) hovered: Option<String>,
-    /// An OS drag is hovering the sidebar with a folder: the drop overlay shows.
-    os_drop_sidebar_hover: bool,
-    hover_since: Option<Instant>,
-    /// Dock seam the pointer rests over and when it entered, for the 200ms gutter delay.
-    seam_hover: Option<(String, Instant)>,
-    seam_hover_lit: bool,
-    tooltip_shown: bool,
-    /// The tooltip was pinned by a scene or test, so a snapshot keeps it (see `prime_tooltip`).
-    tooltip_pinned: bool,
-    pub(crate) settings_scroll: f32,
-    /// Settings page navigation, search, preferences and the state of its panes.
-    pub(crate) settings_ui: SettingsUi,
-    pub(crate) inbox_scroll: usize,
+    /// Where and how sessions are written.
+    store: PersistState,
+    /// Source control panel and diff views.
+    scm: ScmState,
     /// Tasks page, pull/merge request page and checks panel.
     pub(crate) forge: forge_pages::ForgeUi,
-    /// Bots: the list, the Bots pane state, the templates dialog and the running connectors.
-    pub(crate) bots: bots_ui::BotsUi,
     /// Full pages (Stats, Session history, Artifacts, Skills) and the accounts/profiles state.
     pub(crate) pages: pages::Pages,
-    /// The evidence ledger: what each chat ran, changed and spent.
-    pub(crate) evidence: evidence::EvidenceState,
-    /// The live device screen on the Mobile page.
-    pub(crate) emulator_screen: emulator_screen::ScreenUi,
-    pub(crate) orchestration: orchestration::OrchestrationUi,
-    pub(crate) expanded_details: HashSet<String>,
-    pub(crate) vim_mode: bool,
-    pub(crate) format_on_save: bool,
-    /// The model was chosen for the person, so a failed login probe may move it.
-    pub(crate) model_auto: bool,
-    /// The person picked the entry without tools; do not move it at the next start.
-    pub(crate) chat_only_picked: bool,
-    pub(crate) hide_turn_diffs: bool,
-    /// The JSON and YAML language servers may download schemas.
-    pub(crate) remote_schemas: bool,
-    pub(crate) lsp_diagnostics: Vec<lumen_editor::editor_tools::LspDiagnostic>,
-    search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
-    /// Slow commands (git, shell, forge, browser) running off the UI thread.
-    tasks: Vec<tasks::Task>,
-    held_wait: Option<agent_detach::HeldWait>,
-    /// Issuer of the task continuation that is running right now, if any.
-    task_origin: Option<tasks::TaskOrigin>,
-    /// Automation precheck running off the UI thread, with the automation it belongs to.
-    automation_job: Option<(Job<Result<(), String>>, Automation)>,
-    /// Automation runs launched and not yet seen finishing (watched until completed or failed).
-    automation_inflight: Vec<automation::InflightRun>,
-    quick_job: Option<QuickJob>,
-    grep_job: Option<GrepJob>,
-    /// Workspace search panel: fields, streaming results, replace checkpoint.
-    search_panel: workspace_search::SearchPanel,
-    index_runner: fn(&Path) -> lumen_workspace::quick::QuickIndex,
-    browser_profile: Option<lumen_integrations::browser::BrowserProfile>,
-    /// Browser panel state (address bar, tabs, find, logs, device).
-    pub(crate) browser_ui: BrowserUi,
-    pub(crate) editor: Option<lumen_editor::editor::EditorState>,
-    pub(crate) edit_mode: bool,
-    pub(crate) plugins: Vec<lumen_workspace::plugins::Plugin>,
-    /// Format-2 plugin runtime, consent and live UI state.
-    pub(crate) plugin_host: plugin_host::PluginHost,
-    pub(crate) automations: lumen_workspace::automations::AutomationStore,
-    pub(crate) projects: lumen_workspace::projects::ProjectStore,
-    /// The project whose delete button was pressed once and waits for the second press.
-    pub(crate) project_delete_armed: Option<String>,
-    data_dir: PathBuf,
-    /// Markdown notes in the workspace `.lumen/notes` folder.
-    notes: notes::NotesState,
-    /// First-run onboarding card and its seen marker.
-    onboarding: OnboardingState,
-    pub(crate) spend: spend_limit::SpendPause,
-    /// Update check state for the About pane.
-    updates: updates::UpdatesState,
-    /// Platform services: updater flow, telemetry, crash dialog, local IPC.
-    platform: platform::PlatformState,
-    /// Product dialogs: shortcut sheet, what's new, update, trust, confirm, export, notifications,
-    /// large paste.
-    overlay_dialogs: OverlayDialogs,
-    /// Crash record left by the previous run, shown on this start until dismissed.
-    pub(crate) crash_report: Option<CrashReport>,
-    pub(crate) picker_query: String,
-    /// Recently run palette command ids (newest first), for usage ordering.
-    palette_recent: Vec<String>,
-    pub(crate) quick_results: Vec<String>,
-    /// `#` workspace symbol results for Quick Open.
-    pub(crate) quick_symbols: Vec<lumen_workspace::quick::SymbolHit>,
-    quick_symbol_loading: bool,
-    quick_symbol_error: Option<lumen_workspace::quick::SymbolSearchError>,
-    quick_symbol_job: Option<palette::QuickSymbolJob>,
-    pub(crate) jump_results: Vec<JumpEntry>,
-    pub(crate) jump_filter: JumpFilter,
-    /// The Jump palette's Filter menu is open.
-    pub(crate) jump_filter_open: bool,
-    quick_index: lumen_workspace::quick::QuickIndex,
-    quick_root: Option<PathBuf>,
-    quick_refresh_attempted: bool,
-    recent_files: Vec<String>,
-    recent_workspaces: Vec<String>,
-    pub(crate) inbox: Vec<InboxEntry>,
-    pub(crate) notify: notify::NotifyState,
-    muted_workspaces: Vec<String>,
-    workspace_meta: HashMap<String, WorkspaceMeta>,
-    /// Saved sessions of workspaces that are not open right now.
-    workspace_sessions: HashMap<String, persist::WorkspaceSession>,
-    /// A workspace was explicitly entered (or restored): leaving it saves a snapshot.
-    workspace_attached: bool,
-    restore_scroll: Option<f32>,
-    draft_dirty: bool,
-    pub(crate) fields: composer_field::FieldAux,
-    /// Context accounting cache, project memory cache and the manual compaction flag.
-    context: context_info::ContextState,
-    /// Images staged in the composer for the next user turn.
-    pending_images: Vec<lumen_provider::ImageAttachment>,
-    /// Unsent input of the sessions that are not on screen.
-    pub(crate) parked_drafts: Vec<draft::ParkedDraft>,
-    /// The workspace todo list shown above the composer.
-    todos: Vec<lumen_provider::todo::TodoItem>,
-    todos_stamp: Option<(PathBuf, Option<std::time::SystemTime>)>,
-    last_autosave: Instant,
-    pub(crate) terminal_error: Option<String>,
-    pub(crate) diagnostics: Vec<Diagnostic>,
-    dap: DapState,
-    session_nav: session_nav::SessionNav,
-    /// Workspace list, new-workspace and cleanup dialogs, ports, quick commands, blame.
-    nav: workspaces::NavState,
-    /// Desktop pet feature gate, visibility and animation frame.
-    pet: pet::PetState,
-    /// Keymap, shortcut recording, closed-tab stack and UI zoom.
-    keys: keymap::KeyState,
-    /// Bound for git and worktree helper commands run in the workspace ([`git::WORKSPACE_SHELL_TIMEOUT`]).
-    pub(crate) shell_timeout: Duration,
-    external: ExternalPollState,
-    /// Fingerprint of the hook file the user was last told about (see `hooks_trust`).
-    hooks_announced: Option<String>,
-    mcp_announced: Option<String>,
-    /// Long file operations in flight (delete, copy), cancellable.
-    file_jobs: Vec<file_jobs::FileJob>,
-    /// Where `/rm` moves files; `None` when this system has no trash.
-    trash_dir: Option<PathBuf>,
-    /// The last path `/rm` moved to the trash (`/undelete` puts it back).
-    last_trashed: Option<file_trash::Trashed>,
-    /// A permanent delete waiting for its second `/rm` (path, when it was asked for).
-    delete_armed: Option<(PathBuf, Instant)>,
-    /// Sessions removed by the latest delete, kept until [`session_undo::UNDO_WINDOW`] ends.
-    deleted_sessions: Option<session_undo::DeletedSessions>,
-    /// Things startup repaired or migrated that the user should read (shown as a system note once
-    /// the first session exists).
-    notices: Vec<String>,
-    approval: ApprovalState,
-    /// Per-turn file checkpoints and pending file restore.
-    checkpoints: checkpoints::CheckpointState,
-    /// Last response headers from a provider turn (rate limit, retry, request id).
-    provider_headers: provider_headers::ProviderHeadersState,
-    /// Off-thread clipboard image export result.
-    clipboard_image: clipboard_image::ClipboardImage,
-    /// Open native file chooser behind the composer's + button.
-    attach_picker: attach_picker::AttachPicker,
-    /// Slash suggestion popover selection and dynamic row cache.
-    slash_popup: slash_popup::SlashPopupState,
-    mention_popup: chat_mention::MentionPopupState,
-    lightbox: image_lightbox::LightboxState,
-    tree: FileTreeState,
-    store: PersistState,
-    pub(crate) windows: window_registry::WindowsState,
-    diag: DiagState,
-    turn: TurnRegistry,
-    term: TerminalState,
-    /// Terminal state for split panes other than the pane currently synced into `term`.
-    pub(crate) term_panes: std::collections::BTreeMap<u32, TerminalState>,
-    /// Terminals of the workspaces that are not shown; they keep running.
-    pub(crate) parked_terminals: terminal::ParkedTerminals,
-    /// A paste into a terminal agent waiting for its Enter.
-    pub(crate) handoff: agent_handoff::HandoffState,
-    floating: terminal::FloatingTerminalState,
-    tools: EditorToolsState,
-    scm: ScmState,
-    markdown_cache: MarkdownCache,
-    pub(crate) cwd: PathBuf,
-    pub(crate) total_tokens: u64,
-    pub(crate) total_cost: f64,
-    counter: u64,
-    agent_counter: u32,
     /// Fields each owner adds to the state (`<owner>_parts.rs`).
     #[allow(dead_code, reason = "read once an owner adds a field to its `Ext`")]
     pub(crate) parts: owner_state::OwnerStates,
@@ -927,12 +685,12 @@ pub struct State {
 impl std::fmt::Debug for State {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("State")
-            .field("sessions", &self.sessions.len())
-            .field("active", &self.active)
+            .field("sessions", &self.chats.sessions.len())
+            .field("active", &self.chats.active)
             .field("busy", &self.busy())
             .field("status", &self.status)
-            .field("cwd", &self.cwd)
-            .field("agents", &self.agents.len())
+            .field("cwd", &self.ws.cwd)
+            .field("agents", &self.fleet.agents.len())
             .finish_non_exhaustive()
     }
 }
@@ -973,7 +731,7 @@ impl State {
         // Snapshot, tree and script runs are tools, not an app instance: no endpoint, no crash
         // dialog, no consumed install record.
         if !platform::launched_headless() {
-            state.settings_ui.watch_os();
+            state.app.settings_ui.watch_os();
             state.adopt_launch_folder();
             state.start_platform_services(true);
             state.mobile_arm_restore();
@@ -993,7 +751,7 @@ impl State {
         let mut state = Self::open(data_dir, false, seed_data, workspace);
         state.store.save_debounce = persist::SAVE_DEBOUNCE;
         // Only the desktop app starts language servers by itself.
-        state.tools.lsp_auto = true;
+        state.code.tools.lsp_auto = true;
         state.enable_nav_scans();
         state.arm_first_run_onboarding();
         state
@@ -1001,16 +759,16 @@ impl State {
 
     /// Whether this process is the one that runs the data directory's background services.
     pub(crate) fn runs_background_services(&self) -> bool {
-        self.bots.runs_services()
+        self.automation.bots.runs_services()
     }
 
     /// Enable or disable external queues (CLI queue, companion approvals, and
     /// scheduled automations) while ticking this state. Headless one-shot CLI
     /// runs disable it so they never consume desktop work.
     pub fn set_external_polling(&mut self, enabled: bool) {
-        self.external.enabled = enabled;
+        self.host.external.enabled = enabled;
         // The daemon asks for this and may run connectors; a one-shot command gives it up.
-        self.bots.set_background(enabled);
+        self.automation.bots.set_background(enabled);
     }
 
     /// Mark this state as a headless writer that only persists sessions. Its saves merge
@@ -1047,9 +805,9 @@ impl State {
         state.install_integration_credentials();
         state.install_worktree_env();
         if let Some(workspace) = workspace {
-            state.cwd = workspace;
+            state.ws.cwd = workspace;
         }
-        state.headless = headless;
+        state.host.headless = headless;
         if !state.load() {
             state.seed_first_run(seed_data);
         }
@@ -1059,19 +817,18 @@ impl State {
         state.sync_agent_tools();
         if !headless {
             // Snapshot and script runs of the app are tools: they start no connectors.
-            state.bots.set_background(!platform::launched_headless());
+            state
+                .automation
+                .bots
+                .set_background(!platform::launched_headless());
             state.apply_window_startup_requests();
-            let cwd = state.cwd.clone();
-            state.windows.register(&cwd);
+            let cwd = state.ws.cwd.clone();
+            state.ws.windows.register(&cwd);
         }
         state
     }
 
     /// Every field at its default, nothing read from disk but the provider registry.
-    #[allow(
-        clippy::too_many_lines,
-        reason = "one initialiser per field; a split would only move the list"
-    )]
     fn blank(data_dir: PathBuf) -> Self {
         // Read before the registry: an answer that arrives while it is built is looked at again.
         let login_env_seen = lumen_core::proc::login_env::generation();
@@ -1080,220 +837,30 @@ impl State {
         let persist_path = data_dir.join(lumen_core::paths::SESSIONS_FILE);
         let log_path = data_dir.join(lumen_core::paths::SESSIONS_LOG_FILE);
         Self {
-            sessions: Vec::new(),
-            active: 0,
-            draft: String::new(),
-            cursor: 0,
-            preedit: String::new(),
-            search_preedit: String::new(),
-            search: String::new(),
-            scene_policy: None,
-            searching: false,
-            picker: PickerKind::None,
-            picker_index: 0,
-            providers,
-            provider: String::new(),
-            model: String::new(),
-            effort: Effort::High,
-            mode: HarnessMode::Build,
+            chats: ChatList::new(),
+            composer: Composer::new(),
+            models: ModelChoice::new(providers, login_env_seen),
+            chat: ChatRuntime::new(&data_dir),
+            transcript: Transcript::new(),
+            layout: Layout::new(),
+            frame: FrameState::new(),
+            palette: Palette::new(),
+            code: CodeTools::new(),
+            preview: Preview::new(),
+            terms: Terminals::new(&data_dir),
+            fleet: Fleet::new(&data_dir),
+            ws: WorkspaceState::new(&data_dir),
+            files: FileOps::new(&data_dir),
+            ext: Extensions::new(&data_dir),
+            automation: AutomationState::new(bots),
+            attention: Attention::new(&data_dir),
+            app: AppShell::new(&data_dir),
+            host: Host::new(&data_dir),
             status: StatusMessage::ready(),
-            info: workspace_info::WorkspaceInfo::default(),
-            selection: selection::SelectionState::default(),
-            scroll_up: 0.0,
-            chat_scroll_extra: Cell::new(0.0),
-            chat_extras: chat_extras::ChatExtras::default(),
-            model_catalog: model_catalog::ModelCatalogState::default(),
-            code_wrap_blocks: HashSet::new(),
-            code_wrap_session: String::new(),
-            rewind_backups: Vec::new(),
-            worker_sheet_metrics: Cell::new((0.0, 0.0)),
-            extents: extents::ScrollExtents::default(),
-            transcript_last_total: Cell::new(0.0),
-            transcript_last_view: Cell::new(0.0),
-            transcript_last_session: RefCell::new(String::new()),
-            viewport: DEFAULT_SIZE,
-            sidebar_open: true,
-            sidebar_peek: false,
-            inspector_peek: false,
-            inspector_open: true,
-            inspector_wide: false,
-            sidebar_width: default_sidebar_width(),
-            inspector_width: default_inspector_width(),
-            pointer: (0.0, 0.0),
-            sidebar_scroll: 0,
-            drag: Drag::None,
-            board_spots: kanban::BoardSpots::default(),
-            bench: Workbench::empty(),
-            focused_seam: None,
-            pending_focus_key: None,
-            expanded_group: None,
-            pending_window_command: None,
-            context_menu: None,
-            menu: MenuSession::default(),
-            clipboard: Box::new(SystemClipboard),
-            worker_sheet: None,
-            worker_sheet_scroll: 0.0,
-            files_scroll: 0,
-            viewer: None,
-            image_view: ImageView::default(),
-            viewer_scroll: 0.0,
-            viewer_preview: false,
-            viewer_split_preview: false,
-            editor_reveal_flash: None,
-            pane_focus_serial: 0,
-            composer_glow: None,
-            settings_glide: None,
-            scene_snap_scrolls: false,
-            scene_failure: None,
-            scene_fixed: false,
-            login_env_seen,
-            viewer_glide: None,
-            workspace_reveal: None,
-            workspace_reveal_serial: 0,
-            agents: Vec::new(),
-            selected_agent: None,
-            agent_sessions: HashMap::new(),
-            agent_workspaces: HashMap::new(),
-            agent_launch: agent_launch::AgentLaunchState::new(&data_dir),
-            agent_status: agent_status::AgentStatusTracker::new(&data_dir),
-            agent_history: agent_history::AgentHistoryState::default(),
-            dictation: dictation::DictationState::default(),
-            approval_mode: ApprovalMode::Ask,
-            keepawake_mode: KeepAwakeMode::Off,
-            keepawake_guard: None,
-            notifications: false,
-            sample_data: false,
-            headless: false,
-            theme_dark: true,
-            hovered: None,
-            os_drop_sidebar_hover: false,
-            hover_since: None,
-            seam_hover: None,
-            seam_hover_lit: false,
-            tooltip_shown: false,
-            tooltip_pinned: false,
-            settings_scroll: 0.0,
-            settings_ui: SettingsUi::new(&data_dir),
-            inbox_scroll: 0,
-            forge: forge_pages::ForgeUi::default(),
-            bots,
-            pages: pages::Pages::default(),
-            evidence: evidence::EvidenceState::new(&data_dir),
-            emulator_screen: emulator_screen::ScreenUi::default(),
-            orchestration: orchestration::OrchestrationUi::default(),
-            expanded_details: HashSet::new(),
-            vim_mode: false,
-            format_on_save: false,
-            model_auto: false,
-            chat_only_picked: false,
-            hide_turn_diffs: false,
-            remote_schemas: false,
-            lsp_diagnostics: Vec::new(),
-            search_cache: RefCell::new(None),
-            tasks: Vec::new(),
-            held_wait: None,
-            task_origin: None,
-            automation_job: None,
-            automation_inflight: Vec::new(),
-            quick_job: None,
-            grep_job: None,
-            search_panel: workspace_search::SearchPanel::default(),
-            index_runner: lumen_workspace::quick::build_index,
-            browser_profile: None,
-            browser_ui: BrowserUi::default(),
-            editor: None,
-            edit_mode: false,
-            plugins: Vec::new(),
-            plugin_host: plugin_host::PluginHost::new(&data_dir),
-            automations: lumen_workspace::automations::AutomationStore::default(),
-            projects: lumen_workspace::projects::ProjectStore::default(),
-            project_delete_armed: None,
-            data_dir: data_dir.clone(),
-            notes: notes::NotesState::default(),
-            onboarding: OnboardingState::load(&data_dir),
-            spend: spend_limit::SpendPause::default(),
-            updates: updates::UpdatesState::load(&data_dir),
-            platform: platform::PlatformState::new(&data_dir),
-            overlay_dialogs: OverlayDialogs::load(&data_dir),
-            crash_report: None,
-            picker_query: String::new(),
-            palette_recent: Vec::new(),
-            quick_results: Vec::new(),
-            quick_symbols: Vec::new(),
-            quick_symbol_loading: false,
-            quick_symbol_error: None,
-            quick_symbol_job: None,
-            jump_results: Vec::new(),
-            jump_filter: JumpFilter::All,
-            jump_filter_open: false,
-            quick_index: lumen_workspace::quick::QuickIndex::default(),
-            quick_root: None,
-            quick_refresh_attempted: false,
-            recent_files: Vec::new(),
-            recent_workspaces: Vec::new(),
-            inbox: Vec::new(),
-            notify: notify::NotifyState::new(),
-            muted_workspaces: Vec::new(),
-            workspace_meta: HashMap::new(),
-            workspace_sessions: HashMap::new(),
-            workspace_attached: false,
-            restore_scroll: None,
-            draft_dirty: false,
-            pending_images: Vec::new(),
-            parked_drafts: Vec::new(),
-            todos: Vec::new(),
-            todos_stamp: None,
-            fields: composer_field::FieldAux::new(),
-            context: context_info::ContextState::default(),
-            last_autosave: Instant::now(),
-            terminal_error: None,
-            diagnostics: Vec::new(),
-            dap: DapState::default(),
-            session_nav: Default::default(),
-            nav: workspaces::NavState::new(&data_dir),
-            pet: pet::PetState::new(&data_dir),
-            keys: keymap::KeyState::load(&data_dir),
-            shell_timeout: git::WORKSPACE_SHELL_TIMEOUT,
-            external: ExternalPollState::default(),
-            hooks_announced: None,
-            mcp_announced: None,
-            file_jobs: Vec::new(),
-            // Tests must never touch the real Trash.
-            trash_dir: if cfg!(test) {
-                Some(data_dir.join("trash"))
-            } else {
-                file_trash::default_trash_dir()
-            },
-            last_trashed: None,
-            delete_armed: None,
-            deleted_sessions: None,
-            notices: Vec::new(),
-            approval: ApprovalState::new(),
-            checkpoints: checkpoints::CheckpointState::new(&data_dir),
-            provider_headers: provider_headers::ProviderHeadersState::default(),
-            clipboard_image: clipboard_image::ClipboardImage::default(),
-            attach_picker: attach_picker::AttachPicker::default(),
-            slash_popup: slash_popup::SlashPopupState::default(),
-            mention_popup: chat_mention::MentionPopupState::default(),
-            lightbox: image_lightbox::LightboxState::default(),
-            tree: FileTreeState::default(),
             store: PersistState::new(persist_path, log_path),
-            windows: window_registry::WindowsState::new(&data_dir),
-            diag: DiagState::default(),
-            turn: TurnRegistry::default(),
-            term: TerminalState::default(),
-            term_panes: std::collections::BTreeMap::new(),
-            parked_terminals: Default::default(),
-            handoff: Default::default(),
-            floating: terminal::FloatingTerminalState::load(&data_dir),
-            tools: EditorToolsState::new(),
             scm: ScmState::default(),
-            markdown_cache: RefCell::default(),
-            cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-            total_tokens: 0,
-            total_cost: 0.0,
-            counter: 0,
-            agent_counter: 0,
+            forge: forge_pages::ForgeUi::default(),
+            pages: pages::Pages::default(),
             parts: owner_state::OwnerStates::default(),
         }
     }
@@ -1304,9 +871,9 @@ impl State {
             || lumen_common::proc::login_env::var("LUMEN_SEED_DATA")
                 .is_ok_and(|value| sample_data_flag_enabled(Some(&value)));
         if sample_data {
-            self.sample_data = true;
-            self.provider = connections::FIXTURE_PROVIDER.into();
-            self.model = connections::FIXTURE_MODEL.into();
+            self.host.sample_data = true;
+            self.models.provider = connections::FIXTURE_PROVIDER.into();
+            self.models.model = connections::FIXTURE_MODEL.into();
         }
         let (sessions, tokens, cost) = if sample_data {
             seed_sample_data()
@@ -1326,10 +893,10 @@ impl State {
                 0.0,
             )
         };
-        self.sessions = sessions;
-        self.total_tokens = tokens;
-        self.total_cost = cost;
-        self.counter = self.sessions.len() as u64;
+        self.chats.sessions = sessions;
+        self.chats.total_tokens = tokens;
+        self.chats.total_cost = cost;
+        self.chats.reset_serial();
         self.ensure_session_ids();
         self.save();
     }
@@ -1340,7 +907,7 @@ impl State {
         self.accounts_ensure_loaded_at();
         i18n::set_current(self.lang());
         self.relocalize_status();
-        if !self.headless {
+        if !self.host.headless {
             self.load_crash_report();
         }
         // Replies an agent in the daemon is still writing are not interrupted ones.
@@ -1355,57 +922,56 @@ impl State {
         }
         let stamp = self.store_stamp();
         self.mark_sessions_synced(stamp);
-        if !self.headless {
+        if !self.host.headless {
             self.load_draft_sidecar();
             self.sync_open_tabs();
         }
         self.refresh_runtime_extensions();
         self.ensure_valid_model();
-        settings::install_token_source(self.data_dir.clone());
-        if !self.headless {
+        settings::install_token_source(self.host.data_dir.clone());
+        if !self.host.headless {
             self.refresh_model_catalog();
         }
         self.agent_status_startup();
         self.enforce_admin_policy();
         self.report_admin_policy();
-        if !self.headless {
+        if !self.host.headless {
             if self.has_restore_seed() {
-                self.tree.viewer_restore_path.clear();
-                self.restore_scroll = None;
+                self.files.tree.viewer_restore_path.clear();
+                self.ws.restore_scroll = None;
                 if let Some(path) = self.take_restore_next() {
                     self.open_file(&path);
                 }
-            } else if !self.tree.viewer_restore_path.is_empty() {
-                let path = std::mem::take(&mut self.tree.viewer_restore_path);
-                let scroll = self.restore_scroll.take();
+            } else if !self.files.tree.viewer_restore_path.is_empty() {
+                let path = std::mem::take(&mut self.files.tree.viewer_restore_path);
+                let scroll = self.ws.restore_scroll.take();
                 self.open_file(&path);
-                self.restore_scroll = scroll;
+                self.ws.restore_scroll = scroll;
             }
             self.refresh_files();
             self.refresh_notes();
         }
-        if !self.headless {
+        if !self.host.headless {
             self.announce_pending_hooks();
             self.announce_pending_mcp();
         }
-        for notice in std::mem::take(&mut self.notices) {
+        for notice in self.host.take_notices() {
             self.push_system(notice);
         }
         self.join_held_turns(held);
-        self.store.bench_seen = self.bench.clone();
+        self.store.bench_seen = self.layout.bench.clone();
     }
 
     pub fn active_index(&self) -> usize {
-        self.active.min(self.sessions.len().saturating_sub(1))
+        self.chats.active_index()
     }
 
     pub fn active_session(&self) -> Option<&Session> {
-        self.sessions.get(self.active_index())
+        self.chats.active_session()
     }
 
     pub(crate) fn active_session_mut(&mut self) -> Option<&mut Session> {
-        let index = self.active_index();
-        self.sessions.get_mut(index)
+        self.chats.active_session_mut()
     }
 
     /// A session title as the interface shows it: the placeholder title of an empty session is
@@ -1426,13 +992,15 @@ impl State {
     }
 
     pub fn selected_model(&self) -> Option<&ModelSpec> {
-        self.providers.find(&self.provider, &self.model)
+        self.models
+            .providers
+            .find(&self.models.provider, &self.models.model)
     }
 
     pub fn provider_label(&self) -> String {
         self.selected_model()
             .map(|m| m.provider_label.clone())
-            .unwrap_or_else(|| self.provider.clone())
+            .unwrap_or_else(|| self.models.provider.clone())
     }
 
     pub fn model_label(&self) -> String {
@@ -1441,11 +1009,11 @@ impl State {
         }
         self.selected_model()
             .map(|m| m.label.clone())
-            .unwrap_or_else(|| self.model.clone())
+            .unwrap_or_else(|| self.models.model.clone())
     }
 
     pub fn cwd_display(&self) -> String {
-        tilde_display(&self.cwd, home_dir().as_deref())
+        tilde_display(&self.ws.cwd, home_dir().as_deref())
     }
 
     /// Display a path with a leading home directory shortened to `~`.
@@ -1455,11 +1023,10 @@ impl State {
 
     pub(crate) fn home(&mut self) {
         let left = self.draft_key();
-        self.active = 0;
+        self.chats.active = 0;
         self.follow_draft(&left);
-        self.picker = PickerKind::None;
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.palette.picker = PickerKind::None;
+        self.transcript.jump_to_end();
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
         self.save();

@@ -261,11 +261,45 @@ fn main() {
             }
         }
     };
+    // Count the start for crash-loop detection before anything third-party loads.
+    if !headless {
+        start_boot(&args, new_window);
+    }
     // Local-only crash records: a panic writes crash.json in the data directory (no telemetry).
     state::install_panic_hook();
     lumen_core::jobs::set_completion_waker(lumen_framework::wake);
     lumen_core::proc::login_env::on_ready(lumen_framework::wake);
     lumen_framework::run(app_spec());
+    if state::safe_mode::restart_requested() {
+        // The new process must be able to take the desktop lock.
+        drop(_desktop_lock);
+        if let Err(err) =
+            std::env::current_exe().and_then(|exe| relaunch_command(exe).spawn().map(drop))
+        {
+            eprintln!("lumen: could not restart: {err}");
+        }
+    }
+}
+
+/// The normal start that replaces a safe-mode window: no arguments, so no `--safe-mode`, and the
+/// previous windows are restored as on any launch.
+fn relaunch_command(exe: std::path::PathBuf) -> std::process::Command {
+    lumen_core::proc::command(exe)
+}
+
+/// Enter safe mode after a crash loop or `--safe-mode`, and keep the record of this start.
+fn start_boot(args: &[String], new_window: bool) {
+    let data_dir = state::default_data_dir();
+    let forced = args.iter().any(|arg| arg == "--safe-mode");
+    state::safe_mode::enter_for_window(&data_dir, forced, new_window);
+    if new_window {
+        return;
+    }
+    // A process that dies before this leaves the start counted.
+    std::thread::spawn(move || {
+        std::thread::sleep(state::safe_mode::STARTUP_GRACE);
+        state::safe_mode::start_succeeded(&data_dir);
+    });
 }
 
 /// Open what the system handed the running app, filtered and parsed like a launch from it.
@@ -333,6 +367,7 @@ fn app_spec() -> AppSpec<State> {
         .window_command(State::take_window_command)
         .dock_badge(State::dock_badge_count)
         .on_close_request(State::allow_close)
+        .on_exit(|_| state::safe_mode::end_start())
         // macOS: the system menu bar is built from the same rows as the in-window bar.
         .native_menu(State::native_menu)
         .on_menu(State::native_menu_activate)
@@ -358,4 +393,15 @@ fn app_spec() -> AppSpec<State> {
         .custom_titlebar(cfg!(target_os = "macos"))
         .window_radius(10.0)
         .window_outline(lumen_framework::Color::rgba(255, 255, 255, 20))
+}
+
+#[cfg(test)]
+mod restart_tests {
+    #[test]
+    fn safe_mode_restart_starts_this_program_normally() {
+        let exe = std::path::PathBuf::from("/apps/lumen");
+        let command = super::relaunch_command(exe.clone());
+        assert_eq!(command.get_program(), exe.as_os_str());
+        assert_eq!(command.get_args().count(), 0, "so no --safe-mode");
+    }
 }

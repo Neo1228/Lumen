@@ -538,6 +538,7 @@ pub(crate) fn quick_scan(
 impl State {
     pub(crate) fn start_quick_job(&mut self, root: &Path, refresh: bool) {
         if self
+            .palette
             .quick_job
             .as_ref()
             .is_some_and(|job| job.root == root && job.refresh == refresh)
@@ -546,9 +547,9 @@ impl State {
             return;
         }
         let worker_root = root.to_path_buf();
-        let runner = self.index_runner;
+        let runner = self.palette.index_runner;
         self.status = StatusMessage::indexing();
-        self.quick_job = Some(QuickJob {
+        self.palette.quick_job = Some(QuickJob {
             job: Job::spawn(move || runner(&worker_root)),
             root: root.to_path_buf(),
             refresh,
@@ -558,17 +559,17 @@ impl State {
     /// True while the Quick Open index is being built. Lets the picker show an indexing
     /// state instead of "no files" (the view is not wired to it yet).
     pub fn quick_indexing(&self) -> bool {
-        self.quick_job.is_some()
+        self.palette.quick_job.is_some()
     }
 
     /// True when the workspace file index hit its primary path cap.
     pub fn quick_index_truncated(&self) -> bool {
-        self.quick_index.truncated
+        self.palette.quick_index.truncated
     }
 
     pub(super) fn poll_quick_job(&mut self) -> bool {
         let mut symbol_changed = false;
-        if let Some(pending) = self.quick_symbol_job.as_ref() {
+        if let Some(pending) = self.palette.quick_symbol_job.as_ref() {
             let outcome = match pending.job.poll() {
                 JobPoll::Pending => None,
                 JobPoll::Done(result) => Some(result),
@@ -577,32 +578,32 @@ impl State {
                 ))),
             };
             if let Some(result) = outcome
-                && let Some(done) = self.quick_symbol_job.take()
+                && let Some(done) = self.palette.quick_symbol_job.take()
             {
-                let current_root = lumen_common::paths::canonicalize(&self.cwd)
-                    .unwrap_or_else(|_| self.cwd.clone());
-                if self.picker == PickerKind::Quick
+                let current_root = lumen_common::paths::canonicalize(&self.ws.cwd)
+                    .unwrap_or_else(|_| self.ws.cwd.clone());
+                if self.palette.picker == PickerKind::Quick
                     && self.quick_symbol_mode()
                     && done.root == current_root
                     && done.query == self.quick_symbol_query()
                 {
                     match result {
                         Ok(hits) => {
-                            self.quick_symbols = hits;
-                            self.quick_symbol_error = None;
+                            self.palette.quick_symbols = hits;
+                            self.palette.quick_symbol_error = None;
                         }
                         Err(err) => {
-                            self.quick_symbols.clear();
-                            self.quick_symbol_error = Some(err);
+                            self.palette.quick_symbols.clear();
+                            self.palette.quick_symbol_error = Some(err);
                         }
                     }
-                    self.quick_symbol_loading = false;
-                    self.picker_index = 0;
+                    self.palette.quick_symbol_loading = false;
+                    self.palette.picker_index = 0;
                     symbol_changed = true;
                 }
             }
         }
-        let Some(pending) = self.quick_job.as_ref() else {
+        let Some(pending) = self.palette.quick_job.as_ref() else {
             return symbol_changed;
         };
         let index = match pending.job.poll() {
@@ -610,11 +611,11 @@ impl State {
             JobPoll::Done(index) => Some(index),
             JobPoll::Lost => None,
         };
-        let Some(done) = self.quick_job.take() else {
+        let Some(done) = self.palette.quick_job.take() else {
             return false;
         };
         let current_root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let indexing = self.status.kind() == StatusKind::Indexing;
         if current_root != done.root {
             // The workspace changed while indexing: the result describes another tree.
@@ -625,18 +626,18 @@ impl State {
                 if indexing {
                     self.status = StatusMessage::ready();
                 }
-                self.quick_index = index;
-                self.quick_root = Some(done.root);
+                self.palette.quick_index = index;
+                self.palette.quick_root = Some(done.root);
             }
             None => {
-                self.quick_root = Some(done.root);
+                self.palette.quick_root = Some(done.root);
                 if indexing {
                     self.status =
                         StatusMessage::error(crate::i18n::tr("state.msg.indexing_failed"));
                 }
             }
         }
-        if self.picker == PickerKind::Quick && !self.quick_symbol_mode() {
+        if self.palette.picker == PickerKind::Quick && !self.quick_symbol_mode() {
             self.refresh_picker_results();
         }
         true
@@ -651,15 +652,15 @@ impl State {
         if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
-        self.picker = PickerKind::Quick;
-        self.fields.picker.set_preedit("");
-        self.picker_query = lumen_core::textutil::head(query.trim(), 80).to_owned();
-        self.picker_index = 0;
-        self.searching = false;
+        self.palette.picker = PickerKind::Quick;
+        self.composer.fields.picker.set_preedit("");
+        self.palette.picker_query = lumen_core::textutil::head(query.trim(), 80).to_owned();
+        self.palette.picker_index = 0;
+        self.chats.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
-        self.focused_seam = None;
-        self.quick_refresh_attempted = false;
+        self.layout.focused_seam = None;
+        self.palette.quick_refresh_attempted = false;
         self.refresh_picker_results();
     }
 
@@ -668,28 +669,29 @@ impl State {
         if self.page().is_some() || self.center_tab() != CenterTab::Chat {
             self.select_center_chat();
         }
-        self.picker = PickerKind::Jump;
-        self.fields.picker.set_preedit("");
-        self.picker_query.clear();
-        self.picker_index = 0;
-        self.jump_filter = crate::palette_sources::JumpFilter::All;
-        self.jump_filter_open = false;
-        self.searching = false;
+        self.palette.picker = PickerKind::Jump;
+        self.composer.fields.picker.set_preedit("");
+        self.palette.picker_query.clear();
+        self.palette.picker_index = 0;
+        self.palette.jump_filter = crate::palette_sources::JumpFilter::All;
+        self.palette.jump_filter_open = false;
+        self.chats.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
-        self.focused_seam = None;
-        self.quick_refresh_attempted = false;
+        self.layout.focused_seam = None;
+        self.palette.quick_refresh_attempted = false;
         self.refresh_picker_results();
     }
 
     /// True while Quick Open is in `#symbol` mode.
     pub fn quick_symbol_mode(&self) -> bool {
-        self.picker_query.trim_start().starts_with('#')
+        self.palette.picker_query.trim_start().starts_with('#')
     }
 
     /// The symbol query without the leading `#`.
     fn quick_symbol_query(&self) -> String {
-        self.picker_query
+        self.palette
+            .picker_query
             .trim_start()
             .strip_prefix('#')
             .unwrap_or("")
@@ -699,37 +701,40 @@ impl State {
 
     /// True while the `#symbol` search is running.
     pub fn quick_symbol_loading(&self) -> bool {
-        self.quick_symbol_loading
+        self.palette.quick_symbol_loading
     }
 
     /// Error of the last `#symbol` search, if it failed.
     pub fn quick_symbol_error(&self) -> Option<&lumen_workspace::quick::SymbolSearchError> {
-        self.quick_symbol_error.as_ref()
+        self.palette.quick_symbol_error.as_ref()
     }
 
     /// Whether the last symbol search failed because ripgrep is not installed.
     pub fn quick_symbol_missing_rg(&self) -> bool {
         matches!(
-            self.quick_symbol_error,
+            self.palette.quick_symbol_error,
             Some(lumen_workspace::quick::SymbolSearchError::MissingRipgrep)
         )
     }
 
     /// Human-readable error of the last symbol search (empty while none).
     pub fn quick_symbol_error_message(&self) -> Option<String> {
-        self.quick_symbol_error.as_ref().map(|error| match error {
-            lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
-                crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
-            }
-            lumen_workspace::quick::SymbolSearchError::Failed(message) => {
-                crate::error_text::localize(message)
-            }
-        })
+        self.palette
+            .quick_symbol_error
+            .as_ref()
+            .map(|error| match error {
+                lumen_workspace::quick::SymbolSearchError::MissingRipgrep => {
+                    crate::i18n::tr("korean.palette.ripgrep_is_not_installed")
+                }
+                lumen_workspace::quick::SymbolSearchError::Failed(message) => {
+                    crate::error_text::localize(message)
+                }
+            })
     }
 
     /// Result rows of the `#symbol` search.
     pub fn quick_symbol_results(&self) -> &[lumen_workspace::quick::SymbolHit] {
-        &self.quick_symbols
+        &self.palette.quick_symbols
     }
 
     /// Retry the `#symbol` search (the error/install guidance row's Retry action).
@@ -737,20 +742,20 @@ impl State {
         if !self.quick_symbol_mode() {
             return;
         }
-        self.quick_symbol_job = None;
-        self.quick_symbol_loading = false;
-        self.quick_symbol_error = None;
-        self.quick_symbols.clear();
+        self.palette.quick_symbol_job = None;
+        self.palette.quick_symbol_loading = false;
+        self.palette.quick_symbol_error = None;
+        self.palette.quick_symbols.clear();
         self.refresh_picker_results();
     }
 
     fn start_quick_symbol_job(&mut self, root: &Path, query: &str) {
         let worker_root = root.to_path_buf();
         let worker_query = query.to_owned();
-        self.quick_symbol_loading = true;
-        self.quick_symbol_error = None;
-        self.quick_symbols.clear();
-        self.quick_symbol_job = Some(QuickSymbolJob {
+        self.palette.quick_symbol_loading = true;
+        self.palette.quick_symbol_error = None;
+        self.palette.quick_symbols.clear();
+        self.palette.quick_symbol_job = Some(QuickSymbolJob {
             job: Job::spawn(move || {
                 lumen_workspace::quick::search_symbols(&worker_root, &worker_query)
             }),
@@ -760,64 +765,66 @@ impl State {
     }
 
     pub(super) fn refresh_picker_results(&mut self) {
-        match self.picker {
+        match self.palette.picker {
             PickerKind::Quick if self.quick_symbol_mode() => {
                 let need = self.quick_symbol_query();
                 if need.is_empty() {
-                    self.quick_symbol_job = None;
-                    self.quick_symbol_loading = false;
-                    self.quick_symbol_error = None;
-                    self.quick_symbols.clear();
-                    self.picker_index = 0;
+                    self.palette.quick_symbol_job = None;
+                    self.palette.quick_symbol_loading = false;
+                    self.palette.quick_symbol_error = None;
+                    self.palette.quick_symbols.clear();
+                    self.palette.picker_index = 0;
                     return;
                 }
-                let root = lumen_common::paths::canonicalize(&self.cwd)
-                    .unwrap_or_else(|_| self.cwd.clone());
+                let root = lumen_common::paths::canonicalize(&self.ws.cwd)
+                    .unwrap_or_else(|_| self.ws.cwd.clone());
                 let current = self
+                    .palette
                     .quick_symbol_job
                     .as_ref()
                     .is_some_and(|job| job.root == root && job.query == need);
                 if !current {
                     self.start_quick_symbol_job(&root, &need);
                 }
-                self.picker_index = 0;
+                self.palette.picker_index = 0;
             }
             PickerKind::Quick => {
-                let root = lumen_common::paths::canonicalize(&self.cwd)
-                    .unwrap_or_else(|_| self.cwd.clone());
-                if self.quick_root.as_deref() != Some(root.as_path()) {
+                let root = lumen_common::paths::canonicalize(&self.ws.cwd)
+                    .unwrap_or_else(|_| self.ws.cwd.clone());
+                if self.palette.quick_root.as_deref() != Some(root.as_path()) {
                     // Index this workspace off the UI thread; results arrive from `tick`.
-                    self.quick_results.clear();
-                    self.picker_index = 0;
-                    self.quick_refresh_attempted = false;
+                    self.palette.quick_results.clear();
+                    self.palette.picker_index = 0;
+                    self.palette.quick_refresh_attempted = false;
                     self.start_quick_job(&root, false);
                     return;
                 }
                 let results = lumen_workspace::quick::rank(
-                    &self.quick_index,
-                    &self.picker_query,
-                    &self.recent_files,
+                    &self.palette.quick_index,
+                    &self.palette.picker_query,
+                    &self.ws.recent_files,
                     24,
                 );
-                let path_query = lumen_workspace::quick::parse_location(&self.picker_query).query;
+                let path_query =
+                    lumen_workspace::quick::parse_location(&self.palette.picker_query).query;
                 if results.is_empty()
                     && !path_query.trim().is_empty()
-                    && !self.quick_refresh_attempted
+                    && !self.palette.quick_refresh_attempted
                 {
                     // Files may have appeared since the index was built: rebuild once.
-                    self.quick_refresh_attempted = true;
+                    self.palette.quick_refresh_attempted = true;
                     self.start_quick_job(&root, true);
                 }
-                self.quick_results = results;
-                if self.picker_index >= self.quick_results.len() {
-                    self.picker_index = self.quick_results.len().saturating_sub(1);
+                self.palette.quick_results = results;
+                if self.palette.picker_index >= self.palette.quick_results.len() {
+                    self.palette.picker_index = self.palette.quick_results.len().saturating_sub(1);
                 }
             }
             PickerKind::Jump => {
-                let query = self.picker_query.clone();
-                self.jump_results = self.build_jump_entries(&query);
-                if self.picker_index >= self.jump_results.len() {
-                    self.picker_index = self.jump_results.len().saturating_sub(1);
+                let query = self.palette.picker_query.clone();
+                self.palette.jump_results = self.build_jump_entries(&query);
+                if self.palette.picker_index >= self.palette.jump_results.len() {
+                    self.palette.picker_index = self.palette.jump_results.len().saturating_sub(1);
                 }
             }
             _ => {}
@@ -837,32 +844,31 @@ impl State {
         if picker == PickerKind::Models && self.remote_open_model_picker() {
             return;
         }
-        self.fields.picker.set_preedit("");
-        if self.picker == picker {
-            self.picker = PickerKind::None;
-            self.picker_query.clear();
+        self.composer.fields.picker.set_preedit("");
+        if self.palette.picker == picker {
+            self.palette.close();
         } else {
             self.remember_picker_invoker();
             if picker == PickerKind::Models {
                 // The rows offer "Sign in" for a CLI without a login.
                 self.connections_probe();
             }
-            self.picker = picker;
-            self.picker_query.clear();
-            self.chat_extras.provider_filter = None;
-            self.picker_index = self.current_value_index(picker);
+            self.palette.picker = picker;
+            self.palette.picker_query.clear();
+            self.transcript.chat_extras.provider_filter = None;
+            self.palette.picker_index = self.current_value_index(picker);
             if picker != PickerKind::None {
                 // The worker sheet covers the chat column (and the picker with it): close it.
-                if self.worker_sheet.is_some() {
+                if self.fleet.worker_sheet.is_some() {
                     self.close_worker_sheet();
                 }
                 if self.page().is_some() || self.center_tab() != CenterTab::Chat {
                     self.select_center_chat();
                 }
-                self.searching = false;
+                self.chats.searching = false;
                 self.set_focus(FocusArea::Chat);
                 self.set_focused_group(PRIMARY_GROUP);
-                self.focused_seam = None;
+                self.layout.focused_seam = None;
             }
         }
     }
@@ -874,16 +880,18 @@ impl State {
             PickerKind::Models => self
                 .filtered_models()
                 .iter()
-                .position(|m| m.provider == self.provider && m.id == self.model),
-            PickerKind::Modes => Some(match self.mode {
+                .position(|m| m.provider == self.models.provider && m.id == self.models.model),
+            PickerKind::Modes => Some(match self.models.mode {
                 HarnessMode::Plan => 0,
                 HarnessMode::Build => 1,
                 HarnessMode::AcceptEdits => 2,
                 HarnessMode::Full => 3,
             }),
-            PickerKind::Efforts => self
-                .selected_model()
-                .and_then(|m| m.efforts.iter().position(|effort| *effort == self.effort)),
+            PickerKind::Efforts => self.selected_model().and_then(|m| {
+                m.efforts
+                    .iter()
+                    .position(|effort| *effort == self.models.effort)
+            }),
             _ => None,
         }
         .unwrap_or(0)
@@ -917,14 +925,14 @@ impl State {
 
     /// Why a palette command cannot run right now, or `None` when it can.
     pub fn palette_command_disabled_reason(&self, command: PaletteCommand) -> Option<String> {
-        if !self.cwd.as_os_str().is_empty() && !self.cwd.is_dir() {
+        if !self.ws.cwd.as_os_str().is_empty() && !self.ws.cwd.is_dir() {
             return Some(crate::i18n::text(
                 self.lang(),
                 "fixup.palette.disabled.no_workspace",
             ));
         }
-        let no_editor = self.editor.is_none();
-        let no_file = self.editor.is_none() && self.viewer.is_none();
+        let no_editor = self.code.editor.is_none();
+        let no_file = self.code.editor.is_none() && self.preview.viewer.is_none();
         let no_session = self.active_session().is_none();
         match command.id {
             "format" if no_editor => Some(crate::i18n::text(
@@ -946,10 +954,10 @@ impl State {
                 self.lang(),
                 "fixup.palette.disabled.no_editor",
             )),
-            "editor.save" if self.editor.as_ref().is_some_and(|e| !e.dirty) => Some(
+            "editor.save" if self.code.editor.as_ref().is_some_and(|e| !e.dirty) => Some(
                 crate::i18n::text(self.lang(), "fixup.palette.disabled.no_changes"),
             ),
-            "remove_workspace" | "rename_workspace" if !self.workspace_attached => Some(
+            "remove_workspace" | "rename_workspace" if !self.ws.workspace_attached => Some(
                 crate::i18n::text(self.lang(), "fixup.palette.disabled.no_workspace"),
             ),
             _ => None,
@@ -992,9 +1000,10 @@ impl State {
             });
         }
         all.extend(self.plugin_palette_commands());
-        let query = self.picker_query.trim().to_lowercase();
+        let query = self.palette.picker_query.trim().to_lowercase();
         let recent = |id: &str| {
-            self.palette_recent
+            self.palette
+                .palette_recent
                 .iter()
                 .position(|entry| entry == id)
                 .unwrap_or(usize::MAX)
@@ -1033,15 +1042,14 @@ impl State {
         reason = "one exhaustive command router plus focus/dynamic dispatch"
     )]
     pub fn execute_palette_command(&mut self, id: &str) {
-        let invoker = self.menu.picker_return.take();
+        let invoker = self.frame.menu.picker_return.take();
         if !id.is_empty() {
-            self.palette_recent.retain(|entry| entry != id);
-            self.palette_recent.insert(0, id.to_owned());
-            self.palette_recent.truncate(20);
+            self.palette.palette_recent.retain(|entry| entry != id);
+            self.palette.palette_recent.insert(0, id.to_owned());
+            self.palette.palette_recent.truncate(20);
         }
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.picker_index = 0;
+        self.palette.close();
+        self.palette.picker_index = 0;
         match id {
             "next_waiting" => self.next_waiting_agent(),
             "approve_pending" => self.decide_pending_approval(true),
@@ -1069,21 +1077,21 @@ impl State {
             "close_split" => self.close_split_dock(),
             "settings" => self.show_settings(),
             "theme" => {
-                let next = !self.theme_dark;
+                let next = !self.app.theme_dark;
                 self.set_theme(next);
             }
             "edit_file" => self.enter_edit_mode(),
             "format" => self.format_editor_buffer(),
             "vim_mode" => {
-                let next = !self.vim_mode;
+                let next = !self.code.vim_mode;
                 self.set_vim_mode(next);
             }
             "format_on_save" => {
-                let next = !self.format_on_save;
+                let next = !self.code.format_on_save;
                 self.set_format_on_save(next);
             }
             "notifications" => {
-                let next = !self.notifications;
+                let next = !self.attention.notifications;
                 self.set_notifications(next);
             }
             "keepawake" => self.toggle_keepawake(),
@@ -1142,16 +1150,16 @@ impl State {
                 self.open_confirm_delete_session(index);
             }
             "rename_workspace" => {
-                let path = self.cwd.display().to_string();
+                let path = self.ws.cwd.display().to_string();
                 self.open_confirm_rename_workspace(&path);
             }
             "remove_workspace" => {
-                let path = self.cwd.display().to_string();
+                let path = self.ws.cwd.display().to_string();
                 self.open_confirm_delete_workspace(&path);
             }
             "context_panel" => self.open_context_panel(),
             "copy_workspace_path" => {
-                let path = self.cwd.display().to_string();
+                let path = self.ws.cwd.display().to_string();
                 self.copy_text(&path, "workspace path");
             }
             "open_terminal" => self.open_terminal(),
@@ -1175,7 +1183,7 @@ impl State {
         {
             self.run_keymap_action_id(id);
         }
-        if self.picker == PickerKind::None
+        if self.palette.picker == PickerKind::None
             && palette_restores_focus(id)
             && let Some(snapshot) = invoker
         {
@@ -1184,7 +1192,7 @@ impl State {
     }
 
     pub fn picker_count(&self) -> usize {
-        match self.picker {
+        match self.palette.picker {
             PickerKind::Models => self.filtered_models().len(),
             PickerKind::Modes => 3,
             PickerKind::Efforts => self
@@ -1192,9 +1200,9 @@ impl State {
                 .map(|m| m.efforts.len())
                 .unwrap_or(Effort::ALL.len()),
             PickerKind::Commands => self.filtered_palette_commands().len(),
-            PickerKind::Quick if self.quick_symbol_mode() => self.quick_symbols.len(),
-            PickerKind::Quick => self.quick_results.len(),
-            PickerKind::Jump => self.jump_results.len(),
+            PickerKind::Quick if self.quick_symbol_mode() => self.palette.quick_symbols.len(),
+            PickerKind::Quick => self.palette.quick_results.len(),
+            PickerKind::Jump => self.palette.jump_results.len(),
             PickerKind::Context => self.context_panel_rows().len(),
             PickerKind::None => 0,
         }
@@ -1202,13 +1210,13 @@ impl State {
 
     /// Click on picker row `index`: highlight it and run it.
     pub fn picker_pick(&mut self, index: usize) {
-        self.picker_index = index;
+        self.palette.picker_index = index;
         self.picker_activate();
     }
 
     pub(crate) fn picker_activate(&mut self) {
-        let index = self.picker_index;
-        let kind = self.picker;
+        let index = self.palette.picker_index;
+        let kind = self.palette.picker;
         match kind {
             PickerKind::Models => {
                 if let Some(model) = self.filtered_models().get(index).cloned() {
@@ -1251,41 +1259,38 @@ impl State {
                 if let Some(command) = commands.get(index).copied() {
                     // A command that opens another picker (Models, Quick Open) returns to the
                     // same invoker as the palette.
-                    let invoker = self.menu.picker_return.take();
+                    let invoker = self.frame.menu.picker_return.take();
                     self.execute_palette_command(command.id);
-                    if self.picker != PickerKind::None && invoker.is_some() {
-                        self.menu.picker_return = invoker;
+                    if self.palette.picker != PickerKind::None && invoker.is_some() {
+                        self.frame.menu.picker_return = invoker;
                     }
                 }
             }
             PickerKind::Quick => {
                 if self.quick_symbol_mode() {
-                    if let Some(hit) = self.quick_symbols.get(index).cloned() {
+                    if let Some(hit) = self.palette.quick_symbols.get(index).cloned() {
                         let target = format!("{}:{}", hit.path, hit.line);
-                        self.picker = PickerKind::None;
-                        self.picker_query.clear();
+                        self.palette.close();
                         self.open_file(&target);
                     }
-                } else if let Some(path) = self.quick_results.get(index).cloned() {
-                    let location = lumen_workspace::quick::parse_location(&self.picker_query);
+                } else if let Some(path) = self.palette.quick_results.get(index).cloned() {
+                    let location =
+                        lumen_workspace::quick::parse_location(&self.palette.picker_query);
                     let target = match (location.line, location.column) {
                         (Some(line), Some(column)) => format!("{path}:{line}:{column}"),
                         (Some(line), None) => format!("{path}:{line}"),
                         (None, _) => path,
                     };
-                    self.picker = PickerKind::None;
-                    self.picker_query.clear();
+                    self.palette.close();
                     self.open_file(&target);
                 }
             }
             PickerKind::Context => {
-                self.picker = PickerKind::None;
-                self.picker_query.clear();
+                self.palette.close();
             }
             PickerKind::Jump => {
-                if let Some(entry) = self.jump_results.get(index).cloned() {
-                    self.picker = PickerKind::None;
-                    self.picker_query.clear();
+                if let Some(entry) = self.palette.jump_results.get(index).cloned() {
+                    self.palette.close();
                     self.activate_jump_target(entry.target);
                 }
             }
@@ -1296,12 +1301,12 @@ impl State {
         // opened file and consume the snapshot so no later close restores stale focus.
         match kind {
             PickerKind::Models | PickerKind::Modes | PickerKind::Efforts | PickerKind::Context => {
-                if let Some(snapshot) = self.menu.picker_return.take() {
+                if let Some(snapshot) = self.frame.menu.picker_return.take() {
                     self.restore_focus(snapshot);
                 }
             }
             PickerKind::Quick | PickerKind::Jump => {
-                self.menu.picker_return = None;
+                self.frame.menu.picker_return = None;
             }
             PickerKind::Commands | PickerKind::None => {}
         }
@@ -1315,7 +1320,7 @@ impl State {
         }
         let query = raw.to_lowercase();
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let mut matches = Vec::new();
         quick_scan(&root, &root, &query, 0, &mut matches);
         if matches.is_empty() {

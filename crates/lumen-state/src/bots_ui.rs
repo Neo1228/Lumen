@@ -171,6 +171,11 @@ fn bot_secrets(data_dir: &std::path::Path, legacy: PathBuf) -> KeychainSecretSto
     KeychainSecretStore::with_store(data_dir.to_path_buf(), legacy, store)
 }
 
+/// Safe mode starts no connectors and no schedules.
+const fn background_allowed(wanted: bool, safe_mode: bool) -> bool {
+    wanted && !safe_mode
+}
+
 impl BotsUi {
     pub(crate) fn new(data_dir: &std::path::Path) -> Self {
         let root = data_dir.join("bots");
@@ -247,6 +252,7 @@ impl BotsUi {
     /// Say whether this process may run connectors and schedules, and start them when it is
     /// the one that gets to.
     pub(crate) fn set_background(&mut self, wanted: bool) {
+        let wanted = background_allowed(wanted, lumen_common::safe_mode::active());
         self.lease.set_wanted(wanted);
         if wanted {
             self.take_over();
@@ -458,47 +464,48 @@ impl State {
     /// Whether this process has a live host for `bot_id`.
     #[cfg(test)]
     pub(crate) fn bots_host_running(&self, bot_id: &str) -> bool {
-        self.bots.manager.is_running(bot_id)
+        self.automation.bots.manager.is_running(bot_id)
     }
 
     /// Another Lumen process on this data directory runs the bot connectors and schedules.
     pub fn bots_hosted_elsewhere(&self) -> bool {
-        self.bots.lease.elsewhere()
+        self.automation.bots.lease.elsewhere()
     }
 
     /// Whether bots are turned on.
     pub fn bots_enabled(&self) -> bool {
-        self.bots.prefs.enabled
+        self.automation.bots.prefs.enabled
     }
 
     /// The global bot preferences.
     pub fn bots_prefs(&self) -> &BotPrefs {
-        &self.bots.prefs
+        &self.automation.bots.prefs
     }
 
     /// Every bot, in creation order.
     pub fn bots_list(&self) -> &[Bot] {
-        &self.bots.bots
+        &self.automation.bots.bots
     }
 
     /// The bot whose page is open.
     pub fn bots_selected(&self) -> Option<&Bot> {
-        self.bots.selected_bot()
+        self.automation.bots.selected_bot()
     }
 
     /// Rows for the sidebar Bots section (empty when bots are off or none exist).
     pub fn bots_sidebar_rows(&self) -> Vec<BotRow> {
-        if !self.bots.prefs.enabled {
+        if !self.automation.bots.prefs.enabled {
             return Vec::new();
         }
-        self.bots
+        self.automation
+            .bots
             .bots
             .iter()
             .map(|bot| {
                 let activity = self.bot_activity(bot);
-                let running = self.bots.manager.is_running(&bot.id)
-                    || (self.bots.lease.elsewhere()
-                        && self.bots.prefs.enabled
+                let running = self.automation.bots.manager.is_running(&bot.id)
+                    || (self.automation.bots.lease.elsewhere()
+                        && self.automation.bots.prefs.enabled
                         && !bot.paused
                         && bot.connectors.iter().any(|c| c.enabled));
                 BotRow {
@@ -517,7 +524,8 @@ impl State {
                     home_title: if bot.home_session.is_empty() {
                         String::new()
                     } else {
-                        self.sessions
+                        self.chats
+                            .sessions
                             .iter()
                             .find(|s| s.id == bot.home_session)
                             .map_or_else(|| format!("{} chat", bot.name), |s| s.title.clone())
@@ -529,21 +537,27 @@ impl State {
 
     /// The bot's home folder.
     pub fn bots_home_dir(&self, bot: &Bot) -> PathBuf {
-        self.bots.store.home_dir(bot)
+        self.automation.bots.store.home_dir(bot)
     }
 
     /// The home folder as shown on the page: the full path, or a data-relative one in scenes.
     pub fn bots_home_label(&self, bot: &Bot) -> String {
-        if self.bots.scene {
+        if self.automation.bots.scene {
             format!("bots/{}", bot.folder)
         } else {
-            self.bots.store.home_dir(bot).to_string_lossy().into_owned()
+            self.automation
+                .bots
+                .store
+                .home_dir(bot)
+                .to_string_lossy()
+                .into_owned()
         }
     }
 
     /// Live status of each enabled connector of `bot_id`.
     pub fn bots_connector_status(&self, bot_id: &str, kind: ConnectorKind) -> ConnectorStatus {
-        self.bots
+        self.automation
+            .bots
             .manager
             .statuses(bot_id)
             .into_iter()
@@ -553,7 +567,7 @@ impl State {
 
     /// Whether a token is saved for one secret field of a connector.
     pub fn bots_has_secret(&self, bot_id: &str, kind: ConnectorKind, field: &str) -> bool {
-        self.bots.secrets.has(
+        self.automation.bots.secrets.has(
             secrets::SERVICE,
             &secrets::account(bot_id, kind.slug(), field),
         )
@@ -561,12 +575,12 @@ impl State {
 
     /// People who asked a bot without being allowed.
     pub fn bots_access_requests(&self, bot_id: &str) -> Vec<AccessRequest> {
-        self.bots.hub.access_requests(bot_id)
+        self.automation.bots.hub.access_requests(bot_id)
     }
 
     /// Recent activity of one bot, newest first.
     pub fn bots_events(&self, bot_id: &str) -> Vec<BotEvent> {
-        let mut events = self.bots.hub.events(Some(bot_id));
+        let mut events = self.automation.bots.hub.events(Some(bot_id));
         events.reverse();
         events.truncate(12);
         events
@@ -574,7 +588,8 @@ impl State {
 
     /// Agents a bot can run on (index 0 is "follow the app default").
     pub fn bots_agent_choices(&self) -> Vec<AgentChoice> {
-        self.providers
+        self.models
+            .providers
             .models()
             .iter()
             .filter(|spec| spec.available)
@@ -588,9 +603,14 @@ impl State {
 
     /// The memory facts of the open bot.
     pub fn bots_memory_facts(&self) -> Vec<Fact> {
-        self.bots
+        self.automation
+            .bots
             .selected_bot()
-            .and_then(|bot| MemoryFiles::new(&self.bots.store.home_dir(bot)).load().ok())
+            .and_then(|bot| {
+                MemoryFiles::new(&self.automation.bots.store.home_dir(bot))
+                    .load()
+                    .ok()
+            })
             .map(|memory| memory.facts().to_vec())
             .unwrap_or_default()
     }
@@ -598,9 +618,10 @@ impl State {
     /// The memory history of the open bot, newest first.
     pub fn bots_memory_history(&self) -> Vec<HistoryEntry> {
         let mut history = self
+            .automation
             .bots
             .selected_bot()
-            .map(|bot| MemoryFiles::new(&self.bots.store.home_dir(bot)).history())
+            .map(|bot| MemoryFiles::new(&self.automation.bots.store.home_dir(bot)).history())
             .unwrap_or_default();
         history.reverse();
         history.truncate(8);
@@ -610,9 +631,10 @@ impl State {
     /// Lines, words and a one-line description of the open bot's soul, and whether it is still
     /// the starter text.
     pub fn bots_soul_summary(&self) -> Option<(usize, usize, String, bool)> {
-        let bot = self.bots.selected_bot()?;
+        let bot = self.automation.bots.selected_bot()?;
         let text = lumen_bots::home::read_text(
             &self
+                .automation
                 .bots
                 .store
                 .home_dir(bot)
@@ -629,42 +651,42 @@ impl State {
 
     /// Templates matching the dialog's search and category.
     pub fn bots_template_matches(&self) -> Vec<&'static Template> {
-        let query = self.settings_ui.text(SettingsField::BotTemplateSearch);
-        templates::filter(query, self.bots.templates.category)
+        let query = self.app.settings_ui.text(SettingsField::BotTemplateSearch);
+        templates::filter(query, self.automation.bots.templates.category)
     }
 
     /// The dialog state.
     pub fn bots_templates(&self) -> &TemplatesUi {
-        &self.bots.templates
+        &self.automation.bots.templates
     }
 
     /// Whether the New bot dialog is open.
     #[must_use]
     pub const fn bots_new_open(&self) -> bool {
-        self.bots.new_open
+        self.automation.bots.new_open
     }
 
     /// Blob avatar number picked in the New bot dialog (0 = none).
     #[must_use]
     pub const fn bots_new_avatar(&self) -> usize {
-        self.bots.new_avatar
+        self.automation.bots.new_avatar
     }
 
     /// Cycle the New bot dialog's preview avatar.
     pub fn bots_cycle_new_avatar(&mut self) {
-        self.bots.new_avatar = (self.bots.new_avatar % 6) + 1;
+        self.automation.bots.new_avatar = (self.automation.bots.new_avatar % 6) + 1;
     }
 
     /// Whether the Import bot dialog is open.
     #[must_use]
     pub const fn bots_import_open(&self) -> bool {
-        self.bots.import_open
+        self.automation.bots.import_open
     }
 
     /// Selected import source index and label.
     #[must_use]
     pub const fn bots_import_source(&self) -> usize {
-        self.bots.import_source
+        self.automation.bots.import_source
     }
 
     /// Import source labels (brand names are not translated).
@@ -673,8 +695,8 @@ impl State {
 
     /// Open the Import bot dialog.
     pub fn bots_open_import(&mut self) {
-        self.bots.import_open = true;
-        self.bots.import_source = 0;
+        self.automation.bots.import_open = true;
+        self.automation.bots.import_source = 0;
         self.settings_set_text(SettingsField::BotImportName, "");
         self.settings_set_text(SettingsField::BotImportExport, "");
         self.settings_focus_field(SettingsField::BotImportName);
@@ -682,24 +704,27 @@ impl State {
 
     /// Close the Import bot dialog.
     pub fn bots_close_import(&mut self) {
-        self.bots.import_open = false;
+        self.automation.bots.import_open = false;
         self.settings_blur();
     }
 
     /// Cycle the Import bot dialog source.
     pub fn bots_cycle_import_source(&mut self) {
-        self.bots.import_source = (self.bots.import_source + 1) % Self::BOT_IMPORT_SOURCES.len();
+        self.automation.bots.import_source =
+            (self.automation.bots.import_source + 1) % Self::BOT_IMPORT_SOURCES.len();
     }
 
     /// Import a bot from an exported folder/file, or report that none was found.
     pub fn bots_import_draft(&mut self) -> Option<String> {
         let name = self
+            .app
             .settings_ui
             .text(SettingsField::BotImportName)
             .trim()
             .to_owned();
-        let source = self.bots.import_source;
+        let source = self.automation.bots.import_source;
         let path = self
+            .app
             .settings_ui
             .text(SettingsField::BotImportExport)
             .trim()
@@ -730,9 +755,10 @@ impl State {
             return None;
         };
         let now = lumen_core::timeutil::now_secs();
-        let mut list = std::mem::take(&mut self.bots.bots);
+        let mut list = std::mem::take(&mut self.automation.bots.bots);
         let korean = self.lang() == crate::Language::Ko;
         let created = self
+            .automation
             .bots
             .store
             .create_in(&mut list, &name, None, now, korean);
@@ -750,22 +776,22 @@ impl State {
                 if let Some(stored) = list.iter_mut().find(|b| b.id == bot.id) {
                     stored.instructions = bot.instructions.clone();
                 }
-                if let Err(err) = self.bots.store.save(&list) {
-                    self.bots.bots = list;
+                if let Err(err) = self.automation.bots.store.save(&list) {
+                    self.automation.bots.bots = list;
                     self.settings_note(crate::i18n::tr_with(
                         "korean.msg.cannot_save_the_bot",
                         &[("err", &err)],
                     ));
                     return None;
                 }
-                self.bots.bots = list;
-                self.bots.import_open = false;
-                self.bots.sync();
+                self.automation.bots.bots = list;
+                self.automation.bots.import_open = false;
+                self.automation.bots.sync();
                 self.bots_open(Some(&bot.id));
                 Some(bot.id)
             }
             Err(err) => {
-                self.bots.bots = list;
+                self.automation.bots.bots = list;
                 self.settings_note(crate::i18n::tr_with(
                     "korean.msg.cannot_create_the_bot",
                     &[("err", &err)],
@@ -778,36 +804,36 @@ impl State {
     /// Whether the sidebar Bots section is collapsed.
     #[must_use]
     pub const fn bots_collapsed(&self) -> bool {
-        self.bots.collapsed
+        self.automation.bots.collapsed
     }
 
     /// Collapse or expand the sidebar Bots section.
     pub fn bots_toggle_collapsed(&mut self) {
-        self.bots.sidebar_scroll = 0.0;
-        self.bots.collapsed = !self.bots.collapsed;
+        self.automation.bots.sidebar_scroll = 0.0;
+        self.automation.bots.collapsed = !self.automation.bots.collapsed;
     }
 
     /// Whether the sidebar Bots empty-state card was dismissed.
     #[must_use]
     pub const fn bots_empty_dismissed(&self) -> bool {
-        self.bots.empty_dismissed
+        self.automation.bots.empty_dismissed
     }
 
     /// Hide the sidebar Bots empty-state card.
     pub fn bots_dismiss_empty(&mut self) {
-        self.bots.empty_dismissed = true;
+        self.automation.bots.empty_dismissed = true;
     }
 
     /// Whether the sidebar Bots search field is open.
     #[must_use]
     pub const fn bots_sidebar_search_open(&self) -> bool {
-        self.bots.search_open
+        self.automation.bots.search_open
     }
 
     /// Open or close the sidebar Bots search field.
     pub fn bots_toggle_sidebar_search(&mut self) {
-        self.bots.search_open = !self.bots.search_open;
-        if self.bots.search_open {
+        self.automation.bots.search_open = !self.automation.bots.search_open;
+        if self.automation.bots.search_open {
             self.settings_set_text(SettingsField::BotSidebarSearch, "");
             self.settings_focus_field(SettingsField::BotSidebarSearch);
         } else {
@@ -818,29 +844,39 @@ impl State {
     /// Whether the bot's nested chats are expanded.
     #[must_use]
     pub fn bots_chats_open(&self, id: &str) -> bool {
-        self.bots.open_chats.iter().any(|open| open == id)
+        self.automation
+            .bots
+            .open_chats
+            .iter()
+            .any(|open| open == id)
     }
 
     /// Expand or collapse a bot's nested chats.
     pub fn bots_toggle_chats(&mut self, id: &str) {
-        if let Some(pos) = self.bots.open_chats.iter().position(|open| open == id) {
-            self.bots.open_chats.remove(pos);
+        if let Some(pos) = self
+            .automation
+            .bots
+            .open_chats
+            .iter()
+            .position(|open| open == id)
+        {
+            self.automation.bots.open_chats.remove(pos);
         } else {
-            self.bots.open_chats.push(id.to_owned());
+            self.automation.bots.open_chats.push(id.to_owned());
         }
     }
 
     /// Pixel offset of the sidebar bot list.
     #[must_use]
     pub const fn bots_sidebar_scroll(&self) -> f32 {
-        self.bots.sidebar_scroll
+        self.automation.bots.sidebar_scroll
     }
 
     /// Wheel over the sidebar bot list.
     pub(crate) fn bots_scroll_sidebar(&mut self, delta: f32) {
         let (content, view) = self.bots_list_geometry(self.sidebar_height());
-        self.bots.sidebar_scroll =
-            (self.bots.sidebar_scroll - delta).clamp(0.0, (content - view).max(0.0));
+        self.automation.bots.sidebar_scroll =
+            (self.automation.bots.sidebar_scroll - delta).clamp(0.0, (content - view).max(0.0));
     }
 
     /// The rows the sidebar lists: all of them, or those matching its search field.
@@ -849,6 +885,7 @@ impl State {
         let mut rows = self.bots_sidebar_rows();
         if self.bots_sidebar_search_open() && !self.bots_collapsed() {
             let query = self
+                .app
                 .settings_ui
                 .text(SettingsField::BotSidebarSearch)
                 .trim()
@@ -864,7 +901,7 @@ impl State {
 
     /// Select a chat session by id (used by the sidebar chats tree).
     pub fn bots_select_chat(&mut self, session_id: &str) {
-        if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
+        if let Some(index) = self.chats.sessions.iter().position(|s| s.id == session_id) {
             self.select_session(index);
             self.home();
         }
@@ -873,76 +910,76 @@ impl State {
     /// Whether the Share bot dialog is open.
     #[must_use]
     pub const fn bots_share_open(&self) -> bool {
-        self.bots.share_open
+        self.automation.bots.share_open
     }
 
     /// Whether the selected bot is currently shared.
     #[must_use]
     pub const fn bots_share_active(&self) -> bool {
-        self.bots.share_active
+        self.automation.bots.share_active
     }
 
     /// Whether memory is included in the share.
     #[must_use]
     pub const fn bots_share_memory(&self) -> bool {
-        self.bots.share_memory
+        self.automation.bots.share_memory
     }
 
     /// Whether skills are included in the share.
     #[must_use]
     pub const fn bots_share_skills(&self) -> bool {
-        self.bots.share_skills
+        self.automation.bots.share_skills
     }
 
     /// Whether the last action copied the link.
     #[must_use]
     pub const fn bots_share_copied(&self) -> bool {
-        self.bots.share_copied
+        self.automation.bots.share_copied
     }
 
     /// Share link for the selected bot.
     #[must_use]
     pub fn bots_share_link(&self) -> String {
-        let id = self.bots.selected.clone().unwrap_or_default();
+        let id = self.automation.bots.selected.clone().unwrap_or_default();
         format!("https://lumen.app/shared/bots/{id}")
     }
 
     /// Open the Share bot dialog for the selected bot.
     pub fn bots_open_share(&mut self) {
-        if self.bots.selected.is_none() {
+        if self.automation.bots.selected.is_none() {
             return;
         }
-        self.bots.share_open = true;
-        self.bots.share_copied = false;
+        self.automation.bots.share_open = true;
+        self.automation.bots.share_copied = false;
     }
 
     /// Close the Share bot dialog.
     pub fn bots_close_share(&mut self) {
-        self.bots.share_open = false;
-        self.bots.share_copied = false;
+        self.automation.bots.share_open = false;
+        self.automation.bots.share_copied = false;
     }
 
     /// Toggle whether memory is included in the share.
     pub fn bots_toggle_share_memory(&mut self) {
-        self.bots.share_memory = !self.bots.share_memory;
+        self.automation.bots.share_memory = !self.automation.bots.share_memory;
     }
 
     /// Toggle whether skills are included in the share.
     pub fn bots_toggle_share_skills(&mut self) {
-        self.bots.share_skills = !self.bots.share_skills;
+        self.automation.bots.share_skills = !self.automation.bots.share_skills;
     }
 
     /// Publish the selected bot share.
     pub fn bots_share_now(&mut self) {
-        self.bots.share_active = true;
-        self.bots.share_copied = false;
+        self.automation.bots.share_active = true;
+        self.automation.bots.share_copied = false;
         self.settings_note(crate::i18n::tr("korean.msg.bot_sharing_is_on"));
     }
 
     /// Stop sharing the selected bot.
     pub fn bots_stop_share(&mut self) {
-        self.bots.share_active = false;
-        self.bots.share_copied = false;
+        self.automation.bots.share_active = false;
+        self.automation.bots.share_copied = false;
         self.settings_note(crate::i18n::tr("korean.msg.sharing_stopped"));
     }
 
@@ -950,7 +987,7 @@ impl State {
     pub fn bots_copy_share_link(&mut self) {
         let link = self.bots_share_link();
         let copied = self.clipboard_set(&link);
-        self.bots.share_copied = copied;
+        self.automation.bots.share_copied = copied;
         if copied {
             self.settings_note(crate::i18n::tr("korean.msg.share_link_copied"));
         } else {
@@ -959,7 +996,7 @@ impl State {
     }
 
     pub(crate) fn bots_share_key(&mut self, key: &lumen_input::KeyInput) -> bool {
-        if !self.bots.share_open {
+        if !self.automation.bots.share_open {
             return false;
         }
         if matches!(key, lumen_input::KeyInput::Escape) {
@@ -970,7 +1007,7 @@ impl State {
     }
 
     pub(crate) fn bots_import_key(&mut self, key: &lumen_input::KeyInput) -> bool {
-        if !self.bots.import_open {
+        if !self.automation.bots.import_open {
             return false;
         }
         if matches!(key, lumen_input::KeyInput::Escape) {
@@ -983,14 +1020,14 @@ impl State {
     // ---- global preferences ---------------------------------------------------------------
 
     pub fn bots_set_enabled(&mut self, on: bool) {
-        self.bots.prefs.enabled = on;
-        self.bots.save_prefs();
-        self.bots.sync();
+        self.automation.bots.prefs.enabled = on;
+        self.automation.bots.save_prefs();
+        self.automation.bots.sync();
     }
 
     pub fn bots_set_cleanup_finished(&mut self, on: bool) {
-        self.bots.prefs.cleanup_finished = on;
-        self.bots.save_prefs();
+        self.automation.bots.prefs.cleanup_finished = on;
+        self.automation.bots.save_prefs();
     }
 
     // ---- creating, opening, removing -----------------------------------------------------
@@ -1001,19 +1038,19 @@ impl State {
             self.bots_mark_seen(id);
         }
         self.note_feature("bots");
-        self.bots.selected = id
-            .filter(|id| self.bots.bots.iter().any(|bot| bot.id == *id))
+        self.automation.bots.selected = id
+            .filter(|id| self.automation.bots.bots.iter().any(|bot| bot.id == *id))
             .map(str::to_owned);
-        self.bots.connector_open = None;
-        self.bots.page = BotPage::default();
-        self.bots.selected_item = None;
+        self.automation.bots.connector_open = None;
+        self.automation.bots.page = BotPage::default();
+        self.automation.bots.selected_item = None;
         self.show_settings_pane(SettingsPane::Bots);
         self.bots_load_fields();
     }
 
     /// Fill the page's text fields from the open bot.
     fn bots_load_fields(&mut self) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
         self.settings_set_text(SettingsField::BotName, &bot.name);
@@ -1035,17 +1072,18 @@ impl State {
     pub fn bots_create(&mut self, template_id: &str) -> Option<String> {
         let template = templates::find(template_id);
         let now = lumen_core::timeutil::now_secs();
-        let mut list = std::mem::take(&mut self.bots.bots);
+        let mut list = std::mem::take(&mut self.automation.bots.bots);
         let korean = self.lang() == crate::Language::Ko;
         let created = self
+            .automation
             .bots
             .store
             .create_in(&mut list, "", template, now, korean);
-        self.bots.bots = list;
+        self.automation.bots.bots = list;
         match created {
             Ok(bot) => {
-                self.bots.templates.open = false;
-                self.bots.sync();
+                self.automation.bots.templates.open = false;
+                self.automation.bots.sync();
                 self.bots_open(Some(&bot.id));
                 Some(bot.id)
             }
@@ -1061,32 +1099,32 @@ impl State {
 
     /// Delete the open bot (two presses) and its home folder.
     pub fn bots_delete_selected(&mut self) {
-        let Some(id) = self.bots.selected.clone() else {
+        let Some(id) = self.automation.bots.selected.clone() else {
             return;
         };
         if !self.settings_confirm(Confirm::BotRemove(id.clone())) {
             return;
         }
-        let mut list = std::mem::take(&mut self.bots.bots);
-        let result = self.bots.store.remove(&mut list, &id, true);
-        self.bots.bots = list;
+        let mut list = std::mem::take(&mut self.automation.bots.bots);
+        let result = self.automation.bots.store.remove(&mut list, &id, true);
+        self.automation.bots.bots = list;
         if let Err(err) = result {
             self.settings_note(crate::i18n::tr_with(
                 "korean.msg.cannot_delete_the_bot",
                 &[("err", &err)],
             ));
         }
-        self.bots.selected = None;
-        self.bots.sync();
+        self.automation.bots.selected = None;
+        self.automation.bots.sync();
     }
 
     // ---- the open bot ----------------------------------------------------------------------
 
     fn bots_edit(&mut self, change: impl FnOnce(&mut Bot)) {
-        if let Some(bot) = self.bots.bot_mut() {
+        if let Some(bot) = self.automation.bots.bot_mut() {
             change(bot);
-            self.bots.save_bots();
-            self.bots.sync();
+            self.automation.bots.save_bots();
+            self.automation.bots.sync();
         }
     }
 
@@ -1112,16 +1150,17 @@ impl State {
 
     /// Save the name field; an empty or duplicate name is made unique.
     pub fn bots_commit_name(&mut self) {
-        let typed = self.settings_ui.text(SettingsField::BotName).to_owned();
+        let typed = self.app.settings_ui.text(SettingsField::BotName).to_owned();
         let clean = lumen_bots::model::clean_name(&typed);
         if clean.is_empty() {
             return;
         }
         let taken: Vec<String> = self
+            .automation
             .bots
             .bots
             .iter()
-            .filter(|b| Some(&b.id) != self.bots.selected.as_ref())
+            .filter(|b| Some(&b.id) != self.automation.bots.selected.as_ref())
             .map(|b| b.name.clone())
             .collect();
         let name = lumen_bots::model::free_name(&clean, &taken);
@@ -1130,6 +1169,7 @@ impl State {
 
     pub fn bots_commit_instructions(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(SettingsField::BotInstructions)
             .trim()
@@ -1154,7 +1194,7 @@ impl State {
 
     /// Which connector's setup form is open.
     pub fn bots_connector_open(&self) -> Option<ConnectorKind> {
-        self.bots.connector_open
+        self.automation.bots.connector_open
     }
 
     pub fn bots_set_mode(&mut self, mode: BotMode) {
@@ -1164,6 +1204,7 @@ impl State {
     /// Scope: 0 = home folder, 1 = a project folder, 2 = a git worktree of a repository.
     pub fn bots_set_scope(&mut self, kind: u8) {
         let path = self
+            .app
             .settings_ui
             .text(SettingsField::BotScopePath)
             .trim()
@@ -1183,7 +1224,7 @@ impl State {
     /// Store an uploaded avatar image (PNG/JPEG/GIF/WebP, up to 2 MB) for the selected bot from
     /// the file at `path` and save its record. Returns false and notes the reason on failure.
     pub fn bots_set_avatar_from_path(&mut self, path: &str) -> bool {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return false;
         };
         let bytes = match std::fs::read(path.trim()) {
@@ -1196,7 +1237,7 @@ impl State {
                 return false;
             }
         };
-        let dir = self.bots.store.home_dir(&bot);
+        let dir = self.automation.bots.store.home_dir(&bot);
         match lumen_bots::home::save_avatar(&dir, &bytes) {
             Ok(name) => {
                 self.bots_edit(|bot| bot.avatar = name);
@@ -1217,7 +1258,7 @@ impl State {
         if !(1..=50).contains(&number) {
             return false;
         }
-        if self.bots.selected_bot().is_none() {
+        if self.automation.bots.selected_bot().is_none() {
             return false;
         }
         self.bots_edit(|bot| bot.avatar = format!("blob:{number:02}"));
@@ -1226,12 +1267,17 @@ impl State {
 
     /// Remove the uploaded avatar and return to the letter tile.
     pub fn bots_clear_avatar(&mut self) -> bool {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return false;
         };
         for ext in ["png", "jpg", "jpeg", "gif", "webp"] {
-            let _ =
-                std::fs::remove_file(self.bots.store.home_dir(&bot).join(format!("avatar.{ext}")));
+            let _ = std::fs::remove_file(
+                self.automation
+                    .bots
+                    .store
+                    .home_dir(&bot)
+                    .join(format!("avatar.{ext}")),
+            );
         }
         self.bots_edit(|bot| bot.avatar.clear());
         true
@@ -1253,7 +1299,7 @@ impl State {
             ));
             return false;
         }
-        if !self.bots.bots.iter().any(|bot| bot.id == bot_id) {
+        if !self.automation.bots.bots.iter().any(|bot| bot.id == bot_id) {
             return false;
         }
         self.bots_edit(|bot| {
@@ -1261,7 +1307,14 @@ impl State {
                 path: path.to_owned(),
             };
         });
-        let Some(updated) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+        let Some(updated) = self
+            .automation
+            .bots
+            .bots
+            .iter()
+            .find(|bot| bot.id == bot_id)
+            .cloned()
+        else {
             return false;
         };
         let prompt = lumen_bots::handover::kickoff_prompt(&lumen_bots::handover::TakeOver {
@@ -1270,10 +1323,11 @@ impl State {
             agents: Vec::new(),
             goal: goal.trim().to_owned(),
         });
-        self.bots
+        self.automation
+            .bots
             .manager
             .run_now(&updated, "handover", "Hand over", &prompt);
-        self.bots.hub.note(
+        self.automation.bots.hub.note(
             &updated.id,
             lumen_bots::EventKind::Command,
             crate::i18n::tr_with(
@@ -1287,6 +1341,7 @@ impl State {
     /// Save the avatar path typed into the bot page.
     pub fn bots_apply_avatar_field(&mut self) {
         let path = self
+            .app
             .settings_ui
             .text(SettingsField::BotAvatarPath)
             .trim()
@@ -1301,28 +1356,30 @@ impl State {
 
     /// The Telegram pairing code of the selected bot (`pair NNNNNN`).
     pub fn bots_telegram_claim_code(&self) -> Option<String> {
-        let bot = self.bots.selected_bot()?;
-        if self.bots.scene {
+        let bot = self.automation.bots.selected_bot()?;
+        if self.automation.bots.scene {
             // Scenes show a fixed code: the real one is random per issue.
             return Some("pair 123456".to_owned());
         }
-        Some(self.bots.hub.telegram_claim_code(&bot.id))
+        Some(self.automation.bots.hub.telegram_claim_code(&bot.id))
     }
 
     /// Create a Slack app from the generated manifest using the configuration token in the
     /// connector form (or the saved one). The app id and install URL are reported in the note.
     pub fn bots_create_slack_app(&mut self) -> bool {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return false;
         };
         let bot_id = bot.id.clone();
         let mut token = self
+            .app
             .settings_ui
             .text(SettingsField::BotTokenC)
             .trim()
             .to_owned();
         if token.is_empty() {
             token = self
+                .automation
                 .bots
                 .secrets
                 .get(
@@ -1353,7 +1410,7 @@ impl State {
             move |state, result| match result {
                 Ok(app) => {
                     if let Some(app_token) = &app.app_token {
-                        let _ = state.bots.secrets.put(
+                        let _ = state.automation.bots.secrets.put(
                             secrets::SERVICE,
                             &secrets::account(&bot_id, ConnectorKind::Slack.slug(), "app_token"),
                             app_token,
@@ -1375,16 +1432,21 @@ impl State {
 
     /// Path of the stored avatar image of `bot_id`, if any.
     pub fn bots_avatar_path(&self, bot_id: &str) -> Option<PathBuf> {
-        let bot = self.bots.bots.iter().find(|bot| bot.id == bot_id)?;
-        lumen_bots::home::avatar_path(&self.bots.store.home_dir(bot), &bot.avatar)
+        let bot = self
+            .automation
+            .bots
+            .bots
+            .iter()
+            .find(|bot| bot.id == bot_id)?;
+        lumen_bots::home::avatar_path(&self.automation.bots.store.home_dir(bot), &bot.avatar)
     }
 
     /// Open the soul or memory file in the editor.
     pub fn bots_open_file(&mut self, file: &str) {
-        let Some(bot) = self.bots.selected_bot() else {
+        let Some(bot) = self.automation.bots.selected_bot() else {
             return;
         };
-        let path = self.bots.store.home_dir(bot).join(file);
+        let path = self.automation.bots.store.home_dir(bot).join(file);
         self.open_file(&path.to_string_lossy());
     }
 
@@ -1394,14 +1456,15 @@ impl State {
         &mut self,
         op: impl FnOnce(&MemoryFiles<'_>, u64) -> Result<T, lumen_bots::home::HomeError>,
     ) -> Option<T> {
-        let bot = self.bots.selected_bot()?;
-        let dir = self.bots.store.home_dir(bot);
+        let bot = self.automation.bots.selected_bot()?;
+        let dir = self.automation.bots.store.home_dir(bot);
         let files = MemoryFiles::new(&dir);
         op(&files, lumen_core::timeutil::now_secs()).ok()
     }
 
     pub fn bots_memory_add(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(SettingsField::BotMemoryAdd)
             .to_owned();
@@ -1434,10 +1497,11 @@ impl State {
 
     /// Tidy the memory with the bot's model on a background thread (one undoable snapshot).
     pub fn bots_memory_tidy_model(&mut self) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
-        self.bots
+        self.automation
+            .bots
             .manager
             .spawn_tidy_memory(&bot, lumen_core::timeutil::now_secs());
         self.settings_note(crate::i18n::tr("bots.tidying_memory_with_the_model"));
@@ -1447,15 +1511,16 @@ impl State {
 
     /// The open bot's items board, oldest first.
     pub fn bots_items(&self) -> Vec<Item> {
-        self.bots
+        self.automation
+            .bots
             .selected_bot()
-            .map(|bot| ItemsBoard::new(&self.bots.store.home_dir(bot)).load())
+            .map(|bot| ItemsBoard::new(&self.automation.bots.store.home_dir(bot)).load())
             .unwrap_or_default()
     }
 
     /// The card the item shortcuts stand on, if it is still on the board.
     pub fn bots_selected_item(&self) -> Option<String> {
-        let id = self.bots.selected_item.as_ref()?;
+        let id = self.automation.bots.selected_item.as_ref()?;
         self.bots_items()
             .iter()
             .any(|item| item.id == *id)
@@ -1478,7 +1543,7 @@ impl State {
             None if delta < 0 => len - 1,
             None => 0,
         };
-        self.bots.selected_item = usize::try_from(next)
+        self.automation.bots.selected_item = usize::try_from(next)
             .ok()
             .and_then(|i| items.get(i))
             .map(|item| item.id.clone());
@@ -1486,23 +1551,24 @@ impl State {
 
     /// Back to the whole board: no card is selected.
     pub fn bots_back_to_items(&mut self) {
-        self.bots.selected_item = None;
+        self.automation.bots.selected_item = None;
     }
 
     pub fn bots_add_item(&mut self) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
         let title = self
+            .app
             .settings_ui
             .text(SettingsField::BotItemAdd)
             .trim()
             .to_owned();
-        let home = self.bots.store.home_dir(&bot);
+        let home = self.automation.bots.store.home_dir(&bot);
         let board = ItemsBoard::new(&home);
         match board.add(&title, "", "you", lumen_core::timeutil::now_secs()) {
             Ok(item) => {
-                self.bots.hub.note(
+                self.automation.bots.hub.note(
                     &bot.id,
                     lumen_bots::EventKind::Item,
                     format!("added: {}", item.title),
@@ -1518,10 +1584,10 @@ impl State {
 
     /// Move an item to its next status.
     pub fn bots_cycle_item(&mut self, id: &str) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
-        let home = self.bots.store.home_dir(&bot);
+        let home = self.automation.bots.store.home_dir(&bot);
         let board = ItemsBoard::new(&home);
         let Some(current) = board.load().into_iter().find(|item| item.id == id) else {
             return;
@@ -1531,7 +1597,7 @@ impl State {
             .set_status(id, next, lumen_core::timeutil::now_secs())
             .is_ok()
         {
-            self.bots.hub.note(
+            self.automation.bots.hub.note(
                 &bot.id,
                 lumen_bots::EventKind::Item,
                 format!("{} -> {}", current.title, next.label()),
@@ -1541,10 +1607,10 @@ impl State {
 
     /// Put an item into the column `status` (a card dropped on that lane). True when it moved.
     pub fn bots_set_item_status(&mut self, id: &str, status: lumen_bots::ItemStatus) -> bool {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return false;
         };
-        let home = self.bots.store.home_dir(&bot);
+        let home = self.automation.bots.store.home_dir(&bot);
         let board = ItemsBoard::new(&home);
         let Some(current) = board.load().into_iter().find(|item| item.id == id) else {
             return false;
@@ -1558,7 +1624,7 @@ impl State {
         {
             return false;
         }
-        self.bots.hub.note(
+        self.automation.bots.hub.note(
             &bot.id,
             lumen_bots::EventKind::Item,
             format!("{} -> {}", current.title, status.label()),
@@ -1567,15 +1633,15 @@ impl State {
     }
 
     pub fn bots_remove_item(&mut self, id: &str) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
         if !self.settings_confirm(Confirm::BotItemRemove(id.to_owned())) {
             return;
         }
-        let home = self.bots.store.home_dir(&bot);
+        let home = self.automation.bots.store.home_dir(&bot);
         let _ = ItemsBoard::new(&home).remove(id);
-        if self.bots.selected_item.as_deref() == Some(id) {
+        if self.automation.bots.selected_item.as_deref() == Some(id) {
             self.bots_select_item(None);
         }
     }
@@ -1589,11 +1655,13 @@ impl State {
     /// Save the look-around schedule and prompt fields.
     pub fn bots_commit_look_around(&mut self) {
         let schedule = self
+            .app
             .settings_ui
             .text(SettingsField::BotLookSchedule)
             .trim()
             .to_owned();
         let prompt = self
+            .app
             .settings_ui
             .text(SettingsField::BotLookPrompt)
             .trim()
@@ -1617,7 +1685,7 @@ impl State {
 
     /// Run a look-around now.
     pub fn bots_run_look_now(&mut self) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
         let prompt = if bot.look_around.prompt.trim().is_empty() {
@@ -1625,7 +1693,7 @@ impl State {
         } else {
             bot.look_around.prompt.clone()
         };
-        self.bots.manager.run_look_around(
+        self.automation.bots.manager.run_look_around(
             &bot,
             "Look around",
             &prompt,
@@ -1635,7 +1703,7 @@ impl State {
 
     /// Report files of `bot`, newest first (file names under `reports/`).
     pub fn bots_look_reports(&self, bot: &Bot) -> Vec<String> {
-        let dir = self.bots.store.home_dir(bot).join("reports");
+        let dir = self.automation.bots.store.home_dir(bot).join("reports");
         let mut names: Vec<String> = std::fs::read_dir(dir)
             .map(|entries| {
                 entries
@@ -1654,28 +1722,35 @@ impl State {
         if name.contains('/') || name.contains('\\') || name.contains("..") {
             return;
         }
-        let path = self.bots.store.home_dir(bot).join("reports").join(name);
+        let path = self
+            .automation
+            .bots
+            .store
+            .home_dir(bot)
+            .join("reports")
+            .join(name);
         self.open_file(&path.to_string_lossy());
     }
 
     // ---- tools, MCP servers and PR watch ---------------------------------------------------
 
     pub fn bots_commit_tools(&mut self) {
-        let tools = split_list(self.settings_ui.text(SettingsField::BotTools));
+        let tools = split_list(self.app.settings_ui.text(SettingsField::BotTools));
         self.bots_edit(|bot| bot.tools = tools);
     }
 
     pub fn bots_commit_mcp(&mut self) {
-        let servers = split_list(self.settings_ui.text(SettingsField::BotMcpServers));
+        let servers = split_list(self.app.settings_ui.text(SettingsField::BotMcpServers));
         self.bots_edit(|bot| bot.mcp_servers = servers);
     }
 
     /// MCP server names configured in the open bot's home `mcp.json`.
     pub fn bots_mcp_configured(&self) -> Vec<String> {
-        let Some(bot) = self.bots.selected_bot() else {
+        let Some(bot) = self.automation.bots.selected_bot() else {
             return Vec::new();
         };
         let path = self
+            .automation
             .bots
             .store
             .home_dir(bot)
@@ -1696,7 +1771,7 @@ impl State {
     }
 
     pub fn bots_commit_pr_repos(&mut self) {
-        let repos = split_list(self.settings_ui.text(SettingsField::BotPrRepos));
+        let repos = split_list(self.app.settings_ui.text(SettingsField::BotPrRepos));
         if repos
             .iter()
             .any(|repo| repo.matches('/').count() != 1 || repo.contains(".."))
@@ -1711,15 +1786,20 @@ impl State {
 
     /// Store a pull-request polling token (empty clears it).
     pub fn bots_set_pr_token(&mut self, token: &str) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         let account = secrets::account(&bot_id, "pr_watch", "token");
         let token = token.trim();
         if token.is_empty() {
-            let _ = self.bots.secrets.delete(secrets::SERVICE, &account);
+            let _ = self
+                .automation
+                .bots
+                .secrets
+                .delete(secrets::SERVICE, &account);
             self.settings_note(crate::i18n::tr("korean.msg.pull_request_token_cleared"));
         } else if self
+            .automation
             .bots
             .secrets
             .put(secrets::SERVICE, &account, token)
@@ -1733,7 +1813,8 @@ impl State {
 
     /// Rooms `bot_id` belongs to.
     pub fn bots_rooms_for(&self, bot_id: &str) -> Vec<GroupRoom> {
-        self.bots
+        self.automation
+            .bots
             .rooms
             .iter()
             .filter(|room| room.bots.iter().any(|id| id == bot_id))
@@ -1743,15 +1824,17 @@ impl State {
 
     /// Add the open bot to a new room on `connector` with the name and chat fields.
     pub fn bots_add_room(&mut self, connector: ConnectorKind) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         let name = self
+            .app
             .settings_ui
             .text(SettingsField::BotRoomName)
             .trim()
             .to_owned();
         let chat = self
+            .app
             .settings_ui
             .text(SettingsField::BotRoomChat)
             .trim()
@@ -1765,18 +1848,23 @@ impl State {
             created_at: lumen_core::timeutil::now_secs(),
             ..GroupRoom::default()
         };
-        let mut rooms = self.bots.rooms.clone();
-        match self.bots.room_store.add(&mut rooms, room, &self.bots.bots) {
+        let mut rooms = self.automation.bots.rooms.clone();
+        match self
+            .automation
+            .bots
+            .room_store
+            .add(&mut rooms, room, &self.automation.bots.bots)
+        {
             Ok(saved) => {
-                self.bots.rooms = rooms;
+                self.automation.bots.rooms = rooms;
                 self.settings_set_text(SettingsField::BotRoomName, "");
                 self.settings_set_text(SettingsField::BotRoomChat, "");
-                self.bots.hub.note(
+                self.automation.bots.hub.note(
                     &saved.bots[0],
                     lumen_bots::EventKind::Started,
                     format!("group room {} ({})", saved.name, saved.connector.title()),
                 );
-                self.bots.sync();
+                self.automation.bots.sync();
             }
             Err(problem) => self.settings_note(crate::i18n::tr_with(
                 "korean.msg.cannot_add_the_room",
@@ -1790,19 +1878,25 @@ impl State {
         if !self.settings_confirm(Confirm::BotRoomRemove(id.to_owned())) {
             return;
         }
-        let mut rooms = self.bots.rooms.clone();
-        if self.bots.room_store.remove(&mut rooms, id).is_ok() {
-            self.bots.rooms = rooms;
-            if matches!(&self.bots.page, BotPage::Members(open) if open == id) {
-                self.bots.page = BotPage::default();
+        let mut rooms = self.automation.bots.rooms.clone();
+        if self
+            .automation
+            .bots
+            .room_store
+            .remove(&mut rooms, id)
+            .is_ok()
+        {
+            self.automation.bots.rooms = rooms;
+            if matches!(&self.automation.bots.page, BotPage::Members(open) if open == id) {
+                self.automation.bots.page = BotPage::default();
             }
-            self.bots.sync();
+            self.automation.bots.sync();
         }
     }
 
     /// The open bot leaves a room (two presses); the room goes with its last member.
     pub fn bots_leave_room(&mut self, id: &str) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         let Some(room) = self.bots_room(id) else {
@@ -1830,7 +1924,7 @@ impl State {
     /// computer's. Neither is on the public internet by itself.
     #[must_use]
     pub fn bots_webhook_url(&self, bot: &Bot, hook: &WebhookConfig) -> String {
-        let mobile = &self.settings_ui.mobile;
+        let mobile = &self.app.settings_ui.mobile;
         let base = mobile
             .share_base_url()
             .unwrap_or_else(|| format!("http://127.0.0.1:{}", mobile.port()));
@@ -1843,10 +1937,11 @@ impl State {
 
     /// Add a webhook for the open bot using the signing secret in the field.
     pub fn bots_add_webhook(&mut self, provider: WebhookProvider) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         let secret = self
+            .app
             .settings_ui
             .text(SettingsField::BotWebhookSecret)
             .trim()
@@ -1859,6 +1954,7 @@ impl State {
         }
         let hook_id = lumen_bots::webhooks::new_hook_id();
         if self
+            .automation
             .bots
             .secrets
             .put(
@@ -1891,13 +1987,13 @@ impl State {
     }
 
     pub fn bots_remove_webhook(&mut self, hook_id: &str) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         if !self.settings_confirm(Confirm::BotWebhookRemove(hook_id.to_owned())) {
             return;
         }
-        let _ = self.bots.secrets.delete(
+        let _ = self.automation.bots.secrets.delete(
             secrets::SERVICE,
             &secrets::account(&bot_id, "webhook", hook_id),
         );
@@ -1909,10 +2005,17 @@ impl State {
     /// Open (or continue) the bot's home chat as a chat session in the chat view.
     pub fn bots_open_home_chat(&mut self, bot_id: &str) {
         self.bots_mark_seen(bot_id);
-        let Some(bot) = self.bots.bots.iter().find(|bot| bot.id == bot_id).cloned() else {
+        let Some(bot) = self
+            .automation
+            .bots
+            .bots
+            .iter()
+            .find(|bot| bot.id == bot_id)
+            .cloned()
+        else {
             return;
         };
-        let cwd = match lumen_bots::runner::resolve_cwd(&self.bots.store, &bot) {
+        let cwd = match lumen_bots::runner::resolve_cwd(&self.automation.bots.store, &bot) {
             Ok(cwd) => cwd,
             Err(problem) => {
                 self.settings_note(crate::i18n::tr_with(
@@ -1922,12 +2025,13 @@ impl State {
                 return;
             }
         };
-        if self.cwd != cwd {
+        if self.ws.cwd != cwd {
             self.set_workspace(&cwd);
         }
         self.close_page();
         if !bot.home_session.is_empty()
             && let Some(index) = self
+                .chats
                 .sessions
                 .iter()
                 .position(|session| session.id == bot.home_session)
@@ -1943,11 +2047,18 @@ impl State {
         if let Some(session) = self.active_session_mut() {
             session.title = format!("{} chat", bot.name);
         }
-        if let Some(found) = self.bots.bots.iter_mut().find(|b| b.id == bot_id) {
+        if let Some(found) = self
+            .automation
+            .bots
+            .bots
+            .iter_mut()
+            .find(|b| b.id == bot_id)
+        {
             found.home_session = session_id.clone();
         }
-        self.bots.save_bots();
-        self.bots
+        self.automation.bots.save_bots();
+        self.automation
+            .bots
             .hub
             .note(bot_id, lumen_bots::EventKind::Command, "home chat opened");
         self.home();
@@ -1958,12 +2069,13 @@ impl State {
 
     /// Open or close the setup form of a connector; opening fills the allow-list fields.
     pub fn bots_toggle_connector_form(&mut self, kind: ConnectorKind) {
-        if self.bots.connector_open == Some(kind) {
-            self.bots.connector_open = None;
+        if self.automation.bots.connector_open == Some(kind) {
+            self.automation.bots.connector_open = None;
             return;
         }
-        self.bots.connector_open = Some(kind);
+        self.automation.bots.connector_open = Some(kind);
         let config = self
+            .automation
             .bots
             .selected_bot()
             .and_then(|bot| bot.connector(kind).cloned())
@@ -1977,7 +2089,7 @@ impl State {
 
     /// Save the connector form: new tokens go to the secret store, the allow-lists to the bot.
     pub fn bots_save_connector(&mut self, kind: ConnectorKind) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         for (field_id, (name, _)) in [
@@ -1988,9 +2100,9 @@ impl State {
         .into_iter()
         .zip(kind.secret_fields())
         {
-            let value = self.settings_ui.text(field_id).trim().to_owned();
+            let value = self.app.settings_ui.text(field_id).trim().to_owned();
             if !value.is_empty() {
-                let _ = self.bots.secrets.put(
+                let _ = self.automation.bots.secrets.put(
                     secrets::SERVICE,
                     &secrets::account(&bot_id, kind.slug(), name),
                     &value,
@@ -2008,16 +2120,16 @@ impl State {
             ));
             return;
         }
-        let chats = split_list(self.settings_ui.text(SettingsField::BotChats));
-        let users = split_list(self.settings_ui.text(SettingsField::BotUsers));
+        let chats = split_list(self.app.settings_ui.text(SettingsField::BotChats));
+        let users = split_list(self.app.settings_ui.text(SettingsField::BotUsers));
         self.bots_edit(|bot| {
             let config = bot.ensure_connector(kind);
             config.enabled = true;
             config.allowed_chats = chats;
             config.allowed_users = users;
         });
-        self.bots.restart_host(&bot_id);
-        self.bots.sync();
+        self.automation.bots.restart_host(&bot_id);
+        self.automation.bots.sync();
     }
 
     /// Point a connector at another API base (a self-hosted gateway). Only `https`, or `http` on
@@ -2036,7 +2148,7 @@ impl State {
 
     /// Remove a connector and its saved tokens.
     pub fn bots_remove_connector(&mut self, kind: ConnectorKind) {
-        let Some(bot_id) = self.bots.selected.clone() else {
+        let Some(bot_id) = self.automation.bots.selected.clone() else {
             return;
         };
         if !self.settings_confirm(Confirm::BotConnectorRemove(format!(
@@ -2046,13 +2158,13 @@ impl State {
             return;
         }
         for (name, _) in kind.secret_fields() {
-            let _ = self.bots.secrets.delete(
+            let _ = self.automation.bots.secrets.delete(
                 secrets::SERVICE,
                 &secrets::account(&bot_id, kind.slug(), name),
             );
         }
         self.bots_edit(|bot| bot.connectors.retain(|c| c.kind != kind));
-        self.bots.connector_open = None;
+        self.automation.bots.connector_open = None;
     }
 
     /// Allow the person behind an access request.
@@ -2062,16 +2174,25 @@ impl State {
             request.user.clone(),
             request.bot_id.clone(),
         );
-        if let Some(bot) = self.bots.bots.iter_mut().find(|bot| bot.id == bot_id) {
+        if let Some(bot) = self
+            .automation
+            .bots
+            .bots
+            .iter_mut()
+            .find(|bot| bot.id == bot_id)
+        {
             let config = bot.ensure_connector(kind);
             if !config.allowed_users.contains(&user) {
                 config.allowed_users.push(user.clone());
             }
         }
-        self.bots.hub.resolve_access(&bot_id, kind, &user);
-        self.bots.save_bots();
-        self.bots.restart_host(&bot_id);
-        self.bots.sync();
+        self.automation
+            .bots
+            .hub
+            .resolve_access(&bot_id, kind, &user);
+        self.automation.bots.save_bots();
+        self.automation.bots.restart_host(&bot_id);
+        self.automation.bots.sync();
     }
 
     /// Decline the person behind an access request without allowing them.
@@ -2081,9 +2202,12 @@ impl State {
             request.user.clone(),
             request.bot_id.clone(),
         );
-        self.bots.hub.resolve_access(&bot_id, kind, &user);
-        self.bots.save_bots();
-        self.bots.sync();
+        self.automation
+            .bots
+            .hub
+            .resolve_access(&bot_id, kind, &user);
+        self.automation.bots.save_bots();
+        self.automation.bots.sync();
     }
 
     // ---- schedules -------------------------------------------------------------------------
@@ -2091,11 +2215,13 @@ impl State {
     /// Add a schedule from the cron and prompt fields (created turned off).
     pub fn bots_add_schedule(&mut self) {
         let cron = self
+            .app
             .settings_ui
             .text(SettingsField::BotCron)
             .trim()
             .to_owned();
         let prompt = self
+            .app
             .settings_ui
             .text(SettingsField::BotPrompt)
             .trim()
@@ -2138,11 +2264,12 @@ impl State {
 
     /// Run a schedule's prompt now ("Look now").
     pub fn bots_run_schedule_now(&mut self, id: &str) {
-        let Some(bot) = self.bots.selected_bot().cloned() else {
+        let Some(bot) = self.automation.bots.selected_bot().cloned() else {
             return;
         };
         if let Some(item) = bot.schedules.iter().find(|s| s.id == id) {
-            self.bots
+            self.automation
+                .bots
                 .manager
                 .run_now(&bot, &item.id, &item.label, &item.prompt);
         }
@@ -2152,8 +2279,8 @@ impl State {
 
     /// Open the New bot dialog with empty Name and Purpose fields.
     pub fn bots_open_new(&mut self) {
-        self.bots.new_open = true;
-        self.bots.new_avatar = 0;
+        self.automation.bots.new_open = true;
+        self.automation.bots.new_avatar = 0;
         self.settings_set_text(SettingsField::BotNewName, "");
         self.settings_set_text(SettingsField::BotNewPurpose, "");
         self.settings_focus_field(SettingsField::BotNewName);
@@ -2161,32 +2288,35 @@ impl State {
 
     /// Close the New bot dialog.
     pub fn bots_close_new(&mut self) {
-        self.bots.new_open = false;
+        self.automation.bots.new_open = false;
         self.settings_blur();
     }
 
     /// Create a bot from the New bot dialog (Name + Purpose written as instructions).
     pub fn bots_create_draft(&mut self) -> Option<String> {
         let name = self
+            .app
             .settings_ui
             .text(SettingsField::BotNewName)
             .trim()
             .to_owned();
         let purpose = self
+            .app
             .settings_ui
             .text(SettingsField::BotNewPurpose)
             .trim()
             .to_owned();
         let now = lumen_core::timeutil::now_secs();
-        let mut list = std::mem::take(&mut self.bots.bots);
+        let mut list = std::mem::take(&mut self.automation.bots.bots);
         let korean = self.lang() == crate::Language::Ko;
         let created = self
+            .automation
             .bots
             .store
             .create_in(&mut list, &name, None, now, korean);
         match created {
             Ok(mut bot) => {
-                let avatar = self.bots.new_avatar;
+                let avatar = self.automation.bots.new_avatar;
                 let has_purpose = !purpose.is_empty();
                 if has_purpose {
                     bot.instructions = purpose;
@@ -2199,8 +2329,8 @@ impl State {
                         stored.instructions = bot.instructions.clone();
                         stored.avatar = bot.avatar.clone();
                     }
-                    if let Err(err) = self.bots.store.save(&list) {
-                        self.bots.bots = list;
+                    if let Err(err) = self.automation.bots.store.save(&list) {
+                        self.automation.bots.bots = list;
                         self.settings_note(crate::i18n::tr_with(
                             "korean.msg.cannot_save_the_bot",
                             &[("err", &err)],
@@ -2208,15 +2338,15 @@ impl State {
                         return None;
                     }
                 }
-                self.bots.bots = list;
-                self.bots.new_open = false;
-                self.bots.templates.open = false;
-                self.bots.sync();
+                self.automation.bots.bots = list;
+                self.automation.bots.new_open = false;
+                self.automation.bots.templates.open = false;
+                self.automation.bots.sync();
                 self.bots_open(Some(&bot.id));
                 Some(bot.id)
             }
             Err(err) => {
-                self.bots.bots = list;
+                self.automation.bots.bots = list;
                 self.settings_note(crate::i18n::tr_with(
                     "korean.msg.cannot_create_the_bot",
                     &[("err", &err)],
@@ -2227,7 +2357,7 @@ impl State {
     }
 
     pub(crate) fn bots_new_key(&mut self, key: &lumen_input::KeyInput) -> bool {
-        if !self.bots.new_open {
+        if !self.automation.bots.new_open {
             return false;
         }
         if matches!(key, lumen_input::KeyInput::Escape) {
@@ -2247,7 +2377,7 @@ impl State {
     }
 
     pub fn bots_open_templates(&mut self) {
-        self.bots.templates = TemplatesUi {
+        self.automation.bots.templates = TemplatesUi {
             open: true,
             category: None,
             selected: templates::TEMPLATES.first().map(|t| t.id),
@@ -2258,22 +2388,22 @@ impl State {
     }
 
     pub fn bots_close_templates(&mut self) {
-        self.bots.templates.open = false;
+        self.automation.bots.templates.open = false;
         self.settings_blur();
     }
 
     pub fn bots_set_template_category(&mut self, category: Option<Category>) {
-        self.bots.templates.category = category;
-        self.bots.templates.scroll = 0.0;
+        self.automation.bots.templates.category = category;
+        self.automation.bots.templates.scroll = 0.0;
     }
 
     pub fn bots_select_template(&mut self, id: &'static str) {
-        self.bots.templates.selected = Some(id);
+        self.automation.bots.templates.selected = Some(id);
     }
 
     /// Create a bot from the highlighted template.
     pub fn bots_use_selected_template(&mut self) {
-        if let Some(id) = self.bots.templates.selected {
+        if let Some(id) = self.automation.bots.templates.selected {
             self.bots_create(id);
         }
     }
@@ -2287,16 +2417,17 @@ impl State {
 
     /// Wheel over the templates dialog: scroll its list and keep the event from the page behind.
     pub(crate) fn bots_templates_wheel(&mut self, delta: f32) -> bool {
-        if !self.bots.templates.open {
+        if !self.automation.bots.templates.open {
             return false;
         }
-        self.bots.templates.scroll = (self.bots.templates.scroll - delta).clamp(0.0, 4_000.0);
+        self.automation.bots.templates.scroll =
+            (self.automation.bots.templates.scroll - delta).clamp(0.0, 4_000.0);
         true
     }
 
     /// Keys while the templates dialog is open: Escape closes it; the search field keeps the rest.
     pub(crate) fn bots_templates_key(&mut self, key: &lumen_input::KeyInput) -> bool {
-        if !self.bots.templates.open {
+        if !self.automation.bots.templates.open {
             return false;
         }
         if matches!(key, lumen_input::KeyInput::Escape) {
@@ -2313,7 +2444,7 @@ impl State {
             SettingsField::BotInstructions => self.bots_commit_instructions(),
             SettingsField::BotMemoryAdd => self.bots_memory_add(),
             SettingsField::BotScopePath => {
-                let kind = match self.bots.selected_bot().map(|bot| &bot.scope) {
+                let kind = match self.automation.bots.selected_bot().map(|bot| &bot.scope) {
                     Some(BotScope::Project { .. }) => 1,
                     Some(BotScope::Worktree { .. }) => 2,
                     _ => 0,
@@ -2331,6 +2462,7 @@ impl State {
             }
             SettingsField::BotRoomName | SettingsField::BotRoomChat => {
                 let connector = self
+                    .automation
                     .bots
                     .selected_bot()
                     .and_then(|bot| bot.connectors.iter().find(|c| c.enabled).map(|c| c.kind))
@@ -2341,7 +2473,11 @@ impl State {
             SettingsField::BotMcpServers => self.bots_commit_mcp(),
             SettingsField::BotPrRepos => self.bots_commit_pr_repos(),
             SettingsField::BotPrToken => {
-                let token = self.settings_ui.text(SettingsField::BotPrToken).to_owned();
+                let token = self
+                    .app
+                    .settings_ui
+                    .text(SettingsField::BotPrToken)
+                    .to_owned();
                 self.bots_set_pr_token(&token);
                 self.settings_set_text(SettingsField::BotPrToken, "");
             }
@@ -2350,9 +2486,9 @@ impl State {
                 self.bots_apply_avatar_field();
             }
             SettingsField::BotUsers | SettingsField::BotChats
-                if matches!(self.bots.page, BotPage::WhoCanAsk(_)) =>
+                if matches!(self.automation.bots.page, BotPage::WhoCanAsk(_)) =>
             {
-                if let BotPage::WhoCanAsk(kind) = self.bots.page {
+                if let BotPage::WhoCanAsk(kind) = self.automation.bots.page {
                     if field == SettingsField::BotUsers {
                         self.bots_allow_people(kind);
                     } else {
@@ -2365,7 +2501,7 @@ impl State {
             | SettingsField::BotTokenA
             | SettingsField::BotTokenB
             | SettingsField::BotTokenC => {
-                if let Some(kind) = self.bots.connector_open {
+                if let Some(kind) = self.automation.bots.connector_open {
                     self.bots_save_connector(kind);
                 }
             }
@@ -2380,115 +2516,130 @@ impl State {
 
     /// Run due schedules and notice status changes; true when the screen needs a redraw.
     pub(crate) fn bots_tick(&mut self) -> bool {
-        if let Some(reason) = self.bots.save_error.take() {
+        if let Some(reason) = self.automation.bots.save_error.take() {
             self.report_save::<(), _>(Err(reason));
             return true;
         }
-        if self.bots.last_poll.is_some_and(|at| at.elapsed() < POLL) {
+        if self
+            .automation
+            .bots
+            .last_poll
+            .is_some_and(|at| at.elapsed() < POLL)
+        {
             return false;
         }
-        self.bots.last_poll = Some(Instant::now());
-        if self.bots.take_over() {
+        self.automation.bots.last_poll = Some(Instant::now());
+        if self.automation.bots.take_over() {
             // Automations due before this minute already ran in the process that left.
-            self.external.automation_cursor_minute = lumen_core::timeutil::now_secs() / 60;
+            self.host.external.automation_cursor_minute = lumen_core::timeutil::now_secs() / 60;
         }
-        if self.bots.refresh_from_disk() {
-            self.automations = lumen_workspace::automations::load(&self.data_dir);
+        if self.automation.bots.refresh_from_disk() {
+            self.automation.automations = lumen_workspace::automations::load(&self.host.data_dir);
         }
-        if self.bots.bots.is_empty() {
+        if self.automation.bots.bots.is_empty() {
             return false;
         }
-        self.bots.refresh_logs();
-        if !self.bots.scene {
+        self.automation.bots.refresh_logs();
+        if !self.automation.bots.scene {
             self.bots_baseline_seen();
         }
         let now = lumen_core::timeutil::now_secs();
         let mut dirty = false;
-        let runs = self.bots.prefs.enabled && self.bots.runs_services();
-        if runs && self.bots.manager.tick(&mut self.bots.bots, now) {
+        let runs = self.automation.bots.prefs.enabled && self.automation.bots.runs_services();
+        if runs
+            && self
+                .automation
+                .bots
+                .manager
+                .tick(&mut self.automation.bots.bots, now)
+        {
             dirty = true;
         }
-        if runs && self.bots.service_due(now) {
+        if runs && self.automation.bots.service_due(now) {
             dirty = true;
         }
         if dirty {
-            self.bots.save_bots();
+            self.automation.bots.save_bots();
         }
-        if !self.bots.scene {
-            let mut notices = Vec::new();
-            let mut marks = std::collections::HashMap::new();
-            for bot in &self.bots.bots {
-                let event_count = self.bots.hub.event_count(Some(&bot.id));
-                let access_count = self.bots.hub.access_request_count(&bot.id);
-                if let Some(&(seen_events, seen_access)) = self.bots.notify_marks.get(&bot.id)
-                    && bot.notifications
-                {
-                    if access_count > seen_access && bot.notify_needs_permission {
-                        notices.push((
-                            crate::i18n::tr_with(
-                                "korean.msg.needs_permission",
-                                &[("a1", &bot.name)],
-                            ),
-                            crate::i18n::tr("korean.msg.open_lumen_to_review_the_request"),
-                        ));
-                    }
-                    if event_count > seen_events {
-                        let events = self.bots.hub.events(Some(&bot.id));
-                        let fresh = events.iter().skip(seen_events);
-                        let mut failed = false;
-                        let mut finished = false;
-                        for event in fresh {
-                            match event.kind {
-                                lumen_bots::EventKind::Error => failed = true,
-                                lumen_bots::EventKind::ScheduleRun
-                                | lumen_bots::EventKind::Item
-                                | lumen_bots::EventKind::Tidy => finished = true,
-                                _ => {}
-                            }
-                        }
-                        if failed && bot.notify_could_not_finish {
-                            notices.push((
-                                format!("{} couldn't finish", bot.name),
-                                crate::i18n::tr("korean.msg.open_lumen_to_see_what_happened"),
-                            ));
-                        }
-                        if finished && bot.notify_task_complete {
-                            notices.push((
-                                crate::i18n::tr_with(
-                                    "korean.msg.finished_a_task",
-                                    &[("a1", &bot.name)],
-                                ),
-                                crate::i18n::tr("korean.msg.open_lumen_for_the_result"),
-                            ));
-                        }
-                    }
-                }
-                marks.insert(bot.id.clone(), (event_count, access_count));
-            }
-            self.bots.notify_marks = marks;
-            for (title, body) in notices {
+        if !self.automation.bots.scene {
+            for (title, body) in self.automation.bots.take_notices() {
                 crate::os::notify_desktop(&title, &body);
             }
         }
+        self.automation.bots.refresh_fingerprint()
+    }
+}
+
+impl BotsUi {
+    /// Desktop notifications (title, body) for events and access requests seen since the last
+    /// poll; records what was seen.
+    fn take_notices(&mut self) -> Vec<(String, String)> {
+        let mut notices = Vec::new();
+        let mut marks = std::collections::HashMap::new();
+        for bot in &self.bots {
+            let event_count = self.hub.event_count(Some(&bot.id));
+            let access_count = self.hub.access_request_count(&bot.id);
+            if let Some(&(seen_events, seen_access)) = self.notify_marks.get(&bot.id)
+                && bot.notifications
+            {
+                if access_count > seen_access && bot.notify_needs_permission {
+                    notices.push((
+                        crate::i18n::tr_with("korean.msg.needs_permission", &[("a1", &bot.name)]),
+                        crate::i18n::tr("korean.msg.open_lumen_to_review_the_request"),
+                    ));
+                }
+                if event_count > seen_events {
+                    let events = self.hub.events(Some(&bot.id));
+                    let fresh = events.iter().skip(seen_events);
+                    let mut failed = false;
+                    let mut finished = false;
+                    for event in fresh {
+                        match event.kind {
+                            lumen_bots::EventKind::Error => failed = true,
+                            lumen_bots::EventKind::ScheduleRun
+                            | lumen_bots::EventKind::Item
+                            | lumen_bots::EventKind::Tidy => finished = true,
+                            _ => {}
+                        }
+                    }
+                    if failed && bot.notify_could_not_finish {
+                        notices.push((
+                            format!("{} couldn't finish", bot.name),
+                            crate::i18n::tr("korean.msg.open_lumen_to_see_what_happened"),
+                        ));
+                    }
+                    if finished && bot.notify_task_complete {
+                        notices.push((
+                            crate::i18n::tr_with(
+                                "korean.msg.finished_a_task",
+                                &[("a1", &bot.name)],
+                            ),
+                            crate::i18n::tr("korean.msg.open_lumen_for_the_result"),
+                        ));
+                    }
+                }
+            }
+            marks.insert(bot.id.clone(), (event_count, access_count));
+        }
+        self.notify_marks = marks;
+        notices
+    }
+
+    /// True when the bots' visible status changed since the last call.
+    fn refresh_fingerprint(&mut self) -> bool {
         use std::hash::{Hash, Hasher};
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
-        for bot in &self.bots.bots {
+        for bot in &self.bots {
             bot.id.hash(&mut hasher);
-            self.bots.manager.statuses(&bot.id).hash(&mut hasher);
-            self.bots.hub.event_count(Some(&bot.id)).hash(&mut hasher);
-            self.bots
-                .hub
-                .access_request_count(&bot.id)
-                .hash(&mut hasher);
-            self.bots
-                .manager
-                .active_conversations(&bot.id)
-                .hash(&mut hasher);
-            self.bots.activity.logs.get(&bot.id).hash(&mut hasher);
+            self.manager.statuses(&bot.id).hash(&mut hasher);
+            self.hub.event_count(Some(&bot.id)).hash(&mut hasher);
+            self.hub.access_request_count(&bot.id).hash(&mut hasher);
+            self.manager.active_conversations(&bot.id).hash(&mut hasher);
+            self.activity.logs.get(&bot.id).hash(&mut hasher);
         }
         let fingerprint = hasher.finish();
-        let changed = fingerprint != self.bots.fingerprint;
-        self.bots.fingerprint = fingerprint;
+        let changed = fingerprint != self.fingerprint;
+        self.fingerprint = fingerprint;
         changed
     }
 }
@@ -2498,8 +2649,8 @@ impl State {
 impl State {
     /// Two fixed bots, held in memory only, so scenes render the same on every run.
     fn scene_bots_seed(&mut self) {
-        self.bots.prefs.enabled = true;
-        self.bots.scene = true;
+        self.automation.bots.prefs.enabled = true;
+        self.automation.bots.scene = true;
         let mut cos = Bot {
             id: "bot_scene_cos".to_owned(),
             name: "CoS".to_owned(),
@@ -2515,7 +2666,7 @@ impl State {
             template: "pr-review".to_owned(),
             ..Bot::default()
         };
-        self.bots.bots = vec![cos, review];
+        self.automation.bots.bots = vec![cos, review];
     }
 
     /// `list`, `page` and `templates`: the Bots pane, one bot's page and the templates dialog.
@@ -2523,14 +2674,15 @@ impl State {
         self.scene_bots_seed();
         match kind {
             "page" => {
-                self.bots.selected = Some("bot_scene_cos".to_owned());
-                self.bots.connector_open = Some(ConnectorKind::Telegram);
+                self.automation.bots.selected = Some("bot_scene_cos".to_owned());
+                self.automation.bots.connector_open = Some(ConnectorKind::Telegram);
                 self.show_settings_pane(SettingsPane::Bots);
                 self.settings_set_text(SettingsField::BotName, "CoS");
             }
             "who" => {
-                self.bots.selected = Some("bot_scene_cos".to_owned());
+                self.automation.bots.selected = Some("bot_scene_cos".to_owned());
                 if let Some(config) = self
+                    .automation
                     .bots
                     .bots
                     .first_mut()
@@ -2543,8 +2695,8 @@ impl State {
                 self.bots_go(BotPage::WhoCanAsk(ConnectorKind::Telegram));
             }
             "members" => {
-                self.bots.selected = Some("bot_scene_cos".to_owned());
-                self.bots.rooms = vec![GroupRoom {
+                self.automation.bots.selected = Some("bot_scene_cos".to_owned());
+                self.automation.bots.rooms = vec![GroupRoom {
                     id: "room_scene_ops".to_owned(),
                     name: "Ops".to_owned(),
                     connector: ConnectorKind::Telegram,
@@ -2557,8 +2709,8 @@ impl State {
                 self.bots_go(BotPage::Members("room_scene_ops".to_owned()));
             }
             "item" => {
-                self.bots.selected = Some("bot_scene_cos".to_owned());
-                if let Some(bot) = self.bots.selected_bot().cloned() {
+                self.automation.bots.selected = Some("bot_scene_cos".to_owned());
+                if let Some(bot) = self.automation.bots.selected_bot().cloned() {
                     let item = Item {
                         id: "itm_scene".to_owned(),
                         title: "Review PR #412".to_owned(),
@@ -2576,7 +2728,7 @@ impl State {
                         }],
                         ..Item::default()
                     };
-                    let home = self.bots.store.home_dir(&bot);
+                    let home = self.automation.bots.store.home_dir(&bot);
                     let _ = ItemsBoard::new(&home).save(&[item]);
                 }
                 self.show_settings_pane(SettingsPane::Bots);
@@ -2615,12 +2767,12 @@ impl State {
             last_at: NOW - minutes * 60,
             from_bot: true,
         };
-        self.bots.bots.clear();
+        self.automation.bots.bots.clear();
         for (index, (name, preview, minutes, working, unread)) in
             SCENE_SIDEBAR.into_iter().enumerate()
         {
             let id = format!("bot_scene_{index}");
-            self.bots.bots.push(Bot {
+            self.automation.bots.bots.push(Bot {
                 id: id.clone(),
                 name: name.to_owned(),
                 folder: id.clone(),
@@ -2632,21 +2784,22 @@ impl State {
                     "slack-C1-1".to_owned(),
                     summary("Flaky login test", "Retried twice", 35),
                 ));
-                self.bots.open_chats = vec![id.clone()];
+                self.automation.bots.open_chats = vec![id.clone()];
             }
             if working {
-                self.bots
+                self.automation
+                    .bots
                     .activity
                     .scene_working
                     .insert(id.clone(), vec!["home".to_owned()]);
             }
             let seen = if unread { 0 } else { NOW };
-            self.bots.prefs.seen.insert(id.clone(), seen);
-            self.bots.activity.logs.insert(id, logs);
+            self.automation.bots.prefs.seen.insert(id.clone(), seen);
+            self.automation.bots.activity.logs.insert(id, logs);
         }
         self.home();
         // The made-up project has no files to list.
-        self.inspector_open = false;
+        self.layout.inspector_open = false;
         // The open project's card counts its chat's age too.
         let four_minutes_ago = lumen_core::timeutil::now_secs().saturating_sub(240);
         if let Some(session) = self.active_session_mut() {
@@ -2654,5 +2807,14 @@ impl State {
         }
         self.seed_scene_project();
         self.seed_scene_usage(NOW);
+    }
+}
+
+#[cfg(test)]
+mod safe_mode_tests {
+    #[test]
+    fn safe_mode_runs_no_bot_connectors() {
+        assert!(super::background_allowed(true, false));
+        assert!(!super::background_allowed(true, true));
     }
 }

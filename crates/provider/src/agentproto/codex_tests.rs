@@ -27,7 +27,7 @@ fn start(agent: &mut FakeAgent) -> Value {
     respond(agent, &init["id"], json!({"userAgent": "codex/1.0"}));
     agent.expect_method("initialized");
     let thread = agent.expect_method("thread/start");
-    assert_eq!(thread["params"]["approvalPolicy"], "on-request");
+    assert_eq!(thread["params"]["approvalPolicy"], "untrusted");
     respond(
         agent,
         &thread["id"],

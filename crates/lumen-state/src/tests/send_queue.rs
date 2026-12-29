@@ -12,10 +12,10 @@ use lumen_companion::cli_queue::CliRequest;
 fn queued_text_is_a_prompt_never_a_command() {
     let dir = fresh_dir("queued-slash");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
-    let theme_before = state.theme_dark;
-    assert_eq!(state.approval_mode, ApprovalMode::Ask);
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
+    let theme_before = state.app.theme_dark;
+    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
     // Another process (the CLI, a script, a phone) must not drive the app's own commands:
     // `/approvals auto` would switch off the tool prompts, `/run` would execute a shell line.
     let marker = dir.join("pwned");
@@ -26,7 +26,7 @@ fn queued_text_is_a_prompt_never_a_command() {
         format!("!touch {}", marker.display()),
     ] {
         lumen_companion::cli_queue::enqueue(
-            &state.data_dir,
+            &state.host.data_dir,
             CliRequest::SendPrompt {
                 text,
                 workspace: None,
@@ -37,14 +37,17 @@ fn queued_text_is_a_prompt_never_a_command() {
         state.force_queue_poll();
         state.tick();
     }
-    assert_eq!(state.theme_dark, theme_before, "/theme ran");
+    assert_eq!(state.app.theme_dark, theme_before, "/theme ran");
     assert_eq!(
-        state.approval_mode,
+        state.chat.approval_mode,
         ApprovalMode::Ask,
         "/approvals auto ran"
     );
     assert!(!marker.exists(), "a shell line ran");
-    assert!(state.turn.queue.is_empty(), "every queued text was handled");
+    assert!(
+        state.chat.turn.queue.is_empty(),
+        "every queued text was handled"
+    );
     // Each text took the chat path (no model is configured here, so each one was refused there).
     let refused = state
         .active_session()
@@ -81,7 +84,7 @@ fn trusted_plugin_mcp_server_is_forwarded_to_chat_request() {
     settle(&mut state); // the workspace's plugins are read off the UI thread
     state.toggle_plugin_trusted("fixture");
     settle(&mut state);
-    let servers = plugin_mcp_servers(&state.plugins);
+    let servers = plugin_mcp_servers(&state.ext.plugins);
     assert_eq!(servers.len(), 1);
     assert_eq!(servers[0].name, "fixture-srv");
     assert_eq!(servers[0].command, "fixture-mcp");
@@ -92,12 +95,12 @@ fn trusted_plugin_mcp_server_is_forwarded_to_chat_request() {
 #[test]
 fn failed_send_keeps_the_draft() {
     let (mut state, dir) = fresh_state("draft-kept");
-    state.draft = "explain the build".into();
-    state.cursor = state.draft.len();
+    state.composer.draft = "explain the build".into();
+    state.composer.caret_to_end();
     state.submit();
     assert!(!state.busy());
-    assert_eq!(state.draft, "explain the build");
-    assert_eq!(state.cursor, state.draft.len());
+    assert_eq!(state.composer.draft, "explain the build");
+    assert_eq!(state.composer.cursor, state.composer.draft.len());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -108,7 +111,7 @@ fn pending_prompt_backlog_is_bounded_while_busy() {
     for round in 0..3 {
         for n in 0..MAX_PENDING_PROMPTS {
             let _ = lumen_companion::cli_queue::enqueue(
-                &state.data_dir,
+                &state.host.data_dir,
                 CliRequest::SendPrompt {
                     text: format!("prompt {round}-{n}"),
                     workspace: None,
@@ -119,9 +122,9 @@ fn pending_prompt_backlog_is_bounded_while_busy() {
         state.force_queue_poll();
         state.tick();
     }
-    assert_eq!(state.turn.queue.len(), MAX_PENDING_PROMPTS);
+    assert_eq!(state.chat.turn.queue.len(), MAX_PENDING_PROMPTS);
     assert_eq!(
-        state.turn.queue.back().map(|p| p.text.as_str()),
+        state.chat.turn.queue.back().map(|p| p.text.as_str()),
         Some("prompt 2-31"),
         "newest prompt survives"
     );
@@ -144,8 +147,12 @@ fn queued_checkpoint_sets_the_workspace_comment_and_status() {
             status: Some(" In-Review! ".to_owned()),
         });
     }
-    assert_eq!(state.workspace_meta.len(), 1, "a missing folder is ignored");
-    let meta = &state.workspace_meta[&key];
+    assert_eq!(
+        state.ws.workspace_meta.len(),
+        1,
+        "a missing folder is ignored"
+    );
+    let meta = &state.ws.workspace_meta[&key];
     assert_eq!(meta.comment, "fixing the redirect");
     assert_eq!(meta.status, "in-review");
 }

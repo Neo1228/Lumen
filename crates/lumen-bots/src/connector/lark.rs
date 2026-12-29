@@ -2,7 +2,7 @@
 //! websocket address from `/callback/ws/endpoint`, protobuf frames (see [`super::lark_pb`]) with
 //! pings and acknowledgements, and replies through the IM REST API.
 
-use std::collections::VecDeque;
+use super::session::{self, RecentIds};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
@@ -21,7 +21,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
     set_status, sleep_unless_stopped,
 };
-use crate::model::ConnectorKind;
+use super::{ConnectorKind, ConnectorSpec};
 
 /// Open-platform host of Lark (international).
 pub(crate) const LARK_BASE: &str = "https://open.larksuite.com";
@@ -36,8 +36,6 @@ const TOKEN_CODES: [i64; 4] = [99_991_661, 99_991_663, 99_991_668, 99_991_671];
 const RATE_CODE: i64 = 99_991_400;
 const SLICE: Duration = Duration::from_millis(100);
 const DEFAULT_PING: Duration = Duration::from_secs(120);
-/// Events remembered for duplicate detection (the service redelivers unacknowledged ones).
-const SEEN_CAP: usize = 256;
 /// Event types turned into messages.
 const MESSAGE_EVENT: &str = "im.message.receive_v1";
 
@@ -234,7 +232,10 @@ impl Poster for LarkPoster {
         let uuid = unique_id();
         let (path, body) = match reply_to.filter(|id| !id.is_empty()) {
             Some(id) => (
-                format!("/open-apis/im/v1/messages/{}/reply", encode(id)),
+                format!(
+                    "/open-apis/im/v1/messages/{}/reply",
+                    lumen_common::percent::encode(id, b"")
+                ),
                 json!({"msg_type": "text", "content": content, "uuid": uuid,
                     "reply_in_thread": thread.is_some()}),
             ),
@@ -258,19 +259,6 @@ fn unique_id() -> String {
         "lumen-{nanos:x}-{}",
         COUNTER.fetch_add(1, Ordering::Relaxed)
     )
-}
-
-/// Percent-encode a path segment.
-fn encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
 }
 
 fn string<'a>(value: &'a Value, pointer: &str) -> &'a str {
@@ -439,6 +427,24 @@ pub(crate) fn parse_message(
     })
 }
 
+/// The IM API accepts up to 150 KB of text; stay far below it so a reply stays readable.
+const MESSAGE_LIMIT: usize = 4000;
+const SECRET_FIELDS: &[(&str, &str)] = &[("app_id", "App id"), ("app_secret", "App secret")];
+
+pub(super) const LARK: ConnectorSpec = ConnectorSpec {
+    slug: "lark",
+    title: "Lark",
+    message_limit: MESSAGE_LIMIT,
+    secret_fields: SECRET_FIELDS,
+    spawn,
+};
+
+pub(super) const FEISHU: ConnectorSpec = ConnectorSpec {
+    slug: "feishu",
+    title: "Feishu",
+    ..LARK
+};
+
 pub(super) fn spawn(
     env: ConnectorEnv,
     inbox: Sender<Delivery>,
@@ -482,31 +488,16 @@ fn run(
         fail(status, &problem);
         return;
     }
-    let mut attempt = 0u32;
-    let (bot_open_id, name) = loop {
-        if stop.load(Ordering::SeqCst) {
-            return;
-        }
-        match api.bot_info() {
-            Ok(info) => break info,
-            Err(err) if err.kind == ErrorKind::Auth => {
-                fail(
-                    status,
-                    "Lark rejected the app id or secret. Check them in the developer console.",
-                );
-                return;
-            }
-            Err(err) => {
-                set_status(status, ConnectorStatus::Retrying(err.message));
-                if !sleep_unless_stopped(backoff(attempt), stop) {
-                    return;
-                }
-                attempt += 1;
-            }
-        }
+    let Some((bot_open_id, name)) = session::connect(
+        status,
+        stop,
+        |_| "Lark rejected the app id or secret. Check them in the developer console.".to_owned(),
+        || api.bot_info(),
+    ) else {
+        return;
     };
-    let mut seen: VecDeque<String> = VecDeque::new();
-    attempt = 0;
+    let mut seen = RecentIds::default();
+    let mut attempt = 0u32;
     while !stop.load(Ordering::SeqCst) {
         let (address, config) = match api.socket_endpoint() {
             Ok(found) => found,
@@ -580,7 +571,7 @@ fn seconds(config: &Value, key: &str) -> Option<Duration> {
 
 impl Session<'_> {
     /// Run one connection; true when it reached the connected state.
-    fn run(&self, address: &str, config: &Value, seen: &mut VecDeque<String>) -> bool {
+    fn run(&self, address: &str, config: &Value, seen: &mut RecentIds) -> bool {
         let mut ws = match WsClient::connect(address) {
             Ok(ws) => ws,
             Err(err) => {
@@ -703,7 +694,7 @@ impl Session<'_> {
     }
 
     /// Hand the message of `envelope` to the bot; `false` when the bot did not take it.
-    fn deliver(&self, envelope: &Value, seen: &mut VecDeque<String>) -> bool {
+    fn deliver(&self, envelope: &Value, seen: &mut RecentIds) -> bool {
         let event_type = string(envelope, "/header/event_type");
         if event_type != MESSAGE_EVENT {
             return true;
@@ -717,7 +708,7 @@ impl Session<'_> {
         } else {
             id
         };
-        if !key.is_empty() && seen.iter().any(|known| known == key) {
+        if !key.is_empty() && seen.contains(key) {
             return true;
         }
         if let Some(message) = parse_message(self.kind, event, self.bot_open_id)
@@ -726,10 +717,7 @@ impl Session<'_> {
             return false;
         }
         if !key.is_empty() {
-            seen.push_back(key.to_owned());
-            if seen.len() > SEEN_CAP {
-                seen.pop_front();
-            }
+            seen.remember(key.to_owned());
         }
         true
     }
@@ -836,7 +824,7 @@ mod tests {
 
     #[test]
     fn path_segments_are_percent_encoded() {
-        assert_eq!(encode("om_1"), "om_1");
-        assert_eq!(encode("a/b c"), "a%2Fb%20c");
+        assert_eq!(lumen_common::percent::encode("om_1", b""), "om_1");
+        assert_eq!(lumen_common::percent::encode("a/b c", b""), "a%2Fb%20c");
     }
 }

@@ -16,7 +16,7 @@ impl State {
     /// Host paths for `query` in the active remote chat, `None` while unanswered.
     pub(crate) fn remote_mention_paths(&self, query: &str) -> Option<&[String]> {
         let session = &self.active_session()?.id;
-        let mention = &self.settings_ui.remote.mention;
+        let mention = &self.app.settings_ui.remote.mention;
         (mention.session == *session && mention.query == query)
             .then_some(mention.paths.as_deref())
             .flatten()
@@ -33,7 +33,7 @@ impl State {
         let Some(session) = self.active_session().map(|session| session.id.clone()) else {
             return false;
         };
-        let mention = &self.settings_ui.remote.mention;
+        let mention = &self.app.settings_ui.remote.mention;
         if mention.session == session && mention.query == query || !self.can_spawn_task() {
             return false;
         }
@@ -43,7 +43,7 @@ impl State {
         else {
             return false;
         };
-        self.settings_ui.remote.mention = RemoteMention {
+        self.app.settings_ui.remote.mention = RemoteMention {
             session: session.clone(),
             query: query.clone(),
             paths: None,
@@ -69,7 +69,7 @@ impl State {
                 )
             },
             move |state, result| {
-                let mention = &mut state.settings_ui.remote.mention;
+                let mention = &mut state.app.settings_ui.remote.mention;
                 if mention.session == session && mention.query == query {
                     mention.paths = Some(result.unwrap_or_default());
                     state.mark_dirty();

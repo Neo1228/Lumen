@@ -252,7 +252,7 @@ impl State {
     pub(super) fn new_remote_shell(&self, host: &RemoteHost, workspace: Option<&str>) -> String {
         let text = format!(
             "{}\n{}\n{}",
-            self.data_dir.display(),
+            self.host.data_dir.display(),
             host.host,
             workspace.unwrap_or_default()
         );
@@ -311,7 +311,7 @@ impl State {
         let Some(connect) = self.remote_connect_for(index) else {
             return;
         };
-        let Some(panel) = self.settings_ui.remote.panel.as_mut() else {
+        let Some(panel) = self.app.settings_ui.remote.panel.as_mut() else {
             return;
         };
         panel.seq += 1;
@@ -323,6 +323,7 @@ impl State {
             move || test(&connect),
             move |state, setup| {
                 if let Some(panel) = state
+                    .app
                     .settings_ui
                     .remote
                     .panel
@@ -348,7 +349,7 @@ impl State {
             "sh -c {}",
             shell_quote(&install_script(env!("CARGO_PKG_VERSION")))
         ));
-        let program = self.settings_ui.remote.program();
+        let program = self.app.settings_ui.remote.program();
         let title = crate::i18n::tr_with(
             "terminal_browser.remote.install_title",
             &[("host", &host.label)],
@@ -361,7 +362,7 @@ impl State {
         }
         match self.open_terminal_program(&program, &args, &[], &title) {
             Ok(()) => {
-                self.term.remote = Some(RemoteTerminal {
+                self.terms.term.remote = Some(RemoteTerminal {
                     host: host.host,
                     port: host.port,
                     jump_host: host.jump_host,

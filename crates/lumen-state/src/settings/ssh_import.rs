@@ -148,7 +148,7 @@ impl State {
 
     /// Add the hosts of `found` that are not saved yet, up to the list limit.
     pub fn settings_remote_merge_hosts(&mut self, found: Vec<RemoteHost>) {
-        let hosts = &mut self.settings_ui.workflow.remote_hosts;
+        let hosts = &mut self.app.settings_ui.workflow.remote_hosts;
         let mut added = 0_usize;
         for candidate in found {
             if hosts.len() >= MAX_REMOTE_HOSTS {

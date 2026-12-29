@@ -92,7 +92,7 @@ impl State {
         let Some(index) = self.remote_host_index(host) else {
             return;
         };
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index) {
             session.ports = ports;
         }
     }
@@ -132,7 +132,7 @@ impl State {
     /// Scene and test hook: the ports a connected host reported.
     #[cfg(any(test, feature = "test-support"))]
     pub fn seed_remote_ports(&mut self, index: usize, ports: Vec<RemotePort>) {
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index) {
             session.ports = ports;
         }
     }

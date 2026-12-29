@@ -29,7 +29,7 @@ fn str_param<'a>(params: &'a Value, name: &str) -> Result<&'a str, RpcError> {
 impl State {
     /// Answer up to a few forwarded calls per tick.
     pub(crate) fn serve_ipc_calls(&mut self) -> bool {
-        let Some(server) = &self.platform.ipc else {
+        let Some(server) = &self.app.platform.ipc else {
             return false;
         };
         let calls = server.poll(8);
@@ -49,7 +49,7 @@ impl State {
             call.reply(reply);
             published.push((event_topic(&method).to_owned(), method, ok));
         }
-        if let Some(server) = &self.platform.ipc {
+        if let Some(server) = &self.app.platform.ipc {
             for (topic, method, ok) in published {
                 server.publish(
                     &topic,
@@ -106,7 +106,7 @@ impl State {
             }
             "open.session" => {
                 let id = str_param(params, "id")?.to_owned();
-                if !self.sessions.iter().any(|session| session.id == id) {
+                if !self.chats.sessions.iter().any(|session| session.id == id) {
                     return Err(RpcError::new("not_found", "no such session"));
                 }
                 self.apply_cli_request(CliRequest::OpenSession { id });
@@ -322,7 +322,7 @@ impl State {
             }
             "browser.tab_close" => {
                 let id = params.get("id").and_then(Value::as_str).unwrap_or("");
-                if !id.is_empty() && !self.browser_ui.tabs.iter().any(|tab| tab.id == id) {
+                if !id.is_empty() && !self.preview.browser_ui.tabs.iter().any(|tab| tab.id == id) {
                     return Err(RpcError::new("not_found", "no such browser tab"));
                 }
                 self.browser_close_panel();
@@ -330,7 +330,7 @@ impl State {
             }
             "browser.tab_switch" => {
                 let id = str_param(params, "id")?;
-                if !self.browser_ui.tabs.iter().any(|tab| tab.id == id) {
+                if !self.preview.browser_ui.tabs.iter().any(|tab| tab.id == id) {
                     return Err(RpcError::new("not_found", "no such browser tab"));
                 }
                 self.browser_select_tab(id);
@@ -434,7 +434,8 @@ impl State {
                     .get("body")
                     .and_then(Value::as_str)
                     .unwrap_or("Test notification from Lumen");
-                let decision = self.dispatch_desktop("test", &self.cwd.clone(), title, body, true);
+                let decision =
+                    self.dispatch_desktop("test", &self.ws.cwd.clone(), title, body, true);
                 Ok(json!({
                     "delivered": decision.desktop,
                     "sound": decision.sound,
@@ -454,14 +455,14 @@ impl State {
                 Ok(json!({
                     "pid": std::process::id(),
                     "rss_bytes": rss,
-                    "sessions": self.sessions.len(),
+                    "sessions": self.chats.sessions.len(),
                     "pending_approvals": self.pending_approvals().len(),
                     "pending_io": self.has_pending_io(),
                     "version": env!("CARGO_PKG_VERSION"),
                 }))
             }
             "window.list" => {
-                let rows: Vec<Value> = crate::window_registry::live_windows(&self.data_dir)
+                let rows: Vec<Value> = crate::window_registry::live_windows(&self.host.data_dir)
                     .into_iter()
                     .map(|window| {
                         json!({
@@ -474,12 +475,13 @@ impl State {
             }
             "window.focus" => {
                 let id = str_param(params, "id")?;
-                crate::window_registry::request_focus(&self.data_dir, id, "ipc")
+                crate::window_registry::request_focus(&self.host.data_dir, id, "ipc")
                     .map_err(|err| RpcError::new("io", err))?;
                 Ok(json!({ "focused": id }))
             }
             "automations.list" => {
                 let rows: Vec<Value> = self
+                    .automation
                     .automations
                     .items
                     .iter()
@@ -494,7 +496,13 @@ impl State {
             }
             "automations.run" => {
                 let id = str_param(params, "id")?.to_owned();
-                if !self.automations.items.iter().any(|item| item.id == id) {
+                if !self
+                    .automation
+                    .automations
+                    .items
+                    .iter()
+                    .any(|item| item.id == id)
+                {
                     return Err(RpcError::new("not_found", "no such automation"));
                 }
                 self.run_automation_now(&id);
@@ -523,10 +531,10 @@ impl State {
                     .as_bool()
                     .ok_or_else(|| RpcError::invalid("value must be a boolean for this key"))?;
                 match key {
-                    "theme_dark" => self.theme_dark = bool_value,
-                    "vim_mode" => self.vim_mode = bool_value,
-                    "format_on_save" => self.format_on_save = bool_value,
-                    "notifications" => self.notifications = bool_value,
+                    "theme_dark" => self.app.theme_dark = bool_value,
+                    "vim_mode" => self.code.vim_mode = bool_value,
+                    "format_on_save" => self.code.format_on_save = bool_value,
+                    "notifications" => self.attention.notifications = bool_value,
                     "pet_enabled" => self.set_pet_enabled(bool_value),
                     _ => {
                         return Err(RpcError::invalid(format!(
@@ -575,7 +583,7 @@ impl State {
                     && self.current_window_id().as_deref() != Some(id)
                 {
                     // Another window process owns that id; only focus has a cross-window channel.
-                    crate::window_registry::request_focus(&self.data_dir, id, "ipc")
+                    crate::window_registry::request_focus(&self.host.data_dir, id, "ipc")
                         .map_err(|err| RpcError::new("io", err))?;
                     return Ok(json!({ "requested": true, "id": id, "focused": true }));
                 }
@@ -602,6 +610,7 @@ impl State {
             }
             "plugins.list" => {
                 let rows: Vec<Value> = self
+                    .ext
                     .plugins
                     .iter()
                     .map(|plugin| {
@@ -637,7 +646,7 @@ impl State {
             }
             "workspaces.list" => Ok(self.ipc_workspaces()),
             "sessions.list" => Ok(
-                json!({ "sessions": self.sessions.iter().enumerate().map(|(index, session)| json!({
+                json!({ "sessions": self.chats.sessions.iter().enumerate().map(|(index, session)| json!({
                 "index": index, "id": session.id, "title": session.title,
                 "messages": self.transcript_len(session), "updated": session.updated,
             })).collect::<Vec<_>>() }),
@@ -646,7 +655,7 @@ impl State {
             "runs.list" => Ok(json!({
                 "busy": self.busy(),
                 "active_agents": self.active_agents(),
-                "queued_prompts": self.turn.queue.len(),
+                "queued_prompts": self.chat.turn.queue.len(),
                 "active_session": self.active_session().map(|session| session.id.clone()),
             })),
             "approvals.list" => Ok(json!({ "approvals": self.approvals_for_scripts() })),
@@ -659,7 +668,7 @@ impl State {
             "browser.tabs" => {
                 self.browser_tabs_refresh();
                 Ok(
-                    json!({ "tabs": self.browser_ui.tabs.iter().map(|tab| json!({
+                    json!({ "tabs": self.preview.browser_ui.tabs.iter().map(|tab| json!({
                     "id": tab.id, "title": tab.title, "url": tab.url,
                 })).collect::<Vec<_>>() }),
                 )
@@ -669,7 +678,8 @@ impl State {
     }
 
     fn browser_tabs_json(&self) -> Vec<Value> {
-        self.browser_ui
+        self.preview
+            .browser_ui
             .tabs
             .iter()
             .map(|tab| json!({ "id": tab.id, "title": tab.title, "url": tab.url }))
@@ -677,7 +687,7 @@ impl State {
     }
 
     fn workspace_root(&self) -> Result<PathBuf, RpcError> {
-        lumen_common::paths::canonicalize(&self.cwd).map_err(|err| {
+        lumen_common::paths::canonicalize(&self.ws.cwd).map_err(|err| {
             RpcError::new("io", format!("workspace directory is unavailable: {err}"))
         })
     }
@@ -875,7 +885,7 @@ impl State {
         // An external client's request runs on the window thread: bound it, and never let git
         // prompt on a terminal that is not there.
         let mut child = lumen_common::proc::command("git")
-            .current_dir(&self.cwd)
+            .current_dir(&self.ws.cwd)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
             .env("GIT_OPTIONAL_LOCKS", "0")
@@ -941,12 +951,12 @@ impl State {
     }
 
     fn ipc_workspaces(&self) -> Value {
-        let windows: Vec<Value> = crate::window_registry::live_windows(&self.data_dir)
+        let windows: Vec<Value> = crate::window_registry::live_windows(&self.host.data_dir)
             .into_iter()
             .map(|window| json!({ "path": window.workspace, "title": window.title, "pid": window.pid }))
             .collect();
         let projects: Vec<Value> = self
-            .projects
+            .ws.projects
             .projects
             .iter()
             .map(|project| json!({
@@ -954,7 +964,7 @@ impl State {
                 "members": project.members.iter().map(|member| json!({ "name": member.name, "path": member.path })).collect::<Vec<_>>(),
             }))
             .collect();
-        json!({ "current": self.cwd.display().to_string(), "windows": windows, "projects": projects })
+        json!({ "current": self.ws.cwd.display().to_string(), "windows": windows, "projects": projects })
     }
 
     fn ipc_create_workspace(&mut self, params: &Value) -> Reply {
@@ -984,6 +994,7 @@ impl State {
             .unwrap_or(20)
             .clamp(1, 200);
         let session = self
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == id)

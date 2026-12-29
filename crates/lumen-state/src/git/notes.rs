@@ -213,7 +213,7 @@ impl State {
             self.scm.notes.save_again = true;
             return;
         }
-        let path = notes_path(&self.data_dir, &root);
+        let path = notes_path(&self.host.data_dir, &root);
         let items = self.scm.notes.items.clone();
         self.scm.notes.save = Some(Job::spawn(crate::i18n::inherit(move || {
             let text = serde_json::to_string_pretty(&items)
@@ -410,7 +410,7 @@ impl State {
             diff.draft = None;
         }
         self.scm.note.set_text("");
-        self.fields.kb_focus = None;
+        self.composer.fields.kb_focus = None;
         self.diff_rebuild();
     }
 
@@ -451,7 +451,7 @@ impl State {
                 note.quote = quote;
             }
             self.scm.note.set_text("");
-            self.fields.kb_focus = None;
+            self.composer.fields.kb_focus = None;
             self.diff_rebuild();
             self.notes_save();
             self.status =
@@ -472,7 +472,7 @@ impl State {
             resolved: false,
         });
         self.scm.note.set_text("");
-        self.fields.kb_focus = None;
+        self.composer.fields.kb_focus = None;
         self.diff_rebuild();
         self.notes_save();
         self.status = StatusMessage::success(crate::i18n::tr("state.msg.added_a_review_note"));
@@ -543,7 +543,8 @@ impl State {
 
     /// True while a queued prompt carries note `id`.
     pub fn note_queued(&self, id: u64) -> bool {
-        self.turn
+        self.chat
+            .turn
             .queue
             .iter()
             .any(|pending| pending.notes.contains(&id))
@@ -611,7 +612,7 @@ impl State {
 
     /// The layout new diffs open in, from Settings.
     pub(crate) fn default_diff_layout(&self) -> DiffLayout {
-        match self.settings_ui.prefs.diff_default_view {
+        match self.app.settings_ui.prefs.diff_default_view {
             crate::settings::DiffDefaultView::SideBySide => DiffLayout::Split,
             crate::settings::DiffDefaultView::Inline => DiffLayout::Inline,
         }

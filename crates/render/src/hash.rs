@@ -3,6 +3,11 @@
 //! Keys are compared by hash plus length, so a collision would reuse another
 //! string's measurement; 64 bits keep that out of reach for UI-sized working sets.
 
+use std::hash::BuildHasherDefault;
+
+/// Hasher state of the text and texture maps, looked up several times per item and frame.
+pub(crate) type KeyState = BuildHasherDefault<lumen_input::KeyHasher>;
+
 const OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
 const PRIME: u64 = 0x0000_0100_0000_01b3;
 

@@ -51,7 +51,7 @@ impl State {
     /// Where `agent` opens: its own choice, else the default.
     #[must_use]
     pub fn agent_surface(&self, agent: &str) -> AgentSurface {
-        let prefs = &self.agent_launch.prefs;
+        let prefs = &self.fleet.agent_launch.prefs;
         prefs
             .agent_surfaces
             .get(lumen_agents::canonical_id(agent))
@@ -62,7 +62,8 @@ impl State {
     /// The first usable model of the chat backend of `agent`.
     fn agent_chat_model(&self, agent: &str) -> Option<lumen_provider::ModelSpec> {
         let provider = chat_provider_for(agent)?;
-        self.providers
+        self.models
+            .providers
             .models()
             .iter()
             .find(|model| model.provider == provider && model.available)
@@ -106,13 +107,14 @@ impl State {
         model: Option<&str>,
         prompt: Option<&str>,
     ) -> bool {
-        if !self.agent_launch.prefs.agent_enabled(agent) {
+        if !self.fleet.agent_launch.prefs.agent_enabled(agent) {
             return false;
         }
         let Some(provider) = chat_provider_for(agent) else {
             return false;
         };
         let spec = self
+            .models
             .providers
             .models()
             .iter()

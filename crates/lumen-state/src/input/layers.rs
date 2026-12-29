@@ -18,7 +18,7 @@ impl State {
         self.scm.confirm.is_some()
             || self.scm.depth.confirm.is_some()
             || self.automation_delete_target().is_some()
-            || (self.browser_ui.open && self.browser_ui.clear_confirm.is_some())
+            || (self.preview.browser_ui.open && self.preview.browser_ui.clear_confirm.is_some())
             || (self.agent_catalog_open() && self.agent_change().is_some())
     }
 
@@ -35,7 +35,7 @@ impl State {
                 self.scm.depth.confirm = None;
             } else if self.automation_delete_target().is_some() {
                 self.automation_cancel_delete();
-            } else if self.browser_ui.clear_confirm.is_some() {
+            } else if self.preview.browser_ui.clear_confirm.is_some() {
                 self.browser_cancel_clear();
             } else {
                 self.dismiss_agent_change();
@@ -48,7 +48,7 @@ impl State {
     pub(crate) fn dialog_open(&self) -> bool {
         self.modal_open()
             // The other pickers are popovers at the composer, not dialogs.
-            || matches!(self.picker, PickerKind::Quick | PickerKind::Jump)
+            || matches!(self.palette.picker, PickerKind::Quick | PickerKind::Jump)
             || self.about_dialog_open()
             || self.image_lightbox_open()
             || matches!(
@@ -73,7 +73,7 @@ impl State {
             || !self.pane_prefs().browser_dialog.is_empty()
             || self.browser_link_ask().is_some()
             || self.askpass_prompt().is_some()
-            || (self.browser_ui.open && self.browser_ui.prompt.is_some())
+            || (self.preview.browser_ui.open && self.preview.browser_ui.prompt.is_some())
     }
 
     /// Whether a request for the menu of element `key` is refused because a dialog covers it.
@@ -87,13 +87,13 @@ impl State {
         if own || !self.dialog_open() {
             return false;
         }
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut()
             && confirm.destructive
         {
             confirm.focus = ConfirmFocus::Cancel;
         }
-        if self.overlay_dialogs.trust.open {
-            self.overlay_dialogs.trust.focus = 0;
+        if self.app.overlay_dialogs.trust.open {
+            self.app.overlay_dialogs.trust.focus = 0;
         }
         true
     }
@@ -101,7 +101,7 @@ impl State {
     /// Queue the edit a text field's menu row asked for: the window delivers it to whatever
     /// holds focus once the menu has closed.
     pub(crate) fn queue_text_edit(&mut self, action: EditorMenuAction) {
-        self.menu.queued_key = match action {
+        self.frame.menu.queued_key = match action {
             EditorMenuAction::Cut => Some(KeyInput::Cut),
             EditorMenuAction::Copy => Some(KeyInput::Copy),
             EditorMenuAction::Paste => Some(KeyInput::Paste),
@@ -112,6 +112,6 @@ impl State {
 
     /// `AppSpec::queued_key`: the key a menu row asked to deliver.
     pub fn take_queued_key(&mut self) -> Option<KeyInput> {
-        self.menu.queued_key.take()
+        self.frame.menu.queued_key.take()
     }
 }

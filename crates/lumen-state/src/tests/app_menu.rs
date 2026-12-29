@@ -15,8 +15,8 @@ fn item_index(state: &State, id: AppMenuId, label: &str) -> usize {
 #[test]
 fn every_menu_has_rows_and_shortcuts_come_from_the_keymap() {
     let (mut state, _dir) = fresh_state("app-menu-rows");
-    state.recent_workspaces.clear();
-    state.recent_files.clear();
+    state.ws.recent_workspaces.clear();
+    state.ws.recent_files.clear();
     for id in AppMenuId::ALL {
         let items = state.app_menu_items(id);
         assert!(!items.is_empty(), "{id:?} menu is empty");

@@ -88,14 +88,6 @@ impl CommandRunner for SystemRunner {
     }
 }
 
-fn hex(bytes: &[u8]) -> String {
-    use std::fmt::Write as _;
-    bytes.iter().fold(String::new(), |mut out, byte| {
-        let _ = write!(out, "{byte:02x}");
-        out
-    })
-}
-
 fn trimmed(output: &CommandOutput) -> String {
     String::from_utf8_lossy(&output.stdout)
         .trim_end_matches(['\n', '\r'])
@@ -170,7 +162,7 @@ impl SecretBackend for KeychainBackend {
         let line = format!(
             "add-generic-password -U -s {} -a {account} -X {}\n",
             self.service,
-            hex(secret.as_bytes())
+            crate::hash::hex_encode(secret.as_bytes())
         );
         let out = self.interactive(&line)?;
         if out.code != 0 {

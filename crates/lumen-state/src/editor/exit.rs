@@ -27,15 +27,15 @@ pub(crate) struct ExitGuard {
 impl State {
     /// The window wants to close. `false` keeps it open and asks about unsaved buffers.
     pub fn allow_close(&mut self) -> bool {
-        if self.tools.exit.approved {
+        if self.code.tools.exit.approved {
             return true;
         }
         // A fresh question replaces any install still waiting on an earlier, dismissed one.
-        self.platform.flow.after_quit = None;
+        self.app.platform.flow.after_quit = None;
         let dirty = self.unsaved_titles();
         let lost = self.terminals_lost_on_quit();
         // The chat turn, its queued follow-ups and subagent runs all die with the process.
-        let working = self.busy() || self.active_agents() > 0 || !self.turn.queue.is_empty();
+        let working = self.busy() || self.active_agents() > 0 || !self.chat.turn.queue.is_empty();
         if dirty.is_empty() {
             if lost == 0 && !working {
                 return true;
@@ -43,7 +43,7 @@ impl State {
             let mut body = Vec::new();
             if working {
                 body.push(tr("review_loop.quit.turn_body"));
-                let queued = self.turn.queue.len();
+                let queued = self.chat.turn.queue.len();
                 if queued > 0 {
                     body.push(tr_args(
                         "checkpoint.quit.queued",
@@ -115,7 +115,8 @@ impl State {
             return dirty;
         }
         // A buffer can be edited before it owns a tab.
-        self.editor
+        self.code
+            .editor
             .as_ref()
             .filter(|editor| editor.dirty)
             .map(|editor| vec![editor.path.clone()])
@@ -159,13 +160,15 @@ impl State {
 
     fn dirty_buffers_mut(&mut self) -> impl Iterator<Item = &mut EditorState> {
         let resting = self
+            .code
             .tools
             .tabs
             .slots
             .iter_mut()
             .filter_map(|slot| slot.payload.as_mut())
             .filter_map(|payload| payload.editor.as_mut());
-        self.editor
+        self.code
+            .editor
             .as_mut()
             .into_iter()
             .chain(resting)
@@ -174,7 +177,7 @@ impl State {
 
     /// Write every dirty buffer; the failure to report, if one did not reach the disk.
     fn save_all_dirty(&mut self) -> Option<String> {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let mut failure = None;
         for editor in self.dirty_buffers_mut() {
             if let Err(err) = editor.save(&cwd) {
@@ -211,19 +214,19 @@ impl State {
 
     /// A termination signal cannot wait for an answer: close, keeping copies on the way out.
     pub(crate) fn approve_close(&mut self) {
-        self.tools.exit.approved = true;
+        self.code.tools.exit.approved = true;
     }
 
     /// Quit dialog: drop the unsaved text and close.
     pub(crate) fn quit_discarding(&mut self) {
-        if let Some(install) = self.platform.flow.after_quit.take() {
+        if let Some(install) = self.app.platform.flow.after_quit.take() {
             // A helper that did not start leaves the app open with its unsaved text.
             if self.run_install(install) {
-                self.tools.exit.discarded = true;
+                self.code.tools.exit.discarded = true;
             }
             return;
         }
-        self.tools.exit.discarded = true;
+        self.code.tools.exit.discarded = true;
         self.approve_close();
         self.request_window_command(lumen_input::WindowCommand::Close);
     }
@@ -235,7 +238,7 @@ impl State {
             self.report_save_failure(&err);
             return;
         }
-        if let Some(install) = self.platform.flow.after_quit.take() {
+        if let Some(install) = self.app.platform.flow.after_quit.take() {
             self.run_install(install);
             return;
         }
@@ -245,10 +248,11 @@ impl State {
 
     /// On drop: copy every buffer that is still dirty, unless the user discarded it.
     pub(crate) fn backup_unsaved_buffers(&self) {
-        if self.tools.exit.discarded {
+        if self.code.tools.exit.discarded {
             return;
         }
         let resting = self
+            .code
             .tools
             .tabs
             .slots
@@ -256,6 +260,7 @@ impl State {
             .filter_map(|slot| slot.payload.as_ref())
             .filter_map(|payload| payload.editor.as_ref());
         let dirty: Vec<_> = self
+            .code
             .editor
             .iter()
             .chain(resting)
@@ -264,7 +269,7 @@ impl State {
         if dirty.is_empty() {
             return;
         }
-        let dir = self.data_dir.join(BACKUP_DIR);
+        let dir = self.host.data_dir.join(BACKUP_DIR);
         if ensure_private_dir(&dir).is_err() {
             return;
         }
@@ -287,7 +292,7 @@ impl State {
 
     /// At launch: say once where the copies of unsaved text went.
     pub(crate) fn notice_unsaved_backups(&mut self) {
-        let dir: PathBuf = self.data_dir.join(BACKUP_DIR);
+        let dir: PathBuf = self.host.data_dir.join(BACKUP_DIR);
         if std::fs::remove_file(dir.join(NOTICE_FILE)).is_ok() {
             let shown = display_arg(&dir.display());
             self.status = StatusMessage::info(tr_args(

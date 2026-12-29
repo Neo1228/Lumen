@@ -139,12 +139,12 @@ pub struct MediaSnapshot {
 impl State {
     /// Key and absolute path of the open audio or video file.
     pub(crate) fn viewer_media_key(&self) -> Option<(String, PathBuf)> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         if viewer.image_png.is_some() {
             return None;
         }
         media_kind_of(&viewer.path)?;
-        Some((viewer.path.clone(), self.cwd.join(&viewer.path)))
+        Some((viewer.path.clone(), self.ws.cwd.join(&viewer.path)))
     }
 
     /// Whether the open file is audio or video shown as a media card.
@@ -154,10 +154,10 @@ impl State {
 
     /// The media card of the open file.
     pub fn viewer_media(&self) -> Option<MediaSnapshot> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         let (key, _) = self.viewer_media_key()?;
         let kind = media_kind_of(&viewer.path)?;
-        let ui = &self.tools.ext.media;
+        let ui = &self.code.tools.ext.media;
         Some(MediaSnapshot {
             kind,
             name: viewer
@@ -178,12 +178,12 @@ impl State {
             return false;
         };
         if media_kind_of(&path) == Some(MediaKind::Audio) {
-            if let Some(player) = self.tools.ext.media.player.as_mut() {
+            if let Some(player) = self.code.tools.ext.media.player.as_mut() {
                 player.toggle_pause();
                 return true;
             }
             if let Some(player) = AudioPlayer::start(&full) {
-                self.tools.ext.media.player = Some(player);
+                self.code.tools.ext.media.player = Some(player);
                 return true;
             }
         }
@@ -192,19 +192,20 @@ impl State {
 
     /// Stop in-app playback and rewind.
     pub fn media_stop(&mut self) -> bool {
-        self.tools.ext.media.player.take().is_some()
+        self.code.tools.ext.media.player.take().is_some()
     }
 
     /// Whether the in-app player has a track going (playing or paused).
     #[must_use]
     pub fn media_player_active(&self) -> bool {
-        self.tools.ext.media.player.is_some()
+        self.code.tools.ext.media.player.is_some()
     }
 
     /// Whether the in-app player is paused.
     #[must_use]
     pub fn media_player_paused(&self) -> bool {
-        self.tools
+        self.code
+            .tools
             .ext
             .media
             .player
@@ -215,6 +216,7 @@ impl State {
     /// Drop a player whose track ended; true when the card must redraw.
     pub(crate) fn poll_media_player(&mut self) -> bool {
         let ended = self
+            .code
             .tools
             .ext
             .media
@@ -222,7 +224,7 @@ impl State {
             .as_mut()
             .is_some_and(AudioPlayer::finished);
         if ended {
-            self.tools.ext.media.player = None;
+            self.code.tools.ext.media.player = None;
         }
         ended
     }

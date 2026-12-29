@@ -633,23 +633,21 @@ fn ipc_call(
         message: std::borrow::Cow::Borrowed("Lumen is not running"),
         detail: Some(err.to_string()),
     })?;
-    client.call(method, params).map_err(|err| {
-        let text = err.to_string();
-        if text.contains("not_found:") {
-            HttpError {
-                status: 404,
-                message: std::borrow::Cow::Borrowed("not found"),
-                detail: Some(text),
-            }
-        } else if text.contains("invalid_params:") {
-            HttpError {
-                status: 400,
-                message: std::borrow::Cow::Borrowed("invalid request"),
-                detail: Some(text),
-            }
-        } else {
-            HttpError::internal(text)
-        }
+    let error = match client.exchange(method, params) {
+        Ok(Ok(result)) => return Ok(result),
+        Ok(Err(error)) => error,
+        Err(err) => return Err(HttpError::internal(err.to_string())),
+    };
+    let text = format!("{}: {}", error.code, error.message);
+    let (status, message) = match error.code.as_str() {
+        "not_found" => (404, "not found"),
+        "invalid_params" => (400, "invalid request"),
+        _ => return Err(HttpError::internal(text)),
+    };
+    Err(HttpError {
+        status,
+        message: std::borrow::Cow::Borrowed(message),
+        detail: Some(text),
     })
 }
 
@@ -844,6 +842,54 @@ pub(crate) fn logout(inner: &Inner, req: &Request, device_id: &str) -> ApiResult
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ipc_error_codes_become_http_statuses() -> Result<(), Box<dyn std::error::Error>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use lumen_platform::ipc::protocol::RpcError;
+        use lumen_platform::ipc::server::Server;
+
+        let dir = crate::test_dir::TestDir::new("ipc-errors")?;
+        let config = crate::pwa::CompanionConfig {
+            bind: "127.0.0.1:0".into(),
+            data_dir: dir.to_path_buf(),
+            workspace: dir.to_path_buf(),
+            insecure_http: false,
+            tls_proxy: false,
+        };
+        let inner = Inner::new(config, "123456".into())?;
+        let app = Server::start(&dir, "test")?;
+        // The server refuses unknown methods itself, so each code rides on a real one.
+        let cases = [
+            ("terminal.viewport", "not_found", 404),
+            ("terminal.list", "invalid_params", 400),
+            ("terminal.read", "io", 500),
+        ];
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                while !done.load(Ordering::Relaxed) {
+                    for call in app.poll(8) {
+                        let code = cases
+                            .iter()
+                            .find(|case| case.0 == call.method)
+                            .map_or("unexpected", |case| case.1);
+                        call.reply(Err(RpcError::new(code, "why")));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+            });
+            let got = cases.map(|(method, ..)| {
+                ipc_call(&inner, method, serde_json::json!({}))
+                    .map_err(|err| (err.status, err.detail))
+            });
+            done.store(true, Ordering::Relaxed);
+            let want = cases.map(|(_, code, status)| Err((status, Some(format!("{code}: why")))));
+            assert_eq!(got, want);
+        });
+        Ok(())
+    }
 
     #[test]
     fn tool_rows_carry_no_secrets() {

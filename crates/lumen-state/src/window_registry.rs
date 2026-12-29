@@ -627,7 +627,7 @@ impl WindowsState {
 
 impl State {
     pub(crate) fn apply_window_startup_requests(&mut self) {
-        for request in take_startup_requests(&self.data_dir, std::process::id()) {
+        for request in take_startup_requests(&self.host.data_dir, std::process::id()) {
             self.apply_cli_request(request);
         }
     }
@@ -635,29 +635,30 @@ impl State {
     /// Live window list for the Window menu, oldest first.
     #[must_use]
     pub fn window_entries(&self) -> Vec<WindowEntry> {
-        self.windows.entries()
+        self.ws.windows.entries()
     }
 
     /// This window's registry id, when the state is a desktop window.
     #[must_use]
     pub fn current_window_id(&self) -> Option<String> {
-        self.windows.current_id().map(str::to_owned)
+        self.ws.windows.current_id().map(str::to_owned)
     }
 
     /// Consume a pending focus request aimed at this window and raise it.
     pub(crate) fn windows_tick(&mut self) -> bool {
-        if self.windows.handle.is_none() {
+        if self.ws.windows.handle.is_none() {
             return false;
         }
         let due = self
+            .ws
             .windows
             .last_poll
             .is_none_or(|at| self.store.clock.since(at) >= WINDOW_POLL_INTERVAL);
         if !due {
             return false;
         }
-        self.windows.last_poll = Some(self.store.clock.now());
-        if self.windows.take_focus() {
+        self.ws.windows.last_poll = Some(self.store.clock.now());
+        if self.ws.windows.take_focus() {
             self.request_window_command(lumen_input::WindowCommand::Raise);
             return true;
         }
@@ -666,13 +667,13 @@ impl State {
 
     /// Ask another window to come forward; the target raises itself on its next registry poll.
     pub fn focus_window(&mut self, id: &str) {
-        if self.windows.current_id() == Some(id) {
+        if self.ws.windows.current_id() == Some(id) {
             return;
         }
-        match self.windows.request_focus(id) {
+        match self.ws.windows.request_focus(id) {
             Ok(()) => {
                 self.status = StatusMessage::info(crate::i18n::tr("state.window.brought_forward"));
-                self.windows.refresh();
+                self.ws.windows.refresh();
             }
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -687,17 +688,17 @@ impl State {
     /// folder's parent, then recent workspaces).
     fn free_workspace_for_new_window(&self) -> Option<PathBuf> {
         let mut candidates: Vec<PathBuf> = Vec::new();
-        candidates.extend(self.recent_workspaces.iter().map(PathBuf::from));
-        if let Some(parent) = self.cwd.parent() {
+        candidates.extend(self.ws.recent_workspaces.iter().map(PathBuf::from));
+        if let Some(parent) = self.ws.cwd.parent() {
             candidates.push(parent.to_path_buf());
         }
         if let Some(home) = crate::util::home_dir() {
             candidates.push(home);
         }
-        let own = workspace_key(&self.cwd);
-        let claimed = self.windows.claimed_keys();
-        let own_id = self.windows.current_id().map(str::to_owned);
-        let entries = self.windows.entries();
+        let own = workspace_key(&self.ws.cwd);
+        let claimed = self.ws.windows.claimed_keys();
+        let own_id = self.ws.windows.current_id().map(str::to_owned);
+        let entries = self.ws.windows.entries();
         candidates.into_iter().find(|path| {
             if !path.is_dir() {
                 return false;
@@ -712,7 +713,7 @@ impl State {
     }
 
     fn launch_window(&mut self, workspace: &Path) -> Result<u32, String> {
-        let launcher = self.windows.launcher();
+        let launcher = self.ws.windows.launcher();
         launcher(Some(workspace))
     }
 
@@ -754,8 +755,8 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.window.multi_off"));
             return;
         }
-        let workspace = self.cwd.clone();
-        self.windows.release_workspace();
+        let workspace = self.ws.cwd.clone();
+        self.ws.windows.release_workspace();
         match self.launch_window(&workspace) {
             Ok(pid) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -771,7 +772,7 @@ impl State {
                 self.request_window_command(lumen_input::WindowCommand::Close);
             }
             Err(err) => {
-                self.windows.set_workspace(&workspace);
+                self.ws.windows.set_workspace(&workspace);
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.window.move_failed",
                     &[("err", crate::i18n::Arg::Str(&err.to_string()))],
@@ -855,7 +856,7 @@ mod tests {
         let mut first = state(&data, &first_ws);
         let mut second = state(&data, &second_ws);
         second.set_workspace(&first_ws);
-        assert_eq!(workspace_key(&second.cwd), workspace_key(&second_ws));
+        assert_eq!(workspace_key(&second.ws.cwd), workspace_key(&second_ws));
         let request = read_registry(&data).focus_request;
         assert_eq!(
             request.as_ref().map(|request| request.target.as_str()),
@@ -872,7 +873,7 @@ mod tests {
         // Releasing the first window frees the workspace for the second.
         drop(first);
         second.set_workspace(&first_ws);
-        assert_eq!(workspace_key(&second.cwd), workspace_key(&first_ws));
+        assert_eq!(workspace_key(&second.ws.cwd), workspace_key(&first_ws));
     }
 
     #[test]
@@ -883,12 +884,12 @@ mod tests {
         let sibling = scratch.dir("two");
         let mut state = state(&data, &sibling.join(".."));
         state.set_workspace(&first);
-        state.windows.set_launcher(record_launch);
+        state.ws.windows.set_launcher(record_launch);
         if let Ok(mut log) = LAUNCHED.lock() {
             log.clear();
         }
         LAUNCH_OK.store(true, Ordering::Relaxed);
-        state.recent_workspaces = vec![sibling.to_string_lossy().into_owned()];
+        state.ws.recent_workspaces = vec![sibling.to_string_lossy().into_owned()];
         state.new_window();
         let launched = LAUNCHED.lock().map(|log| log.clone()).unwrap_or_default();
         assert_eq!(launched, vec![Some(sibling.clone())]);
@@ -904,7 +905,7 @@ mod tests {
         let data = scratch.dir("data");
         let first = scratch.dir("one");
         let mut state = state(&data, &first);
-        state.windows.set_launcher(record_launch);
+        state.ws.windows.set_launcher(record_launch);
         if let Ok(mut log) = LAUNCHED.lock() {
             log.clear();
         }
@@ -913,6 +914,7 @@ mod tests {
         assert_eq!(launched, vec![Some(first.clone())]);
         assert!(
             state
+                .ws
                 .windows
                 .handle
                 .as_ref()

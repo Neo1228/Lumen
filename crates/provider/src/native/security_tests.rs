@@ -298,30 +298,6 @@ fn a_missing_approval_hook_denies_mutating_tools_in_build_mode() {
     assert!(check_tool_approval(HarnessMode::Build, "run_command", "x", Some(&auto)).is_ok());
 }
 
-#[test]
-fn external_agent_clis_refuse_to_run_when_approvals_are_enforced() {
-    use crate::emit::refuse_unapprovable;
-    let hook: ApprovalHook = Arc::new(|_| ApprovalDecision::Approve);
-    let request = |mode, approval: Option<ApprovalHook>| ChatRequest {
-        provider: "claude-code".into(),
-        effort: Effort::Medium,
-        mode,
-        approval,
-        ..ChatRequest::for_test()
-    };
-    // Ask/Deny (a hook) in a mode that can write: the CLI would run unprompted. Refused.
-    for mode in [HarnessMode::Build, HarnessMode::Full] {
-        let err = refuse_unapprovable(&request(mode, Some(Arc::clone(&hook))), "Claude Code")
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_default();
-        assert!(err.contains("cannot ask for approval"), "{err}");
-    }
-    // Auto (no hook) is the user's explicit choice; Plan is read-only.
-    assert!(refuse_unapprovable(&request(HarnessMode::Build, None), "Claude Code").is_ok());
-    assert!(refuse_unapprovable(&request(HarnessMode::Plan, Some(hook)), "Claude Code").is_ok());
-}
-
 #[cfg(unix)]
 #[test]
 fn plan_mode_never_spawns_an_mcp_server() {

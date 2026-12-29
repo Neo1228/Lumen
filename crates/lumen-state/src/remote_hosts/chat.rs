@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use lumen_core::session::{Msg, ToolStatus};
 use lumen_core::timeutil::now_secs;
 use lumen_provider::{
-    AgentQuestion, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent,
-    FileChange, FileContent, ImageAttachment, ToolActivity, routing::Purpose,
+    AgentQuestion, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, CacheBreakCause,
+    ChatEvent, FileChange, FileContent, ImageAttachment, ToolActivity, routing::Purpose,
 };
 use serde_json::{Value, json};
 
@@ -204,7 +204,7 @@ impl RemoteLink {
                 }
                 // Always "routed": the host's model is named, and its prompt size says nothing
                 // about the context of the chat here.
-                "usage" => (hooks.emit)(usage_of(&message)),
+                "usage" | "cache_break" => emit_spend(event, &message, hooks),
                 // Paths and counts only: the files are on the host.
                 "file_change" => (hooks.emit)(ChatEvent::FileChange(FileChange {
                     path: text_of(&message, "path").to_owned(),
@@ -331,13 +331,46 @@ fn count_of(message: &Value, key: &str) -> u64 {
     message.get(key).and_then(Value::as_u64).unwrap_or(0)
 }
 
+/// A host's usage or cache-miss record, its cache writes first as a local provider sends them.
+fn emit_spend(event: &str, message: &Value, hooks: &mut TurnHooks<'_>) {
+    if event == "cache_break" {
+        if let Some(cause) = break_cause(text_of(message, "cause")) {
+            (hooks.emit)(ChatEvent::CacheBreak {
+                cause,
+                prefix: text_of(message, "prefix").to_owned(),
+            });
+        }
+        return;
+    }
+    let written = count_of(message, "cache_write_tokens");
+    if written > 0 {
+        (hooks.emit)(ChatEvent::CacheWrite { tokens: written });
+    }
+    (hooks.emit)(usage_of(message));
+}
+
+fn break_cause(name: &str) -> Option<CacheBreakCause> {
+    use CacheBreakCause as Cause;
+    [
+        Cause::FirstRequest,
+        Cause::ModelChanged,
+        Cause::ToolsChanged,
+        Cause::SystemChanged,
+        Cause::ReasoningChanged,
+        Cause::HistoryRewritten,
+        Cause::Expired,
+    ]
+    .into_iter()
+    .find(|cause| cause.as_str() == name)
+}
+
 fn usage_of(message: &Value) -> ChatEvent {
     ChatEvent::RoutedUsage {
         model: text_of(message, "model").to_owned(),
-        purpose: if text_of(message, "purpose") == "explore" {
-            Purpose::Explore
-        } else {
-            Purpose::Side
+        purpose: match text_of(message, "purpose") {
+            "explore" => Purpose::Explore,
+            "compaction" => Purpose::Compaction,
+            _ => Purpose::Side,
         },
         input_tokens: count_of(message, "input_tokens"),
         output_tokens: count_of(message, "output_tokens"),
@@ -585,7 +618,7 @@ impl State {
         self.new_session();
         let index = self.active_index();
         let title = format!("{} · {}", host.label, super::short_path(&workspace));
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return;
         };
         session.title = title;
@@ -617,7 +650,7 @@ impl State {
         raw: &str,
         images: &[ImageAttachment],
     ) -> Option<bool> {
-        let session_id = self.sessions.get(session_index)?.id.clone();
+        let session_id = self.chats.sessions.get(session_index)?.id.clone();
         let chat = self.remote_chat(&session_id)?.clone();
         Some(
             !self.refuse_new_turn(&session_id, None)
@@ -644,7 +677,7 @@ impl State {
             return false;
         };
         let image_refs = self.persist_turn_images(images);
-        let Some(session) = self.sessions.get_mut(session_index) else {
+        let Some(session) = self.chats.sessions.get_mut(session_index) else {
             return false;
         };
         let mut user = Msg::user(raw.to_owned()).at(now_secs());
@@ -682,7 +715,7 @@ impl State {
         let (attach, link) = attach.map_or((None, None), |(turn, link)| (Some(turn), Some(link)));
         let answers = attach
             .as_ref()
-            .and_then(|turn| self.settings_ui.remote.turns.answers.remove(turn))
+            .and_then(|turn| self.app.settings_ui.remote.turns.answers.remove(turn))
             .unwrap_or_default();
         let cancel = Arc::new(AtomicBool::new(false));
         let detach = Arc::new(AtomicBool::new(false));
@@ -699,7 +732,7 @@ impl State {
                 }
             });
         }
-        let turn_id = self.turn.next_id();
+        let turn_id = self.chat.turn.next_id();
         let approve: ApprovalHook = self
             .approval_hook_for(Owner::Turn(turn_id), HOST_AGENT)
             .unwrap_or_else(|| Arc::new(|_| ApprovalDecision::Deny));
@@ -712,7 +745,7 @@ impl State {
             answers,
             text,
             images,
-            mode: self.mode.as_str(),
+            mode: self.models.mode.as_str(),
             model: chat.model,
             remote_session: chat.remote_session,
             approve,
@@ -729,13 +762,13 @@ impl State {
             });
             let _ = tx.send(last);
         }));
-        self.settings_ui.remote.live.push(LiveTurn {
+        self.app.settings_ui.remote.live.push(LiveTurn {
             session: session.clone(),
             host: chat.host,
             meta,
             detach,
         });
-        let run = Run::new(Some(rx), cancel, self.cwd.clone(), message);
+        let run = Run::new(Some(rx), cancel, self.ws.cwd.clone(), message);
         self.begin_chat_turn(&session, run, turn_id);
     }
 
@@ -747,7 +780,7 @@ impl State {
         let mut replays = Vec::new();
         let mut lost = Vec::new();
         let mut ended = Vec::new();
-        self.settings_ui.remote.live.retain(|live| {
+        self.app.settings_ui.remote.live.retain(|live| {
             // The worker dropped its handle: it sent its last event.
             let finished = Arc::strong_count(&live.meta) == 1;
             let mut meta = lock(&live.meta);
@@ -779,21 +812,22 @@ impl State {
             !finished
         });
         for turn in ended {
-            self.settings_ui.remote.turns.forget(&turn);
+            self.app.settings_ui.remote.turns.forget(&turn);
         }
         for (turn, dropped, answers) in lost {
             if !answers.is_empty() {
-                let memory = &mut self.settings_ui.remote.turns;
+                let memory = &mut self.app.settings_ui.remote.turns;
                 memory.answers.insert(turn.clone(), answers);
             }
             if dropped {
-                self.settings_ui.remote.followed.remove(&turn);
-                self.settings_ui.remote.turns.later(&turn);
+                self.app.settings_ui.remote.followed.remove(&turn);
+                self.app.settings_ui.remote.turns.later(&turn);
             }
         }
         for (session, done) in replays {
             if let Some((index, message)) = self.turn_slot(&session)
                 && let Some(msg) = self
+                    .chats
                     .sessions
                     .get_mut(index)
                     .and_then(|item| item.messages.get_mut(message))
@@ -845,7 +879,9 @@ impl State {
             .last()
             .map(|turn| turn.message_index)
             .ok_or_else(|| crate::i18n::tr("state.msg.no_checkpoint_for_that_turn"))?;
-        self.checkpoints.request_message_rewind(&session, message)?;
+        self.chat
+            .checkpoints
+            .request_message_rewind(&session, message)?;
         if self.confirm_file_rewind() {
             Ok(self.status().to_string())
         } else {
@@ -865,7 +901,12 @@ impl State {
                 ("n", crate::i18n::Arg::Usize(count)),
             ],
         );
-        if let Some(chat) = self.sessions.iter_mut().find(|item| item.id == session) {
+        if let Some(chat) = self
+            .chats
+            .sessions
+            .iter_mut()
+            .find(|item| item.id == session)
+        {
             chat.messages.push(Msg::system(text).at(now_secs()));
             self.save();
         }
@@ -873,10 +914,10 @@ impl State {
 
     /// Follow one turn a connected host still runs, when no local turn is in the way.
     fn remote_reattach(&mut self) -> bool {
-        if self.context.compacting {
+        if self.chat.context.compacting {
             return false;
         }
-        if self.settings_ui.remote.turns.joining.is_some() {
+        if self.app.settings_ui.remote.turns.joining.is_some() {
             return self.remote_join();
         }
         let found = self
@@ -891,9 +932,10 @@ impl State {
                     .is_some_and(|host| host.status == RemoteStatus::Connected);
                 let ready = connected
                     && self.turn_admission(session, None).is_ok()
-                    && !self.settings_ui.remote.followed.contains(turn)
-                    && self.settings_ui.remote.turns.due(turn)
+                    && !self.app.settings_ui.remote.followed.contains(turn)
+                    && self.app.settings_ui.remote.turns.due(turn)
                     && !self
+                        .app
                         .settings_ui
                         .remote
                         .live
@@ -905,8 +947,8 @@ impl State {
             return false;
         };
         // One try at a time; a failed one is repeated later (see `TurnMemory::later`).
-        self.settings_ui.remote.followed.insert(turn.clone());
-        if !self.sessions.iter().any(|item| item.id == session_id) {
+        self.app.settings_ui.remote.followed.insert(turn.clone());
+        if !self.chats.sessions.iter().any(|item| item.id == session_id) {
             self.edit_remote_store(|store| {
                 store.chats.remove(&session_id);
             });
@@ -921,7 +963,7 @@ impl State {
             crate::i18n::set_current(language);
             let _ = sender.send(connect.open(None));
         }));
-        self.settings_ui.remote.turns.joining = Some(Joining {
+        self.app.settings_ui.remote.turns.joining = Some(Joining {
             turn,
             session: session_id,
             link,
@@ -932,28 +974,32 @@ impl State {
     /// Once the link to a turn is open, show the turn as running and replay it. The partial
     /// reply on screen stays until the replay reaches it.
     fn remote_join(&mut self) -> bool {
-        let Some(joining) = self.settings_ui.remote.turns.joining.take() else {
+        let Some(joining) = self.app.settings_ui.remote.turns.joining.take() else {
             return false;
         };
         let link = match joining.link.try_recv() {
             Ok(link) => link,
             Err(mpsc::TryRecvError::Empty) => {
-                self.settings_ui.remote.turns.joining = Some(joining);
+                self.app.settings_ui.remote.turns.joining = Some(joining);
                 return false;
             }
             Err(mpsc::TryRecvError::Disconnected) => Err(String::new()),
         };
         let Joining { turn, session, .. } = joining;
         let Ok(link) = link else {
-            self.settings_ui.remote.followed.remove(&turn);
-            self.settings_ui.remote.turns.later(&turn);
+            self.app.settings_ui.remote.followed.remove(&turn);
+            self.app.settings_ui.remote.turns.later(&turn);
             return false;
         };
         let chat = self
             .remote_chat(&session)
             .filter(|chat| chat.turn.as_ref() == Some(&turn))
             .cloned();
-        let index = self.sessions.iter().position(|item| item.id == session);
+        let index = self
+            .chats
+            .sessions
+            .iter()
+            .position(|item| item.id == session);
         let connect = chat
             .as_ref()
             .and_then(|chat| self.remote_host_index(&chat.host))
@@ -964,10 +1010,10 @@ impl State {
             connect,
             self.turn_admission(&session, None).is_ok(),
         ) else {
-            self.settings_ui.remote.followed.remove(&turn);
+            self.app.settings_ui.remote.followed.remove(&turn);
             return false;
         };
-        let Some(item) = self.sessions.get_mut(index) else {
+        let Some(item) = self.chats.sessions.get_mut(index) else {
             return false;
         };
         if item
@@ -993,6 +1039,7 @@ impl State {
     /// Leave the turns of `host` running there and drop their connections.
     pub(crate) fn detach_remote_turns(&mut self, host: &HostKey) {
         for live in self
+            .app
             .settings_ui
             .remote
             .live
@@ -1043,5 +1090,25 @@ impl State {
             return true;
         }
         false
+    }
+}
+
+#[cfg(test)]
+mod cache_relay_tests {
+    use super::*;
+
+    #[test]
+    fn a_hosts_compaction_and_cache_break_keep_their_names() {
+        let row = serde_json::json!({"model": "m", "purpose": "compaction", "output_tokens": 3});
+        assert!(matches!(
+            usage_of(&row),
+            ChatEvent::RoutedUsage {
+                purpose: Purpose::Compaction,
+                output_tokens: 3,
+                ..
+            }
+        ));
+        assert_eq!(break_cause("tools"), Some(CacheBreakCause::ToolsChanged));
+        assert_eq!(break_cause("unheard"), None);
     }
 }

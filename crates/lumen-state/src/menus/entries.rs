@@ -217,7 +217,7 @@ impl State {
         }
         if let Some(id) = key.strip_prefix(SESSION_ID_KEY) {
             // A chat that is gone leaves an empty menu rather than another chat's rows.
-            return self.session_menu_entries(self.session_position(id)?);
+            return self.session_menu_entries(self.chats.session_position(id)?);
         }
         if let Some(rows) = self.scm_menu_entries(key) {
             return Some(rows);
@@ -265,6 +265,7 @@ impl State {
         }
         if let Some(id) = local.strip_prefix(INBOX_ID_KEY) {
             let index = self
+                .attention
                 .inbox
                 .iter()
                 .position(|item| item.id.to_string() == id)?;
@@ -282,14 +283,14 @@ impl State {
         if let Some(session) = key
             .strip_prefix("session.")
             .and_then(|text| text.parse::<usize>().ok())
-            .and_then(|index| self.sessions.get(index))
+            .and_then(|index| self.chats.sessions.get(index))
         {
             return format!("{SESSION_ID_KEY}{}", session.id);
         }
         if let Some(item) = strip_dock_prefix(key)
             .strip_prefix("inbox.entry.")
             .and_then(|text| text.parse::<usize>().ok())
-            .and_then(|index| self.inbox.get(index))
+            .and_then(|index| self.attention.inbox.get(index))
         {
             return format!("{INBOX_ID_KEY}{}", item.id);
         }
@@ -425,7 +426,7 @@ impl State {
     }
 
     fn session_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
-        let session = self.sessions.get(index)?;
+        let session = self.chats.sessions.get(index)?;
         let read_label = if session.unread {
             "Mark Read"
         } else {
@@ -717,7 +718,7 @@ impl State {
     }
 
     fn inbox_menu_entries(&self, index: usize) -> Option<Vec<MenuEntry>> {
-        let item = self.inbox.get(index)?;
+        let item = self.attention.inbox.get(index)?;
         let read_label = if item.read {
             "Mark unread"
         } else {
@@ -807,7 +808,11 @@ impl State {
                 kind: kind.clone(),
             }),
         ));
-        let current_color = self.bench.group(group).and_then(|m| m.color_of(kind));
+        let current_color = self
+            .layout
+            .bench
+            .group(group)
+            .and_then(|m| m.color_of(kind));
         let mut color_rows = vec![disabled_unless(
             entry(
                 "No Colour",
@@ -841,7 +846,11 @@ impl State {
             tab(TabAction::CopyId { kind: kind.clone() }),
         ));
         if let TabKind::Session(id) = kind
-            && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
+            && let Some(index) = self
+                .chats
+                .sessions
+                .iter()
+                .position(|session| &session.id == id)
         {
             rows.push(entry("Fork", MenuAction::ForkSession(index)));
             if self.chat_has_agent_session(id) {
@@ -851,7 +860,8 @@ impl State {
                 ));
             }
         }
-        if *kind == TabKind::Terminal && self.term.group == group && self.terminal_has_agent() {
+        if *kind == TabKind::Terminal && self.terms.term.group == group && self.terminal_has_agent()
+        {
             if self.terminal_agent_can_fork() {
                 rows.push(entry(
                     "Continue in Chat",
@@ -884,6 +894,7 @@ impl State {
         let tab = |action| MenuAction::Tab(action);
         let mut rows = Vec::new();
         let is_pinned = self
+            .layout
             .bench
             .group(group)
             .is_some_and(|model| model.is_pinned(&kind));

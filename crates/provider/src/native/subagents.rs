@@ -406,6 +406,8 @@ struct Running {
     priced_as: (String, String),
     cancel: Arc<AtomicBool>,
     spent: Spent,
+    /// Cache-write tokens of its next usage report, held so that the two are sent together.
+    cache_write: u64,
     /// Text of the message the subagent is writing.
     said: String,
     messages: usize,
@@ -484,8 +486,15 @@ impl Running {
                 emit(ChatEvent::Tool(tool));
             }
             event @ (ChatEvent::FileChange(_) | ChatEvent::ResponseHeaders(_)) => emit(event),
+            ChatEvent::CacheWrite { tokens } => {
+                self.cache_write = self.cache_write.saturating_add(tokens);
+            }
             event @ (ChatEvent::Usage { .. } | ChatEvent::RoutedUsage { .. }) => {
                 self.add_usage(&event);
+                let tokens = std::mem::take(&mut self.cache_write);
+                if tokens > 0 {
+                    emit(ChatEvent::CacheWrite { tokens });
+                }
                 emit(event);
                 emit(ChatEvent::Tool(self.usage_row(ToolStatus::Running)));
             }
@@ -740,6 +749,7 @@ impl Batch<'_> {
                     if matches!(
                         event,
                         ChatEvent::FileChange(_)
+                            | ChatEvent::CacheWrite { .. }
                             | ChatEvent::Usage { .. }
                             | ChatEvent::RoutedUsage { .. }
                     ) {
@@ -884,6 +894,7 @@ fn start(
             priced_as: (batch.request.provider.clone(), batch.request.model.clone()),
             cancel: Arc::clone(&cancel),
             spent: Spent::default(),
+            cache_write: 0,
             said: String::new(),
             messages: 0,
             open: Vec::new(),

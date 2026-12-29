@@ -69,6 +69,7 @@ impl WorkspaceSession {
     /// Capture the current workspace's restorable state.
     pub(crate) fn capture(state: &State) -> Self {
         let viewer_path = state
+            .preview
             .viewer
             .as_ref()
             .map(|viewer| viewer.path.as_str())
@@ -81,8 +82,8 @@ impl WorkspaceSession {
             split_diff: state.split_diff_record(),
             open_buffers: state.open_buffer_records(),
             viewer_path,
-            viewer_scroll: state.viewer_scroll.max(0.0),
-            inspector_open: state.inspector_open,
+            viewer_scroll: state.preview.viewer_scroll.max(0.0),
+            inspector_open: state.layout.inspector_open,
             inspector_tab: state.scm.tab.key().to_owned(),
             focus: focus_name(state.focus()).to_owned(),
         }
@@ -110,7 +111,7 @@ impl WorkspaceSession {
             .iter()
             .map(|session| session.id.clone())
             .collect();
-        state.bench = lumen_core::workbench::Workbench::restore(
+        state.layout.bench = lumen_core::workbench::Workbench::restore(
             primary,
             dock,
             focus_from_name(&self.focus),
@@ -119,14 +120,14 @@ impl WorkspaceSession {
         state.drop_destination_tabs();
         state.restore_split_diff(self.split_diff);
         state.sync_browser_pane();
-        state.inspector_open = self.inspector_open;
+        state.layout.inspector_open = self.inspector_open;
         if let Some(tab) = InspectorTab::parse(&self.inspector_tab) {
             state.scm.tab = tab;
         }
-        state.viewer_scroll = self.viewer_scroll.max(0.0);
-        state.restore_scroll = Some(state.viewer_scroll);
+        state.preview.viewer_scroll = self.viewer_scroll.max(0.0);
+        state.ws.restore_scroll = Some(state.preview.viewer_scroll);
         if !self.viewer_path.is_empty() {
-            state.tree.viewer_restore_path = self.viewer_path;
+            state.files.tree.viewer_restore_path = self.viewer_path;
         }
         if !self.open_buffers.is_empty() {
             state.seed_restore_buffers(self.open_buffers, None);

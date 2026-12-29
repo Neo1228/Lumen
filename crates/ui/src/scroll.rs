@@ -8,7 +8,7 @@
 
 use crate::el::{El, MAX_TREE_DEPTH, NodeKind};
 use crate::geometry::{Color, Direction, Edges, Position, Rect, Size};
-use crate::layout::intrinsic_size;
+use crate::layout::intrinsic_width;
 
 /// Whether a container scrolls its content on the x axis.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -288,7 +288,7 @@ fn estimate_width(el: &El, depth: usize) -> f32 {
             flow_extent(el, depth) + padding
         }
         NodeKind::Container | NodeKind::AccessTree(_) => padding,
-        _ => intrinsic_size(el).0 + padding,
+        _ => intrinsic_width(el) + padding,
     }
 }
 

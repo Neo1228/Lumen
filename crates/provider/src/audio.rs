@@ -10,6 +10,7 @@ use lumen_common::secrets::Secret;
 use serde_json::Value;
 
 use crate::http::{is_success, new_agent, read_body_text, status_error};
+use crate::registry::table::{Transcription, lookup};
 
 /// Largest audio file uploaded: the OpenAI transcription API accepts up to 25 MiB.
 pub const MAX_AUDIO_BYTES: usize = 25 * 1024 * 1024;
@@ -119,8 +120,9 @@ fn default_endpoint(
     opengateway_bases: &[String],
     opengateway_keyless: bool,
 ) -> Result<String, String> {
-    match provider {
-        "openai" => {
+    let route = lookup(provider).map_or(Transcription::Gateway, |row| row.transcription);
+    match route {
+        Transcription::OpenAi => {
             let base = lumen_common::proc::login_env::var(OPENAI_BASE_ENV)
                 .ok()
                 .map(|value| value.trim().trim_end_matches('/').to_owned())
@@ -136,7 +138,7 @@ fn default_endpoint(
             };
             Ok(format!("{base}/audio/transcriptions"))
         }
-        "anthropic" | "gemini" => {
+        Transcription::Unsupported => {
             if !opengateway_keyless && let Some(base) = opengateway_bases.first() {
                 return Ok(format!(
                     "{}/audio/transcriptions",
@@ -147,7 +149,7 @@ fn default_endpoint(
                 "The {provider} API does not offer OpenAI-compatible transcription. Enter a transcription endpoint in Settings > Voice & dictation."
             ))
         }
-        _ => {
+        Transcription::Gateway => {
             let base = opengateway_bases
                 .first()
                 .map(|base| base.trim_end_matches('/').to_owned())

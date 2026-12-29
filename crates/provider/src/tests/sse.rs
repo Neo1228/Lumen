@@ -23,7 +23,7 @@ fn payloads(input: &[u8]) -> Result<Vec<String>, ProviderError> {
     let mut reader = SseReader::new(BufReader::new(Cursor::new(input.to_vec())));
     let mut out = Vec::new();
     while let Some(payload) = reader.next_payload()? {
-        out.push(payload);
+        out.push(payload.to_owned());
     }
     Ok(out)
 }
@@ -96,7 +96,7 @@ fn multibyte_characters_split_across_chunks_survive() {
     let source = BufReader::with_capacity(1, OneByte(Cursor::new(line.into_bytes())));
     let mut reader = SseReader::new(source);
     let payload = reader.next_payload().unwrap().unwrap();
-    assert_eq!(parse_sse_payload(&payload).delta.as_deref(), Some(text));
+    assert_eq!(parse_sse_payload(payload).delta.as_deref(), Some(text));
 }
 
 /// Fails with `ConnectionReset` after the first `good` bytes: a mid-stream disconnect.
@@ -126,7 +126,7 @@ fn mid_stream_disconnect_is_a_transient_transport_error_after_the_complete_event
         good: data.len(),
         data: Cursor::new(data),
     }));
-    assert_eq!(reader.next_payload().unwrap().as_deref(), Some("first"));
+    assert_eq!(reader.next_payload().unwrap(), Some("first"));
     let err = reader.next_payload().unwrap_err();
     assert!(
         matches!(&err, ProviderError::StreamRead(_))

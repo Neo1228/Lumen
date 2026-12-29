@@ -183,10 +183,10 @@ fn remote_shells_are_kept_by_the_host_and_closed_with_their_tab() {
         Some(first.clone())
     );
     // The tab goes away without the user closing it, as when the app quits.
-    if let Some(mut session) = state.term.session.take() {
+    if let Some(mut session) = state.terms.term.session.take() {
         session.kill();
     }
-    state.term.remote = None;
+    state.terms.term.remote = None;
     state.settings_remote_terminal(0);
     assert_eq!(
         state.terminal_remote().and_then(|r| r.session),

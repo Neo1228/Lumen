@@ -11,9 +11,9 @@ use crate::spec::ReadySignal;
 /// Quiet time after bracketed paste was enabled that counts as ready for the plain signal.
 pub const QUIET_MS: u64 = 500;
 /// Quiet time that stands in for a marker an agent build does not draw.
-pub const MARKER_FALLBACK_QUIET_MS: u64 = 1_500;
+pub(crate) const MARKER_FALLBACK_QUIET_MS: u64 = 1_500;
 /// A cursor that stays shown this long (OpenCode without its agent row) counts as ready.
-pub const OPENCODE_ROW_GRACE_MS: u64 = 5_000;
+pub(crate) const OPENCODE_ROW_GRACE_MS: u64 = 5_000;
 /// Quiet time after the cursor is shown again.
 const CURSOR_QUIET_MS: u64 = 150;
 

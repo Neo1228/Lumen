@@ -65,44 +65,47 @@ impl Keymap {
 impl State {
     /// Unbind every chord of `action`, keeping them for [`State::enable_shortcut`].
     pub fn disable_shortcut(&mut self, action: &str) {
-        self.keys.recording = None;
+        self.app.keys.recording = None;
         if table::is_hold_action(action) {
-            if self.keys.map.hold_chords().is_empty() {
+            if self.app.keys.map.hold_chords().is_empty() {
                 return;
             }
-            self.settings_ui
+            self.app
+                .settings_ui
                 .shortcut_stash
                 .insert(action.to_owned(), Vec::new());
-            self.keys
+            self.app
+                .keys
                 .map
                 .set_hold_chords(action, Vec::<HoldChord>::new());
             self.persist_keymap();
             return;
         }
-        let chords = self.keys.map.chords(action).to_vec();
+        let chords = self.app.keys.map.chords(action).to_vec();
         if chords.is_empty() {
             return;
         }
-        self.settings_ui
+        self.app
+            .settings_ui
             .shortcut_stash
             .insert(action.to_owned(), chords);
-        self.keys.map.set_chords(action, Vec::new());
+        self.app.keys.map.set_chords(action, Vec::new());
         self.persist_keymap();
     }
 
     /// Bring back the chords [`State::disable_shortcut`] removed, or the defaults.
     pub fn enable_shortcut(&mut self, action: &str) {
-        self.keys.recording = None;
+        self.app.keys.recording = None;
         if table::is_hold_action(action) {
-            self.settings_ui.shortcut_stash.remove(action);
-            self.keys.map.reset(action);
+            self.app.settings_ui.shortcut_stash.remove(action);
+            self.app.keys.map.reset(action);
             self.persist_keymap();
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcut_saved"));
             return;
         }
-        match self.settings_ui.shortcut_stash.remove(action) {
-            Some(chords) => self.keys.map.set_chords(action, chords),
-            None => self.keys.map.reset(action),
+        match self.app.settings_ui.shortcut_stash.remove(action) {
+            Some(chords) => self.app.keys.map.set_chords(action, chords),
+            None => self.app.keys.map.reset(action),
         }
         self.persist_keymap();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcut_saved"));

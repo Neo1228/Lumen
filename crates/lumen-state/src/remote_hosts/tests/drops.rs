@@ -81,15 +81,15 @@ fn a_failed_reattach_to_remote_hosts_keeps_the_reply_and_is_tried_again() {
 
     // The next try cannot reach the host either: nothing on screen changes.
     let before = reply(&state);
-    state.settings_ui.remote.turns.retry.clear();
+    state.app.settings_ui.remote.turns.retry.clear();
     tick_until(&mut state, "a failed try", |state| {
-        state.settings_ui.remote.turns.retry.contains_key("d2")
+        state.app.settings_ui.remote.turns.retry.contains_key("d2")
     });
     assert_eq!(reply(&state), before);
     assert!(!state.busy());
 
     std::fs::remove_file(fake.dir.join("offline")).expect("network back");
-    state.settings_ui.remote.turns.retry.clear();
+    state.app.settings_ui.remote.turns.retry.clear();
     tick_until(&mut state, "the replayed turn", |state| {
         !state.busy() && reply(state).0 == "Partial and the rest"
     });

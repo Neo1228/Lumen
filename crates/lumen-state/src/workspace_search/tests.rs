@@ -118,7 +118,7 @@ fn query_flags_and_globs_filter_the_results() {
     );
 
     state.search_toggle_regex();
-    state.search_panel.query.set_text("needle(_two)?");
+    state.files.search_panel.query.set_text("needle(_two)?");
     state.restart_search();
     settle(&mut state);
     assert_eq!(
@@ -130,14 +130,14 @@ fn query_flags_and_globs_filter_the_results() {
         ]
     );
 
-    state.search_panel.include.set_text("**/*.rs");
+    state.files.search_panel.include.set_text("**/*.rs");
     state.restart_search();
     settle(&mut state);
     assert_eq!(state.search().file_count(), 1);
     assert_eq!(state.search().match_count(), 2);
 
-    state.search_panel.include.set_text("");
-    state.search_panel.exclude.set_text("src/**");
+    state.files.search_panel.include.set_text("");
+    state.files.search_panel.exclude.set_text("src/**");
     state.restart_search();
     settle(&mut state);
     assert_eq!(lines_of(&state), vec![("docs/note.md".to_owned(), 1, 1)]);
@@ -240,6 +240,7 @@ fn regex_replace_fills_capture_groups_in_preview_and_files() {
     run_query(&mut state, r"let (\w+) = (\d)");
     state.search_toggle_replace();
     state
+        .files
         .search_panel
         .replacement
         .set_text("const ${1}_px = $2 & $$");
@@ -272,7 +273,7 @@ fn replace_preview_per_match_per_file_all_and_undo() {
     run_query(&mut state, "old");
     assert_eq!(state.search().match_count(), 3);
     state.search_toggle_replace();
-    state.search_panel.replacement.set_text("new");
+    state.files.search_panel.replacement.set_text("new");
     state.search_toggle_preview();
     let preview = {
         let rows = state.search_rows();
@@ -413,7 +414,7 @@ fn replace_refuses_secret_and_outside_paths() {
     scratch.write("a.txt", "old\n");
     run_query(&mut state, "old");
     state.search_toggle_replace();
-    state.search_panel.replacement.set_text("new");
+    state.files.search_panel.replacement.set_text("new");
     state.search_apply_file("../outside.txt");
     settle(&mut state);
     assert_eq!(
@@ -438,7 +439,7 @@ fn replace_refuses_a_link_that_leaves_the_workspace() {
     std::os::unix::fs::symlink(scratch.root.join("outside.txt"), &link).expect("symlink");
     run_query(&mut state, "old");
     state.search_toggle_replace();
-    state.search_panel.replacement.set_text("new");
+    state.files.search_panel.replacement.set_text("new");
     state.search_apply_file("escape.txt");
     settle(&mut state);
     assert_eq!(

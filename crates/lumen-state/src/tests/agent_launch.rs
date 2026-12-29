@@ -135,12 +135,12 @@ fn a_background_launch_runs_in_its_folder_and_leaves_the_shown_one() {
     let out = dir.join("pwd.log");
     state.set_agent_cli_status_for_test("claude", installed(&script, "2.1.0"));
     assert!(state.set_agent_env("claude", &format!("OUT_FILE={}", out.display())));
-    let cwd = state.cwd.clone();
+    let cwd = state.ws.cwd.clone();
     let focus = state.focus();
     let tabs = state.terminal_tab_count();
     let other = lumen_common::paths::canonicalize(&other).expect("canonical");
     assert!(state.launch_agent_cli_in_background(&other, "claude", "audit"));
-    assert_eq!(state.cwd, cwd);
+    assert_eq!(state.ws.cwd, cwd);
     assert_eq!(state.focus(), focus);
     assert_eq!(state.terminal_tab_count(), tabs);
     wait_for(&mut state, |_| {
@@ -169,8 +169,14 @@ fn a_background_launch_from_a_split_is_shown_in_its_folder() {
     state.set_workspace(&other);
     state.show_center(CenterTab::Terminal);
     state.tick();
-    assert!(state.term.agent.is_some(), "the agent's tab is shown");
-    assert!(state.term_panes.values().all(|pane| pane.agent.is_none()));
+    assert!(state.terms.term.agent.is_some(), "the agent's tab is shown");
+    assert!(
+        state
+            .terms
+            .term_panes
+            .values()
+            .all(|pane| pane.agent.is_none())
+    );
 }
 
 #[cfg(unix)]
@@ -529,11 +535,11 @@ fn a_conversation_resumed_from_history_is_an_agent_tab_in_its_own_folder() {
     state.set_agent_history_source(lumen_agent_history::Source::Claude, true);
     assert!(state.resume_agent_history_session(0));
     assert_eq!(
-        state.cwd,
+        state.ws.cwd,
         lumen_common::paths::canonicalize(&project).expect("folder")
     );
     assert!(
-        state.term.agent.is_some(),
+        state.terms.term.agent.is_some(),
         "the tab is registered as an agent"
     );
     wait_for(&mut state, |_| {

@@ -82,7 +82,7 @@ impl State {
             "# 프로젝트 규칙\n\n커밋하기 전에 테스트를 실행합니다.\n",
         );
         write(&skill.join("SKILL.md"), &format!("{head}{body}"));
-        self.cwd = root;
+        self.ws.cwd = root;
         self.skills_ignore_user();
         self.open_skills_page();
         write(
@@ -138,7 +138,7 @@ impl State {
     /// The sessions tab in the narrowest inspector: the tabs that do not fit are behind a button.
     fn scene_inspector_tabs_narrow(&mut self) {
         self.scene_inspector_sessions(24);
-        self.inspector_width = 220.0;
+        self.layout.inspector_width = 220.0;
     }
 
     /// The chat on the left and the browser page in its own pane on the right.
@@ -173,11 +173,11 @@ impl State {
         );
         // Never write fixtures into a source checkout: when the working directory
         // sits inside a git worktree (tests, tooling), use a stable temp folder.
-        let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
+        let inside_checkout = self.ws.cwd.ancestors().any(|dir| dir.join(".git").exists());
         let root = if inside_checkout {
             std::env::temp_dir().join("lumen-scene-workspace")
         } else {
-            self.cwd.join("scene-workspace")
+            self.ws.cwd.join("scene-workspace")
         };
         let files: [(&str, &str); 3] = [
             (
@@ -262,9 +262,9 @@ impl State {
                 unread: false,
             });
         }
-        self.sessions = sessions;
-        self.active = 0;
-        self.counter = self.sessions.len() as u64;
+        self.chats.sessions = sessions;
+        self.chats.active = 0;
+        self.chats.reset_serial();
         let entries: Vec<crate::stats::UsageEntry> = ["s1", "s2"]
             .iter()
             .enumerate()
@@ -287,10 +287,11 @@ impl State {
                 text.push('\n');
             }
         }
-        let _ = lumen_core::fsutil::write_private(&crate::stats::usage_path(&self.data_dir), text);
+        let _ =
+            lumen_core::fsutil::write_private(&crate::stats::usage_path(&self.host.data_dir), text);
         self.pages.stats.entries = entries;
         self.pages.stats.loaded = true;
-        self.cwd = root;
+        self.ws.cwd = root;
         self.artifacts_refresh();
         self.route_to_page(crate::pages::PageKind::Artifacts);
         self.artifacts_select(0);

@@ -18,10 +18,10 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     let dir = temp_dir("bookmarks");
     let data = dir.join("data");
     let mut state = State::new_with_data_dir(data.clone());
-    state.cwd = dir.to_path_buf();
-    state.browser_ui.open = true;
-    state.browser_ui.page.url = "https://docs.test/guide".into();
-    state.browser_ui.page.title = "Docs guide".into();
+    state.ws.cwd = dir.to_path_buf();
+    state.preview.browser_ui.open = true;
+    state.preview.browser_ui.page.url = "https://docs.test/guide".into();
+    state.preview.browser_ui.page.title = "Docs guide".into();
     assert!(!state.browser().is_bookmarked("https://docs.test/guide"));
     state.browser_toggle_bookmark();
     assert!(state.browser().is_bookmarked("https://docs.test/guide"));
@@ -29,7 +29,7 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
     assert!(data.join("browser-bookmarks.json").is_file());
     // A fresh state loads the saved list when the drawer opens.
     let mut reloaded = State::new_with_data_dir(data.clone());
-    reloaded.cwd = dir.to_path_buf();
+    reloaded.ws.cwd = dir.to_path_buf();
     assert!(reloaded.browser().bookmarks.is_empty());
     reloaded.browser_bookmarks_open();
     assert_eq!(reloaded.browser().overlay, BrowserOverlay::Bookmarks);
@@ -39,15 +39,16 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
         "https://docs.test/guide"
     );
     // Toggling again removes the bookmark and saves the empty list.
-    reloaded.browser_ui.page.url = "https://docs.test/guide".into();
+    reloaded.preview.browser_ui.page.url = "https://docs.test/guide".into();
     reloaded.browser_toggle_bookmark();
     assert!(reloaded.browser().bookmarks.is_empty());
     let mut again = State::new_with_data_dir(data);
-    again.cwd = dir.to_path_buf();
+    again.ws.cwd = dir.to_path_buf();
     again.browser_load_bookmarks();
     assert!(again.browser().bookmarks.is_empty());
     // Removing by row index also works.
     again
+        .preview
         .browser_ui
         .bookmarks
         .push(super::model::BrowserBookmark {
@@ -55,6 +56,7 @@ fn bookmarks_toggle_remove_and_persist_across_sessions() {
             title: "One".into(),
         });
     again
+        .preview
         .browser_ui
         .bookmarks
         .push(super::model::BrowserBookmark {
@@ -72,7 +74,7 @@ fn history_drawer_loads_workspace_visits_and_filters_them() {
     let data = dir.join("data");
     fs::create_dir_all(&data).ok();
     let mut state = State::new_with_data_dir(data.clone());
-    state.cwd = dir.to_path_buf();
+    state.ws.cwd = dir.to_path_buf();
     append_visit(&dir, &data, "https://docs.test/guide", "Guide").expect("visit");
     append_visit(&dir, &data, "https://local.test:3000", "Local app").expect("visit");
     state.browser_history_open();

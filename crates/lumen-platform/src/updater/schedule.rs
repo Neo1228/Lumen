@@ -42,13 +42,13 @@ impl Mode {
 /// Adoption delays offered in settings, in days.
 pub const DELAYS: [u32; 6] = [0, 1, 3, 7, 14, 30];
 /// Seconds between background checks.
-pub const INTERVAL_SECS: u64 = 24 * 60 * 60;
+pub(crate) const INTERVAL_SECS: u64 = 24 * 60 * 60;
 const BACKOFF_BASE: u64 = 60;
 const BACKOFF_CAP: u64 = 6 * 60 * 60;
 
 /// Seconds to wait after `failures` consecutive failed checks: 1 min, 2, 4 ... capped at 6 h.
 #[must_use]
-pub fn backoff_secs(failures: u32) -> u64 {
+pub(crate) fn backoff_secs(failures: u32) -> u64 {
     if failures == 0 {
         return 0;
     }

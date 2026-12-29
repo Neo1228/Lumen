@@ -294,6 +294,7 @@ fn run_formatter_command(
     timeout: Duration,
 ) -> Result<String, String> {
     let mut cmd = lumen_core::proc::command(command);
+    lumen_common::proc::withhold_lumen_secrets(&mut cmd);
     cmd.args(args)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -546,5 +547,23 @@ mod tests {
             );
         }
         assert_eq!(active_helpers(), 0, "formatter helper threads leaked");
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_formatter_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_formatter_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let program = program.to_string_lossy();
+        let _ = run_formatter_command(&program, &[], "", Some(&dir), Duration::from_secs(30));
+        assert_clean(&dir);
     }
 }

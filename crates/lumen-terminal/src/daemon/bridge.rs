@@ -127,12 +127,20 @@ impl Write for Bridge {
         let Some(writer) = slot.as_mut() else {
             return Err(io::ErrorKind::BrokenPipe.into());
         };
+        let deadline = limit.map(|limit| Instant::now() + limit);
         let written = self.0.runtime.block_on(async {
-            match limit {
-                Some(limit) => tokio::time::timeout(limit, writer.write(buf))
-                    .await
-                    .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into())),
-                None => writer.write(buf).await,
+            // One future, looked at between polls, so that a close ends a blocked write.
+            let mut write = std::pin::pin!(writer.write(buf));
+            loop {
+                if let Ok(written) = tokio::time::timeout(CLOSE_POLL, &mut write).await {
+                    return written;
+                }
+                if self.0.closed.load(Ordering::Acquire) {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                if deadline.is_some_and(|at| Instant::now() >= at) {
+                    return Err(io::ErrorKind::TimedOut.into());
+                }
             }
         });
         // A write given up half way leaves the frames out of step: nothing more may be sent.
@@ -172,6 +180,18 @@ mod tests {
             Bridge::new(handle.clone(), a),
             Bridge::new(handle, b),
         )
+    }
+
+    #[test]
+    fn close_ends_a_blocked_write() {
+        let (_runtime, mut near, far) = pair();
+        let closer = near.clone();
+        let writer = std::thread::spawn(move || near.write_all(&[0; 4096]));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!writer.is_finished(), "the pipe holds only 64 bytes");
+        closer.close();
+        assert!(writer.join().expect("writer").is_err());
+        drop(far);
     }
 
     #[test]

@@ -614,7 +614,8 @@ fn repo_hidden(hidden: &[String], repo: &ScanRepo) -> bool {
 impl State {
     /// Roots of the repositories the workspace scan found (main checkouts).
     pub(crate) fn scanned_repo_roots(&self) -> Vec<PathBuf> {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -624,12 +625,13 @@ impl State {
 
     /// Ask for a rescan at the next tick (a workspace changed, was created or removed).
     pub(crate) fn request_workspace_scan(&mut self) {
-        self.nav.list.refresh = true;
+        self.ws.nav.list.refresh = true;
     }
 
     /// Worktrees the Settings sources hid in the last scan, with their repository roots.
     pub(crate) fn hidden_worktree_entries(&self) -> Vec<(PathBuf, WorktreeEntry)> {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -644,11 +646,11 @@ impl State {
     /// Paths a scan starts from: the workspace, recent workspaces, project members and the
     /// repositories already known.
     fn scan_start_paths(&self) -> Vec<PathBuf> {
-        let mut paths = vec![self.cwd.clone()];
+        let mut paths = vec![self.ws.cwd.clone()];
         // Repositories the list already shows come before recents, so a long recent list
         // cannot push a listed project out of the scan.
-        paths.extend(self.nav.list.repos.iter().map(|repo| repo.root.clone()));
-        for project in &self.projects.projects {
+        paths.extend(self.ws.nav.list.repos.iter().map(|repo| repo.root.clone()));
+        for project in &self.ws.projects.projects {
             paths.extend(
                 project
                     .members
@@ -656,8 +658,8 @@ impl State {
                     .map(|member| PathBuf::from(&member.path)),
             );
         }
-        paths.extend(self.nav.list.prefs.folders.iter().map(PathBuf::from));
-        paths.extend(self.recent_workspaces.iter().map(PathBuf::from));
+        paths.extend(self.ws.nav.list.prefs.folders.iter().map(PathBuf::from));
+        paths.extend(self.ws.recent_workspaces.iter().map(PathBuf::from));
         let mut seen = std::collections::HashSet::new();
         paths.retain(|path| seen.insert(path.clone()));
         paths.truncate(MAX_START_PATHS);
@@ -666,39 +668,40 @@ impl State {
 
     pub(super) fn poll_workspace_list(&mut self) -> bool {
         let mut changed = false;
-        if let Some(job) = self.nav.list.job.take() {
+        if let Some(job) = self.ws.nav.list.job.take() {
             match job.poll() {
-                JobPoll::Pending => self.nav.list.job = Some(job),
+                JobPoll::Pending => self.ws.nav.list.job = Some(job),
                 JobPoll::Done(mut repos) => {
                     if self.drop_removed_projects(&mut repos) {
                         self.save_nav_prefs();
                     }
-                    self.nav.list.repos = repos;
+                    self.ws.nav.list.repos = repos;
                     changed = true;
                     self.nav_list_rescanned();
                 }
                 JobPoll::Lost => {}
             }
         }
-        let due = self.nav.list.refresh
+        let due = self.ws.nav.list.refresh
             || self
+                .ws
                 .nav
                 .list
                 .last
                 .is_none_or(|at| at.elapsed() >= SCAN_INTERVAL);
-        if self.nav.live && self.nav.list.job.is_none() && due {
+        if self.ws.nav.live && self.ws.nav.list.job.is_none() && due {
             let paths = self.scan_start_paths();
-            self.nav.list.refresh = false;
-            self.nav.list.last = Some(Instant::now());
+            self.ws.nav.list.refresh = false;
+            self.ws.nav.list.last = Some(Instant::now());
             let rules = ScanRules {
                 visibility: self.worktree_visibility(),
                 managed_base: self.managed_base(),
-                current: lumen_common::paths::canonicalize(&self.cwd)
-                    .unwrap_or_else(|_| self.cwd.clone()),
-                folders: self.nav.list.prefs.folders.clone(),
-                data_dir: self.data_dir.clone(),
+                current: lumen_common::paths::canonicalize(&self.ws.cwd)
+                    .unwrap_or_else(|_| self.ws.cwd.clone()),
+                folders: self.ws.nav.list.prefs.folders.clone(),
+                data_dir: self.host.data_dir.clone(),
             };
-            self.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
+            self.ws.nav.list.job = Some(Job::spawn(crate::i18n::inherit(move || {
                 scan(&paths, &rules)
             })));
         }
@@ -712,15 +715,15 @@ impl State {
 
     /// Whether any project is listed, whatever the current view or search hides.
     pub fn has_projects(&self) -> bool {
-        !self.nav.list.repos.is_empty()
+        !self.ws.nav.list.repos.is_empty()
     }
 
     pub(super) fn workspace_list_pending(&self) -> bool {
-        self.nav.list.scanning()
+        self.ws.nav.list.scanning()
     }
 
     pub(crate) fn save_nav_prefs(&mut self) {
-        if let Err(err) = prefs::save(&self.nav.dir, &self.nav.list.prefs) {
+        if let Err(err) = prefs::save(&self.ws.nav.dir, &self.ws.nav.list.prefs) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_save_workspace_list_err",
                 &[(
@@ -733,19 +736,21 @@ impl State {
 
     /// The path `row` is in this list's sense of "the workspace the app is in".
     pub(super) fn active_worktree(&self) -> Option<&Path> {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
             .flat_map(|repo| repo.items.iter())
             .map(|item| item.entry.path.as_path())
-            .filter(|path| self.cwd.starts_with(path))
+            .filter(|path| self.ws.cwd.starts_with(path))
             .max_by_key(|path| path.as_os_str().len())
     }
 
     /// Whether the sidebar has a row for `path`.
     pub(crate) fn lists_worktree(&self, path: &Path) -> bool {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -756,6 +761,7 @@ impl State {
     /// folder, or the open card when no listed worktree matches (a seeded scene).
     pub(crate) fn turn_shown_on(&self, path: &Path, active: bool) -> bool {
         let mut listed = self
+            .chat
             .turn
             .running()
             .map(|(_, run)| run.cwd.as_path())
@@ -788,14 +794,11 @@ impl State {
     }
 
     pub(super) fn running_agents_in(&self, path: &Path) -> usize {
-        self.agents
+        self.fleet
+            .agents
             .iter()
             .filter(|run| run.status == RunState::Running)
-            .filter(|run| {
-                self.agent_workspaces
-                    .get(&run.id)
-                    .is_some_and(|ws| ws == path)
-            })
+            .filter(|run| self.fleet.folder_of(run.id).is_some_and(|ws| ws == path))
             .count()
     }
 
@@ -814,7 +817,8 @@ impl State {
             with: found
                 .iter()
                 .map(|o| {
-                    self.nav
+                    self.ws
+                        .nav
                         .list
                         .prefs
                         .titles
@@ -837,17 +841,20 @@ impl State {
         let path = item.entry.path.as_path();
         let key = path.to_string_lossy().into_owned();
         let main = path == repo.root;
+        let prefs = &self.ws.nav.list.prefs;
         let is_active = active == Some(path);
-        let name = self
-            .nav
-            .list
-            .prefs
+        let name = prefs
             .titles
             .get(&key)
             .filter(|title| !title.is_empty())
             .cloned()
             .unwrap_or_else(|| dir_name(path));
-        let meta = self.workspace_meta.get(&key).cloned().unwrap_or_default();
+        let meta = self
+            .ws
+            .workspace_meta
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         let approvals = self.pending_approvals();
         let turn_here = self.turn_shown_on(path, is_active);
         let main_waiting = self.turn_asks_on(&approvals, path, is_active);
@@ -856,17 +863,17 @@ impl State {
         let needs_you = main_waiting
             || external_needs_you
             || approvals.iter().any(|a| {
-                matches!(a.owner, crate::approvals::Owner::Agent(id) if self.agent_workspaces.get(&id) == Some(&item.entry.path))
+                matches!(a.owner, crate::approvals::Owner::Agent(id) if self.fleet.folder_of(id) == Some(&item.entry.path))
             })
-            || self.agents.iter().any(|run| {
+            || self.fleet.agents.iter().any(|run| {
                 run.status == RunState::Running
-                    && self.agent_workspaces.get(&run.id) == Some(&item.entry.path)
+                    && self.fleet.folder_of(run.id) == Some(&item.entry.path)
                     && self.agent_run_waiting(run.id)
             });
         let busy = turn_here && self.busy();
-        let unread_mark = self.nav.list.unread.get(&key).filter(|_| !is_active);
+        let unread_mark = self.ws.nav.list.unread.get(&key).filter(|_| !is_active);
         let mut marks = self.workspace_marks(path, is_active, main_waiting, unread_mark);
-        if let Some(seeded) = self.nav.list.scene_marks.get(&key) {
+        if let Some(seeded) = self.ws.nav.list.scene_marks.get(&key) {
             marks.extend(seeded.iter().cloned());
             marks.sort_by_key(|mark| mark_rank(mark.state));
         }
@@ -893,9 +900,9 @@ impl State {
             overlap,
             main,
             active: is_active,
-            sleeping: self.nav.list.prefs.sleeping.contains(&key),
-            archived: self.nav.list.prefs.archived.contains(&key),
-            locked: item.entry.locked || self.windows.owner_of(path).is_some(),
+            sleeping: prefs.sleeping.contains(&key),
+            archived: prefs.archived.contains(&key),
+            locked: item.entry.locked || self.ws.windows.owner_of(path).is_some(),
             missing: item.entry.prunable,
             dirty: item.evidence.dirty,
             ahead: item.evidence.ahead.unwrap_or(0),
@@ -906,6 +913,7 @@ impl State {
             busy,
             last_commit: item.evidence.last_commit,
             pr: self
+                .ws
                 .nav
                 .pr
                 .badge_for(&repo.root, item.entry.branch.as_deref().unwrap_or("")),
@@ -920,32 +928,11 @@ impl State {
             marks,
             unread: unread_mark.is_some(),
             activity,
-            pinned: self.nav.list.prefs.pinned.contains(&key),
+            pinned: prefs.pinned.contains(&key),
             muted: self.is_workspace_muted(path),
-            color: self
-                .nav
-                .list
-                .prefs
-                .colors
-                .get(&key)
-                .cloned()
-                .unwrap_or_default(),
-            notes: self
-                .nav
-                .list
-                .prefs
-                .notes
-                .get(&key)
-                .cloned()
-                .unwrap_or_default(),
-            parent: self
-                .nav
-                .list
-                .prefs
-                .parents
-                .get(&key)
-                .cloned()
-                .unwrap_or_default(),
+            color: prefs.colors.get(&key).cloned().unwrap_or_default(),
+            notes: prefs.notes.get(&key).cloned().unwrap_or_default(),
+            parent: prefs.parents.get(&key).cloned().unwrap_or_default(),
             depth: 0,
             path: key,
         }
@@ -954,15 +941,12 @@ impl State {
     /// When an agent last did something in a workspace that need not be the open one.
     fn agent_activity(&self, key: &str, path: &Path) -> Option<u64> {
         // Scenes seed their ages; "now" would reorder rows across a second boundary.
-        if self.scene_fixed {
+        if self.host.scene_fixed {
             return None;
         }
-        if self.agents.iter().any(|run| {
+        if self.fleet.agents.iter().any(|run| {
             run.status == RunState::Running
-                && self
-                    .agent_workspaces
-                    .get(&run.id)
-                    .is_some_and(|at| at == path)
+                && self.fleet.folder_of(run.id).is_some_and(|at| at == path)
         }) {
             return Some(lumen_core::timeutil::now_secs());
         }
@@ -976,6 +960,7 @@ impl State {
     /// CLIs still printing in the shells set aside with another workspace.
     fn parked_cli_marks(&self, path: &Path) -> Vec<(String, AgentMarkState)> {
         let parked = self
+            .terms
             .parked_terminals
             .workspaces
             .get(&crate::persist::ws_key(path));
@@ -1000,7 +985,7 @@ impl State {
 
     /// True while a built-in run waits for an approval decision.
     pub(crate) fn agent_run_waiting(&self, id: u32) -> bool {
-        self.nav.list.scene_waiting.contains(&id)
+        self.ws.nav.list.scene_waiting.contains(&id)
             || self
                 .pending_approvals()
                 .iter()
@@ -1017,8 +1002,8 @@ impl State {
         unread: Option<&UnreadMark>,
     ) -> Vec<AgentMark> {
         let mut found: Vec<(String, AgentMarkState)> = Vec::new();
-        for run in &self.agents {
-            if self.agent_workspaces.get(&run.id).map(PathBuf::as_path) != Some(path) {
+        for run in &self.fleet.agents {
+            if self.fleet.folder_of(run.id).map(PathBuf::as_path) != Some(path) {
                 continue;
             }
             let state = match run.status {
@@ -1032,13 +1017,19 @@ impl State {
         }
         if is_active {
             if main_waiting {
-                found.push((self.provider.clone(), AgentMarkState::Waiting));
-            } else if self.turn.running().any(|(_, run)| run.cwd == self.cwd) {
-                found.push((self.provider.clone(), AgentMarkState::Working));
+                found.push((self.models.provider.clone(), AgentMarkState::Waiting));
+            } else if self
+                .chat
+                .turn
+                .running()
+                .any(|(_, run)| run.cwd == self.ws.cwd)
+            {
+                found.push((self.models.provider.clone(), AgentMarkState::Working));
             }
-            if let (Some(cli), Some(session)) =
-                (self.agent_launch.running_cli(), self.term.session.as_ref())
-                && self.term.title.is_some()
+            if let (Some(cli), Some(session)) = (
+                self.fleet.agent_launch.running_cli(),
+                self.terms.term.session.as_ref(),
+            ) && self.terms.term.title.is_some()
                 && session.exit_info().is_none()
             {
                 let state = if session.quiet_for() < CLI_QUIET {
@@ -1094,11 +1085,11 @@ impl State {
             .to_string_lossy()
             .into_owned();
         let here =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if here.to_string_lossy() == key {
             return;
         }
-        self.nav.list.unread.insert(
+        self.ws.nav.list.unread.insert(
             key,
             UnreadMark {
                 glyph: glyph.to_owned(),
@@ -1109,19 +1100,20 @@ impl State {
 
     /// Workspaces with activity the user has not opened yet.
     pub(crate) fn unread_workspace_count(&self) -> usize {
-        self.nav.list.unread.len()
+        self.ws.nav.list.unread.len()
     }
 
     /// Opening a workspace reads what finished there.
     pub(crate) fn clear_workspace_unread(&mut self, path: &str) {
-        self.nav.list.unread.remove(path);
+        self.ws.nav.list.unread.remove(path);
     }
 
     /// Each project the list holds, hidden ones left out: name, root and the (name, path) of
     /// its workspaces, whatever the list is filtered to.
     pub(crate) fn listed_projects(&self) -> Vec<ListedProject> {
         let hidden = &self.settings_ui().workflow().hidden_repositories;
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -1147,15 +1139,15 @@ impl State {
 
     /// The list as drawn: filtered by view and search, sorted, grouped.
     pub fn workspace_list_view(&self) -> WorkspaceListView {
-        let prefs = &self.nav.list.prefs;
-        let query = self.search.trim().to_lowercase();
+        let prefs = &self.ws.nav.list.prefs;
+        let query = self.chats.search.trim().to_lowercase();
         let active = self.active_worktree();
         let mut sleeping = 0usize;
         let mut archived = 0usize;
         let mut groups: Vec<WorkspaceGroupView> = Vec::new();
         let mut all_rows: Vec<WorkspaceRowView> = Vec::new();
         let hidden = &self.settings_ui().workflow().hidden_repositories;
-        for repo in &self.nav.list.repos {
+        for repo in &self.ws.nav.list.repos {
             if repo_hidden(hidden, repo) {
                 continue;
             }
@@ -1207,7 +1199,8 @@ impl State {
         let active_root = self
             .active_worktree()
             .and_then(|path| {
-                self.nav
+                self.ws
+                    .nav
                     .list
                     .repos
                     .iter()
@@ -1251,7 +1244,7 @@ impl State {
             sleeping,
             archived,
             total,
-            scanning: self.nav.list.scanning(),
+            scanning: self.ws.nav.list.scanning(),
         }
     }
 
@@ -1295,7 +1288,7 @@ impl State {
             .sum();
         // The list scrolls by items (a group header or a row); a group scrolled partway keeps
         // its header on screen.
-        let scroll = self.nav.list.scroll.min(total_items.saturating_sub(1));
+        let scroll = self.ws.nav.list.scroll.min(total_items.saturating_sub(1));
         let mut lines = Vec::new();
         let mut used = 0.0_f32;
         let mut hidden = 0usize;
@@ -1332,8 +1325,8 @@ impl State {
                 used += row_h;
             }
         }
-        self.nav.list.last_hidden.set(hidden);
-        self.nav.list.last_visible.set(lines.len());
+        self.ws.nav.list.last_hidden.set(hidden);
+        self.ws.nav.list.last_visible.set(lines.len());
         let note = hidden > 0 || above > 0 || view.total == 0;
         let filter_row = false;
         let mut section_height = WORKSPACE_HEADER_H
@@ -1372,7 +1365,7 @@ impl State {
     )]
     pub(super) fn seed_scene_list(&mut self) {
         let now = lumen_core::timeutil::now_secs();
-        let root = self.cwd.clone();
+        let root = self.ws.cwd.clone();
         let item = |path: PathBuf,
                     branch: &str,
                     dirty: usize,
@@ -1483,20 +1476,21 @@ impl State {
         ];
         // One worktree sleeps and one has a checkpoint status, so the scene shows both.
         let sleeping = sibling("old-experiment").to_string_lossy().into_owned();
-        self.nav.list.prefs.sleeping.insert(sleeping);
+        self.ws.nav.list.prefs.sleeping.insert(sleeping);
         let status_key = sibling("feature-login").to_string_lossy().into_owned();
-        let meta = self.workspace_meta.entry(status_key).or_default();
+        let meta = self.ws.workspace_meta.entry(status_key).or_default();
         meta.status = "in-progress".to_owned();
         meta.comment = crate::i18n::tr("state.scene.checkpoint_comment");
         let working = sibling("fix-sidebar");
         let running: Vec<u32> = self
+            .fleet
             .agents
             .iter()
             .filter(|run| run.status == RunState::Running)
             .map(|run| run.id)
             .collect();
         for id in running {
-            self.agent_workspaces.insert(id, working.clone());
+            self.fleet.bind_folder(id, working.clone());
         }
         // Marks no headless run can produce: other providers and CLIs, a failed run, and work
         // that finished unseen (the card turns bold).
@@ -1507,26 +1501,26 @@ impl State {
         };
         let path_text = |path: &Path| path.to_string_lossy().into_owned();
         let now_secs = lumen_core::timeutil::now_secs();
-        self.nav.list.scene_marks.insert(
+        self.ws.nav.list.scene_marks.insert(
             path_text(&root),
             vec![mark("anthropic", AgentMarkState::Working, 1)],
         );
-        self.nav.list.scene_marks.insert(
+        self.ws.nav.list.scene_marks.insert(
             path_text(&sibling("review-pr-42")),
             vec![mark("openai", AgentMarkState::Done, 1)],
         );
-        self.nav.list.scene_marks.insert(
+        self.ws.nav.list.scene_marks.insert(
             path_text(&atlas.with_file_name("atlas-metrics")),
             vec![mark("gemini", AgentMarkState::Failed, 1)],
         );
-        self.nav.list.unread.insert(
+        self.ws.nav.list.unread.insert(
             path_text(&sibling("feature-login")),
             UnreadMark {
                 glyph: "anthropic".to_owned(),
                 at: now_secs.saturating_sub(2_400),
             },
         );
-        self.nav.list.repos = repos;
+        self.ws.nav.list.repos = repos;
         let pr = |number, title: &str, state: &str, head_ref: &str, checks: &str| {
             lumen_integrations::forge::PrStatus {
                 number,
@@ -1539,7 +1533,7 @@ impl State {
                 checks: checks.to_owned(),
             }
         };
-        self.nav.pr.seed(
+        self.ws.nav.pr.seed(
             &root,
             &[
                 pr(42, "Login redirect", "OPEN", "wt/feature-login", "passing"),
@@ -1547,7 +1541,7 @@ impl State {
                 pr(44, "Docs pass", "MERGED", "wt/docs-pass", "3 passed"),
             ],
         );
-        self.nav.pr.seed(
+        self.ws.nav.pr.seed(
             &atlas,
             &[pr(
                 45,
@@ -1564,6 +1558,7 @@ impl State {
         let mut out = Vec::new();
         let hidden = &self.settings_ui().workflow().hidden_repositories;
         for repo in self
+            .ws
             .nav
             .list
             .repos
@@ -1572,8 +1567,8 @@ impl State {
         {
             for item in &repo.items {
                 let path = item.entry.path.to_string_lossy().into_owned();
-                if self.nav.list.prefs.archived.contains(&path)
-                    || self.nav.list.prefs.sleeping.contains(&path)
+                if self.ws.nav.list.prefs.archived.contains(&path)
+                    || self.ws.nav.list.prefs.sleeping.contains(&path)
                 {
                     continue;
                 }
@@ -1585,7 +1580,8 @@ impl State {
 
     /// True once any repository was found: the sidebar draws the section only then.
     pub fn has_workspace_list(&self) -> bool {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -1595,7 +1591,7 @@ impl State {
     /// Switch to the worktree at `path` and put it back among the awake ones.
     pub fn open_workspace_row(&mut self, path: &str) {
         let target = PathBuf::from(path);
-        self.nav.list.prefs.sleeping.remove(path);
+        self.ws.nav.list.prefs.sleeping.remove(path);
         self.clear_workspace_unread(path);
         self.set_workspace(&target);
         self.request_workspace_scan();
@@ -1603,7 +1599,7 @@ impl State {
     }
 
     pub fn toggle_workspace_group(&mut self, root: &str) {
-        let collapsed = &mut self.nav.list.prefs.collapsed;
+        let collapsed = &mut self.ws.nav.list.prefs.collapsed;
         if !collapsed.remove(root) {
             collapsed.insert(root.to_owned());
         }
@@ -1613,6 +1609,7 @@ impl State {
     /// Fold every repository group, or unfold them all when they all are folded.
     pub fn toggle_all_workspace_groups(&mut self) {
         let roots: Vec<String> = self
+            .ws
             .nav
             .list
             .repos
@@ -1621,11 +1618,11 @@ impl State {
             .collect();
         let all_folded = roots
             .iter()
-            .all(|root| self.nav.list.prefs.collapsed.contains(root));
+            .all(|root| self.ws.nav.list.prefs.collapsed.contains(root));
         if all_folded {
-            self.nav.list.prefs.collapsed.clear();
+            self.ws.nav.list.prefs.collapsed.clear();
         } else {
-            self.nav.list.prefs.collapsed.extend(roots);
+            self.ws.nav.list.prefs.collapsed.extend(roots);
         }
         self.save_nav_prefs();
     }
@@ -1642,35 +1639,35 @@ impl State {
 
     /// The list's "N more" note: page down, or back to the top once the end is in view.
     pub fn page_workspaces(&mut self) {
-        let list = &self.nav.list;
+        let list = &self.ws.nav.list;
         let next = if list.last_hidden.get() == 0 {
             0
         } else {
             list.scroll.saturating_add(WORKSPACE_PAGE)
         };
         let last = self.workspace_scroll_items().saturating_sub(1);
-        self.nav.list.scroll = next.min(last);
+        self.ws.nav.list.scroll = next.min(last);
     }
 
     /// Wheel over the Projects list: `delta` pixels, positive scrolls up. Scrolling down stops
     /// once the last row is in view.
     pub(crate) fn scroll_workspaces(&mut self, delta: f32) {
-        if !delta.is_finite() || (delta < 0.0 && self.nav.list.last_hidden.get() == 0) {
+        if !delta.is_finite() || (delta < 0.0 && self.ws.nav.list.last_hidden.get() == 0) {
             return;
         }
         let last = self.workspace_scroll_items().saturating_sub(1);
-        self.nav.list.scroll = Self::step_offset(self.nav.list.scroll, delta, 34.0, last);
+        self.ws.nav.list.scroll = Self::step_offset(self.ws.nav.list.scroll, delta, 34.0, last);
     }
 
     pub fn toggle_workspace_group_by(&mut self) {
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         prefs.group_by = prefs.group_by.next();
         self.save_nav_prefs();
     }
 
     /// The workspace card being dragged and the card it is over, for the drop indicator.
     pub fn workspace_drag_paths(&self) -> (Option<&str>, Option<&str>) {
-        match self.drag.workspace() {
+        match self.layout.drag.workspace() {
             Some(drag) => (Some(drag.path()), drag.over()),
             None => (None, None),
         }
@@ -1678,7 +1675,8 @@ impl State {
 
     /// The part of the target card the carried workspace card is over.
     pub fn workspace_drag_zone(&self) -> crate::drag::WorkspaceDropZone {
-        self.drag
+        self.layout
+            .drag
             .workspace()
             .map_or(crate::drag::WorkspaceDropZone::Before, |drag| drag.zone())
     }
@@ -1718,7 +1716,7 @@ impl State {
                 self.nest_workspace(dragged, target);
             }
             WorkspaceDropZone::Before | WorkspaceDropZone::After => {
-                let level = self.nav.list.prefs.parents.get(target).cloned();
+                let level = self.ws.nav.list.prefs.parents.get(target).cloned();
                 // Only a card of the target's own project can join its level.
                 let same_project = self
                     .workspace_parent_candidates(dragged)
@@ -1728,7 +1726,7 @@ impl State {
                     return;
                 }
                 if same_project {
-                    let parents = &mut self.nav.list.prefs.parents;
+                    let parents = &mut self.ws.nav.list.prefs.parents;
                     match level {
                         Some(parent) => {
                             parents.insert(dragged.to_owned(), parent);
@@ -1746,7 +1744,7 @@ impl State {
     /// Preview facts of the workspace card currently being dragged: (name, branch, pointer, count).
     pub fn workspace_drag_preview(&self) -> Option<(String, String, (f32, f32), usize)> {
         let crate::drag::Drag::Workspace(crate::drag::WorkspaceDrag::Moving { path, .. }) =
-            &self.drag
+            &self.layout.drag
         else {
             return None;
         };
@@ -1762,7 +1760,7 @@ impl State {
         } else {
             facts.branch
         };
-        Some((name, branch, self.pointer, 1))
+        Some((name, branch, self.frame.pointer, 1))
     }
 
     /// Put `dragged` in front of (or, with `after`, behind) `target` in the manual order.
@@ -1785,7 +1783,7 @@ impl State {
             return false;
         };
         order.insert(if after { to + 1 } else { to }, dragged.to_owned());
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         prefs.order = order;
         prefs.sort = SortBy::Manual;
         self.save_nav_prefs();
@@ -1793,14 +1791,14 @@ impl State {
     }
 
     pub fn cycle_workspace_sort(&mut self) {
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         prefs.sort = prefs.sort.next();
         self.save_nav_prefs();
     }
 
     /// Show the Active, Sleeping or Archived worktrees.
     pub fn set_workspace_view(&mut self, view: ViewFilter) {
-        self.nav.list.prefs.view = view;
+        self.ws.nav.list.prefs.view = view;
         self.save_nav_prefs();
     }
 
@@ -1808,11 +1806,11 @@ impl State {
     /// branch, repository folder name, newest commit time, sleeping and unread marks.
     pub(crate) fn jump_workspace_facts(&self, path: &str) -> JumpWorkspaceFacts {
         let mut facts = JumpWorkspaceFacts {
-            sleeping: self.nav.list.prefs.sleeping.contains(path),
-            unread: self.nav.list.unread.contains_key(path),
+            sleeping: self.ws.nav.list.prefs.sleeping.contains(path),
+            unread: self.ws.nav.list.unread.contains_key(path),
             ..JumpWorkspaceFacts::default()
         };
-        for repo in &self.nav.list.repos {
+        for repo in &self.ws.nav.list.repos {
             if let Some(item) = repo
                 .items
                 .iter()
@@ -1839,12 +1837,12 @@ impl State {
 
     /// Whether the Onboarding checklist row was hidden from the sidebar.
     pub fn checklist_hidden(&self) -> bool {
-        self.nav.list.prefs.checklist_hidden
+        self.ws.nav.list.prefs.checklist_hidden
     }
 
     /// Hide the Onboarding checklist row and remember the choice.
     pub fn hide_checklist(&mut self) {
-        self.nav.list.prefs.checklist_hidden = true;
+        self.ws.nav.list.prefs.checklist_hidden = true;
         self.save_nav_prefs();
     }
 
@@ -1855,7 +1853,8 @@ impl State {
 
     /// Whether a top-level sidebar section (Agents, Activity, Sessions) is folded.
     pub fn sidebar_section_collapsed(&self, section: SidebarSection) -> bool {
-        self.nav
+        self.ws
+            .nav
             .list
             .prefs
             .collapsed_sections
@@ -1867,26 +1866,30 @@ impl State {
     pub fn reveal_active_workspace(&mut self) {
         // The workspace list belongs to the chat route.
         self.close_page();
-        self.search.clear();
-        self.searching = false;
-        self.search_cache.borrow_mut().take();
+        self.chats.search.clear();
+        self.chats.searching = false;
+        self.chats.search_cache.borrow_mut().take();
         let reveal_path = self
             .active_worktree()
             .map(|path| path.to_string_lossy().into_owned());
         if let Some(path) = reveal_path {
-            self.workspace_reveal_serial = self.workspace_reveal_serial.wrapping_add(1);
-            self.workspace_reveal =
-                Some((path, self.store.clock.now(), self.workspace_reveal_serial));
+            self.frame.workspace_reveal_serial = self.frame.workspace_reveal_serial.wrapping_add(1);
+            self.frame.workspace_reveal = Some((
+                path,
+                self.store.clock.now(),
+                self.frame.workspace_reveal_serial,
+            ));
         }
         let root = self.active_worktree().and_then(|path| {
-            self.nav
+            self.ws
+                .nav
                 .list
                 .repos
                 .iter()
                 .find(|repo| path.starts_with(&repo.root))
                 .map(|repo| repo.root.to_string_lossy().into_owned())
         });
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         prefs.view = ViewFilter::Active;
         prefs
             .collapsed_sections
@@ -1902,7 +1905,7 @@ impl State {
 
     /// Fold or unfold a top-level sidebar section and remember the choice.
     pub fn toggle_sidebar_section(&mut self, section: SidebarSection) {
-        let folded = &mut self.nav.list.prefs.collapsed_sections;
+        let folded = &mut self.ws.nav.list.prefs.collapsed_sections;
         if !folded.remove(section.key()) {
             folded.insert(section.key().to_owned());
         }
@@ -1912,7 +1915,13 @@ impl State {
     /// Why the worktree at `path` may not sleep or be archived, if it may not.
     fn refuse_hiding(&self, path: &str) -> Option<&'static str> {
         let target = Path::new(path);
-        let is_main = self.nav.list.repos.iter().any(|repo| repo.root == target);
+        let is_main = self
+            .ws
+            .nav
+            .list
+            .repos
+            .iter()
+            .any(|repo| repo.root == target);
         if self.active_worktree() == Some(target) {
             Some("state.msg.switch_to_another_workspace_first")
         } else if is_main {
@@ -1924,14 +1933,14 @@ impl State {
 
     /// Put the worktree to sleep (dimmed, out of the default list), or wake it.
     pub fn toggle_workspace_sleep(&mut self, path: &str) {
-        if self.nav.list.prefs.sleeping.remove(path) {
+        if self.ws.nav.list.prefs.sleeping.remove(path) {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_awake"));
         } else if let Some(reason) = self.refuse_hiding(path) {
             self.status = StatusMessage::info(crate::i18n::tr(reason));
             return;
         } else {
-            self.nav.list.prefs.archived.remove(path);
-            self.nav.list.prefs.sleeping.insert(path.to_owned());
+            self.ws.nav.list.prefs.archived.remove(path);
+            self.ws.nav.list.prefs.sleeping.insert(path.to_owned());
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_sleeping"));
         }
         self.save_nav_prefs();
@@ -1949,12 +1958,13 @@ impl State {
         family.push(path.to_owned());
         let mut slept = 0usize;
         for member in &family {
-            if self.refuse_hiding(member).is_some() || self.nav.list.prefs.sleeping.contains(member)
+            if self.refuse_hiding(member).is_some()
+                || self.ws.nav.list.prefs.sleeping.contains(member)
             {
                 continue;
             }
-            self.nav.list.prefs.archived.remove(member);
-            self.nav.list.prefs.sleeping.insert(member.clone());
+            self.ws.nav.list.prefs.archived.remove(member);
+            self.ws.nav.list.prefs.sleeping.insert(member.clone());
             slept += 1;
         }
         if slept == 0 {
@@ -1973,14 +1983,14 @@ impl State {
 
     /// Archive the worktree (only the Archived view lists it), or restore it.
     pub fn toggle_workspace_archive(&mut self, path: &str) {
-        if self.nav.list.prefs.archived.remove(path) {
+        if self.ws.nav.list.prefs.archived.remove(path) {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_restored"));
         } else if let Some(reason) = self.refuse_hiding(path) {
             self.status = StatusMessage::info(crate::i18n::tr(reason));
             return;
         } else {
-            self.nav.list.prefs.sleeping.remove(path);
-            self.nav.list.prefs.archived.insert(path.to_owned());
+            self.ws.nav.list.prefs.sleeping.remove(path);
+            self.ws.nav.list.prefs.archived.insert(path.to_owned());
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.workspace_archived"));
         }
         self.save_nav_prefs();
@@ -1989,6 +1999,7 @@ impl State {
     /// Forget sleep and archive marks of worktrees that no longer exist.
     pub(super) fn prune_nav_marks(&mut self) {
         let known: std::collections::HashSet<String> = self
+            .ws
             .nav
             .list
             .repos
@@ -1999,7 +2010,7 @@ impl State {
         if known.is_empty() {
             return;
         }
-        let prefs = &mut self.nav.list.prefs;
+        let prefs = &mut self.ws.nav.list.prefs;
         let before = prefs.sleeping.len() + prefs.archived.len() + prefs.titles.len();
         prefs.sleeping.retain(|path| known.contains(path));
         prefs.archived.retain(|path| known.contains(path));
@@ -2144,7 +2155,8 @@ fn group_rows(
 impl State {
     /// Serial of the reveal highlight on `path` while its 1.5 s glow runs.
     pub fn workspace_reveal_serial(&self, path: &str) -> Option<u64> {
-        self.workspace_reveal
+        self.frame
+            .workspace_reveal
             .as_ref()
             .filter(|(shown, at, _)| shown == path && at.elapsed() < Duration::from_millis(1500))
             .map(|(_, _, serial)| *serial)
@@ -2152,22 +2164,23 @@ impl State {
 
     /// Serial of the editor reveal flash, when one has played.
     pub const fn editor_reveal_flash(&self) -> Option<u64> {
-        self.editor_reveal_flash
+        self.frame.editor_reveal_flash
     }
 
     /// Serial of the last terminal pane focus (0 before the first fill).
     pub const fn terminal_focus_serial(&self) -> u64 {
-        self.pane_focus_serial
+        self.frame.pane_focus_serial
     }
 
     /// Expire the reveal highlight after its 1.5 s glow.
     pub(crate) fn poll_workspace_reveal(&mut self) -> bool {
         if self
+            .frame
             .workspace_reveal
             .as_ref()
             .is_some_and(|(_, at, _)| at.elapsed() >= Duration::from_millis(1500))
         {
-            self.workspace_reveal = None;
+            self.frame.workspace_reveal = None;
             return true;
         }
         false

@@ -89,7 +89,8 @@ impl Tracker {
 impl State {
     /// The text typed into `path` before format-on-save rewrote it, if it did.
     pub(crate) fn take_typed_before_format(&mut self, path: &str) -> Option<String> {
-        self.tools
+        self.code
+            .tools
             .typed_before_format
             .take()
             .filter(|(typed_path, _)| typed_path == path)
@@ -98,17 +99,23 @@ impl State {
 
     /// Start watching the save of the foreground buffer.
     pub(crate) fn editor_save_trace(&mut self) -> Option<SaveTrace> {
-        let path = self.editor.as_ref()?.path.clone();
+        let path = self.code.editor.as_ref()?.path.clone();
         let typed = self.take_typed_before_format(&path);
-        SaveTrace::begin(self.authorship_tracker()?, self.cwd.clone(), &path, typed)
+        SaveTrace::begin(
+            self.authorship_tracker()?,
+            self.ws.cwd.clone(),
+            &path,
+            typed,
+        )
     }
 
     /// The authorship store, unless the user turned tracking off.
     pub(crate) fn authorship_tracker(&self) -> Option<Tracker> {
-        self.settings_ui
+        self.app
+            .settings_ui
             .prefs
             .diff_authorship
-            .then(|| Tracker::new(&self.data_dir))
+            .then(|| Tracker::new(&self.host.data_dir))
     }
 
     /// An agent tool changed `change.path` in `folder`.

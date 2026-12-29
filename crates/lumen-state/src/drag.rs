@@ -234,18 +234,19 @@ impl TabDrag {
 impl crate::State {
     /// The tab a press picked up (still pressed or moving).
     pub(crate) fn tab_drag_tab(&self) -> Option<TabKind> {
-        self.drag.tab().map(|drag| drag.tab().clone())
+        self.layout.drag.tab().map(|drag| drag.tab().clone())
     }
 
     /// True when the picked-up tab came from a split pane.
     pub(crate) fn tab_drag_secondary(&self) -> bool {
-        self.drag
+        self.layout
+            .drag
             .tab()
             .is_some_and(|drag| drag.group() != PRIMARY_GROUP)
     }
 
     /// The pane or edge a drop would land on.
     pub(crate) fn dock_drop(&self) -> Option<DockDropZone> {
-        self.drag.tab().and_then(TabDrag::zone)
+        self.layout.drag.tab().and_then(TabDrag::zone)
     }
 }

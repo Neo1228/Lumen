@@ -69,8 +69,8 @@ fn with_model(state: &mut State) -> Gates {
             });
         }));
     }
-    state.provider = "fake".into();
-    state.model = "fake-model".into();
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
     gates
 }
 
@@ -87,7 +87,7 @@ fn folder(dir: &Path, name: &str) -> PathBuf {
 }
 
 fn say(state: &mut State, prompt: &str) {
-    state.draft = prompt.into();
+    state.composer.draft = prompt.into();
     state.submit();
 }
 
@@ -106,7 +106,7 @@ fn finish(state: &mut State, gates: &Gates, prompt: &str) {
 }
 
 fn show(state: &mut State, id: &str) {
-    let index = state.session_position(id).expect("session");
+    let index = state.chats.session_position(id).expect("session");
     state.select_session(index);
 }
 
@@ -131,7 +131,7 @@ fn agent_edits_then_leave(
     elsewhere: &str,
 ) -> String {
     let prompt = format!("edit {file} byagent");
-    let home = state.cwd.clone();
+    let home = state.ws.cwd.clone();
     assert!(state.spawn_agent(AgentRole::Worker, &prompt).is_some());
     let _ = chat_in(state, dir, elsewhere, "talk");
     let other = state.active_session_id();
@@ -152,12 +152,12 @@ fn a_subagent_edit_belongs_to_its_own_chat_and_folder() {
     let a = chat_in(&mut state, &dir, "a", "hi");
     finish(&mut state, &gates, "hi");
     let b = agent_edits_then_leave(&mut state, &gates, &dir, "notes.txt", "b");
-    assert!(state.checkpoints.request_back(&b, 1).is_err());
+    assert!(state.chat.checkpoints.request_back(&b, 1).is_err());
     state.rewind_to_message(0);
     state.confirm_file_rewind();
     assert_eq!(text(dir.join("b/notes.txt")), "mine");
     show(&mut state, &a);
-    assert_eq!(state.checkpoints.request_back(&a, 1), Ok(1));
+    assert_eq!(state.chat.checkpoints.request_back(&a, 1), Ok(1));
 }
 
 #[test]
@@ -229,12 +229,11 @@ fn restore_names_another_chats_later_edit_and_waits_for_writers() {
     assert_eq!(text(dir.join("s/f.txt")), "fromB");
     finish(&mut state, &gates, "edit f.txt fromB");
     show(&mut state, &a);
-    let turn = state
-        .checkpoint_turns()
-        .first()
-        .map(|turn| turn.id)
-        .expect("turn");
-    assert!(state.request_restore_turn_files(turn));
+    // Back to the chat's first checkpoint.
+    let back = state.checkpoint_turns().len();
+    assert!(back > 0, "turn");
+    state.slash_rewind_files(&back.to_string());
+    assert!(state.pending_file_rewind().is_some());
     assert!(state.status.contains("f.txt"), "{}", state.status);
 }
 
@@ -266,7 +265,7 @@ fn a_deleted_chat_takes_its_queued_prompt_and_undo_returns_both() {
     say(&mut state, "for B");
     state.new_session();
     let c = state.active_session_id();
-    let index = state.session_position(&b).expect("b");
+    let index = state.chats.session_position(&b).expect("b");
     state.delete_session_now(index, false);
     assert_eq!(state.chat_queued_count(), 0);
     assert!(state.undo_session_delete());
@@ -284,7 +283,7 @@ fn a_limit_banner_quotes_only_its_own_chats_headers() {
     spin(&mut state, 100);
     let b = chat_in(&mut state, &dir, "b", "b");
     release(&gates, "b");
-    wait_for(&mut state, |s| !s.turn.busy_in(&b));
+    wait_for(&mut state, |s| !s.chat.turn.busy_in(&b));
     let banner = state.usage_limit().expect("banner");
     assert!(banner.status.is_empty(), "{}", banner.status);
     release(&gates, "a");
@@ -298,7 +297,7 @@ fn queued_prompts_keep_the_model_they_were_queued_with() {
     state.new_session();
     let b = state.active_session_id();
     say(&mut state, "later");
-    state.model = "other-model".into();
+    state.models.model = "other-model".into();
     release(&gates, "later");
     finish(&mut state, &gates, "first");
     wait_for(&mut state, |s| !s.busy() && s.chat_queued_count() == 0);
@@ -309,7 +308,7 @@ fn queued_prompts_keep_the_model_they_were_queued_with() {
         .map(|message| message.text.clone())
         .unwrap_or_default();
     assert!(reply.starts_with("fake-model:"), "{reply}");
-    assert_eq!(state.model, "other-model");
+    assert_eq!(state.models.model, "other-model");
 }
 
 #[test]
@@ -318,7 +317,7 @@ fn nested_folders_have_one_writer() {
     let gates = with_model(&mut state);
     let _a = chat_in(&mut state, &dir, "root", "one");
     let _b = chat_in(&mut state, &dir, "root/sub", "two");
-    assert_eq!(state.turn.running().count(), 1);
+    assert_eq!(state.chat.turn.running().count(), 1);
     assert_eq!(state.chat_queued_count(), 1);
     release(&gates, "one");
     release(&gates, "two");
@@ -338,7 +337,7 @@ fn an_idle_chat_drops_another_chats_status_and_clear_spares_a_running_reply() {
     assert_ne!(state.status.to_string(), streaming);
     show(&mut state, &b);
     say(&mut state, "/clear");
-    assert!(state.turn.busy_in(&b));
+    assert!(state.chat.turn.busy_in(&b));
     assert!(
         state
             .active_session()
@@ -415,7 +414,13 @@ fn restore_keeps_a_hand_edit_made_between_turns() {
     fs::write(ws.join("notes.txt"), "turn1+mine").expect("hand edit");
     say(&mut state, "edit notes.txt turn3");
     finish(&mut state, &gates, "edit notes.txt turn3");
-    assert!(state.checkpoints.request_message_rewind(&id, 4).is_ok());
+    assert!(
+        state
+            .chat
+            .checkpoints
+            .request_message_rewind(&id, 4)
+            .is_ok()
+    );
     assert!(state.confirm_file_rewind(), "{}", state.status);
     assert_eq!(text(ws.join("notes.txt")), "turn1+mine");
 }

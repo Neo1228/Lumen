@@ -83,10 +83,10 @@ pub struct AttentionItemView {
 
 impl State {
     fn toggle_status_panel(&mut self, overlay: NavOverlay) {
-        if self.nav.overlay == overlay {
+        if self.ws.nav.overlay == overlay {
             self.close_nav_overlay();
         } else {
-            self.nav.overlay = overlay;
+            self.ws.nav.overlay = overlay;
         }
     }
 
@@ -107,28 +107,26 @@ impl State {
     }
 
     pub fn toggle_resources_panel(&mut self) {
-        if self.nav.overlay == NavOverlay::Resources {
+        if self.ws.nav.overlay == NavOverlay::Resources {
             self.close_nav_overlay();
         } else {
             // Scenes and hermetic tests keep the seeded snapshot: only the live app reads `ps`.
-            if self.nav.live {
+            if self.ws.nav.live {
                 self.refresh_resources();
                 self.refresh_resource_usage();
             }
-            self.nav.overlay = NavOverlay::Resources;
+            self.ws.nav.overlay = NavOverlay::Resources;
         }
     }
 
     /// The current keep-awake mode of the settings.
     pub fn status_keepawake_mode(&self) -> KeepAwakeMode {
-        self.keepawake_mode
+        self.attention.keepawake_mode
     }
 
     /// Whether the OS sleep assertion is held right now.
     pub fn status_keepawake_active(&self) -> bool {
-        self.keepawake_guard
-            .as_ref()
-            .is_some_and(lumen_integrations::keepawake::KeepAwakeGuard::active)
+        self.attention.keepawake_held()
     }
 
     /// Sets the mode and syncs the OS sleep assertion.
@@ -139,7 +137,7 @@ impl State {
 
     /// Last resource snapshot (empty before `refresh_resources` ran).
     pub fn status_resources(&self) -> &ResourceSnapshot {
-        &self.nav.resources
+        &self.ws.nav.resources
     }
 
     /// Take a fresh resource snapshot of this process.
@@ -148,19 +146,19 @@ impl State {
         let rss_kib = if cfg!(target_os = "linux") {
             process_rss_kib()
         } else {
-            self.nav.resources.rss_kib
+            self.ws.nav.resources.rss_kib
         };
         if !cfg!(target_os = "linux") {
             self.spawn_task("resources", process_rss_kib, |state, rss| {
-                state.nav.resources.rss_kib = rss;
+                state.ws.nav.resources.rss_kib = rss;
             });
         }
-        self.nav.resources = ResourceSnapshot {
+        self.ws.nav.resources = ResourceSnapshot {
             rss_kib,
-            sessions: self.sessions.len(),
-            agents: self.agents.len(),
-            terminals: usize::from(self.term.session.is_some()),
-            tokens: self.total_tokens,
+            sessions: self.chats.sessions.len(),
+            agents: self.fleet.agents.len(),
+            terminals: usize::from(self.terms.term.session.is_some()),
+            tokens: self.chats.total_tokens,
             captured: Some(self.display_now_secs()),
         };
     }
@@ -168,18 +166,19 @@ impl State {
     /// The per-terminal and per-worktree rows of the popover.
     #[must_use]
     pub fn status_resource_usage(&self) -> &ResourceUsage {
-        &self.nav.resource_usage
+        &self.ws.nav.resource_usage
     }
 
     /// Shell pid and tab title of every running terminal, parked workspaces included.
     fn terminal_shells(&self) -> Vec<(u32, String)> {
         let parked = self
+            .terms
             .parked_terminals
             .workspaces
             .values()
             .flat_map(|panes| panes.values());
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .chain(parked)
             .flat_map(|pane| {
                 std::iter::once((pane.session.as_ref(), pane.title.as_ref())).chain(
@@ -236,7 +235,7 @@ impl State {
                     })
                     .collect()
             },
-            |state, terminals| state.nav.resource_usage.terminals = terminals,
+            |state, terminals| state.ws.nav.resource_usage.terminals = terminals,
         );
         let worktrees: Vec<(String, String)> = self
             .workspace_list_view()
@@ -259,20 +258,21 @@ impl State {
                 sizes.sort_by_key(|(_, size)| std::cmp::Reverse(*size));
                 sizes
             },
-            |state, disk| state.nav.resource_usage.disk = disk,
+            |state, disk| state.ws.nav.resource_usage.disk = disk,
         );
     }
 
     /// Scene/test seed for the resource snapshot.
     pub fn seed_resources(&mut self, snapshot: ResourceSnapshot) {
-        self.nav.resources = snapshot;
+        self.ws.nav.resources = snapshot;
     }
 
     /// Agents or notices that need the user right now.
     pub fn attention_items(&self) -> Vec<AttentionItemView> {
         let mut items = Vec::new();
-        for entry in self.inbox.iter().filter(|entry| !entry.read) {
+        for entry in self.attention.inbox.iter().filter(|entry| !entry.read) {
             let index = self
+                .attention
                 .inbox
                 .iter()
                 .position(|candidate| candidate.id == entry.id)
@@ -292,10 +292,11 @@ impl State {
             .flat_map(|group| group.rows.iter())
         {
             // A pending approval listed above is this workspace's decision: count it once.
-            let listed = self.inbox.iter().any(|entry| {
+            let listed = self.attention.inbox.iter().any(|entry| {
                 !entry.read
                     && entry.kind == "approval"
                     && self
+                        .attention
                         .notify
                         .approval_entry_workspace(entry.id)
                         .map(|cwd| cwd.to_string_lossy().into_owned())

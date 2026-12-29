@@ -118,13 +118,53 @@ Installer and package-manager notes:
 
 - **MSI (WiX v4):** install the tool on the runner with `dotnet tool install --global wix --version 4.0.5`, then `wix extension add WixToolset.UI.wixext/4.0.5` and `wix build -arch x64 -ext WixToolset.UI.wixext -out Lumen-<version>-x64.msi Lumen.wxs`. A `.wxs` source lists `lumen.exe`, the icon, and the `Lumen.Document` file association and `lumen` URL protocol registry keys; the MSI is not built by the current workflow.
 - **NSIS:** an alternative single-file installer can wrap the staged directory with `makensis`. Keep the per-user install path under `%LOCALAPPDATA%\Programs\Lumen` so no elevation is required.
-- **`winget`:** after a tagged release, create a manifest with `wingetcreate new <release-url>` or `wingetcreate update Neo1228.Lumen --version <version> --urls <zip-url> --submit`. The manifest needs `InstallerType: zip`, `NestedInstallerType: portable`, and `NestedInstallerFiles` pointing at `lumen.exe`. Submission opens a pull request in the `microsoft/winget-pkgs` repository; secrets are not stored in this repository.
+- **`winget`:** the release workflow writes the manifests; see [Package managers](#package-managers).
 
 For manual installation or an installer wrapper:
 
 - Register the executable on `PATH` or create a shortcut; `lumen.exe <path>` and `lumen.exe "lumen://open?path=...&line=N"` use the same argument parser and the same `desktop.lock` / `cli-queue.json` forwarding under `%APPDATA%\lumen\lumen`.
 - Optional file associations: under `HKCU\Software\Classes`, a ProgID such as `Lumen.Document` with `shell\open\command` default `"C:\Program Files\Lumen\lumen.exe" "%1"`, and `HKCU\Software\Classes\.rs` (or other extensions) with default `Lumen.Document`. Use the OpenWithProgids list to avoid replacing existing editors.
 - URL protocol: a packaged Windows desktop launch registers `lumen://` for the current user itself (`lumen-platform::url_scheme`: it queries `HKCU\Software\Classes\lumen\shell\open\command` and writes the keys below only when they point elsewhere; development builds never register). Manual equivalent: `HKCU\Software\Classes\lumen` with default `"URL:Lumen Protocol"`, `URL Protocol` empty value, `DefaultIcon`, and `shell\open\command` default `"C:\Program Files\Lumen\lumen.exe" "%1"`. `"lumen.exe" "%1"` receives the full `lumen://open?...` URL as one argument.
+
+## Package managers
+
+The `release` job runs `packaging/generate_manifests.sh` after the checksums and attaches four files to the release:
+
+| File | For |
+| --- | --- |
+| `neo1228-lumen.rb` | Homebrew cask (installs the universal DMG and links `lumen`) |
+| `Neo1228.Lumen.yaml`, `Neo1228.Lumen.installer.yaml`, `Neo1228.Lumen.locale.en-US.yaml` | winget multi-file manifest, schema 1.12.0 (portable `lumen.exe` inside the zip) |
+
+The hashes come from `SHA256SUMS`, so the manifests match the signed release. A pre-release tag (`-beta.N`, `-rc.N`) writes none, because both package managers track stable releases. To try the script locally: `packaging/generate_manifests.sh <artifact-dir> <version> <out-dir>`.
+
+### The manual step
+
+Nothing is submitted automatically: it needs a maintainer account and token. After a tagged release, download the four files and submit them. Do not submit a release built with `allow_unsigned`: Gatekeeper blocks an unsigned macOS app.
+
+**Homebrew.** Copy `neo1228-lumen.rb` to `Casks/neo1228-lumen.rb` in the tap repository `Neo1228/homebrew-lumen` (create it once), then commit and push. Users install with `brew install --cask neo1228/lumen/neo1228-lumen`. The token carries the owner name because `homebrew/cask` already has an unrelated `lumen` cask that also installs a `Lumen.app`; the two declare a conflict.
+
+`homebrew/cask` itself is not open to this project yet. A self-submitted GitHub project needs at least 90 forks, 90 watchers or 225 stars, and a repository less than 30 days old is normally not eligible. Casks there must also pass Gatekeeper.
+
+**winget.** Put the three YAML files alone in one folder on Windows, then run:
+
+```powershell
+winget validate --manifest <folder>
+winget settings --enable LocalManifestFiles   # once, as administrator
+winget install --manifest <folder>            # try it on a clean machine
+wingetcreate submit <folder>                  # opens the pull request in microsoft/winget-pkgs
+```
+
+`wingetcreate submit` asks you to sign in to GitHub.
+
+### arm64 coverage
+
+| OS | arm64 today | Gap |
+| --- | --- | --- |
+| macOS | Covered. The DMG and app archives are universal (arm64 and x86_64) | None |
+| Linux | Not released. The release matrix has one `ubuntu-latest` (x86_64) job, although `package_linux.sh` accepts `ARCH=aarch64` | An `ubuntu-24.04-arm` job, a pinned aarch64 `appimagetool`, and an update-signer upload limited to one of the two Linux jobs |
+| Windows | No native build. The x86_64 zip runs under emulation on Windows 11 on Arm, and the winget manifest lists `x64` only | A `windows-11-arm` job or an `aarch64-pc-windows-msvc` cross build, a `windows-arm64.zip` asset and a second winget installer entry |
+
+GitHub offers `ubuntu-24.04-arm` and `windows-11-arm` hosted runners. No arm64 Linux or Windows job runs in CI either.
 
 ## Bundled licenses
 
@@ -151,7 +191,7 @@ Every package includes `LICENSE-APACHE`, `LICENSE-MIT` and the notices for the b
 
 Each build job verifies its own artifacts on the native runner before upload: the macOS archive's `Lumen.app/Contents/MacOS/lumen --version` runs and `hdiutil verify` checks the DMG; the Linux archive's `usr/bin/lumen --version` runs and `dpkg-deb` inspects the `.deb`; the Windows archive is expanded and `lumen.exe --version` runs.
 
-A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.toml` workspace version, runs `scripts/check_docs.sh`, `cargo fmt --all --check`, workspace clippy with `-D warnings`, the changelog check, and `cargo nextest run --locked --workspace --no-fail-fast`. Tag builds require complete macOS signing/notarization secrets and Windows signing secrets unless the manual `allow_unsigned` input is explicitly set; partial/missing secrets fail before building. Each build job verifies its artifacts (`codesign`/`spctl`/`plutil`/DMG Applications symlink on macOS; desktop entry, deb dependencies and AppImage execution on Linux; Authenticode when signed on Windows). The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, uploads `lumen-release-artifacts`, and attaches the artifacts, checksums and signature to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
+A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.toml` workspace version, runs `scripts/check_docs.sh`, `cargo fmt --all --check`, workspace clippy with `-D warnings`, the changelog check, and `cargo nextest run --locked --workspace --no-fail-fast`. Tag builds require complete macOS signing/notarization secrets and Windows signing secrets unless the manual `allow_unsigned` input is explicitly set; partial/missing secrets fail before building. Each build job verifies its artifacts (`codesign`/`spctl`/`plutil`/DMG Applications symlink on macOS; desktop entry, deb dependencies and AppImage execution on Linux; Authenticode when signed on Windows). The `release` job merges every platform artifact, writes `SHA256SUMS`, signs it to `SHA256SUMS.minisig` with `lumen update sign` when the `LUMEN_UPDATE_KEY` secret holds the private key made by `lumen update keygen`, writes the Homebrew cask and winget manifests (see [Package managers](#package-managers)), uploads `lumen-release-artifacts`, and attaches the artifacts, checksums, signature and manifests to the GitHub release for a tag push. A manual run with `dry_run=true` stops before the publish step; a manual run with `dry_run=false` on a tag ref can publish. The keygen, embedding and verification steps are in the [updates guide](../guide/updates.md#embedding-a-release-signing-key).
 
 
 ## Reproducible builds
@@ -162,7 +202,8 @@ A `preflight` job gates every build: it asserts a `v*` tag equals the `Cargo.tom
 
 ## Not implemented
 
-- No Windows MSI or NSIS installer is built by the workflow; MSI, NSIS, and `winget` steps are documented above for a follow-up.
-- No automatic `winget` manifest submission.
+- No Windows MSI or NSIS installer is built by the workflow; the MSI and NSIS notes above are for a follow-up.
+- No automatic submission to the Homebrew or winget repositories.
+- No arm64 Linux or Windows release artifacts.
 - macOS notarization and Developer ID signing require repository secrets on tag releases; manual dry runs without secrets remain unsigned only when `allow_unsigned` is set.
 - No Linux desktop integration script beyond the `.deb` `postinst` hooks; desktop-file install and database refresh are manual steps for the archive and AppImage paths.

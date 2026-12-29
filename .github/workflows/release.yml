@@ -68,16 +68,17 @@ jobs:
           fi
       - name: Linux system packages
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
+          toolchain: 1.100.1
           components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           # Restores the test build that ci.yml saves on main. This workflow does not
           # run on main, so a key of its own was never written.
           shared-key: linux-nextest
           save-if: false
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: cargo-nextest@0.9.154
       - name: Docs and quick checks
@@ -121,8 +122,10 @@ jobs:
       - name: Linux system packages
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
-      - uses: dtolnay/rust-toolchain@1.100.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-${{ matrix.name }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -354,6 +357,9 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The scripts below and `gh release` need the repository; check out first, because checkout
+      # cleans the workspace.
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           pattern: lumen-*
@@ -372,6 +378,14 @@ jobs:
           set -euo pipefail
           chmod +x "$LUMEN_BIN"
           scripts/release_checksums.sh dist "${GITHUB_REF_NAME#v}"
+      # Attached to the release for a maintainer to submit by hand; nothing is pushed to a
+      # package repository (docs/development/packaging.md).
+      - name: Homebrew cask and winget manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
+          packaging/generate_manifests.sh dist "$VERSION"
       - uses: actions/upload-artifact@v7
         with:
           name: lumen-release-artifacts

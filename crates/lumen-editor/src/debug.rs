@@ -451,6 +451,7 @@ impl Client {
             None
         };
         let mut adapter = proc::command(command);
+        proc::withhold_lumen_secrets(&mut adapter);
         adapter
             .args(args.iter().map(|arg| match port {
                 Some(port) => arg.replace(PORT_PLACEHOLDER, &port.to_string()),
@@ -886,5 +887,22 @@ mod tests {
             Some(&0),
             "the adapter sees the socket close: {read:?}"
         );
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_debug_adapter_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_debug_adapter_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let _client = Client::spawn(&program, &[], &dir).expect("spawn");
+        assert_clean(&dir);
     }
 }

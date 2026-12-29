@@ -35,7 +35,7 @@ impl State {
         let raw = raw.trim();
         if depth < MAX_ALIAS_DEPTH
             && raw.starts_with('/')
-            && let Some(mapped) = lumen_workspace::plugins::resolve_alias(&self.plugins, raw)
+            && let Some(mapped) = lumen_workspace::plugins::resolve_alias(&self.ext.plugins, raw)
             && mapped.trim() != raw
         {
             let mapped = mapped.trim();
@@ -71,7 +71,7 @@ impl State {
                 return self.send_prompt_text(raw);
             }
             if let Some(expanded) =
-                crate::chat_context::expand_custom_command(&self.cwd, command, rest)
+                crate::chat_context::expand_custom_command(&self.ws.cwd, command, rest)
             {
                 match expanded {
                     Ok(prompt) => {
@@ -116,8 +116,8 @@ impl State {
 impl State {
     /// Whether the chat's model is an agent with its own slash commands.
     fn agent_backend(&self) -> bool {
-        matches!(self.provider.as_str(), "claude-cli" | "codex-cli")
-            || self.provider.starts_with("acp-")
+        matches!(self.models.provider.as_str(), "claude-cli" | "codex-cli")
+            || self.models.provider.starts_with("acp-")
     }
 
     /// Whether the agent is known to run `command` (with its slash).
@@ -126,15 +126,15 @@ impl State {
             return false;
         }
         let name = command.trim_start_matches('/');
-        if lumen_provider::agent_commands(&self.provider)
+        if lumen_provider::agent_commands(&self.models.provider)
             .iter()
             .any(|known| known.name.eq_ignore_ascii_case(name))
         {
             return true;
         }
         // Claude Code reads the workspace's command files itself.
-        self.provider == "claude-cli"
-            && crate::chat_context::load_custom_commands(&self.cwd)
+        self.models.provider == "claude-cli"
+            && crate::chat_context::load_custom_commands(&self.ws.cwd)
                 .iter()
                 .any(|known| known.name.eq_ignore_ascii_case(name))
     }
@@ -144,7 +144,7 @@ impl State {
     fn forwards_unknown_command(&self, command: &str) -> bool {
         self.agent_backend()
             && crate::slash_popup::is_command_name(command)
-            && (lumen_provider::agent_commands(&self.provider).is_empty()
+            && (lumen_provider::agent_commands(&self.models.provider).is_empty()
                 || suggest_command(command).is_none())
     }
 }

@@ -2,6 +2,7 @@
 //! through the REST `create message` endpoint. After a new session, what was sent meanwhile is
 //! read through REST (see [`super::discord_history`]).
 
+use super::resume;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -21,7 +22,7 @@ use super::{
     ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver_missed,
     set_status, sleep_unless_stopped,
 };
-use crate::model::ConnectorKind;
+use super::{ConnectorKind, ConnectorSpec};
 
 const DEFAULT_BASE: &str = "https://discord.com/api/v10";
 const SOCKET_DOMAINS: [&str; 2] = ["discord.gg", "discord.com"];
@@ -160,6 +161,14 @@ pub(crate) fn parse_message(d: &Value, bot_id: &str) -> Option<Inbound> {
     })
 }
 
+pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
+    slug: "discord",
+    title: "Discord",
+    message_limit: 2000,
+    secret_fields: &[("bot_token", "Bot token")],
+    spawn,
+};
+
 pub(super) fn spawn(
     env: ConnectorEnv,
     inbox: Sender<Delivery>,
@@ -173,10 +182,7 @@ pub(super) fn spawn(
         http: Http::new(Duration::from_secs(30)),
     };
     let poster: Arc<dyn Poster> = Arc::new(DiscordPoster { rest: rest.clone() });
-    let saved: Option<PathBuf> = env
-        .state_dir
-        .as_ref()
-        .map(|dir| dir.join(format!("discord-{}.seen", env.bot_id)));
+    let saved: Option<PathBuf> = resume::state_path(&env, "discord", "seen");
     let handle = std::thread::spawn(move || {
         run(&rest, &inbox, &status, &stop, &mut Positions::new(saved));
     });

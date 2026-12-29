@@ -56,7 +56,7 @@ impl State {
     /// Record that `from` was left, unless navigation ended where it began.
     pub(crate) fn note_navigation(&mut self, from: Place) {
         if from != self.place() {
-            self.session_nav.visit(from);
+            self.chats.session_nav.visit(from);
         }
     }
 
@@ -64,7 +64,7 @@ impl State {
     /// from steps back in history, so Back does not reopen what was just closed; Forward does.
     pub(crate) fn note_page_closed(&mut self, kind: PageKind) {
         let here = self.place();
-        let nav = &mut self.session_nav;
+        let nav = &mut self.chats.session_nav;
         if !nav.replaying && nav.back.last() == Some(&here) {
             nav.back.pop();
             nav.forward.push(Place::Page(kind));
@@ -78,19 +78,21 @@ impl State {
         if let Some(left) = left
             && left != entered
         {
-            self.session_nav.visit(Place::Chat(left));
+            self.chats.session_nav.visit(Place::Chat(left));
         }
     }
 
     pub fn can_go_back(&self) -> bool {
-        self.session_nav
+        self.chats
+            .session_nav
             .back
             .iter()
             .any(|place| self.place_exists(place))
     }
 
     pub fn can_go_forward(&self) -> bool {
-        self.session_nav
+        self.chats
+            .session_nav
             .forward
             .iter()
             .any(|place| self.place_exists(place))
@@ -104,13 +106,9 @@ impl State {
         self.replay(false);
     }
 
-    fn session_index(&self, id: &str) -> Option<usize> {
-        self.sessions.iter().position(|session| session.id == id)
-    }
-
     fn place_exists(&self, place: &Place) -> bool {
         match place {
-            Place::Chat(id) => self.session_index(id).is_some(),
+            Place::Chat(id) => self.chats.session_position(id).is_some(),
             Place::Page(_) => true,
         }
     }
@@ -120,9 +118,9 @@ impl State {
         let current = self.place();
         loop {
             let stack = if backwards {
-                &mut self.session_nav.back
+                &mut self.chats.session_nav.back
             } else {
-                &mut self.session_nav.forward
+                &mut self.chats.session_nav.forward
             };
             let Some(target) = stack.pop() else {
                 return;
@@ -131,12 +129,12 @@ impl State {
                 continue;
             }
             let other = if backwards {
-                &mut self.session_nav.forward
+                &mut self.chats.session_nav.forward
             } else {
-                &mut self.session_nav.back
+                &mut self.chats.session_nav.back
             };
             other.push(current);
-            self.session_nav.replaying = true;
+            self.chats.session_nav.replaying = true;
             match target {
                 Place::Chat(id) => {
                     // Back onto the chat a page covers: close the page, so the Terminal, Editor
@@ -147,13 +145,13 @@ impl State {
                             .is_some_and(|session| session.id == id)
                     {
                         self.close_page();
-                    } else if let Some(index) = self.session_index(&id) {
+                    } else if let Some(index) = self.chats.session_position(&id) {
                         self.select_session(index);
                     }
                 }
                 Place::Page(kind) => self.open_page(kind),
             }
-            self.session_nav.replaying = false;
+            self.chats.session_nav.replaying = false;
             return;
         }
     }

@@ -193,29 +193,10 @@ fn update(data_dir: &Path, change: impl FnOnce(&mut Map<String, Value>)) -> Resu
     change(&mut store);
     let body = serde_json::to_string_pretty(&Value::Object(store))
         .map_err(|err| format!("cannot encode trust store: {err}"))?;
-    crate::guarded::wrote(&data_dir.join(STORE_FILE));
-    write_private(&data_dir.join(STORE_FILE), body.as_bytes())
-}
-
-/// Create `path` with mode 0600 from the first byte (no window with default permissions), then rename.
-fn write_private(path: &Path, bytes: &[u8]) -> Result<(), String> {
-    use std::io::Write as _;
-    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create(true).truncate(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt as _;
-        options.mode(0o600);
-    }
-    let result = options
-        .open(&tmp)
-        .and_then(|mut file| file.write_all(bytes))
-        .and_then(|()| fs::rename(&tmp, path));
-    if result.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    result.map_err(|err| format!("cannot write {}: {err}", path.display()))
+    let path = data_dir.join(STORE_FILE);
+    crate::guarded::wrote(&path);
+    crate::fs_atomic::write_private(&path, body.as_bytes())
+        .map_err(|err| format!("cannot write {}: {err}", path.display()))
 }
 
 #[cfg(test)]

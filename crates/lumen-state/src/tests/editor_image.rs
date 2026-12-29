@@ -10,7 +10,9 @@ const TILES_GIF: &[u8] = include_bytes!("../../../lumen-editor/tests/fixtures/ti
 fn open_image(state: &mut crate::State, name: &str, bytes: &[u8], dir: &TestDir) {
     fs::write(dir.join("workspace").join(name), bytes).expect("write image");
     state.open_file(name);
-    wait_for(state, |s| s.viewer.as_ref().is_some_and(|v| v.path == name));
+    wait_for(state, |s| {
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == name)
+    });
 }
 
 #[test]

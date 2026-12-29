@@ -15,7 +15,7 @@ const DESCRIPTION_MAX: usize = 140;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Bot scopes the bot connector needs: read mentions and messages, reply, react, read users.
-pub const BOT_SCOPES: &[&str] = &[
+pub(crate) const BOT_SCOPES: &[&str] = &[
     "app_mentions:read",
     "channels:history",
     "channels:read",
@@ -33,7 +33,7 @@ pub const BOT_SCOPES: &[&str] = &[
 ];
 
 /// Events delivered over Socket Mode.
-pub const BOT_EVENTS: &[&str] = &[
+pub(crate) const BOT_EVENTS: &[&str] = &[
     "app_mention",
     "message.channels",
     "message.groups",

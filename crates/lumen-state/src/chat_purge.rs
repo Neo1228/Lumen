@@ -60,7 +60,7 @@ impl State {
     pub(crate) fn purge_tick(&mut self) {
         static STARTED: AtomicBool = AtomicBool::new(false);
         if !STARTED.swap(true, Ordering::Relaxed) {
-            spill::set_root(&self.data_dir.join(SPILL_DIR));
+            spill::set_root(&self.host.data_dir.join(SPILL_DIR));
             std::thread::spawn(collect_old_spills);
         }
         if self.deleted_transcripts().next().is_some() && !self.can_undo_session_delete() {
@@ -79,20 +79,20 @@ impl State {
         self.purge_from_disk(given_up.iter().map(|session| session.id.clone()));
         for session in &given_up {
             // A cleared chat lives on under its id.
-            if !self.sessions.iter().any(|kept| kept.id == session.id) {
+            if !self.chats.sessions.iter().any(|kept| kept.id == session.id) {
                 self.set_shake_held(&session.id, false);
             }
         }
-        spill::set_root(&self.data_dir.join(SPILL_DIR));
+        spill::set_root(&self.host.data_dir.join(SPILL_DIR));
         let mut ids: BTreeSet<String> = given_up.iter().flat_map(spill_ids).collect();
         // A running turn may be about to read a text with the same content. Any other chat
         // writes what it names again before its next request, except attached files it no
         // longer holds: those stay.
-        for session in &self.sessions {
+        for session in &self.chats.sessions {
             for id in session.messages.iter().flat_map(attachment_ids) {
                 ids.remove(&id);
             }
-            if self.turn.busy_in(&session.id) {
+            if self.chat.turn.busy_in(&session.id) {
                 for id in spill_ids(session) {
                     ids.remove(&id);
                 }

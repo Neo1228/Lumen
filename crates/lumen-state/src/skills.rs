@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use crate::State;
 use crate::content_pins::{self, Snapshot};
 use crate::status::StatusMessage;
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 
 /// File in the data directory holding disabled skill and command paths.
 pub(crate) const SKILLS_STATE_FILE: &str = "skills-state.json";
@@ -741,7 +741,7 @@ pub(crate) fn command_template(name: &str) -> String {
 
 impl State {
     fn skills_state_path(&self) -> PathBuf {
-        self.data_dir.join(SKILLS_STATE_FILE)
+        self.host.data_dir.join(SKILLS_STATE_FILE)
     }
 
     fn skills_ensure_disabled(&mut self) {
@@ -788,7 +788,7 @@ impl State {
         } else {
             crate::util::home_dir()
         };
-        let mut entries = scan_all(&self.cwd, home.as_deref());
+        let mut entries = scan_all(&self.ws.cwd, home.as_deref());
         entries.extend(crate::chat_context::plugin_skill_entries());
         for entry in &mut entries {
             let key = entry.path.to_string_lossy().into_owned();
@@ -819,7 +819,7 @@ impl State {
             self.pages.skills.review = None;
         }
         self.pages.skills.entries = entries;
-        self.pages.skills.loaded_for = Some(self.cwd.clone());
+        self.pages.skills.loaded_for = Some(self.ws.cwd.clone());
         self.pages.skills.selected = 0;
     }
 
@@ -829,7 +829,7 @@ impl State {
     }
 
     fn skills_ensure_loaded(&mut self) {
-        if self.pages.skills.loaded_for.as_deref() != Some(self.cwd.as_path()) {
+        if self.pages.skills.loaded_for.as_deref() != Some(self.ws.cwd.as_path()) {
             self.skills_refresh();
         }
     }
@@ -916,6 +916,7 @@ impl State {
         }
         .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_unknown"))?;
         let trash = self
+            .files
             .trash_dir
             .clone()
             .ok_or_else(|| crate::i18n::tr("fixup.skills.remove_no_trash"))?;
@@ -926,7 +927,7 @@ impl State {
                 }
                 crate::file_trash::TrashError::Failed(reason) => reason,
             })?;
-        self.last_trashed = Some(trashed);
+        self.files.remember_trashed(trashed);
         self.pages.skills.installed.retain(|item| item.key != path);
         self.pages.skills.disabled.remove(path);
         self.skills_save_disabled();
@@ -1117,7 +1118,7 @@ impl State {
     /// Create a new skill or command in the workspace `.lumen` folder from a template.
     pub fn skills_new(&mut self, kind: SkillKind) -> Option<PathBuf> {
         self.skills_ensure_disabled();
-        let base = self.cwd.join(lumen_core::paths::LUMEN_DIR);
+        let base = self.ws.cwd.join(lumen_core::paths::LUMEN_DIR);
         let (target, text) = match kind {
             SkillKind::Instructions => return None,
             SkillKind::Skill => {
@@ -1180,7 +1181,10 @@ impl State {
                 (
                     "arg1",
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                        &(target.strip_prefix(&self.cwd).unwrap_or(&target).display()),
+                        &(target
+                            .strip_prefix(&self.ws.cwd)
+                            .unwrap_or(&target)
+                            .display()),
                     )),
                 ),
             ],
@@ -1252,7 +1256,7 @@ impl State {
         let git_source = skills_is_git_source(source);
         let mut staging: Option<PathBuf> = None;
         let (origin_dir, commit) = if git_source {
-            let staging_dir = self.data_dir.join(format!(
+            let staging_dir = self.host.data_dir.join(format!(
                 "skills-staging-{}",
                 lumen_core::timeutil::now_secs()
             ));
@@ -1293,7 +1297,11 @@ impl State {
                     .unwrap_or_else(|| "skill".to_owned())
             });
         let hash = skill_fingerprint(&skill_dir.join("SKILL.md"));
-        let base = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        let base = self
+            .ws
+            .cwd
+            .join(lumen_core::paths::LUMEN_DIR)
+            .join("skills");
         let (slug, dest) = unique_install_destination(&base, &name);
         let _ = slug;
         if let Err(err) = fs::create_dir_all(&dest) {
@@ -1466,7 +1474,7 @@ impl State {
     }
 
     fn skills_update_staging(&self) -> PathBuf {
-        self.data_dir.join(format!(
+        self.host.data_dir.join(format!(
             "skills-update-{}",
             lumen_core::timeutil::now_secs()
         ))
@@ -1503,7 +1511,8 @@ impl State {
             !meta.hash.is_empty() && skill_fingerprint(&dest.join("SKILL.md")) != meta.hash;
         let backup = edited.then(|| {
             let name = dest.file_name().unwrap_or_default().to_string_lossy();
-            self.data_dir
+            self.host
+                .data_dir
                 .join("skill-backups")
                 .join(format!("{name}-{}", lumen_core::timeutil::now_secs()))
         });
@@ -1612,9 +1621,8 @@ impl State {
     /// Open the Skills page.
     pub fn open_skills_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.skills_refresh();
         self.route_to_page(crate::pages::PageKind::Skills);
@@ -1675,11 +1683,11 @@ impl State {
         );
         // Never write fixtures into a source checkout: when the working directory
         // sits inside a git worktree (tests, tooling), use a stable temp folder.
-        let inside_checkout = self.cwd.ancestors().any(|dir| dir.join(".git").exists());
+        let inside_checkout = self.ws.cwd.ancestors().any(|dir| dir.join(".git").exists());
         let root = if inside_checkout {
             std::env::temp_dir().join("lumen-scene-workspace")
         } else {
-            self.cwd.join("scene-workspace")
+            self.ws.cwd.join("scene-workspace")
         };
         let files: [(&str, &str); 5] = [
             (
@@ -1711,7 +1719,7 @@ impl State {
             let _ = fs::write(&path, body);
         }
         self.pages.skills.ignore_user = true;
-        self.cwd = root.clone();
+        self.ws.cwd = root.clone();
         self.pages.skills.loaded_for = None;
         self.skills_refresh();
         if let Some(path) = self

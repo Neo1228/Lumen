@@ -73,8 +73,8 @@ impl State {
             truncated: false,
             error: None,
         });
-        self.fields.kb_focus = Some(super::SearchField::Query.key().to_owned());
-        self.search_panel = panel;
+        self.composer.fields.kb_focus = Some(super::SearchField::Query.key().to_owned());
+        self.files.search_panel = panel;
     }
 
     pub(crate) fn scene_search(&mut self) {
@@ -126,7 +126,7 @@ impl State {
             }],
             replacements: 1,
         });
-        self.fields.kb_focus = Some(super::SearchField::Replace.key().to_owned());
-        self.search_panel = panel;
+        self.composer.fields.kb_focus = Some(super::SearchField::Replace.key().to_owned());
+        self.files.search_panel = panel;
     }
 }

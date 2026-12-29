@@ -24,19 +24,22 @@ fn newfile_and_newdir_take_quoted_and_escaped_paths_with_spaces() {
         "esc aped.txt",
         "plain name.txt",
     ] {
-        assert!(state.cwd.join(made).is_file(), "{made}");
+        assert!(state.ws.cwd.join(made).is_file(), "{made}");
     }
-    assert!(state.cwd.join("my folder").is_dir());
+    assert!(state.ws.cwd.join("my folder").is_dir());
 }
 
 #[test]
 fn mv_moves_between_paths_with_spaces_and_rejects_the_wrong_word_count() {
     let (mut state, _dir) = fresh_state("paths-mv");
-    fs::write(state.cwd.join("a b.txt"), "x").unwrap();
+    fs::write(state.ws.cwd.join("a b.txt"), "x").unwrap();
     state.handle_command(r#"/mv "a b.txt" 'c d.txt'"#);
     settle(&mut state);
-    assert!(!state.cwd.join("a b.txt").exists());
-    assert_eq!(fs::read_to_string(state.cwd.join("c d.txt")).unwrap(), "x");
+    assert!(!state.ws.cwd.join("a b.txt").exists());
+    assert_eq!(
+        fs::read_to_string(state.ws.cwd.join("c d.txt")).unwrap(),
+        "x"
+    );
 
     state.handle_command("/mv only-one");
     assert!(last_system_text(&state).contains("Usage: /mv <from> <to>"));
@@ -45,7 +48,7 @@ fn mv_moves_between_paths_with_spaces_and_rejects_the_wrong_word_count() {
     state.handle_command(r#"/mv "unterminated b"#);
     assert!(last_system_text(&state).contains("unterminated"));
     assert!(
-        state.cwd.join("c d.txt").exists(),
+        state.ws.cwd.join("c d.txt").exists(),
         "nothing moved on errors"
     );
 }
@@ -53,15 +56,15 @@ fn mv_moves_between_paths_with_spaces_and_rejects_the_wrong_word_count() {
 #[test]
 fn rm_takes_a_quoted_path_with_and_without_dash_r() {
     let (mut state, _dir) = fresh_state("paths-rm");
-    fs::write(state.cwd.join("two words.txt"), "x").unwrap();
-    fs::create_dir_all(state.cwd.join("my dir/inner")).unwrap();
-    fs::write(state.cwd.join("my dir/inner/f"), "y").unwrap();
+    fs::write(state.ws.cwd.join("two words.txt"), "x").unwrap();
+    fs::create_dir_all(state.ws.cwd.join("my dir/inner")).unwrap();
+    fs::write(state.ws.cwd.join("my dir/inner/f"), "y").unwrap();
     state.handle_command(r#"/rm "two words.txt""#);
     settle(&mut state);
-    assert!(!state.cwd.join("two words.txt").exists());
+    assert!(!state.ws.cwd.join("two words.txt").exists());
     state.handle_command(r#"/rm -r "my dir""#);
     settle(&mut state);
-    assert!(!state.cwd.join("my dir").exists());
+    assert!(!state.ws.cwd.join("my dir").exists());
     state.handle_command("/rm");
     assert!(state.status.contains("Usage: /rm"), "{}", state.status);
 }

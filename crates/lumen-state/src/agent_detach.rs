@@ -214,7 +214,7 @@ impl State {
         {
             self.daemon_allowed().then(|| HostLink {
                 host: Arc::new(daemon_host::DaemonHost {
-                    data_dir: self.data_dir.clone(),
+                    data_dir: self.host.data_dir.clone(),
                 }),
                 key: key(session),
                 reattach,
@@ -241,7 +241,7 @@ impl State {
             return;
         };
         slot.set_host(link);
-        let mut held = load(&self.data_dir);
+        let mut held = load(&self.host.data_dir);
         held.push(HeldTurn {
             session: session.to_owned(),
             provider: request.provider.clone(),
@@ -252,23 +252,24 @@ impl State {
             message,
             cost: slot.cost(),
         });
-        store(&self.data_dir, &held);
+        store(&self.host.data_dir, &held);
     }
 
     /// The turn of `session` ended: no later run has anything to join.
     pub(crate) fn forget_held_turn(&mut self, session: &str) {
-        let mut held = load(&self.data_dir);
+        let mut held = load(&self.host.data_dir);
         let before = held.len();
         held.retain(|turn| turn.session != session);
         if held.len() != before {
-            store(&self.data_dir, &held);
+            store(&self.host.data_dir, &held);
         }
     }
 
     /// The agent slot of the running turn of `session`, when a daemon was offered to it.
     pub(crate) fn hosted_slot(&self, session: &str) -> Option<Arc<AgentSession>> {
-        let run = self.turn.chat(session)?.current()?;
-        self.approval
+        let run = self.chat.turn.chat(session)?.current()?;
+        self.chat
+            .approval
             .agent_sessions
             .live_slot(session, &run.provider)
             .filter(|slot| slot.host().is_some())
@@ -277,18 +278,18 @@ impl State {
     /// At launch: which turns of the last run are still running, and which are gone.
     pub(crate) fn plan_held_turns(&mut self) -> HeldPlan {
         let mut plan = HeldPlan::default();
-        let held = load(&self.data_dir);
+        let held = load(&self.host.data_dir);
         if held.is_empty() {
             return plan;
         }
         // Only the desktop app joins them; anything else leaves them and their replies alone.
-        if self.headless || crate::platform::launched_headless() {
+        if self.host.headless || crate::platform::launched_headless() {
             plan.running = held.into_iter().map(|turn| turn.session).collect();
             return plan;
         }
         let allowed = self.daemon_link("", false).is_some();
         let agents = allowed
-            .then(|| daemon_agents(&self.data_dir))
+            .then(|| daemon_agents(&self.host.data_dir))
             .flatten()
             .unwrap_or_default();
         let mut waiting = Vec::new();
@@ -316,9 +317,9 @@ impl State {
         if turns.is_empty() {
             return;
         }
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         let keys: Vec<String> = turns.iter().map(|turn| key(&turn.session)).collect();
-        self.held_wait = Some(HeldWait {
+        self.chat.held_wait = Some(HeldWait {
             turns,
             job: Job::spawn(move || released_agents(&data_dir, &keys)),
         });
@@ -327,7 +328,7 @@ impl State {
     /// Join the turns the quitting app has let go of; what another window still holds stays
     /// with it.
     pub(crate) fn poll_held_turns(&mut self) -> bool {
-        let Some(wait) = &self.held_wait else {
+        let Some(wait) = &self.chat.held_wait else {
             return false;
         };
         let agents = match wait.job.poll() {
@@ -335,14 +336,14 @@ impl State {
             JobPoll::Done(agents) => Some(agents),
             JobPoll::Lost => None,
         };
-        let Some(wait) = self.held_wait.take() else {
+        let Some(wait) = self.chat.held_wait.take() else {
             return false;
         };
         let Some(agents) = agents else {
             return false;
         };
         // A chat that started another turn meanwhile has dropped its record.
-        let records = load(&self.data_dir);
+        let records = load(&self.host.data_dir);
         let mut plan = HeldPlan::default();
         for turn in wait.turns {
             if !records.iter().any(|held| held.session == turn.session) {
@@ -368,8 +369,9 @@ impl State {
         let mut changed = false;
         for turn in &plan.lost {
             if let Some(reply) = self
+                .chats
                 .session_position(&turn.session)
-                .and_then(|index| self.sessions.get_mut(index))
+                .and_then(|index| self.chats.sessions.get_mut(index))
                 .and_then(|session| session.messages.get_mut(turn.message))
                 .filter(|msg| msg.role == RoleKind::Assistant && !msg.error)
             {
@@ -390,8 +392,9 @@ impl State {
 
     fn join_held_turn(&mut self, turn: &HeldTurn) {
         let reply = self
+            .chats
             .session_position(&turn.session)
-            .and_then(|index| self.sessions.get(index))
+            .and_then(|index| self.chats.sessions.get(index))
             .and_then(|session| session.messages.get(turn.message))
             .is_some_and(|msg| msg.role == RoleKind::Assistant);
         let Some(link) = self.daemon_link(&turn.session, true) else {
@@ -409,11 +412,11 @@ impl State {
         }
         // The turn runs under the selection it started with, not the one on screen.
         let selected = (
-            std::mem::replace(&mut self.provider, turn.provider.clone()),
-            std::mem::replace(&mut self.model, turn.model.clone()),
-            std::mem::replace(&mut self.mode, turn.mode),
+            std::mem::replace(&mut self.models.provider, turn.provider.clone()),
+            std::mem::replace(&mut self.models.model, turn.model.clone()),
+            std::mem::replace(&mut self.models.mode, turn.mode),
         );
-        let turn_id = self.turn.next_id();
+        let turn_id = self.chat.turn.next_id();
         let hook = self.approval_hook_for(Owner::Turn(turn_id), &turn.provider);
         let approval = self.with_saved_rules(hook, &turn.provider, &turn.cwd);
         let slot = self.agent_slot(
@@ -445,14 +448,15 @@ impl State {
             side: false,
         };
         self.checkpoint_begin_turn(&turn.session, turn.message, &turn.cwd);
-        let rx = crate::chat::spawn_joined_turn(Arc::clone(&self.providers), request);
+        let rx = crate::chat::spawn_joined_turn(Arc::clone(&self.models.providers), request);
         let mut run = Run::new(Some(rx), cancel, turn.cwd.clone(), turn.message);
         run.stale_text = true;
         run.stale_thought = true;
         run.joined = true;
         run.ended_calls = self
+            .chats
             .session_position(&turn.session)
-            .and_then(|index| self.sessions.get(index))
+            .and_then(|index| self.chats.sessions.get(index))
             .and_then(|session| session.messages.get(turn.message))
             .into_iter()
             .flat_map(|msg| &msg.tools)
@@ -460,7 +464,7 @@ impl State {
             .map(|note| note.id.clone())
             .collect();
         self.begin_chat_turn(&turn.session, run, turn_id);
-        (self.provider, self.model, self.mode) = selected;
+        (self.models.provider, self.models.model, self.models.mode) = selected;
         self.save();
     }
 }

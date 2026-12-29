@@ -38,8 +38,8 @@ impl State {
     pub fn workspace_has_repo(&self) -> bool {
         // A handed-in snapshot (scenes, tests) stands for its repository.
         self.scm.pinned
-            || (self.scm.snapshot.is_some() && self.scm.cwd == self.cwd)
-            || self.scm.probe.under_git(&self.cwd)
+            || (self.scm.snapshot.is_some() && self.scm.cwd == self.ws.cwd)
+            || self.scm.probe.under_git(&self.ws.cwd)
     }
 }
 
@@ -62,7 +62,7 @@ mod tests {
             return;
         }
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.cwd = dir.join("work");
+        state.ws.cwd = dir.join("work");
         assert!(!state.workspace_has_repo());
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::Files);
@@ -74,7 +74,7 @@ mod tests {
         let dir = scratch("repo");
         std::fs::create_dir_all(dir.join(".git")).expect("scratch folder is writable");
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.cwd = dir.join("work");
+        state.ws.cwd = dir.join("work");
         assert!(state.workspace_has_repo());
         state.set_inspector_tab(InspectorTab::SourceControl);
         assert_eq!(state.inspector_tab(), InspectorTab::SourceControl);

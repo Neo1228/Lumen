@@ -87,7 +87,7 @@ impl McpServerConfig {
     }
 
     /// True when this server is reached over streamable HTTP rather than a child process.
-    pub fn is_http(&self) -> bool {
+    pub(crate) fn is_http(&self) -> bool {
         self.url.is_some()
     }
 }
@@ -482,6 +482,13 @@ impl McpConfig {
     }
 
     pub(crate) fn load_in(data_dir: &Path, cwd: &Path) -> Self {
+        Self::load_gated(data_dir, cwd, lumen_common::safe_mode::active())
+    }
+
+    fn load_gated(data_dir: &Path, cwd: &Path, safe_mode: bool) -> Self {
+        if safe_mode {
+            return Self::default();
+        }
         let mut sources = Vec::new();
         let mut notes = Vec::new();
         match trust::read(data_dir, cwd, Kind::Mcp, &workspace_files(cwd)) {
@@ -529,4 +536,21 @@ impl McpConfig {
 
 fn lumen_home_config(data_dir: &Path) -> PathBuf {
     data_dir.join("mcp.json")
+}
+
+#[cfg(test)]
+mod safe_mode_tests {
+    use super::McpConfig;
+
+    #[test]
+    fn safe_mode_loads_no_mcp_servers() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-safe-mcp", "servers");
+        std::fs::write(
+            dir.join("mcp.json"),
+            r#"{"mcpServers":{"a":{"command":"a"}}}"#,
+        )
+        .expect("write config");
+        assert_eq!(McpConfig::load_gated(&dir, &dir, false).servers.len(), 1);
+        assert!(McpConfig::load_gated(&dir, &dir, true).servers.is_empty());
+    }
 }

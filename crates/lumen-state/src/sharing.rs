@@ -38,7 +38,7 @@ impl State {
     /// Settings from `<data dir>/sharing.json`, with the destination overridden by the pane picker.
     #[must_use]
     pub fn share_settings(&self) -> ShareSettings {
-        let mut settings = ShareSettings::load(&self.data_dir).unwrap_or_default();
+        let mut settings = ShareSettings::load(&self.host.data_dir).unwrap_or_default();
         settings.destination = self.share_destination_kind();
         settings
     }
@@ -51,7 +51,7 @@ impl State {
     /// Published links, newest first (local index; no network).
     #[must_use]
     pub fn share_links(&self) -> Vec<SharedLink> {
-        let mut links = ShareStore::new(&self.data_dir).load_or_empty();
+        let mut links = ShareStore::new(&self.host.data_dir).load_or_empty();
         links.sort_by(|a, b| {
             b.created_at
                 .cmp(&a.created_at)
@@ -62,7 +62,7 @@ impl State {
 
     /// Copy a published link or exported path to the clipboard.
     pub fn sharing_copy_link(&mut self, id: &str) -> bool {
-        let Some(link) = ShareStore::new(&self.data_dir)
+        let Some(link) = ShareStore::new(&self.host.data_dir)
             .load_or_empty()
             .into_iter()
             .find(|link| link.id == id)
@@ -82,7 +82,7 @@ impl State {
     /// Revoke a link: removes local exports, deletes a companion copy, or calls the destination
     /// (gist/S3) with its configured credentials.
     pub fn sharing_revoke(&mut self, id: &str) -> bool {
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         let Some(link) = store.find(id).ok().flatten() else {
             return false;
         };
@@ -97,7 +97,7 @@ impl State {
                 // destination happens to be selected in Settings right now.
                 settings.destination = link.destination;
                 let destination = destination_from_settings(
-                    &self.data_dir,
+                    &self.host.data_dir,
                     &settings,
                     self.companion_base().as_deref(),
                 );
@@ -123,7 +123,7 @@ impl State {
     }
 
     fn companion_base(&self) -> Option<String> {
-        self.settings_ui.mobile.share_base_url()
+        self.app.settings_ui.mobile.share_base_url()
     }
 
     /// A companion link to this computer only would look ready and open nowhere else: say so
@@ -181,7 +181,7 @@ impl State {
             return None;
         }
         let destination = match destination_from_settings(
-            &self.data_dir,
+            &self.host.data_dir,
             &settings,
             self.companion_base().as_deref(),
         ) {
@@ -191,7 +191,7 @@ impl State {
                 return None;
             }
         };
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         match publish_and_record(destination.as_ref(), &store, &bundle, now) {
             Ok(link) => {
                 self.share_ready(&link);
@@ -304,7 +304,7 @@ impl State {
             return None;
         }
         let destination = match destination_from_settings(
-            &self.data_dir,
+            &self.host.data_dir,
             &settings,
             self.companion_base().as_deref(),
         ) {
@@ -314,7 +314,7 @@ impl State {
                 return None;
             }
         };
-        let store = ShareStore::new(&self.data_dir);
+        let store = ShareStore::new(&self.host.data_dir);
         let link = match publish_and_record(destination.as_ref(), &store, &bundle, now) {
             Ok(link) => link,
             Err(err) => {
@@ -373,7 +373,7 @@ impl State {
 
     fn skills_import_inputs(&self) -> (ImportSource, PathBuf, u64) {
         let source = ImportSource::parse(&self.skills_install_source());
-        let staging = self.data_dir.join("shares").join("staging");
+        let staging = self.host.data_dir.join("shares").join("staging");
         (source, staging, lumen_core::timeutil::now_secs())
     }
 
@@ -400,8 +400,12 @@ impl State {
         let Some(preview) = self.pages.skills.import_preview.clone() else {
             return false;
         };
-        let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
-        let provenance = ProvenanceStore::new(&self.data_dir);
+        let dest_root = self
+            .ws
+            .cwd
+            .join(lumen_core::paths::LUMEN_DIR)
+            .join("skills");
+        let provenance = ProvenanceStore::new(&self.host.data_dir);
         let now = lumen_core::timeutil::now_secs();
         let kept = lumen_share::replaced_by(&preview, &dest_root);
         // Approve what is installed now (if never seen), so a replacement is compared with it.
@@ -457,7 +461,11 @@ impl State {
     /// Names of previewed skills that replace one the workspace already has.
     #[must_use]
     pub fn skills_import_replaces(&self) -> Vec<String> {
-        let dest_root = self.cwd.join(lumen_core::paths::LUMEN_DIR).join("skills");
+        let dest_root = self
+            .ws
+            .cwd
+            .join(lumen_core::paths::LUMEN_DIR)
+            .join("skills");
         self.skills_import_preview()
             .map(|preview| lumen_share::replaced_by(preview, &dest_root))
             .unwrap_or_default()
@@ -474,7 +482,7 @@ impl State {
     /// Installed-skill provenance records, sorted by name.
     #[must_use]
     pub fn sharing_provenance(&self) -> Vec<SkillProvenance> {
-        let mut records = ProvenanceStore::new(&self.data_dir).load_or_empty();
+        let mut records = ProvenanceStore::new(&self.host.data_dir).load_or_empty();
         records.sort_by(|a, b| a.name.cmp(&b.name));
         records
     }
@@ -538,7 +546,7 @@ mod tests {
         let preview = state.skills_import_preview().expect("preview");
         assert!(preview.needs_attention());
         assert_eq!(preview.skills[0].name, "alpha");
-        let cwd = state.cwd.clone();
+        let cwd = state.ws.cwd.clone();
         assert!(!cwd.join(".lumen/skills/alpha").exists());
         assert!(state.skills_import_trust());
         assert!(cwd.join(".lumen/skills/alpha/SKILL.md").is_file());
@@ -568,7 +576,7 @@ mod tests {
         state.skills_import_open("");
         state.skills_install_set_source(&path.to_string_lossy());
         assert!(state.skills_import_preview_submit());
-        let cwd = state.cwd.clone();
+        let cwd = state.ws.cwd.clone();
         state.skills_import_cancel();
         assert!(!cwd.join(".lumen/skills/alpha").exists());
         assert!(state.skills_import_preview().is_none());

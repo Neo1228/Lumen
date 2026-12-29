@@ -245,6 +245,7 @@ impl State {
     /// Poll the cached workspace PR badges; true when a fetch landed new data.
     pub(super) fn poll_prs(&mut self) -> bool {
         let roots: Vec<PathBuf> = self
+            .ws
             .nav
             .list
             .repos
@@ -257,7 +258,7 @@ impl State {
             "reduced" => Some(PR_TTL * 3),
             _ => Some(PR_TTL),
         };
-        let changed = self.nav.pr.poll(&roots, self.nav.live, refresh);
+        let changed = self.ws.nav.pr.poll(&roots, self.ws.nav.live, refresh);
         if changed {
             let vanished = self.note_workspace_prs();
             self.check_vanished_prs(vanished);
@@ -268,8 +269,9 @@ impl State {
 
     /// One toast, inbox entry and banner per request whose checks passed or failed.
     pub(crate) fn announce_finished_checks(&mut self) {
-        for (root, branch, pr) in std::mem::take(&mut self.nav.pr.finished) {
+        for (root, branch, pr) in std::mem::take(&mut self.ws.nav.pr.finished) {
             let folder = self
+                .ws
                 .nav
                 .list
                 .repos
@@ -302,7 +304,7 @@ impl State {
     }
 
     pub(super) fn prs_pending(&self) -> bool {
-        self.nav.pr.pending()
+        self.ws.nav.pr.pending()
     }
 }
 

@@ -25,7 +25,7 @@ fn request() -> ApprovalRequest {
 #[test]
 fn a_fresh_install_asks_before_every_tool_call() {
     let (state, _dir) = fresh_state("sec-default-ask");
-    assert_eq!(state.approval_mode, ApprovalMode::Ask);
+    assert_eq!(state.chat.approval_mode, ApprovalMode::Ask);
 }
 
 #[test]
@@ -90,7 +90,7 @@ mod links {
         let outside = dir.join("outside");
         fs::create_dir_all(&outside).unwrap();
         fs::write(outside.join("victim.txt"), "precious").unwrap();
-        symlink(&outside, state.cwd.join("escape")).unwrap();
+        symlink(&outside, state.ws.cwd.join("escape")).unwrap();
         state.refresh_files();
         (state, dir)
     }
@@ -119,7 +119,7 @@ mod links {
     fn a_dangling_link_is_not_a_free_name_to_write_through() {
         let (mut state, dir) = fresh_state("sec-dangling");
         let target = dir.join("outside-target.txt");
-        symlink(&target, state.cwd.join("trap.txt")).unwrap();
+        symlink(&target, state.ws.cwd.join("trap.txt")).unwrap();
         state.handle_command("/newfile trap.txt");
         settle(&mut state);
         assert!(!target.exists(), "the file was created behind the link");
@@ -138,14 +138,14 @@ mod links {
         state.handle_command("/rm -r escape/victim.txt");
         settle(&mut state);
         assert!(outside(&dir).join("victim.txt").exists());
-        fs::write(state.cwd.join("mine.txt"), "x").unwrap();
+        fs::write(state.ws.cwd.join("mine.txt"), "x").unwrap();
         state.handle_command("/mv mine.txt escape/mine.txt");
         settle(&mut state);
         assert!(!outside(&dir).join("mine.txt").exists());
-        assert!(state.cwd.join("mine.txt").exists());
+        assert!(state.ws.cwd.join("mine.txt").exists());
         state.handle_command("/mv escape/victim.txt stolen.txt");
         settle(&mut state);
-        assert!(!state.cwd.join("stolen.txt").exists());
+        assert!(!state.ws.cwd.join("stolen.txt").exists());
         assert!(outside(&dir).join("victim.txt").exists());
     }
 
@@ -154,7 +154,7 @@ mod links {
         let (mut state, dir) = linked_state("sec-rm-link");
         state.handle_command("/rm escape");
         settle(&mut state);
-        assert!(!state.cwd.join("escape").exists());
+        assert!(!state.ws.cwd.join("escape").exists());
         assert_eq!(
             fs::read_to_string(outside(&dir).join("victim.txt")).unwrap(),
             "precious"
@@ -166,9 +166,9 @@ mod links {
         let (mut state, dir) = fresh_state("sec-dup");
         let secret = dir.join("outside-secret.txt");
         fs::write(&secret, "hunter2").unwrap();
-        symlink(&secret, state.cwd.join("innocent.txt")).unwrap();
+        symlink(&secret, state.ws.cwd.join("innocent.txt")).unwrap();
         state.duplicate_path("innocent.txt");
-        assert!(!state.cwd.join("innocent copy.txt").exists());
+        assert!(!state.ws.cwd.join("innocent copy.txt").exists());
     }
 }
 
@@ -181,7 +181,7 @@ fn the_cli_queue_cannot_open_a_file_outside_the_workspace() {
         outside.to_string_lossy().into_owned(),
         "../outside.txt".to_owned(),
     ] {
-        lumen_companion::cli_queue::enqueue(&state.data_dir, CliRequest::OpenFile { path })
+        lumen_companion::cli_queue::enqueue(&state.host.data_dir, CliRequest::OpenFile { path })
             .unwrap();
         state.force_queue_poll();
         state.tick();
@@ -195,6 +195,7 @@ fn the_cli_queue_cannot_open_a_file_outside_the_workspace() {
         );
         assert!(
             state
+                .preview
                 .viewer
                 .as_ref()
                 .is_none_or(|viewer| viewer.lines.iter().all(|line| !line.contains("TOP-SECRET")))

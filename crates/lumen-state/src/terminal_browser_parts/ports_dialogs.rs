@@ -218,7 +218,7 @@ impl State {
 
     /// Saved hosts that can carry a forward; the built-in server cannot.
     fn forward_hosts(&self) -> Vec<(usize, RemoteHost)> {
-        let ui = &self.settings_ui.remote;
+        let ui = &self.app.settings_ui.remote;
         self.remote_hosts()
             .iter()
             .enumerate()
@@ -259,7 +259,7 @@ impl State {
     /// first saved.
     fn forward_target(&self, chosen: Option<&HostKey>) -> Option<RemoteHost> {
         let hosts = self.forward_hosts();
-        let ui = &self.settings_ui.remote;
+        let ui = &self.app.settings_ui.remote;
         if let Some(chosen) = chosen {
             return hosts
                 .into_iter()
@@ -287,7 +287,7 @@ impl State {
     pub fn ports_open_forward(&mut self, remote_port: Option<u16>) {
         self.parts.terminal_browser.ports.dialog =
             Some(PortsDialog::Forward(ForwardForm::new(remote_port)));
-        self.pending_focus_key = Some("ports.fwd.remote".to_owned());
+        self.layout.pending_focus_key = Some("ports.fwd.remote".to_owned());
     }
 
     /// Open the forward dialog for the forward `id`.
@@ -305,7 +305,7 @@ impl State {
             host: Some(entry.host_key.clone()),
         };
         self.parts.terminal_browser.ports.dialog = Some(PortsDialog::Forward(form));
-        self.pending_focus_key = Some("ports.fwd.remote".to_owned());
+        self.layout.pending_focus_key = Some("ports.fwd.remote".to_owned());
     }
 
     /// Close the dialog; true when one was open.
@@ -381,7 +381,7 @@ impl State {
         let host = self
             .forward_target(form.host.as_ref())
             .ok_or(ForwardError::NoHost)?;
-        let program = self.settings_ui.remote.program();
+        let program = self.app.settings_ui.remote.program();
         let env = self.askpass_env();
         let mut args = crate::remote_hosts::forward_options();
         args.extend([

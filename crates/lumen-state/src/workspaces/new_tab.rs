@@ -97,49 +97,49 @@ impl State {
     /// Open the new-tab popover anchored under the plus button at `(x, y)`.
     pub fn open_new_tab_menu(&mut self, x: f32, y: f32) {
         self.close_context_menu();
-        self.nav.new_tab.query.set_text("");
-        self.nav.new_tab.query.move_doc_end(false);
-        self.nav.new_tab.cursor = 0;
-        self.nav.new_tab.submenu = None;
-        self.nav.new_tab.submenu_cursor = 0;
-        self.nav.new_tab.keyboard = false;
-        self.nav.new_tab.anchor = (x, y);
-        self.nav.overlay = NavOverlay::NewTab;
-        self.fields.kb_focus = Some("newtab.query".to_owned());
+        self.ws.nav.new_tab.query.set_text("");
+        self.ws.nav.new_tab.query.move_doc_end(false);
+        self.ws.nav.new_tab.cursor = 0;
+        self.ws.nav.new_tab.submenu = None;
+        self.ws.nav.new_tab.submenu_cursor = 0;
+        self.ws.nav.new_tab.keyboard = false;
+        self.ws.nav.new_tab.anchor = (x, y);
+        self.ws.nav.overlay = NavOverlay::NewTab;
+        self.composer.fields.kb_focus = Some("newtab.query".to_owned());
     }
 
     pub fn new_tab_menu_open(&self) -> bool {
-        self.nav.overlay == NavOverlay::NewTab
+        self.ws.nav.overlay == NavOverlay::NewTab
     }
 
     pub fn new_tab_query(&self) -> &TextField {
-        &self.nav.new_tab.query
+        &self.ws.nav.new_tab.query
     }
 
     pub fn new_tab_anchor(&self) -> (f32, f32) {
-        self.nav.new_tab.anchor
+        self.ws.nav.new_tab.anchor
     }
 
     pub fn new_tab_cursor(&self) -> usize {
-        self.nav.new_tab.cursor
+        self.ws.nav.new_tab.cursor
     }
 
     pub fn new_tab_submenu(&self) -> Option<&str> {
-        self.nav.new_tab.submenu.as_deref()
+        self.ws.nav.new_tab.submenu.as_deref()
     }
 
     pub fn new_tab_submenu_cursor(&self) -> usize {
-        self.nav.new_tab.submenu_cursor
+        self.ws.nav.new_tab.submenu_cursor
     }
 
     /// True once an arrow key moved the cursor, so the highlight stays hidden on a fresh open.
     pub fn new_tab_keyboard(&self) -> bool {
-        self.nav.new_tab.keyboard
+        self.ws.nav.new_tab.keyboard
     }
 
     pub fn close_new_tab_menu(&mut self) {
-        if self.nav.overlay == NavOverlay::NewTab {
-            self.nav.overlay = NavOverlay::None;
+        if self.ws.nav.overlay == NavOverlay::NewTab {
+            self.ws.nav.overlay = NavOverlay::None;
         }
     }
 
@@ -149,7 +149,7 @@ impl State {
         reason = "one linear sequence of steps; splitting would hide the order"
     )]
     pub fn new_tab_rows(&self) -> Vec<NewTabRow> {
-        let query = self.nav.new_tab.query.text().trim().to_ascii_lowercase();
+        let query = self.ws.nav.new_tab.query.text().trim().to_ascii_lowercase();
         let mut rows: Vec<NewTabRow> = Vec::new();
         let agents: Vec<_> = self
             .agent_clis()
@@ -157,7 +157,7 @@ impl State {
             .filter(|cli| cli.status.installed())
             .collect();
         if query.is_empty() {
-            if agents.is_empty() && self.agent_launch.detecting {
+            if agents.is_empty() && self.fleet.agent_launch.detecting {
                 rows.push(NewTabRow {
                     key: "newtab.checking".to_owned(),
                     label: crate::i18n::tr("shell.newtab.checking_agents"),
@@ -292,6 +292,7 @@ impl State {
             });
         }
         for (index, entry) in self
+            .preview
             .browser_ui
             .history
             .iter()
@@ -316,14 +317,14 @@ impl State {
                 submenu: false,
             });
         }
-        if let Some(url) = self.browser_search_url(self.nav.new_tab.query.text()) {
+        if let Some(url) = self.browser_search_url(self.ws.nav.new_tab.query.text()) {
             rows.push(NewTabRow {
                 key: "newtab.websearch".to_owned(),
                 label: crate::i18n::tr_args(
                     "shell.newtab.search_web",
                     &[(
                         "query",
-                        crate::i18n::Arg::Str(self.nav.new_tab.query.text().trim()),
+                        crate::i18n::Arg::Str(self.ws.nav.new_tab.query.text().trim()),
                     )],
                 ),
                 detail: url.clone(),
@@ -348,17 +349,20 @@ impl State {
         if path_query.is_empty() {
             return Vec::new();
         }
-        if !self.quick_index.tracked.is_empty() || !self.quick_index.ignored.is_empty() {
+        if !self.palette.quick_index.tracked.is_empty()
+            || !self.palette.quick_index.ignored.is_empty()
+        {
             return lumen_workspace::quick::rank(
-                &self.quick_index,
+                &self.palette.quick_index,
                 &location.query,
-                &self.recent_files,
+                &self.ws.recent_files,
                 6,
             );
         }
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let mut matched: Vec<String> = self
+            .ws
             .recent_files
             .iter()
             .filter(|path| path.to_ascii_lowercase().contains(&path_query))
@@ -464,11 +468,11 @@ impl State {
     fn clamp_new_tab_cursor(&mut self, rows: &[NewTabRow]) {
         let selectable = self.new_tab_selectable(rows);
         if selectable.is_empty() {
-            self.nav.new_tab.cursor = 0;
+            self.ws.nav.new_tab.cursor = 0;
             return;
         }
-        if !selectable.contains(&self.nav.new_tab.cursor) {
-            self.nav.new_tab.cursor = selectable[0];
+        if !selectable.contains(&self.ws.nav.new_tab.cursor) {
+            self.ws.nav.new_tab.cursor = selectable[0];
         }
     }
 
@@ -476,9 +480,9 @@ impl State {
         let selectable = self.new_tab_selectable(rows);
         let Some(pos) = selectable
             .iter()
-            .position(|index| *index == self.nav.new_tab.cursor)
+            .position(|index| *index == self.ws.nav.new_tab.cursor)
         else {
-            self.nav.new_tab.cursor = selectable.first().copied().unwrap_or(0);
+            self.ws.nav.new_tab.cursor = selectable.first().copied().unwrap_or(0);
             return;
         };
         if selectable.is_empty() {
@@ -486,7 +490,7 @@ impl State {
         }
         let len = selectable.len() as i64;
         let next = ((pos as i64 + delta).rem_euclid(len)) as usize;
-        self.nav.new_tab.cursor = selectable[next];
+        self.ws.nav.new_tab.cursor = selectable[next];
     }
 
     /// Run a popover action and close the overlay.
@@ -544,28 +548,28 @@ impl State {
     pub(crate) fn new_tab_key(&mut self, key: &KeyInput) {
         let rows = self.new_tab_rows();
         self.clamp_new_tab_cursor(&rows);
-        if let Some(agent_id) = self.nav.new_tab.submenu.clone() {
+        if let Some(agent_id) = self.ws.nav.new_tab.submenu.clone() {
             let sub = self.new_tab_submenu_rows(&agent_id);
             match key {
                 KeyInput::Escape | KeyInput::Left => {
-                    self.nav.new_tab.submenu = None;
+                    self.ws.nav.new_tab.submenu = None;
                 }
                 KeyInput::Up => {
                     let len = sub.len();
                     if len > 0 {
-                        self.nav.new_tab.submenu_cursor =
-                            (self.nav.new_tab.submenu_cursor + len - 1) % len;
+                        self.ws.nav.new_tab.submenu_cursor =
+                            (self.ws.nav.new_tab.submenu_cursor + len - 1) % len;
                     }
                 }
                 KeyInput::Down => {
                     let len = sub.len();
                     if len > 0 {
-                        self.nav.new_tab.submenu_cursor =
-                            (self.nav.new_tab.submenu_cursor + 1) % len;
+                        self.ws.nav.new_tab.submenu_cursor =
+                            (self.ws.nav.new_tab.submenu_cursor + 1) % len;
                     }
                 }
                 KeyInput::Enter => {
-                    if let Some(row) = sub.get(self.nav.new_tab.submenu_cursor).cloned() {
+                    if let Some(row) = sub.get(self.ws.nav.new_tab.submenu_cursor).cloned() {
                         self.new_tab_run(row.action);
                     }
                 }
@@ -573,12 +577,12 @@ impl State {
                 | KeyInput::Preedit(_)
                 | KeyInput::Backspace
                 | KeyInput::Delete => {
-                    self.nav.new_tab.submenu = None;
-                    let before = self.nav.new_tab.query.text().to_owned();
-                    if edit_field(&mut self.nav.new_tab.query, key)
-                        && self.nav.new_tab.query.text() != before
+                    self.ws.nav.new_tab.submenu = None;
+                    let before = self.ws.nav.new_tab.query.text().to_owned();
+                    if edit_field(&mut self.ws.nav.new_tab.query, key)
+                        && self.ws.nav.new_tab.query.text() != before
                     {
-                        self.nav.new_tab.cursor = 0;
+                        self.ws.nav.new_tab.cursor = 0;
                     }
                 }
                 _ => {}
@@ -588,45 +592,45 @@ impl State {
         match key {
             KeyInput::Escape => self.close_new_tab_menu(),
             KeyInput::Up => {
-                self.nav.new_tab.keyboard = true;
+                self.ws.nav.new_tab.keyboard = true;
                 self.step_new_tab_cursor(&rows, -1);
             }
             KeyInput::Down => {
-                self.nav.new_tab.keyboard = true;
+                self.ws.nav.new_tab.keyboard = true;
                 self.step_new_tab_cursor(&rows, 1);
             }
             KeyInput::Right => {
-                self.nav.new_tab.keyboard = true;
-                if let Some(row) = rows.get(self.nav.new_tab.cursor)
+                self.ws.nav.new_tab.keyboard = true;
+                if let Some(row) = rows.get(self.ws.nav.new_tab.cursor)
                     && row.submenu
                     && let Some(NewTabAction::LaunchAgent(id, _)) = &row.action
                 {
-                    self.nav.new_tab.submenu = Some(id.clone());
-                    self.nav.new_tab.submenu_cursor = 0;
+                    self.ws.nav.new_tab.submenu = Some(id.clone());
+                    self.ws.nav.new_tab.submenu_cursor = 0;
                 }
             }
             KeyInput::Enter => {
-                if let Some(row) = rows.get(self.nav.new_tab.cursor) {
+                if let Some(row) = rows.get(self.ws.nav.new_tab.cursor) {
                     if row.submenu {
                         if let Some(NewTabAction::LaunchAgent(id, _)) = &row.action {
-                            self.nav.new_tab.submenu = Some(id.clone());
-                            self.nav.new_tab.submenu_cursor = 0;
+                            self.ws.nav.new_tab.submenu = Some(id.clone());
+                            self.ws.nav.new_tab.submenu_cursor = 0;
                         }
                     } else if let Some(action) = row.action.clone() {
                         self.new_tab_run(action);
                     }
-                } else if self.nav.new_tab.query.text().trim().is_empty() {
+                } else if self.ws.nav.new_tab.query.text().trim().is_empty() {
                     self.new_tab_run(NewTabAction::NewTerminal);
                 }
             }
             KeyInput::Text(_) | KeyInput::Preedit(_) | KeyInput::Backspace | KeyInput::Delete => {
-                let before = self.nav.new_tab.query.text().to_owned();
-                if edit_field(&mut self.nav.new_tab.query, key)
-                    && self.nav.new_tab.query.text() != before
+                let before = self.ws.nav.new_tab.query.text().to_owned();
+                if edit_field(&mut self.ws.nav.new_tab.query, key)
+                    && self.ws.nav.new_tab.query.text() != before
                 {
-                    self.nav.new_tab.keyboard = false;
+                    self.ws.nav.new_tab.keyboard = false;
                     let rows = self.new_tab_rows();
-                    self.nav.new_tab.cursor =
+                    self.ws.nav.new_tab.cursor =
                         self.new_tab_selectable(&rows).first().copied().unwrap_or(0);
                 }
             }
@@ -642,15 +646,15 @@ impl State {
         };
         let row = &rows[index];
         if row.submenu {
-            self.nav.new_tab.cursor = index;
-            self.nav.new_tab.keyboard = false;
+            self.ws.nav.new_tab.cursor = index;
+            self.ws.nav.new_tab.keyboard = false;
             if let Some(NewTabAction::LaunchAgent(id, _)) = &row.action {
                 let id = id.clone();
-                if self.nav.new_tab.submenu.as_deref() == Some(id.as_str()) {
-                    self.nav.new_tab.submenu = None;
+                if self.ws.nav.new_tab.submenu.as_deref() == Some(id.as_str()) {
+                    self.ws.nav.new_tab.submenu = None;
                 } else {
-                    self.nav.new_tab.submenu = Some(id);
-                    self.nav.new_tab.submenu_cursor = 0;
+                    self.ws.nav.new_tab.submenu = Some(id);
+                    self.ws.nav.new_tab.submenu_cursor = 0;
                 }
             }
             return;
@@ -661,7 +665,7 @@ impl State {
     }
 
     pub fn new_tab_click_sub(&mut self, key: &str) {
-        if let Some(agent_id) = self.nav.new_tab.submenu.clone() {
+        if let Some(agent_id) = self.ws.nav.new_tab.submenu.clone() {
             let sub = self.new_tab_submenu_rows(&agent_id);
             if let Some(row) = sub.into_iter().find(|row| row.key == key) {
                 self.new_tab_run(row.action);

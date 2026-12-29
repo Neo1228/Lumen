@@ -196,12 +196,12 @@ impl State {
     /// Whether the Mobile page shows the device screen instead of phone pairing.
     #[must_use]
     pub fn emulator_screen_shown(&self) -> bool {
-        self.emulator_screen.shown
+        self.preview.emulator_screen.shown
     }
 
     /// Show or leave the device screen.
     pub fn show_emulator_screen(&mut self, shown: bool) {
-        self.emulator_screen.shown = shown;
+        self.preview.emulator_screen.shown = shown;
         if shown {
             self.emulator_refresh();
         } else {
@@ -211,7 +211,7 @@ impl State {
 
     #[must_use]
     pub fn emulator_screen(&self) -> EmulatorScreen<'_> {
-        let ui = &self.emulator_screen;
+        let ui = &self.preview.emulator_screen;
         EmulatorScreen {
             devices: self.emulator_devices(),
             device: ui.stream.as_ref().map(|stream| stream.name.as_str()),
@@ -231,9 +231,9 @@ impl State {
         let (commands, command_rx) = mpsc::channel();
         // One picture in flight: the worker waits for the pane rather than piling frames up.
         let (message_tx, messages) = mpsc::sync_channel(1);
-        let service = self.emulator_screen.service.clone();
-        let data_dir = self.data_dir.clone();
-        let worktree = self.cwd.to_string_lossy().into_owned();
+        let service = self.preview.emulator_screen.service.clone();
+        let data_dir = self.host.data_dir.clone();
+        let worktree = self.ws.cwd.to_string_lossy().into_owned();
         let id = device.id.clone();
         let spawned = std::thread::Builder::new()
             .name("lumen-emulator-screen".to_owned())
@@ -242,7 +242,7 @@ impl State {
             }));
         match spawned {
             Ok(_) => {
-                self.emulator_screen.stream = Some(EmulatorStream {
+                self.preview.emulator_screen.stream = Some(EmulatorStream {
                     name: device.name,
                     commands,
                     messages,
@@ -251,33 +251,42 @@ impl State {
                     _idle: None,
                 });
             }
-            Err(err) => self.emulator_screen.problem = Some(err.to_string()),
+            Err(err) => self.preview.emulator_screen.problem = Some(err.to_string()),
         }
     }
 
     /// Stop showing the device; it keeps running.
     pub fn emulator_screen_disconnect(&mut self) {
-        let ui = &mut self.emulator_screen;
+        let ui = &mut self.preview.emulator_screen;
         ui.stream = None;
         ui.frame = None;
         ui.problem = None;
     }
 
     fn emulator_send(&mut self, command: Command) {
-        if let Some(stream) = self.emulator_screen.stream.as_ref().filter(|s| s.input) {
-            self.emulator_screen.problem = None;
+        if let Some(stream) = self
+            .preview
+            .emulator_screen
+            .stream
+            .as_ref()
+            .filter(|s| s.input)
+        {
+            self.preview.emulator_screen.problem = None;
             let _ = stream.commands.send(command);
         }
     }
 
     /// The view reports where it drew the picture, so a click can be placed on the device.
     pub fn report_emulator_screen(&self, x: f32, y: f32, width: f32, height: f32) {
-        self.emulator_screen.placed.set((x, y, width, height));
+        self.preview
+            .emulator_screen
+            .placed
+            .set((x, y, width, height));
     }
 
     /// The picture was clicked: tap the device under the pointer.
     pub fn emulator_screen_click(&mut self) {
-        let (x, y, width, height) = self.emulator_screen.placed.get();
+        let (x, y, width, height) = self.preview.emulator_screen.placed.get();
         let (px, py) = self.input().pointer;
         if width > 0.0 && height > 0.0 {
             self.emulator_screen_tap((px - x) / width, (py - y) / height);
@@ -296,8 +305,9 @@ impl State {
 
     /// Keys on the device screen go to the device. True when the key was used.
     pub(crate) fn emulator_screen_key(&mut self, key: &KeyInput) -> bool {
-        if !self.emulator_screen.shown
+        if !self.preview.emulator_screen.shown
             || !self
+                .preview
                 .emulator_screen
                 .stream
                 .as_ref()
@@ -322,7 +332,7 @@ impl State {
 
     /// Scenes: the screen of a running emulator, drawn without any tool.
     pub(crate) fn scene_emulator_screen(&mut self) {
-        self.scene_fixed = true;
+        self.host.scene_fixed = true;
         self.open_mobile_page();
         self.show_emulator_screen(true);
         let (width, height) = (270u32, 570u32);
@@ -341,13 +351,13 @@ impl State {
         }
         let (commands, _) = mpsc::channel();
         let (idle, messages) = mpsc::sync_channel(1);
-        self.emulator_screen.frame = Some(ScreenFrame {
+        self.preview.emulator_screen.frame = Some(ScreenFrame {
             width,
             height,
             rgba: Arc::new(rgba),
             sequence: 1,
         });
-        self.emulator_screen.stream = Some(EmulatorStream {
+        self.preview.emulator_screen.stream = Some(EmulatorStream {
             name: "Pixel_9".to_owned(),
             commands,
             messages,
@@ -359,19 +369,19 @@ impl State {
 
     /// Whether a device screen is streaming (keeps the tick loop polling).
     pub(crate) fn emulator_screen_active(&self) -> bool {
-        self.emulator_screen.stream.is_some()
+        self.preview.emulator_screen.stream.is_some()
     }
 
     /// Take new pictures and problems. True when the pane needs a repaint.
     pub(crate) fn poll_emulator_screen(&mut self) -> bool {
-        if self.emulator_screen.stream.is_none() {
+        if self.preview.emulator_screen.stream.is_none() {
             return false;
         }
         if self.pages.open != Some(PageKind::Mobile) {
             self.emulator_screen_disconnect();
             return true;
         }
-        let ui = &mut self.emulator_screen;
+        let ui = &mut self.preview.emulator_screen;
         let Some(stream) = &mut ui.stream else {
             return false;
         };
@@ -490,7 +500,7 @@ mod tests {
         let dir = TestDir::new("state-emulator-screen");
         let phone = Arc::new(Phone::default());
         let mut state = State::headless_with_data_dir(dir.to_path_buf());
-        state.emulator_screen.service = Some(Arc::new(Emulators::for_tests(
+        state.preview.emulator_screen.service = Some(Arc::new(Emulators::for_tests(
             Arc::clone(&phone) as Arc<dyn Runner>,
             &dir,
             EmulatorSettings::default(),

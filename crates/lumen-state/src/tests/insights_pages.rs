@@ -27,12 +27,12 @@ fn session(id: &str, title: &str, updated: u64) -> Session {
 #[test]
 fn usage_ledger_feeds_stats_totals_models_ranges_and_csv() {
     let (mut state, dir) = fresh_state("stats-ledger");
-    state.provider = "opengateway".into();
-    state.model = "deepseek/deepseek-v4.1-flash-eco".into();
+    state.models.provider = "opengateway".into();
+    state.models.model = "deepseek/deepseek-v4.1-flash-eco".into();
     state.record_usage_event("s", 1_000, 200, 300, 0.25);
-    state.model = "amazon/ergo-1.0-ultrafast".into();
+    state.models.model = "amazon/ergo-1.0-ultrafast".into();
     state.record_usage_event("s", 400, 100, 0, 0.05);
-    let ledger = usage_path(&state.data_dir);
+    let ledger = usage_path(&state.host.data_dir);
     let text = fs::read_to_string(&ledger).expect("ledger written");
     assert_eq!(text.lines().count(), 2);
     assert!(text.contains("\"cached_tokens\":300"));
@@ -91,7 +91,7 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
     assert_eq!(rows[0].keys, 2);
     assert_eq!(rows[0].base_host, "gw.internal");
     let config_path = state.accounts_path();
-    assert_eq!(config_path, state.data_dir.join("provider.json"));
+    assert_eq!(config_path, state.host.data_dir.join("provider.json"));
     let config = fs::read_to_string(&config_path).expect("provider config");
     assert!(config.contains("sk-canary-1"));
     assert!(config.contains("\"active\": \"work\""));
@@ -105,7 +105,8 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
         assert_eq!(mode, 0o600, "provider config stays owner-only");
     }
     state.save();
-    let sessions = fs::read_to_string(state.data_dir.join("sessions.json")).unwrap_or_default();
+    let sessions =
+        fs::read_to_string(state.host.data_dir.join("sessions.json")).unwrap_or_default();
     assert!(
         !sessions.contains("sk-canary"),
         "keys never enter sessions.json"
@@ -161,7 +162,7 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
 
     let notes = state.accounts_limit_note();
     assert!(notes.is_none());
-    if let Some(session) = state.sessions.first_mut() {
+    if let Some(session) = state.chats.sessions.first_mut() {
         session.messages.push(Msg::assistant(
             "OpenGateway is rate-limited. Wait a little.",
         ));
@@ -172,6 +173,7 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
     let note = state.accounts_limit_note().expect("rate note");
     assert_eq!(note.kind, "Rate limit");
     if let Some(msg) = state
+        .chats
         .sessions
         .first_mut()
         .and_then(|s| s.messages.last_mut())
@@ -186,19 +188,20 @@ fn account_profiles_keep_keys_private_mirror_config_and_note_limits() {
 #[test]
 fn history_fork_uses_fresh_ids_and_keeps_source() {
     let (mut state, dir) = fresh_state("history-fork-ids");
-    state.sessions = vec![session("s1", "Source", now_secs())];
-    state.counter = 7;
+    state.chats.sessions = vec![session("s1", "Source", now_secs())];
+    state.chats.set_serial(7);
     let forked = state.history_fork("s1").expect("fork");
     assert!(forked.starts_with("Source"));
     let new_id = state
+        .chats
         .sessions
         .first()
         .map(|s| s.id.clone())
         .unwrap_or_default();
     assert!(new_id.starts_with("s8-"), "{new_id}");
     assert_ne!(new_id, fresh_session_id(8));
-    assert_eq!(state.sessions[0].parent_id.as_deref(), Some("s1"));
-    assert_eq!(state.sessions.len(), 2);
+    assert_eq!(state.chats.sessions[0].parent_id.as_deref(), Some("s1"));
+    assert_eq!(state.chats.sessions.len(), 2);
     assert_eq!(state.active_session().map(|s| s.id.as_str()), Some("s1"));
     drop(dir);
 }

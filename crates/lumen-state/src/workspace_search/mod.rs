@@ -352,35 +352,35 @@ impl State {
     /// The panel's state for the view.
     #[must_use]
     pub fn search(&self) -> &SearchPanel {
-        &self.search_panel
+        &self.files.search_panel
     }
 
     /// Text of a panel field.
     #[must_use]
     pub fn search_field(&self, field: SearchField) -> &TextField {
         match field {
-            SearchField::Query => &self.search_panel.query,
-            SearchField::Include => &self.search_panel.include,
-            SearchField::Exclude => &self.search_panel.exclude,
-            SearchField::Replace => &self.search_panel.replacement,
+            SearchField::Query => &self.files.search_panel.query,
+            SearchField::Include => &self.files.search_panel.include,
+            SearchField::Exclude => &self.files.search_panel.exclude,
+            SearchField::Replace => &self.files.search_panel.replacement,
         }
     }
 
     fn search_field_mut(&mut self, field: SearchField) -> &mut TextField {
         match field {
-            SearchField::Query => &mut self.search_panel.query,
-            SearchField::Include => &mut self.search_panel.include,
-            SearchField::Exclude => &mut self.search_panel.exclude,
-            SearchField::Replace => &mut self.search_panel.replacement,
+            SearchField::Query => &mut self.files.search_panel.query,
+            SearchField::Include => &mut self.files.search_panel.include,
+            SearchField::Exclude => &mut self.files.search_panel.exclude,
+            SearchField::Replace => &mut self.files.search_panel.replacement,
         }
     }
 
     /// The field that has keyboard focus, when the panel shows it.
     pub(crate) fn search_field_focused(&self) -> Option<SearchField> {
-        if !self.inspector_open || self.inspector_tab() != InspectorTab::Search {
+        if !self.layout.inspector_open || self.inspector_tab() != InspectorTab::Search {
             return None;
         }
-        let key = self.fields.kb_focus.as_deref()?;
+        let key = self.composer.fields.kb_focus.as_deref()?;
         SearchField::KEYS
             .iter()
             .find(|(name, _)| *name == key)
@@ -400,17 +400,17 @@ impl State {
     /// Focus a panel field (a press on it).
     pub fn search_focus_field(&mut self, field: SearchField) {
         self.reveal_inspector();
-        self.fields.kb_focus = Some(field.key().to_owned());
+        self.composer.fields.kb_focus = Some(field.key().to_owned());
     }
 
     /// Cmd+Shift+F: open the Search tab of the inspector and focus the query field.
     pub fn toggle_search_panel(&mut self) {
         let seed = self.selection_for_search();
         self.set_inspector_tab(InspectorTab::Search);
-        self.search_panel.notice = None;
-        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.files.search_panel.notice = None;
+        self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         if let Some(seed) = seed {
-            self.search_panel.query.set_text(&seed);
+            self.files.search_panel.query.set_text(&seed);
             self.restart_search();
         }
     }
@@ -419,13 +419,14 @@ impl State {
     /// most 2 KiB: what Cmd+Shift+F seeds the query with.
     fn selection_for_search(&self) -> Option<String> {
         let raw = if self.focus() == FocusArea::Viewer {
-            self.editor.as_ref().and_then(|editor| {
+            self.code.editor.as_ref().and_then(|editor| {
                 let anchor = editor.anchor?;
                 let (from, to) = (anchor.min(editor.cursor), anchor.max(editor.cursor));
                 editor.text.get(from..to).map(str::to_owned)
             })
         } else if self.terminal_input_active() {
-            self.term
+            self.terms
+                .term
                 .session
                 .as_ref()
                 .and_then(lumen_terminal::terminal::TerminalSession::selected_text)
@@ -459,11 +460,11 @@ impl State {
         } else {
             format!("{rel}/**/*")
         };
-        self.search_panel.include.set_text(&pattern);
-        self.search_panel.filters_open = true;
-        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
-        self.search_panel.notice = None;
-        if !self.search_panel.query.text().trim().is_empty() {
+        self.files.search_panel.include.set_text(&pattern);
+        self.files.search_panel.filters_open = true;
+        self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.files.search_panel.notice = None;
+        if !self.files.search_panel.query.text().trim().is_empty() {
             self.restart_search();
         }
     }
@@ -476,8 +477,8 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_search_query"));
             return false;
         }
-        self.search_panel.query.set_text(query);
-        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.files.search_panel.query.set_text(query);
+        self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         self.note_feature("search");
         self.restart_search();
         true
@@ -485,16 +486,16 @@ impl State {
 
     /// The options the panel's current fields describe.
     pub fn search_options(&self) -> SearchOptions {
-        let mut options = SearchOptions::new(self.search_panel.query.text().trim());
-        options.case_sensitive = self.search_panel.case_sensitive;
-        options.whole_word = self.search_panel.whole_word;
-        options.use_regex = self.search_panel.use_regex;
-        options.include_pattern = self.search_panel.include.text().to_owned();
-        options.exclude_pattern = self.search_panel.exclude.text().to_owned();
+        let mut options = SearchOptions::new(self.files.search_panel.query.text().trim());
+        options.case_sensitive = self.files.search_panel.case_sensitive;
+        options.whole_word = self.files.search_panel.whole_word;
+        options.use_regex = self.files.search_panel.use_regex;
+        options.include_pattern = self.files.search_panel.include.text().to_owned();
+        options.exclude_pattern = self.files.search_panel.exclude.text().to_owned();
         options.max_results = DEFAULT_MAX_RESULTS;
-        options.structural = self.search_panel.structural;
-        if options.structural && self.search_panel.replace_open {
-            options.rewrite = Some(self.search_panel.replacement.text().to_owned());
+        options.structural = self.files.search_panel.structural;
+        if options.structural && self.files.search_panel.replace_open {
+            options.rewrite = Some(self.files.search_panel.replacement.text().to_owned());
         }
         options
     }
@@ -502,9 +503,9 @@ impl State {
     /// Switch between text search and structural (code pattern) search. The rewrite of a
     /// pattern is always shown before it can be applied, so preview comes on with it.
     pub fn search_toggle_structural(&mut self) {
-        self.search_panel.structural = !self.search_panel.structural;
-        if self.search_panel.structural && self.search_panel.replace_open {
-            self.search_panel.preview = true;
+        self.files.search_panel.structural = !self.files.search_panel.structural;
+        if self.files.search_panel.structural && self.files.search_panel.replace_open {
+            self.files.search_panel.preview = true;
         }
         self.restart_search();
     }
@@ -512,76 +513,76 @@ impl State {
     /// True when an include or exclude glob is set.
     #[must_use]
     pub fn search_has_filters(&self) -> bool {
-        !self.search_panel.include.text().trim().is_empty()
-            || !self.search_panel.exclude.text().trim().is_empty()
+        !self.files.search_panel.include.text().trim().is_empty()
+            || !self.files.search_panel.exclude.text().trim().is_empty()
     }
 
     /// Toggle one search option (`case`, `word`, `regex`) and re-run when a query exists.
     pub fn search_toggle_case(&mut self) {
-        self.search_panel.case_sensitive = !self.search_panel.case_sensitive;
+        self.files.search_panel.case_sensitive = !self.files.search_panel.case_sensitive;
         self.restart_search();
     }
 
     pub fn search_toggle_word(&mut self) {
-        self.search_panel.whole_word = !self.search_panel.whole_word;
+        self.files.search_panel.whole_word = !self.files.search_panel.whole_word;
         self.restart_search();
     }
 
     pub fn search_toggle_regex(&mut self) {
-        self.search_panel.use_regex = !self.search_panel.use_regex;
+        self.files.search_panel.use_regex = !self.files.search_panel.use_regex;
         self.restart_search();
     }
 
     pub fn search_toggle_replace(&mut self) {
-        self.search_panel.replace_open = !self.search_panel.replace_open;
-        if !self.search_panel.replace_open {
-            self.search_panel.preview = false;
+        self.files.search_panel.replace_open = !self.files.search_panel.replace_open;
+        if !self.files.search_panel.replace_open {
+            self.files.search_panel.preview = false;
             if self.search_focused_field() == Some(SearchField::Replace) {
-                self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+                self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
             }
         } else {
-            self.fields.kb_focus = Some(SearchField::Replace.key().to_owned());
+            self.composer.fields.kb_focus = Some(SearchField::Replace.key().to_owned());
         }
         // A structural result row carries its rewrite, so the scan runs again.
-        if self.search_panel.structural {
-            self.search_panel.preview = self.search_panel.replace_open;
+        if self.files.search_panel.structural {
+            self.files.search_panel.preview = self.files.search_panel.replace_open;
             self.restart_search();
         }
-        self.search_panel.bump_layout();
+        self.files.search_panel.bump_layout();
     }
 
     pub fn search_toggle_preview(&mut self) {
-        self.search_panel.preview = !self.search_panel.preview;
-        self.search_panel.bump_layout();
+        self.files.search_panel.preview = !self.files.search_panel.preview;
+        self.files.search_panel.bump_layout();
     }
 
     /// Show or fold the include/exclude glob fields.
     pub fn search_toggle_filters(&mut self) {
-        self.search_panel.filters_open = !self.search_panel.filters_open;
-        if !self.search_panel.filters_open
+        self.files.search_panel.filters_open = !self.files.search_panel.filters_open;
+        if !self.files.search_panel.filters_open
             && matches!(
                 self.search_field_focused(),
                 Some(SearchField::Include | SearchField::Exclude)
             )
         {
-            self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+            self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
         }
     }
 
     /// Run the search for the fields as they are now, cancelling any scan in flight.
     pub fn restart_search(&mut self) {
-        self.search_panel.scheduled = None;
+        self.files.search_panel.scheduled = None;
         self.cancel_search_job();
-        let query = self.search_panel.query.text().trim().to_owned();
-        self.search_panel.results.clear();
-        self.search_panel.collapsed.clear();
-        self.search_panel.summary = None;
-        self.search_panel.active = None;
-        self.search_panel.scroll = 0.0;
-        self.search_panel.notice = None;
-        self.search_panel.bump_layout();
+        let query = self.files.search_panel.query.text().trim().to_owned();
+        self.files.search_panel.results.clear();
+        self.files.search_panel.collapsed.clear();
+        self.files.search_panel.summary = None;
+        self.files.search_panel.active = None;
+        self.files.search_panel.scroll = 0.0;
+        self.files.search_panel.notice = None;
+        self.files.search_panel.bump_layout();
         if query.is_empty() {
-            self.search_panel.phase = SearchPhase::Idle;
+            self.files.search_panel.phase = SearchPhase::Idle;
             return;
         }
         self.start_search_scan();
@@ -592,38 +593,39 @@ impl State {
     /// deadline out, so a burst of keys starts one scan on one thread.
     pub(crate) fn schedule_search_after_edit(&mut self) {
         self.cancel_search_job();
-        self.search_panel.results.clear();
-        self.search_panel.collapsed.clear();
-        self.search_panel.summary = None;
-        self.search_panel.active = None;
-        self.search_panel.scroll = 0.0;
-        self.search_panel.notice = None;
-        self.search_panel.phase = SearchPhase::Running;
-        self.search_panel.scheduled = Some(self.store.clock.now() + SEARCH_DEBOUNCE);
-        self.search_panel.bump_layout();
+        self.files.search_panel.results.clear();
+        self.files.search_panel.collapsed.clear();
+        self.files.search_panel.summary = None;
+        self.files.search_panel.active = None;
+        self.files.search_panel.scroll = 0.0;
+        self.files.search_panel.notice = None;
+        self.files.search_panel.phase = SearchPhase::Running;
+        self.files.search_panel.scheduled = Some(self.store.clock.now() + SEARCH_DEBOUNCE);
+        self.files.search_panel.bump_layout();
     }
 
     /// Start the scan for the current fields on a worker thread.
     fn start_search_scan(&mut self) {
         let options = self.search_options();
-        self.search_panel.bad_pattern = false;
+        self.files.search_panel.bad_pattern = false;
         if let Err(error) = check_pattern(&options) {
             self.report_invalid_pattern(&error);
-            self.search_panel.bad_pattern = true;
-            self.search_panel.phase = SearchPhase::Error(crate::error_text::localize(&error));
+            self.files.search_panel.bad_pattern = true;
+            self.files.search_panel.phase = SearchPhase::Error(crate::error_text::localize(&error));
             return;
         }
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let worker_root = root.clone();
-        self.search_panel.root = Some(root.clone());
-        self.search_panel.phase = SearchPhase::Running;
-        self.search_panel
+        self.files.search_panel.root = Some(root.clone());
+        self.files.search_panel.phase = SearchPhase::Running;
+        self.files
+            .search_panel
             .spawns
-            .set(self.search_panel.spawns.get() + 1);
+            .set(self.files.search_panel.spawns.get() + 1);
         std::thread::spawn(crate::i18n::inherit(move || {
             let mut emit = |event: SearchEvent| {
                 let _ = tx.send(event);
@@ -636,7 +638,7 @@ impl State {
                 &mut emit,
             );
         }));
-        self.search_panel.job = Some(SearchJob { rx, cancel, root });
+        self.files.search_panel.job = Some(SearchJob { rx, cancel, root });
     }
 
     /// Say in the status line why the query cannot be used.
@@ -648,19 +650,20 @@ impl State {
     }
 
     fn cancel_search_job(&mut self) {
-        if let Some(job) = self.search_panel.job.take() {
+        if let Some(job) = self.files.search_panel.job.take() {
             job.cancel.store(true, Ordering::Relaxed);
         }
     }
 
     /// Stop the running scan, keeping the matches that already streamed in.
     pub fn search_cancel(&mut self) {
-        let was_running = self.search_panel.job.is_some() || self.search_panel.scheduled.is_some();
-        self.search_panel.scheduled = None;
+        let was_running =
+            self.files.search_panel.job.is_some() || self.files.search_panel.scheduled.is_some();
+        self.files.search_panel.scheduled = None;
         self.cancel_search_job();
         if was_running {
-            self.search_panel.phase = SearchPhase::Cancelled;
-            let matches = self.search_panel.match_count();
+            self.files.search_panel.phase = SearchPhase::Cancelled;
+            let matches = self.files.search_panel.match_count();
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.search_cancelled_matches_arg0",
                 &[
@@ -680,10 +683,10 @@ impl State {
     /// Clear the query, results and notices. Keeps the toggles, globs, replacement, undo
     /// checkpoint and a replace run in flight, so a running write is never orphaned.
     pub fn search_clear(&mut self) {
-        self.search_panel.scheduled = None;
+        self.files.search_panel.scheduled = None;
         self.cancel_search_job();
-        let previous = std::mem::take(&mut self.search_panel);
-        self.search_panel = SearchPanel {
+        let previous = std::mem::take(&mut self.files.search_panel);
+        self.files.search_panel = SearchPanel {
             include: previous.include,
             exclude: previous.exclude,
             replacement: previous.replacement,
@@ -697,7 +700,7 @@ impl State {
             replace_job: previous.replace_job,
             ..SearchPanel::default()
         };
-        self.fields.kb_focus = Some(SearchField::Query.key().to_owned());
+        self.composer.fields.kb_focus = Some(SearchField::Query.key().to_owned());
     }
 
     /// Drain the scan channel and any replacement job; `true` when anything changed.
@@ -710,16 +713,16 @@ impl State {
 
     /// Start the debounced scan once its quiet period has passed.
     fn start_due_search(&mut self) -> bool {
-        let Some(due) = self.search_panel.scheduled else {
+        let Some(due) = self.files.search_panel.scheduled else {
             return false;
         };
         if self.store.clock.now() < due {
             return false;
         }
-        self.search_panel.scheduled = None;
-        let query = self.search_panel.query.text().trim().to_owned();
+        self.files.search_panel.scheduled = None;
+        let query = self.files.search_panel.query.text().trim().to_owned();
         if query.is_empty() {
-            self.search_panel.phase = SearchPhase::Idle;
+            self.files.search_panel.phase = SearchPhase::Idle;
         } else {
             self.start_search_scan();
         }
@@ -727,7 +730,7 @@ impl State {
     }
 
     fn poll_search_results(&mut self) -> bool {
-        let Some(job) = self.search_panel.job.as_ref() else {
+        let Some(job) = self.files.search_panel.job.as_ref() else {
             return false;
         };
         let mut events = Vec::new();
@@ -748,18 +751,18 @@ impl State {
         for event in events {
             match event {
                 SearchEvent::Matches { path, matches } => {
-                    merge_chunk(&mut self.search_panel.results, path, matches);
-                    self.search_panel.bump_layout();
+                    merge_chunk(&mut self.files.search_panel.results, path, matches);
+                    self.files.search_panel.bump_layout();
                     changed = true;
                 }
                 SearchEvent::Done(done) => finished = Some(done),
             }
         }
         if let Some(done) = finished {
-            self.search_panel.job = None;
+            self.files.search_panel.job = None;
             changed |= self.finish_search(done, &job_root);
         } else if disconnected {
-            self.search_panel.job = None;
+            self.files.search_panel.job = None;
             changed |= self.finish_search(
                 SearchDone {
                     engine: SearchEngineKind::Walker,
@@ -774,22 +777,22 @@ impl State {
 
     fn finish_search(&mut self, done: SearchDone, job_root: &std::path::Path) -> bool {
         let current =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current != job_root {
-            self.search_panel.results.clear();
-            self.search_panel.collapsed.clear();
-            self.search_panel.summary = None;
-            self.search_panel.phase = SearchPhase::Idle;
-            self.search_panel.active = None;
-            self.search_panel.bump_layout();
+            self.files.search_panel.results.clear();
+            self.files.search_panel.collapsed.clear();
+            self.files.search_panel.summary = None;
+            self.files.search_panel.phase = SearchPhase::Idle;
+            self.files.search_panel.active = None;
+            self.files.search_panel.bump_layout();
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.search_discarded_workspace_changed",
             ));
             return true;
         }
         if let Some(error) = done.error.clone() {
-            self.search_panel.phase = SearchPhase::Error(error.clone());
-            self.search_panel.summary = Some(done);
+            self.files.search_panel.phase = SearchPhase::Error(error.clone());
+            self.files.search_panel.summary = Some(done);
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.search_failed_error",
                 &[(
@@ -800,8 +803,8 @@ impl State {
         } else {
             // The panel's summary line reports counts; the status line is left to replace/undo
             // results and explicit commands so a finished refresh does not overwrite them.
-            self.search_panel.phase = SearchPhase::Done;
-            self.search_panel.summary = Some(done);
+            self.files.search_panel.phase = SearchPhase::Done;
+            self.files.search_panel.summary = Some(done);
         }
         true
     }
@@ -809,8 +812,8 @@ impl State {
     /// The visible rows of the result list: file headers with their matches.
     pub fn search_rows(&self) -> Vec<SearchRow<'_>> {
         let mut rows = Vec::new();
-        for file in &self.search_panel.results {
-            let collapsed = self.search_panel.collapsed.contains(&file.path);
+        for file in &self.files.search_panel.results {
+            let collapsed = self.files.search_panel.collapsed.contains(&file.path);
             rows.push(SearchRow::File {
                 path: &file.path,
                 count: file.matches.len(),
@@ -830,22 +833,26 @@ impl State {
 
     /// Collapse or expand one file group.
     pub fn search_toggle_file(&mut self, path: &str) {
-        if !self.search_panel.collapsed.remove(path) {
-            self.search_panel.collapsed.insert(path.to_owned());
+        if !self.files.search_panel.collapsed.remove(path) {
+            self.files.search_panel.collapsed.insert(path.to_owned());
         }
-        self.search_panel.bump_layout();
+        self.files.search_panel.bump_layout();
     }
 
     /// Whether a match is the highlighted row.
     pub fn search_is_active(&self, path: &str, line: u32, column: u32) -> bool {
-        self.search_panel.active.as_ref().is_some_and(|active| {
-            active.path == path && active.line == line && active.column == column
-        })
+        self.files
+            .search_panel
+            .active
+            .as_ref()
+            .is_some_and(|active| {
+                active.path == path && active.line == line && active.column == column
+            })
     }
 
     /// Highlight a match and open its file at the line.
     pub fn search_open_match(&mut self, path: &str, line: u32, column: u32) {
-        self.search_panel.active = Some(ActiveMatch {
+        self.files.search_panel.active = Some(ActiveMatch {
             path: path.to_owned(),
             line,
             column,
@@ -855,8 +862,8 @@ impl State {
 
     /// Open the highlighted match (or the first match when none is highlighted).
     pub fn search_open_active(&mut self) {
-        let target = self.search_panel.active.clone().or_else(|| {
-            self.search_panel.results.first().and_then(|file| {
+        let target = self.files.search_panel.active.clone().or_else(|| {
+            self.files.search_panel.results.first().and_then(|file| {
                 file.matches.first().map(|m| ActiveMatch {
                     path: file.path.clone(),
                     line: m.line,
@@ -872,6 +879,7 @@ impl State {
     /// Move the highlight by `delta` matches in list order (clamped, no wrap past the ends).
     pub fn search_move_active(&mut self, delta: isize) {
         let flat: Vec<ActiveMatch> = self
+            .files
             .search_panel
             .results
             .iter()
@@ -886,7 +894,7 @@ impl State {
         if flat.is_empty() {
             return;
         }
-        let current = self.search_panel.active.as_ref().and_then(|active| {
+        let current = self.files.search_panel.active.as_ref().and_then(|active| {
             flat.iter().position(|item| {
                 item.path == active.path && item.line == active.line && item.column == active.column
             })
@@ -901,12 +909,13 @@ impl State {
         };
         let active = flat[next].clone();
         let line_offset = self
+            .files
             .search_panel
             .results
             .iter()
             .take_while(|file| file.path != active.path)
             .map(|file| {
-                let collapsed = self.search_panel.collapsed.contains(&file.path);
+                let collapsed = self.files.search_panel.collapsed.contains(&file.path);
                 26.0 + if collapsed {
                     0.0
                 } else {
@@ -914,28 +923,28 @@ impl State {
                 }
             })
             .sum::<f32>();
-        self.search_panel.scroll = (line_offset - 60.0).max(0.0);
-        self.search_panel.active = Some(active);
+        self.files.search_panel.scroll = (line_offset - 60.0).max(0.0);
+        self.files.search_panel.active = Some(active);
     }
 
     /// Scroll the panel list by a wheel delta.
     pub(crate) fn search_wheel(&mut self, delta: f32) -> bool {
-        if !self.inspector_open
+        if !self.layout.inspector_open
             || self.inspector_tab() != InspectorTab::Search
-            || self.viewer.is_some()
+            || self.preview.viewer.is_some()
         {
             return false;
         }
-        let (content, view) = self.search_panel.extent.get();
+        let (content, view) = self.files.search_panel.extent.get();
         let max = (content - view).max(0.0);
-        self.search_panel.scroll = (self.search_panel.scroll - delta).clamp(0.0, max);
+        self.files.search_panel.scroll = (self.files.search_panel.scroll - delta).clamp(0.0, max);
         true
     }
 
     /// The content and viewport height the panel list reported, for tests and scrolling.
     pub fn report_search_extent(&self, content_h: f32, view_h: f32) {
         if content_h.is_finite() && view_h.is_finite() && view_h > 0.0 {
-            self.search_panel.extent.set((content_h, view_h));
+            self.files.search_panel.extent.set((content_h, view_h));
         }
     }
 
@@ -943,7 +952,7 @@ impl State {
     /// every match and re-run the replacement preview check on each frame.
     #[must_use]
     pub fn search_content_height(&self) -> f32 {
-        let panel = &self.search_panel;
+        let panel = &self.files.search_panel;
         let rev = panel.layout_rev.get();
         if let Some((cached_rev, height)) = *panel.height_cache.borrow()
             && cached_rev == rev

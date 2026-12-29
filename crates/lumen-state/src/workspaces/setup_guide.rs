@@ -217,25 +217,25 @@ pub struct SetupGuideView {
 
 impl State {
     fn setup_load(&mut self) {
-        if !self.nav.setup.loaded {
-            self.nav.setup.loaded = true;
-            let mut done = load(&self.nav.dir);
-            done.extend(self.nav.setup.done.iter().copied());
-            self.nav.setup.done = done;
+        if !self.ws.nav.setup.loaded {
+            self.ws.nav.setup.loaded = true;
+            let mut done = load(&self.ws.nav.dir);
+            done.extend(self.ws.nav.setup.done.iter().copied());
+            self.ws.nav.setup.done = done;
         }
     }
 
     /// Mark a milestone done for good.
     fn setup_mark(&mut self, milestone: SetupMilestone) {
         self.setup_load();
-        if self.nav.setup.done.insert(milestone) {
-            save(&self.nav.dir, &self.nav.setup.done);
+        if self.ws.nav.setup.done.insert(milestone) {
+            save(&self.ws.nav.dir, &self.ws.nav.setup.done);
         }
     }
 
     /// A project was added (the add dialog or a scan): re-read the repository milestone.
     pub(crate) fn setup_note_repo_added(&mut self) {
-        self.nav.setup.checked = None;
+        self.ws.nav.setup.checked = None;
     }
 
     /// The person chose a model that can answer: the default-agent step is done.
@@ -251,7 +251,7 @@ impl State {
     }
 
     fn setup_mcp_count(&self) -> usize {
-        self.settings_ui.mcp().entries().len()
+        self.app.settings_ui.mcp().entries().len()
     }
 
     fn setup_running_agents(&self) -> usize {
@@ -269,7 +269,7 @@ impl State {
     fn setup_probe(&self, milestone: SetupMilestone) -> (bool, String) {
         match milestone {
             SetupMilestone::Notifications => {
-                let prefs = &self.settings_ui.prefs;
+                let prefs = &self.app.settings_ui.prefs;
                 let on = prefs.notify_turn || prefs.notify_agent || prefs.notify_approval;
                 (on, String::new())
             }
@@ -287,7 +287,7 @@ impl State {
                 (check.ready, value)
             }
             SetupMilestone::Appearance => {
-                let prefs = &self.settings_ui.prefs;
+                let prefs = &self.app.settings_ui.prefs;
                 let chosen = prefs.lang != crate::Lang::System || !prefs.follow_system_theme;
                 (chosen, String::new())
             }
@@ -309,12 +309,13 @@ impl State {
             }
             SetupMilestone::WorkspaceSetup => {
                 let root = self
+                    .ws
                     .nav
                     .list
                     .repos
                     .iter()
-                    .find(|repo| self.cwd.starts_with(&repo.root))
-                    .map_or_else(|| self.cwd.clone(), |repo| repo.root.clone());
+                    .find(|repo| self.ws.cwd.starts_with(&repo.root))
+                    .map_or_else(|| self.ws.cwd.clone(), |repo| repo.root.clone());
                 let settings = lumen_workspace::repo_config::load(&root);
                 let include = root
                     .join(lumen_core::paths::WORKTREE_INCLUDE_FILE)
@@ -326,23 +327,24 @@ impl State {
                 )
             }
             SetupMilestone::MultipleRepos => {
-                let repos = self.nav.list.repos.len();
+                let repos = self.ws.nav.list.repos.len();
                 (repos >= 2, repos.to_string())
             }
             SetupMilestone::TwoTasks => {
                 let running = self.setup_running_agents();
                 (running >= 2, running.to_string())
             }
-            SetupMilestone::Browser => (self.browser_ui.open, String::new()),
+            SetupMilestone::Browser => (self.preview.browser_ui.open, String::new()),
         }
     }
 
     /// Re-read the milestones the app can see; throttled, called from the nav poll.
     pub(super) fn poll_setup_guide(&mut self) -> bool {
         self.setup_load();
-        let open = self.nav.overlay == NavOverlay::SetupGuide;
+        let open = self.ws.nav.overlay == NavOverlay::SetupGuide;
         if !open
             && self
+                .ws
                 .nav
                 .setup
                 .checked
@@ -351,6 +353,7 @@ impl State {
             return false;
         }
         if self
+            .ws
             .nav
             .setup
             .checked
@@ -358,26 +361,26 @@ impl State {
         {
             return false;
         }
-        self.nav.setup.checked = Some(Instant::now());
-        let before = self.nav.setup.done.len();
+        self.ws.nav.setup.checked = Some(Instant::now());
+        let before = self.ws.nav.setup.done.len();
         for milestone in SetupMilestone::ALL {
-            if !self.nav.setup.done.contains(&milestone) && self.setup_probe(milestone).0 {
-                self.nav.setup.done.insert(milestone);
+            if !self.ws.nav.setup.done.contains(&milestone) && self.setup_probe(milestone).0 {
+                self.ws.nav.setup.done.insert(milestone);
             }
         }
-        let changed = self.nav.setup.done.len() != before;
+        let changed = self.ws.nav.setup.done.len() != before;
         if changed {
-            save(&self.nav.dir, &self.nav.setup.done);
+            save(&self.ws.nav.dir, &self.ws.nav.setup.done);
         }
         changed
     }
 
     /// Done count and total for the sidebar's ring (every milestone counts once).
     pub fn setup_guide_progress(&self) -> (usize, usize) {
-        let saved = if self.nav.setup.loaded {
-            self.nav.setup.done.len()
+        let saved = if self.ws.nav.setup.loaded {
+            self.ws.nav.setup.done.len()
         } else {
-            load(&self.nav.dir).len()
+            load(&self.ws.nav.dir).len()
         };
         (saved, SetupMilestone::ALL.len())
     }
@@ -385,31 +388,31 @@ impl State {
     /// Open the "Getting started" dialog on its first unfinished step.
     pub fn open_setup_guide(&mut self) {
         self.setup_load();
-        self.nav.setup.checked = None;
+        self.ws.nav.setup.checked = None;
         let _ = self.poll_setup_guide();
-        self.nav.setup.selected = SetupMilestone::ALL
+        self.ws.nav.setup.selected = SetupMilestone::ALL
             .into_iter()
-            .find(|m| !self.nav.setup.done.contains(m))
+            .find(|m| !self.ws.nav.setup.done.contains(m))
             .unwrap_or(SetupMilestone::Notifications);
-        self.nav.overlay = NavOverlay::SetupGuide;
+        self.ws.nav.overlay = NavOverlay::SetupGuide;
     }
 
     pub fn setup_guide_select(&mut self, milestone: SetupMilestone) {
-        self.nav.setup.selected = milestone;
+        self.ws.nav.setup.selected = milestone;
     }
 
     fn setup_guide_step(&mut self, delta: i32) {
-        let at = self.nav.setup.selected.number() as i32 - 1;
+        let at = self.ws.nav.setup.selected.number() as i32 - 1;
         let next = (at + delta).clamp(0, SetupMilestone::ALL.len() as i32 - 1) as usize;
-        self.nav.setup.selected = SetupMilestone::ALL[next];
+        self.ws.nav.setup.selected = SetupMilestone::ALL[next];
     }
 
     /// The dialog as drawn; `None` while it is closed.
     pub fn setup_guide_view(&self) -> Option<SetupGuideView> {
-        if self.nav.overlay != NavOverlay::SetupGuide {
+        if self.ws.nav.overlay != NavOverlay::SetupGuide {
             return None;
         }
-        let setup = &self.nav.setup;
+        let setup = &self.ws.nav.setup;
         let steps: Vec<SetupStepView> = SetupMilestone::ALL
             .into_iter()
             .map(|milestone| SetupStepView {
@@ -473,7 +476,7 @@ impl State {
 
     /// Show the sidebar row again after "Hide checklist".
     pub fn setup_guide_show_row(&mut self) {
-        self.nav.list.prefs.checklist_hidden = false;
+        self.ws.nav.list.prefs.checklist_hidden = false;
         self.save_nav_prefs();
     }
 
@@ -484,7 +487,7 @@ impl State {
             KeyInput::Down | KeyInput::Tab => self.setup_guide_step(1),
             KeyInput::BackTab => self.setup_guide_step(-1),
             KeyInput::Enter => {
-                let selected = self.nav.setup.selected;
+                let selected = self.ws.nav.setup.selected;
                 self.setup_guide_act(selected);
             }
             _ => {}

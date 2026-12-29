@@ -84,7 +84,7 @@ impl Harness {
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         let clipboard = Recorder::default();
         state.set_clipboard_backend(Box::new(clipboard.clone()));
-        state.term.link_opener = record_open;
+        state.terms.term.link_opener = record_open;
         let session = TerminalSession::spawn_with_args(
             &std::env::temp_dir(),
             "/bin/sh",
@@ -93,9 +93,9 @@ impl Harness {
             COLS,
         )
         .unwrap_or_else(|err| panic!("cannot spawn a shell: {err}"));
-        state.term.session = Some(session);
-        state.term.grid = (ROWS, COLS);
-        state.bench.show_in_primary(TabKind::Terminal);
+        state.terms.term.session = Some(session);
+        state.terms.term.grid = (ROWS, COLS);
+        state.layout.bench.show_in_primary(TabKind::Terminal);
         state.set_focus(FocusArea::Terminal);
         state.report_terminal_grid(Some(grid()));
         Self {
@@ -107,6 +107,7 @@ impl Harness {
 
     pub(super) fn lines(&self) -> Vec<String> {
         self.state
+            .terms
             .term
             .session
             .as_ref()
@@ -422,6 +423,7 @@ fn pastes_are_bracketed_and_modified_keys_use_xterm_forms() {
     h.wait_text("PROBE");
     h.wait("modes", |h| {
         h.state
+            .terms
             .term
             .session
             .as_ref()
@@ -488,6 +490,7 @@ fn programs_that_ask_for_the_mouse_get_reports_instead_of_selections() {
     h.wait_text("PROBE");
     h.wait("mouse mode", |h| {
         h.state
+            .terms
             .term
             .session
             .as_ref()
@@ -502,6 +505,7 @@ fn programs_that_ask_for_the_mouse_get_reports_instead_of_selections() {
     h.wait_text("^[[<0;7;3m");
     assert!(
         !h.state
+            .terms
             .term
             .session
             .as_ref()
@@ -578,6 +582,7 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
     });
     let shell = h
         .state
+        .terms
         .term
         .session
         .as_ref()
@@ -593,7 +598,7 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
     assert!(alive(shell) && alive(background));
     // A running foreground command asks once; the second close goes through.
     h.state.close_tab(crate::tabs::TERMINAL_TAB);
-    if h.state.term.session.is_some() {
+    if h.state.terms.term.session.is_some() {
         assert!(
             h.state.status.contains("close the tab again"),
             "{}",
@@ -601,7 +606,10 @@ fn closing_the_terminal_tab_stops_the_shell_and_leaves_no_process() {
         );
         h.state.close_tab(crate::tabs::TERMINAL_TAB);
     }
-    assert!(h.state.term.session.is_none(), "the session is released");
+    assert!(
+        h.state.terms.term.session.is_none(),
+        "the session is released"
+    );
     let end = Instant::now() + Duration::from_secs(20);
     while (alive(shell) || alive(background)) && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(10));
@@ -647,7 +655,7 @@ fn mobile_viewport_holds_until_desktop_restores() {
     assert_eq!(reply["cols"], 30);
     assert_eq!(reply["rows"], 80);
     h.state.poll_terminal_session();
-    assert_eq!(h.state.term.grid, (80, 30));
+    assert_eq!(h.state.terms.term.grid, (80, 30));
 
     let reply = h
         .state
@@ -670,12 +678,12 @@ fn mobile_viewport_holds_until_desktop_restores() {
     h.wait("the held phone grid", |h| {
         h.screen().matches("20 45").count() >= 2
     });
-    assert_eq!(h.state.term.grid, (20, 45));
+    assert_eq!(h.state.terms.term.grid, (20, 45));
 
     // Explicit desktop restore drops the lease and returns to the pane grid.
     assert!(h.state.terminal_restore_for_desktop());
     h.state.poll_terminal_session();
-    assert_eq!(h.state.term.grid, (ROWS, COLS));
+    assert_eq!(h.state.terms.term.grid, (ROWS, COLS));
     h.state.terminal_send(b"x\n");
     h.wait_text("12 50");
 }
@@ -684,17 +692,25 @@ fn mobile_viewport_holds_until_desktop_restores() {
 fn mobile_viewport_finite_auto_restore_expires() {
     let mut h = Harness::run("stty size; while read _; do stty size; done");
     h.wait_text("12 50");
-    h.state.settings_ui.workflow.mobile_auto_restore = "60s".to_owned();
+    h.state.app.settings_ui.workflow.mobile_auto_restore = "60s".to_owned();
     h.state.terminal_mobile_viewport(45, 20);
     h.state.poll_terminal_session();
     assert!(h.state.terminal_release_mobile_viewport(Instant::now()));
     h.state.poll_terminal_session();
-    assert_eq!(h.state.term.grid, (20, 45), "still held inside the window");
-    if let Some(fit) = h.state.term.mobile_viewport.as_mut() {
+    assert_eq!(
+        h.state.terms.term.grid,
+        (20, 45),
+        "still held inside the window"
+    );
+    if let Some(fit) = h.state.terms.term.mobile_viewport.as_mut() {
         fit.restore_at = Some(Instant::now());
     }
     h.state.poll_terminal_session();
-    assert_eq!(h.state.term.grid, (ROWS, COLS), "expired lease restores");
+    assert_eq!(
+        h.state.terms.term.grid,
+        (ROWS, COLS),
+        "expired lease restores"
+    );
     let reply = h
         .state
         .ipc_dispatch("terminal.viewport", &serde_json::json!({}))
@@ -721,7 +737,7 @@ fn plain_and_middle_clicks_follow_the_link_click_settings() {
     // Default "Show actions": the click opens a menu with Open and Copy, nothing is opened.
     h.click(row, plain_col, 1, NO_MODS);
     h.release(row, plain_col);
-    assert!(h.state.context_menu.is_some());
+    assert!(h.state.frame.context_menu.is_some());
     let labels: Vec<String> = h
         .state
         .context_menu_entries(super::LINK_MENU_KEY)
@@ -735,7 +751,7 @@ fn plain_and_middle_clicks_follow_the_link_click_settings() {
     h.state.set_browser_plain_click(2);
     h.click(row, plain_col, 1, NO_MODS);
     h.release(row, plain_col);
-    assert!(h.state.context_menu.is_none());
+    assert!(h.state.frame.context_menu.is_none());
     assert!(!opened("https://plain.test/p"));
     // A drag across the link never counts as a click on it.
     h.state.set_browser_plain_click(1);
@@ -759,6 +775,6 @@ fn plain_and_middle_clicks_follow_the_link_click_settings() {
     assert!(opened("https://mid.test/m"));
     h.state.set_browser_middle_click(0);
     assert!(h.state.terminal_middle_click(x, y));
-    assert!(h.state.context_menu.is_some());
+    assert!(h.state.frame.context_menu.is_some());
     assert!(!h.state.terminal_middle_click(5.0, 5.0));
 }

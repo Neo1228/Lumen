@@ -764,7 +764,7 @@ impl State {
             self.scm.filter_open = false;
             self.scm.filter.set_text("");
             if self.scm_focused_field() == Some(ScmField::Filter) {
-                self.fields.kb_focus = None;
+                self.composer.fields.kb_focus = None;
             }
         } else {
             self.scm.filter_open = true;
@@ -779,7 +779,7 @@ impl State {
         self.scm.filter_open = false;
         self.scm.filter.set_text("");
         if self.scm_focused_field() == Some(ScmField::Filter) {
-            self.fields.kb_focus = None;
+            self.composer.fields.kb_focus = None;
         }
         self.scm.scroll = 0.0;
     }
@@ -828,7 +828,7 @@ impl State {
         if self.centre_diff_visible() && !self.dock().is_split() {
             return self.diff_pane_wheel(delta);
         }
-        if !self.panel_has_inspector_focus() || self.viewer.is_some() {
+        if !self.panel_has_inspector_focus() || self.preview.viewer.is_some() {
             return false;
         }
         if let Some(diff) = self.scm.diff.as_mut() {
@@ -847,7 +847,7 @@ impl State {
 
     /// The Source Control tab is the one the inspector shows.
     pub(crate) fn panel_has_inspector_focus(&self) -> bool {
-        self.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
+        self.layout.inspector_open && self.inspector_tab() == InspectorTab::SourceControl
     }
 
     pub fn scm_toggle_section(&mut self, area: ScmArea) {
@@ -876,7 +876,7 @@ impl State {
         self.scm
             .snapshot
             .as_ref()
-            .map_or_else(|| self.cwd.clone(), |s| s.root.clone())
+            .map_or_else(|| self.ws.cwd.clone(), |s| s.root.clone())
     }
 }
 

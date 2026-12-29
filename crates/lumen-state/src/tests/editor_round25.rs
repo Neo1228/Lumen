@@ -21,7 +21,7 @@ fn column_selection_replaces_every_line_in_the_rectangle() {
     type_text(&mut state, "X");
     assert_eq!(text(&state), "aXd\neXh\niXl\n");
     assert!(state.editor_block_selection().is_none());
-    assert_eq!(state.editor.as_ref().map(|e| e.cursor), Some(2));
+    assert_eq!(state.code.editor.as_ref().map(|e| e.cursor), Some(2));
     state.handle_key(KeyInput::Undo);
     assert_eq!(text(&state), "abcd\nefgh\nijkl\n");
 

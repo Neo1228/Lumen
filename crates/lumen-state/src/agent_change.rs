@@ -29,7 +29,7 @@ fn located(program: &str) -> Option<PathBuf> {
 impl State {
     /// The launch waiting for the user to allow a changed executable.
     pub fn agent_change(&self) -> Option<&AgentChange> {
-        self.agent_launch.changed.as_ref()
+        self.fleet.agent_launch.changed.as_ref()
     }
 
     /// True when `program` must not be started now: it changed, or the pins cannot be read.
@@ -44,10 +44,10 @@ impl State {
             return false;
         };
         let path = std::path::absolute(&path).unwrap_or(path);
-        match pins::check(&self.data_dir, &path) {
+        match pins::check(&self.host.data_dir, &path) {
             Ok(Check::Pinned | Check::Unchanged) => false,
             Ok(Check::Changed(change)) => {
-                self.agent_launch.changed = Some(AgentChange {
+                self.fleet.agent_launch.changed = Some(AgentChange {
                     agent_id,
                     name,
                     change: *change,
@@ -68,7 +68,7 @@ impl State {
             version: Some(version.to_owned()),
             resolved: PathBuf::from("/usr/local/lib/agents/versions").join(version),
         };
-        self.agent_launch.changed = Some(AgentChange {
+        self.fleet.agent_launch.changed = Some(AgentChange {
             agent_id: "claude",
             name: "Claude",
             change: Change {
@@ -81,10 +81,10 @@ impl State {
 
     /// Allow the changed executable and, when the held launch can be repeated, start it.
     pub fn allow_agent_change(&mut self) {
-        let Some(held) = self.agent_launch.changed.take() else {
+        let Some(held) = self.fleet.agent_launch.changed.take() else {
             return;
         };
-        if let Err(why) = pins::approve(&self.data_dir, &held.change) {
+        if let Err(why) = pins::approve(&self.host.data_dir, &held.change) {
             self.status = StatusMessage::error(why);
             return;
         }
@@ -97,6 +97,6 @@ impl State {
     }
 
     pub fn dismiss_agent_change(&mut self) {
-        self.agent_launch.changed = None;
+        self.fleet.agent_launch.changed = None;
     }
 }

@@ -89,7 +89,7 @@ impl State {
         self.forge.pr.confirm_merge = false;
         self.forge.pr.action = Some(op.working());
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let kind = self.forge.pr.kind;
         let task_selector = selector.clone();
         self.spawn_task(

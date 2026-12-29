@@ -22,8 +22,8 @@ impl State {
             self.terminal_paste_now(text);
             return;
         }
-        self.term.history.open = false;
-        self.term.paste_prompt = Some(PendingPaste {
+        self.terms.term.history.open = false;
+        self.terms.term.paste_prompt = Some(PendingPaste {
             text: text.to_owned(),
         });
     }
@@ -32,11 +32,17 @@ impl State {
     /// bracketed when the program asked for it.
     pub(super) fn terminal_paste_now(&mut self, text: &str) {
         self.sync_terminal_pane();
-        if let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) {
+        if let Some(session) = self
+            .terms
+            .term
+            .session
+            .as_mut()
+            .filter(|session| !session.exited)
+        {
             session.paste(text);
         }
-        if self.term.broadcast {
-            for pane in self.term_panes.values_mut() {
+        if self.terms.term.broadcast {
+            for pane in self.terms.term_panes.values_mut() {
                 if pane.broadcast
                     && let Some(session) = pane.session.as_mut().filter(|session| !session.exited)
                 {
@@ -47,15 +53,15 @@ impl State {
     }
 
     pub fn terminal_confirm_paste(&mut self) {
-        let Some(pending) = self.term.paste_prompt.take() else {
+        let Some(pending) = self.terms.term.paste_prompt.take() else {
             return;
         };
         self.terminal_paste_now(&pending.text);
-        self.term.dirty = true;
+        self.terms.term.dirty = true;
     }
 
     pub fn terminal_cancel_paste(&mut self) {
-        if self.term.paste_prompt.take().is_some() {
+        if self.terms.term.paste_prompt.take().is_some() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.paste_cancelled"));
         }
     }
@@ -63,7 +69,7 @@ impl State {
     /// Keys while the paste prompt is open: Enter confirms, Escape cancels, everything else
     /// is held so a stray character cannot reach the shell behind the prompt.
     pub(crate) fn terminal_paste_key(&mut self, key: &KeyInput) -> bool {
-        if self.term.paste_prompt.is_none() {
+        if self.terms.term.paste_prompt.is_none() {
             return false;
         }
         match key {
@@ -76,7 +82,7 @@ impl State {
 
     /// The confirmation prompt for the view.
     pub(super) fn terminal_paste_view(&self) -> Option<PastePromptView> {
-        let pending = self.term.paste_prompt.as_ref()?;
+        let pending = self.terms.term.paste_prompt.as_ref()?;
         let lines = pending.text.lines().count().max(1);
         let preview: String = pending
             .text

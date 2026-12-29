@@ -189,16 +189,16 @@ fn a_chord_the_user_took_stops_firing_its_old_action() {
         mods: mods(true, true, true),
     };
     assert!(state.handle_chord(free), "recording takes the chord");
-    assert!(state.keys.recording.is_none());
-    let sessions = state.sessions.len();
+    assert!(state.app.keys.recording.is_none());
+    let sessions = state.chats.sessions.len();
     assert!(
         state.handle_chord(cmd_char('n')),
         "the old chord is swallowed, not passed on"
     );
-    assert_eq!(state.sessions.len(), sessions);
+    assert_eq!(state.chats.sessions.len(), sessions);
     assert!(state.handle_chord(free));
     // A new State reads the saved file.
-    let again = Keymap::load(&state.data_dir);
+    let again = Keymap::load(&state.host.data_dir);
     assert_eq!(again.chords("session.new"), &[normalize(free)]);
 }
 
@@ -208,9 +208,10 @@ fn recording_refuses_taken_chords_and_escape_cancels() {
     state.start_shortcut_recording("session.new", 0);
     // A chord owned by another bindable action opens a pending conflict, not an error.
     assert!(state.handle_chord(cmd_char('k')));
-    assert!(state.keys.recording.is_some());
+    assert!(state.app.keys.recording.is_some());
     assert!(
         state
+            .app
             .keys
             .conflict
             .as_ref()
@@ -220,7 +221,7 @@ fn recording_refuses_taken_chords_and_escape_cancels() {
     // A chord owned by a fixed action is refused with a message and the recorder keeps waiting.
     assert!(state.handle_chord(cmd_char('q')));
     assert!(
-        state.keys.recording.is_some(),
+        state.app.keys.recording.is_some(),
         "a refused chord keeps the recorder waiting"
     );
     let rows = state.shortcut_groups();
@@ -232,11 +233,11 @@ fn recording_refuses_taken_chords_and_escape_cancels() {
     assert!(row.error.as_deref().is_some_and(|e| e.contains("Quit")));
     assert_eq!(row.recording, Some(0));
     state.handle_key(KeyInput::Escape);
-    assert!(state.keys.recording.is_none());
+    assert!(state.app.keys.recording.is_none());
     assert!(!state.shortcuts_modified());
     state.start_shortcut_recording("app.quit", 0);
     assert!(
-        state.keys.recording.is_none(),
+        state.app.keys.recording.is_none(),
         "fixed rows cannot be recorded"
     );
 }

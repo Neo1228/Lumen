@@ -457,6 +457,7 @@ impl State {
         // A plain folder has no branches to make a worktree from.
         let folder_asked = root.is_some_and(|root| self.is_folder_project(root));
         let mut repos: Vec<PathBuf> = self
+            .ws
             .nav
             .list
             .repos
@@ -471,7 +472,7 @@ impl State {
             return;
         }
         if repos.is_empty() {
-            match worktree_scan::main_checkout(&self.cwd) {
+            match worktree_scan::main_checkout(&self.ws.cwd) {
                 Ok(root) => repos.push(root),
                 Err(_) => {
                     self.status = StatusMessage::error(crate::i18n::tr(
@@ -485,7 +486,7 @@ impl State {
             wanted.and_then(|root| repos.iter().position(|repo| *repo == root))
         };
         let index = position(root.map(Path::to_path_buf))
-            .or_else(|| position(worktree_scan::main_checkout(&self.cwd).ok()))
+            .or_else(|| position(worktree_scan::main_checkout(&self.ws.cwd).ok()))
             .unwrap_or(0);
         let agent_on = self.default_agent_id().is_some();
         let state = CreateState {
@@ -496,22 +497,22 @@ impl State {
             agent_on,
             ..CreateState::default()
         };
-        self.nav.create = state;
-        self.nav.overlay = NavOverlay::NewWorkspace;
+        self.ws.nav.create = state;
+        self.ws.nav.overlay = NavOverlay::NewWorkspace;
         self.create_repo_changed();
     }
 
     /// The repository changed (opened, cycled): reload what depends on it.
     fn create_repo_changed(&mut self) {
-        let Some(root) = self.nav.create.root().cloned() else {
+        let Some(root) = self.ws.nav.create.root().cloned() else {
             return;
         };
-        let hooks = hooks::event_commands(&self.data_dir, &root, SETUP_EVENT);
+        let hooks = hooks::event_commands(&self.host.data_dir, &root, SETUP_EVENT);
         let settings = repo_config::load(&root);
         let script_trusted = !settings.setup_script.trim().is_empty()
-            && repo_config::load_trusted(&self.data_dir, &root).is_some();
+            && repo_config::load_trusted(&self.host.data_dir, &root).is_some();
         {
-            let create = &mut self.nav.create;
+            let create = &mut self.ws.nav.create;
             create.setup = worktree_scan::setup_summary(&root, hooks.len());
             create.repo_settings = settings.clone();
             create.script_trusted = script_trusted;
@@ -522,6 +523,7 @@ impl State {
             // Fetch first unless it was turned off for this repository; the branch job turns
             // it off again when there is no remote.
             create.fetch_base = !self
+                .ws
                 .nav
                 .list
                 .prefs
@@ -543,11 +545,11 @@ impl State {
         let work_root = root.clone();
         // The repository's own base wins; the Git settings base fills in when it sets none.
         let settings_base = if settings.default_base.trim().is_empty() {
-            self.settings_ui.workflow.default_base.trim().to_owned()
+            self.app.settings_ui.workflow.default_base.trim().to_owned()
         } else {
             settings.default_base.trim().to_owned()
         };
-        self.nav.create.branches_job = Some((
+        self.ws.nav.create.branches_job = Some((
             root,
             Job::spawn(crate::i18n::inherit(move || {
                 let default = if settings_base.is_empty() {
@@ -577,7 +579,7 @@ impl State {
         prompt: String,
         fetch: bool,
     ) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.name.set_text(name);
         create.name.move_doc_end(false);
         create.prompt.set_text(&prompt);
@@ -613,7 +615,7 @@ impl State {
 
     /// The issue or pull request the dialog was opened or filled for.
     fn create_links(&self) -> Vec<WorkspaceLink> {
-        let create = &self.nav.create;
+        let create = &self.ws.nav.create;
         let linked = create.linked.as_ref().map(|item| WorkspaceLink {
             kind: match item.kind {
                 super::link::LinkKind::Issue => LinkRefKind::Issue,
@@ -629,7 +631,7 @@ impl State {
         self.suggest_new_workspace_branch();
         let placement = self.workspace_placement();
         let home = self.home_for_settings();
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.placement = placement;
         create.home = home;
         create.problem = match create.root() {
@@ -640,17 +642,17 @@ impl State {
 
     /// Keep the branch field showing what the settings would name, until the user types one.
     fn suggest_new_workspace_branch(&mut self) {
-        if self.nav.create.branch_edited {
+        if self.ws.nav.create.branch_edited {
             return;
         }
-        let create = &self.nav.create;
+        let create = &self.ws.nav.create;
         let branch = create.branch.clone().unwrap_or_else(|| {
             match (create.root(), create.name.text().trim()) {
                 (Some(root), name) if !name.is_empty() => self.default_branch(root, name),
                 _ => String::new(),
             }
         });
-        let field = &mut self.nav.create.branch_field;
+        let field = &mut self.ws.nav.create.branch_field;
         if field.text() != branch {
             field.set_text(&branch);
             field.move_doc_end(false);
@@ -659,10 +661,10 @@ impl State {
 
     /// The dialog as drawn; `None` while it is closed.
     pub fn new_workspace_view(&self) -> Option<NewWorkspaceView> {
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return None;
         }
-        let create = &self.nav.create;
+        let create = &self.ws.nav.create;
         let root = create.root()?;
         let destination = create
             .spec()
@@ -747,13 +749,14 @@ impl State {
 
     /// Every other project of the sidebar, with what the task would create in the chosen ones.
     fn also_projects(&self) -> Vec<AlsoProject> {
-        let create = &self.nav.create;
+        let create = &self.ws.nav.create;
         let Some(primary) = create.root() else {
             return Vec::new();
         };
         let name = create.name.text().trim().to_owned();
         let home = crate::util::home_dir();
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -804,8 +807,8 @@ impl State {
 
     /// The branch `repo` gets in a task across projects: the typed one, else its default.
     fn task_branch(&self, repo: &Path, name: &str) -> String {
-        if self.nav.create.branch_edited {
-            self.nav.create.branch()
+        if self.ws.nav.create.branch_edited {
+            self.ws.nav.create.branch()
         } else {
             self.default_branch(repo, name)
         }
@@ -846,7 +849,7 @@ impl State {
     pub(super) fn seed_scene_task_choices(&mut self) {
         // One more repository and one plain folder, so both kinds of row are drawn.
         for (root, git) in [("/work/harbor-web", true), ("/work/notes", false)] {
-            self.nav.list.repos.push(super::list::ScanRepo {
+            self.ws.nav.list.repos.push(super::list::ScanRepo {
                 root: PathBuf::from(root),
                 base: "main".to_owned(),
                 hidden: Vec::new(),
@@ -855,8 +858,9 @@ impl State {
                 items: Vec::new(),
             });
         }
-        let primary = self.nav.create.root().cloned();
+        let primary = self.ws.nav.create.root().cloned();
         let others: BTreeSet<PathBuf> = self
+            .ws
             .nav
             .list
             .repos
@@ -865,25 +869,26 @@ impl State {
             .take(2)
             .map(|repo| repo.root.clone())
             .collect();
-        self.nav.create.also = others;
-        self.nav.create.also_open = true;
+        self.ws.nav.create.also = others;
+        self.ws.nav.create.also_open = true;
     }
 
     /// Open or close the list of other projects.
     pub fn new_workspace_toggle_also_list(&mut self) {
-        self.nav.create.also_open = !self.nav.create.also_open;
+        self.ws.nav.create.also_open = !self.ws.nav.create.also_open;
     }
 
     /// Add the project at `root` to the task, or take it out.
     pub fn new_workspace_toggle_also(&mut self, root: &str) {
         let root = PathBuf::from(root);
         let joins = self
+            .ws
             .nav
             .list
             .repos
             .iter()
             .any(|repo| repo.git && repo.root == root);
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         if create.run.is_some() || !joins {
             return;
         }
@@ -895,7 +900,7 @@ impl State {
 
     /// Focus `field`, opening the collapsed section or `Create from` source that holds it.
     pub fn new_workspace_focus(&mut self, field: CreateField) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         match field {
             CreateField::Link => {
                 create.from_link = true;
@@ -920,7 +925,7 @@ impl State {
 
     /// Open or close `Advanced`; focus leaves a field that disappears with it.
     pub fn new_workspace_toggle_advanced(&mut self) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.advanced = !create.advanced;
         if !create.shows(create.focus) {
             create.focus = CreateField::Name;
@@ -929,7 +934,7 @@ impl State {
 
     /// Open or close `More options` (it only exists inside an open `Advanced`).
     pub fn new_workspace_toggle_more(&mut self) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.more = !create.more;
         if !create.shows(create.focus) {
             create.focus = CreateField::Setup;
@@ -942,30 +947,30 @@ impl State {
             SourceTab::Github => self.new_workspace_focus(CreateField::Link),
             SourceTab::Smart | SourceTab::Name => {
                 self.new_workspace_focus(CreateField::Name);
-                self.nav.create.tab = tab;
+                self.ws.nav.create.tab = tab;
             }
             SourceTab::Branch => {
                 self.new_workspace_focus(CreateField::Name);
-                self.nav.create.tab = SourceTab::Branch;
+                self.ws.nav.create.tab = SourceTab::Branch;
             }
         }
     }
 
     /// Open Settings on the pane that lists run targets (`Run on`).
     pub fn new_workspace_open_targets(&mut self) {
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.show_settings_pane(crate::SettingsPane::Remote);
     }
 
     /// Open Settings on the agent pane (the sliders beside `Agent`).
     pub fn new_workspace_open_agent_settings(&mut self) {
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.show_settings_pane(crate::SettingsPane::Agent);
     }
 
     /// Switch between `Blank Terminal` and starting an agent with a prompt.
     pub fn new_workspace_toggle_agent(&mut self) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.agent_on = !create.agent_on;
         create.focus = if create.agent_on {
             CreateField::Prompt
@@ -976,11 +981,11 @@ impl State {
 
     /// Open or close the agent list.
     pub fn new_workspace_toggle_agent_menu(&mut self) {
-        self.nav.create.agent_menu = !self.nav.create.agent_menu;
+        self.ws.nav.create.agent_menu = !self.ws.nav.create.agent_menu;
     }
 
     pub fn new_workspace_pick_agent(&mut self, choice: WorkspaceAgent) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.agent_on = choice != WorkspaceAgent::Blank;
         create.agent_cli = match choice {
             WorkspaceAgent::Cli(id) => Some(id),
@@ -1000,7 +1005,7 @@ impl State {
             self.agent_clis()
                 .iter()
                 .filter(|cli| {
-                    cli.status.installed() && self.agent_launch.prefs.agent_enabled(cli.id)
+                    cli.status.installed() && self.fleet.agent_launch.prefs.agent_enabled(cli.id)
                 })
                 .map(|cli| (WorkspaceAgent::Cli(cli.id.to_owned()), cli.name.to_owned())),
         );
@@ -1010,40 +1015,40 @@ impl State {
 
     /// Keep the dialog open after Create.
     pub fn new_workspace_toggle_create_more(&mut self) {
-        self.nav.create.create_more = !self.nav.create.create_more;
+        self.ws.nav.create.create_more = !self.ws.nav.create.create_more;
     }
 
     /// Step to the next (`1`) or previous (`-1`) repository.
     pub fn new_workspace_cycle_repo(&mut self, delta: i32) {
-        let count = self.nav.create.repos.len();
-        if count < 2 || self.nav.create.run.is_some() {
+        let count = self.ws.nav.create.repos.len();
+        if count < 2 || self.ws.nav.create.run.is_some() {
             return;
         }
-        let next = (self.nav.create.repo as i32 + delta).rem_euclid(count as i32) as usize;
-        self.nav.create.repo = next;
+        let next = (self.ws.nav.create.repo as i32 + delta).rem_euclid(count as i32) as usize;
+        self.ws.nav.create.repo = next;
         self.create_repo_changed();
     }
 
     pub fn new_workspace_toggle_setup(&mut self) {
-        if self.nav.create.run.is_none() {
-            self.nav.create.run_setup = !self.nav.create.run_setup;
+        if self.ws.nav.create.run.is_none() {
+            self.ws.nav.create.run_setup = !self.ws.nav.create.run_setup;
         }
     }
 
     /// Fetch the base branch from the remote before creating the worktree, or stop fetching.
     pub fn new_workspace_toggle_fetch(&mut self) {
-        if self.nav.create.run.is_some() {
+        if self.ws.nav.create.run.is_some() {
             return;
         }
-        let on = !self.nav.create.fetch_base;
-        self.nav.create.fetch_base = on;
+        let on = !self.ws.nav.create.fetch_base;
+        self.ws.nav.create.fetch_base = on;
         // Remembered per repository.
-        if let Some(root) = self.nav.create.root() {
+        if let Some(root) = self.ws.nav.create.root() {
             let root = root.to_string_lossy().into_owned();
             if on {
-                self.nav.list.prefs.fetch_off.remove(&root);
+                self.ws.nav.list.prefs.fetch_off.remove(&root);
             } else {
-                self.nav.list.prefs.fetch_off.insert(root);
+                self.ws.nav.list.prefs.fetch_off.insert(root);
             }
             self.save_nav_prefs();
         }
@@ -1051,46 +1056,47 @@ impl State {
 
     /// Step through "Full checkout" and the repository's sparse-checkout presets.
     pub fn new_workspace_cycle_sparse(&mut self, delta: i32) {
-        if self.nav.create.run.is_some() {
+        if self.ws.nav.create.run.is_some() {
             return;
         }
-        let count = self.nav.create.presets.len() as i32 + 1;
-        self.nav.create.preset = (self.nav.create.preset as i32 + delta).rem_euclid(count) as usize;
+        let count = self.ws.nav.create.presets.len() as i32 + 1;
+        self.ws.nav.create.preset =
+            (self.ws.nav.create.preset as i32 + delta).rem_euclid(count) as usize;
         self.create_revalidate();
     }
 
     /// Add the text of the queue field as the next queued prompt.
     pub fn new_workspace_add_queued_prompt(&mut self) {
-        if self.nav.create.run.is_some() {
+        if self.ws.nav.create.run.is_some() {
             return;
         }
-        let text = self.nav.create.queue.text().trim().to_owned();
+        let text = self.ws.nav.create.queue.text().trim().to_owned();
         if text.is_empty() {
             return;
         }
         if text.chars().count() > MAX_QUEUED_CHARS {
-            self.nav.create.error = Some(crate::i18n::tr_with(
+            self.ws.nav.create.error = Some(crate::i18n::tr_with(
                 "korean.msg.a_queued_prompt_must_be_at_most_characte",
                 &[("MAX_QUEUED_CHARS", &MAX_QUEUED_CHARS)],
             ));
             return;
         }
-        if self.nav.create.queued.len() >= MAX_QUEUED_PROMPTS {
-            self.nav.create.error = Some(crate::i18n::tr_with(
+        if self.ws.nav.create.queued.len() >= MAX_QUEUED_PROMPTS {
+            self.ws.nav.create.error = Some(crate::i18n::tr_with(
                 "korean.msg.at_most_prompts_can_be_queued",
                 &[("MAX_QUEUED_PROMPTS", &MAX_QUEUED_PROMPTS)],
             ));
             return;
         }
-        self.nav.create.queued.push(text);
-        self.nav.create.queue.set_text("");
-        self.nav.create.queue.move_doc_end(false);
-        self.nav.create.error = None;
+        self.ws.nav.create.queued.push(text);
+        self.ws.nav.create.queue.set_text("");
+        self.ws.nav.create.queue.move_doc_end(false);
+        self.ws.nav.create.error = None;
     }
 
     /// The base-branch chip: step to the next (`1`) or previous (`-1`) known branch.
     pub fn new_workspace_cycle_base(&mut self, delta: i32) {
-        if self.nav.create.run.is_none() {
+        if self.ws.nav.create.run.is_none() {
             self.create_cycle_base(delta);
             self.create_revalidate();
         }
@@ -1098,7 +1104,7 @@ impl State {
 
     /// Step through the known branches for the base field.
     fn create_cycle_base(&mut self, delta: i32) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         if create.branches.is_empty() {
             return;
         }
@@ -1116,7 +1122,7 @@ impl State {
 
     /// Keys while the dialog is open; always consumed.
     pub(super) fn new_workspace_key(&mut self, key: &KeyInput) {
-        if self.nav.create.run.is_some() {
+        if self.ws.nav.create.run.is_some() {
             if matches!(key, KeyInput::Escape) {
                 self.cancel_new_workspace_setup();
             }
@@ -1125,18 +1131,18 @@ impl State {
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Tab => {
-                let create = &self.nav.create;
-                self.nav.create.focus = create.focus.step(true, |f| create.shows(f));
+                let create = &self.ws.nav.create;
+                self.ws.nav.create.focus = create.focus.step(true, |f| create.shows(f));
             }
             KeyInput::BackTab => {
-                let create = &self.nav.create;
-                self.nav.create.focus = create.focus.step(false, |f| create.shows(f));
+                let create = &self.ws.nav.create;
+                self.ws.nav.create.focus = create.focus.step(false, |f| create.shows(f));
             }
-            KeyInput::Enter => match self.nav.create.focus {
-                CreateField::Link if !self.nav.create.link.text().trim().is_empty() => {
+            KeyInput::Enter => match self.ws.nav.create.focus {
+                CreateField::Link if !self.ws.nav.create.link.text().trim().is_empty() => {
                     self.new_workspace_lookup_link();
                 }
-                CreateField::Queue if !self.nav.create.queue.text().trim().is_empty() => {
+                CreateField::Queue if !self.ws.nav.create.queue.text().trim().is_empty() => {
                     self.new_workspace_add_queued_prompt();
                 }
                 _ => self.submit_new_workspace(),
@@ -1147,6 +1153,7 @@ impl State {
 
     fn create_edit_key(&mut self, key: &KeyInput) {
         if self
+            .composer
             .fields
             .kb_focus
             .as_deref()
@@ -1154,7 +1161,7 @@ impl State {
         {
             return;
         }
-        let focus = self.nav.create.focus;
+        let focus = self.ws.nav.create.focus;
         match (focus, key) {
             (CreateField::Repo, KeyInput::Left | KeyInput::Up) => self.new_workspace_cycle_repo(-1),
             (CreateField::Repo, KeyInput::Right | KeyInput::Down) => {
@@ -1176,47 +1183,47 @@ impl State {
                 self.new_workspace_cycle_sparse(1);
             }
             (CreateField::Link, _) => {
-                if edit_field(&mut self.nav.create.link, key) {
-                    self.nav.create.link_error = None;
-                    self.nav.create.linked = None;
-                    self.nav.create.branch = None;
+                if edit_field(&mut self.ws.nav.create.link, key) {
+                    self.ws.nav.create.link_error = None;
+                    self.ws.nav.create.linked = None;
+                    self.ws.nav.create.branch = None;
                     self.create_revalidate();
                 }
             }
             (CreateField::Name, _) => {
-                if edit_field(&mut self.nav.create.name, key) {
-                    self.nav.create.error = None;
-                    self.nav.create.branch = None;
+                if edit_field(&mut self.ws.nav.create.name, key) {
+                    self.ws.nav.create.error = None;
+                    self.ws.nav.create.branch = None;
                     self.create_revalidate();
                 }
             }
             (CreateField::Branch, _) => {
-                if edit_field(&mut self.nav.create.branch_field, key) {
-                    self.nav.create.branch_edited = true;
-                    self.nav.create.error = None;
+                if edit_field(&mut self.ws.nav.create.branch_field, key) {
+                    self.ws.nav.create.branch_edited = true;
+                    self.ws.nav.create.error = None;
                     self.create_revalidate();
                 }
             }
             (CreateField::Base, KeyInput::Up) => self.create_cycle_base(-1),
             (CreateField::Base, KeyInput::Down) => self.create_cycle_base(1),
             (CreateField::Base, _) => {
-                if edit_field(&mut self.nav.create.base, key) {
-                    self.nav.create.base_touched = true;
-                    self.nav.create.error = None;
+                if edit_field(&mut self.ws.nav.create.base, key) {
+                    self.ws.nav.create.base_touched = true;
+                    self.ws.nav.create.error = None;
                     self.create_revalidate();
                 }
             }
             (CreateField::Prompt, KeyInput::Newline) => {
-                self.nav.create.prompt.insert_newline();
+                self.ws.nav.create.prompt.insert_newline();
             }
             (CreateField::Prompt, _) => {
-                edit_field(&mut self.nav.create.prompt, key);
+                edit_field(&mut self.ws.nav.create.prompt, key);
             }
             (CreateField::Queue, KeyInput::Newline) => {
                 self.new_workspace_add_queued_prompt();
             }
-            (CreateField::Queue, key) if edit_field(&mut self.nav.create.queue, key) => {
-                self.nav.create.error = None;
+            (CreateField::Queue, key) if edit_field(&mut self.ws.nav.create.queue, key) => {
+                self.ws.nav.create.error = None;
             }
             _ => {}
         }
@@ -1224,20 +1231,20 @@ impl State {
 
     /// Stop the running setup (the worktree stays; the command is killed).
     pub fn cancel_new_workspace_setup(&mut self) {
-        if self.nav.create.run.is_some() {
-            self.nav.create.cancel.store(true, Ordering::SeqCst);
+        if self.ws.nav.create.run.is_some() {
+            self.ws.nav.create.cancel.store(true, Ordering::SeqCst);
         }
     }
 
     /// Create the worktree now (Enter, or the Create button).
     pub fn submit_new_workspace(&mut self) {
-        if self.nav.overlay != NavOverlay::NewWorkspace || self.nav.create.run.is_some() {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace || self.ws.nav.create.run.is_some() {
             return;
         }
         let update_base = self.settings_ui().workflow().update_local_base_branch;
         self.create_revalidate();
         let (root, spec, run_setup, mut queued, prompt) = {
-            let create = &mut self.nav.create;
+            let create = &mut self.ws.nav.create;
             if let Some(problem) = create.problem.clone() {
                 create.error = Some(problem);
                 return;
@@ -1266,11 +1273,11 @@ impl State {
         if queued.len() > MAX_QUEUED_PROMPTS {
             queued.truncate(MAX_QUEUED_PROMPTS);
         }
-        if !self.nav.create.also.is_empty() {
+        if !self.ws.nav.create.also.is_empty() {
             self.submit_task(root, spec, run_setup, update_base, queued, prompt);
             return;
         }
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         let progress = Arc::new(Mutex::new(
             if spec.fetch {
                 crate::i18n::tr("korean.msg.fetching_the_base_ref_and_creating_the_w")
@@ -1280,7 +1287,7 @@ impl State {
             .to_owned(),
         ));
         let worker_progress = Arc::clone(&progress);
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         let (name, branch) = (spec.name.clone(), spec.branch.clone());
         let log = Arc::clone(&create.log);
         let cancel = Arc::clone(&create.cancel);
@@ -1332,7 +1339,7 @@ impl State {
             sparse: spec.sparse.clone(),
             branch: String::new(),
         }];
-        choices.extend(self.nav.create.also.iter().map(|repo| {
+        choices.extend(self.ws.nav.create.also.iter().map(|repo| {
             let own = repo_config::load(repo).default_base;
             Choice {
                 repo: repo.clone(),
@@ -1343,6 +1350,7 @@ impl State {
                 },
                 default_prefix: prefix.clone(),
                 fetch: !self
+                    .ws
                     .nav
                     .list
                     .prefs
@@ -1352,13 +1360,13 @@ impl State {
                 branch: String::new(),
             }
         }));
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         let name = spec.name.clone();
         for choice in &mut choices {
             choice.branch = self.task_branch(&choice.repo, &name);
         }
         let branch = spec.branch.clone();
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         let progress = Arc::new(Mutex::new(crate::i18n::tr(
             "korean.msg.creating_the_worktree",
         )));
@@ -1429,38 +1437,38 @@ impl State {
 
     pub(super) fn poll_create(&mut self) -> bool {
         let mut changed = false;
-        if let Some((seed, job)) = self.nav.create.tracker_job.take() {
+        if let Some((seed, job)) = self.ws.nav.create.tracker_job.take() {
             match job.poll() {
-                JobPoll::Pending => self.nav.create.tracker_job = Some((seed, job)),
+                JobPoll::Pending => self.ws.nav.create.tracker_job = Some((seed, job)),
                 JobPoll::Done(Some(prompt)) => {
                     // A prompt the user already edited stays.
-                    if self.nav.create.prompt.text() == seed {
-                        self.nav.create.prompt.set_text(&prompt);
-                        self.nav.create.prompt.move_doc_end(false);
+                    if self.ws.nav.create.prompt.text() == seed {
+                        self.ws.nav.create.prompt.set_text(&prompt);
+                        self.ws.nav.create.prompt.move_doc_end(false);
                     }
                     changed = true;
                 }
                 JobPoll::Done(None) | JobPoll::Lost => changed = true,
             }
         }
-        if let Some((root, job)) = self.nav.create.branches_job.take() {
+        if let Some((root, job)) = self.ws.nav.create.branches_job.take() {
             match job.poll() {
-                JobPoll::Pending => self.nav.create.branches_job = Some((root, job)),
+                JobPoll::Pending => self.ws.nav.create.branches_job = Some((root, job)),
                 JobPoll::Done(RepoBranches {
                     default,
                     branches,
                     has_remote,
                     behind,
                 }) => {
-                    if self.nav.create.root() == Some(&root) {
-                        self.nav.create.branches = branches;
-                        self.nav.create.behind = behind;
+                    if self.ws.nav.create.root() == Some(&root) {
+                        self.ws.nav.create.branches = branches;
+                        self.ws.nav.create.behind = behind;
                         if !has_remote {
-                            self.nav.create.fetch_base = false;
+                            self.ws.nav.create.fetch_base = false;
                         }
-                        if !self.nav.create.base_touched && self.nav.create.base.is_empty() {
-                            self.nav.create.base.set_text(&default);
-                            self.nav.create.base.move_doc_end(false);
+                        if !self.ws.nav.create.base_touched && self.ws.nav.create.base.is_empty() {
+                            self.ws.nav.create.base.set_text(&default);
+                            self.ws.nav.create.base.move_doc_end(false);
                             self.create_revalidate();
                         }
                         changed = true;
@@ -1469,29 +1477,29 @@ impl State {
                 JobPoll::Lost => {}
             }
         }
-        if let Some(job) = self.nav.create.link_job.take() {
+        if let Some(job) = self.ws.nav.create.link_job.take() {
             match job.poll() {
-                JobPoll::Pending => self.nav.create.link_job = Some(job),
+                JobPoll::Pending => self.ws.nav.create.link_job = Some(job),
                 JobPoll::Done(Ok(item)) => {
                     self.apply_linked_item(item);
                     changed = true;
                 }
                 JobPoll::Done(Err(err)) => {
-                    self.nav.create.link_error = Some(crate::error_text::localize(&err));
+                    self.ws.nav.create.link_error = Some(crate::error_text::localize(&err));
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.nav.create.link_error = Some(crate::i18n::tr(
+                    self.ws.nav.create.link_error = Some(crate::i18n::tr(
                         "korean.msg.the_forge_lookup_stopped_unexpectedly",
                     ));
                     changed = true;
                 }
             }
         }
-        if let Some(run) = self.nav.create.run.take() {
+        if let Some(run) = self.ws.nav.create.run.take() {
             match run.job.poll() {
                 JobPoll::Pending => {
-                    self.nav.create.run = Some(run);
+                    self.ws.nav.create.run = Some(run);
                     // The step label and output are shown live.
                     changed = true;
                 }
@@ -1505,11 +1513,11 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Done(Err(message)) => {
-                    self.nav.create.error = Some(crate::error_text::localize(&message));
+                    self.ws.nav.create.error = Some(crate::error_text::localize(&message));
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.nav.create.error =
+                    self.ws.nav.create.error =
                         Some(crate::i18n::tr("korean.msg.creating_the_worktree_failed"));
                     changed = true;
                 }
@@ -1520,7 +1528,7 @@ impl State {
 
     /// `Create more`: stay in the dialog with empty fields, ready for the next worktree.
     fn finish_create_more(&mut self, name: &str, branch: &str) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.name.set_text("");
         create.link.set_text("");
         create.prompt.set_text("");
@@ -1552,17 +1560,17 @@ impl State {
         created: Created,
     ) {
         self.reload_task_groups();
-        self.nav.create.also.clear();
-        let start_agent = self.nav.create.agent_on;
+        self.ws.nav.create.also.clear();
+        let start_agent = self.ws.nav.create.agent_on;
         let links = self.create_links();
         if !links.is_empty() {
             self.set_workspace_links(&created.path.to_string_lossy(), links);
         }
-        if let Some(parent) = self.nav.create.parent.clone() {
+        if let Some(parent) = self.ws.nav.create.parent.clone() {
             self.nest_workspace(&created.path.to_string_lossy(), &parent);
         }
         self.request_workspace_scan();
-        let cli = self.nav.create.agent_cli.clone().filter(|_| start_agent);
+        let cli = self.ws.nav.create.agent_cli.clone().filter(|_| start_agent);
         let blank = !start_agent;
         let folder = created.path.clone();
         let mut note = crate::i18n::tr_with(
@@ -1578,13 +1586,13 @@ impl State {
             prompts.push(prompt.to_owned());
         }
         prompts.extend(queued.iter().cloned());
-        if self.nav.create.create_more {
-            let previous = self.cwd.clone();
+        if self.ws.nav.create.create_more {
+            let previous = self.ws.cwd.clone();
             self.finish_create_more(name, branch);
             if let Some(id) = cli {
                 // A terminal agent starts in the folder on screen: visit it and come back.
                 self.set_workspace(&folder);
-                if self.cwd == folder {
+                if self.ws.cwd == folder {
                     // A terminal takes one opening message: it carries the follow-ups too.
                     let opening = prompts.join("\n\n");
                     self.launch_agent_cli_with(&id, None, Some(&opening));
@@ -1592,15 +1600,15 @@ impl State {
                 } else if !prompts.is_empty() {
                     self.start_background_chat(name, &folder, note, prompts);
                 }
-                self.nav.overlay = NavOverlay::NewWorkspace;
+                self.ws.nav.overlay = NavOverlay::NewWorkspace;
             } else if !blank && !prompts.is_empty() {
                 self.start_background_chat(name, &folder, note, prompts);
             }
             return;
         }
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.set_workspace(&folder);
-        if self.cwd != folder {
+        if self.ws.cwd != folder {
             // The switch was refused (an unsaved buffer): the agent still starts over there.
             if !blank && !prompts.is_empty() {
                 self.start_background_chat(name, &folder, note, prompts);
@@ -1679,7 +1687,7 @@ impl State {
         prompts: Vec<String>,
     ) {
         let index = self.new_background_session();
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return;
         };
         session.title = format!("Worktree {name}");
@@ -1695,7 +1703,7 @@ impl State {
 
     /// Scenes: fix the branch list and setup facts so a snapshot never waits on git.
     pub(super) fn freeze_new_workspace_for_scene(&mut self, branches: &[&str], hooks: usize) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         create.branches_job = None;
         create.branches = branches.iter().map(|b| (*b).to_owned()).collect();
         create.setup = SetupSummary {
@@ -1714,10 +1722,10 @@ impl State {
     }
 
     pub(super) fn create_pending(&self) -> bool {
-        self.nav.create.run.is_some()
-            || self.nav.create.branches_job.is_some()
-            || self.nav.create.link_job.is_some()
-            || self.nav.create.tracker_job.is_some()
+        self.ws.nav.create.run.is_some()
+            || self.ws.nav.create.branches_job.is_some()
+            || self.ws.nav.create.link_job.is_some()
+            || self.ws.nav.create.tracker_job.is_some()
     }
 }
 

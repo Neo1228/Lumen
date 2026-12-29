@@ -21,12 +21,12 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("browser-suggestions", |state| {
         state.scene_browser_live();
-        state.browser_ui.address = "docs".into();
-        state.browser_ui.bookmarks = vec![crate::browser::BrowserBookmark {
+        state.preview.browser_ui.address = "docs".into();
+        state.preview.browser_ui.bookmarks = vec![crate::browser::BrowserBookmark {
             url: "https://docs.lumen.test/".into(),
             title: "Lumen Docs".into(),
         }];
-        state.browser_ui.history = vec![
+        state.preview.browser_ui.history = vec![
             lumen_integrations::browser::BrowserHistoryEntry {
                 url: "https://docs.lumen.test/guide/browser".into(),
                 title: "Browser guide".into(),
@@ -139,7 +139,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("ssh-add-host", |state| {
         state.scene_ports();
-        state.nav.overlay = crate::NavOverlay::Ssh;
+        state.ws.nav.overlay = crate::NavOverlay::Ssh;
         state.ssh_add_open();
     }),
     ("browser-load-failure", |state| {
@@ -160,12 +160,12 @@ impl State {
     /// Browser panel with a prompt over the page.
     fn scene_browser_prompt(&mut self, kind: PagePromptKind) {
         self.scene_browser_live();
-        self.browser_ui.preedit.clear();
-        self.browser_ui.notice = None;
-        self.browser_ui.downloads.clear();
+        self.preview.browser_ui.preedit.clear();
+        self.preview.browser_ui.notice = None;
+        self.preview.browser_ui.downloads.clear();
         // Every desktop the app ships on has a file dialog; the scene shows that upload card.
-        self.browser_ui.file_chooser = true;
-        self.browser_ui.prompt = Some(PagePrompt {
+        self.preview.browser_ui.file_chooser = true;
+        self.preview.browser_ui.prompt = Some(PagePrompt {
             id: 1,
             kind,
             origin: "https://docs.lumen.test".into(),
@@ -177,11 +177,11 @@ impl State {
     /// Browser panel showing a refused connection to a local dev server.
     fn scene_browser_load_failure(&mut self) {
         self.scene_browser_live();
-        self.browser_ui.preedit.clear();
-        self.browser_ui.notice = None;
-        self.browser_ui.downloads.clear();
-        self.browser_ui.page.loading = false;
-        self.browser_ui.load_failure = Some(LoadFailure {
+        self.preview.browser_ui.preedit.clear();
+        self.preview.browser_ui.notice = None;
+        self.preview.browser_ui.downloads.clear();
+        self.preview.browser_ui.page.loading = false;
+        self.preview.browser_ui.load_failure = Some(LoadFailure {
             url: "http://localhost:3000/".into(),
             error: "net::ERR_CONNECTION_REFUSED".into(),
             kind: LoadFailureKind::Refused,

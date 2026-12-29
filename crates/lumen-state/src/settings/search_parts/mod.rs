@@ -2,7 +2,7 @@
 //!
 //! A row that should be findable in Settings search is one `entry(pane, anchor, title,
 //! keywords)` in `search_parts/<owner>.rs`; the view gives the row the same `anchor`. The title is
-//! the English text of a catalog message (add it to `i18n/parts/<owner>.rs`). Anchors are
+//! the English text of a catalog message (add it to `crates/lumen-i18n/src/parts/<owner>.rs`). Anchors are
 //! unique across the base list and every part, and a view test checks that every anchor exists on
 //! its pane.
 

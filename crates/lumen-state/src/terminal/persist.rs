@@ -45,24 +45,25 @@ impl TerminalState {
 
 impl State {
     fn pane_name(&self) -> String {
-        if self.term.group == PRIMARY_GROUP {
+        if self.terms.term.group == PRIMARY_GROUP {
             "main".to_owned()
         } else {
-            format!("pane-{}", self.term.group)
+            format!("pane-{}", self.terms.term.group)
         }
     }
 
     /// Daemon and store key of the current pane.
     pub(super) fn pane_session_key(&self) -> String {
-        format!("{}-{}", workspace_prefix(&self.cwd), self.pane_name())
+        format!("{}-{}", workspace_prefix(&self.ws.cwd), self.pane_name())
     }
 
     /// The host session of every remote tab with a running connection, once per tab.
     pub(crate) fn open_remote_shells(&self) -> Vec<String> {
-        let panes = std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        let panes = std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .chain(
-                self.parked_terminals
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .values()
                     .flat_map(std::collections::BTreeMap::values),
@@ -79,7 +80,8 @@ impl State {
                 let session = session?;
                 // A tab joined from the daemon is looked up by its key.
                 let remote = remote.or_else(|| {
-                    self.term
+                    self.terms
+                        .term
                         .store_cache
                         .as_ref()?
                         .remote_sessions
@@ -92,9 +94,10 @@ impl State {
 
     #[cfg(any(unix, windows))]
     fn holds_key(&self, key: &str) -> bool {
-        self.term.holds(key)
-            || self.term_panes.values().any(|pane| pane.holds(key))
+        self.terms.term.holds(key)
+            || self.terms.term_panes.values().any(|pane| pane.holds(key))
             || self
+                .terms
                 .parked_terminals
                 .workspaces
                 .values()
@@ -104,9 +107,9 @@ impl State {
 
     pub(crate) fn daemon_allowed(&self) -> bool {
         cfg!(any(unix, windows))
-            && !self.headless
+            && !self.host.headless
             && !crate::platform::launched_headless()
-            && lumen_terminal::daemon::available(&self.data_dir)
+            && lumen_terminal::daemon::available(&self.host.data_dir)
     }
 
     /// What a new or joined shell of the current pane asks of the daemon, `None` to run it
@@ -124,7 +127,8 @@ impl State {
         let unique = format!("{unique:024x}");
         let replaced = replacing
             .then(|| {
-                self.term
+                self.terms
+                    .term
                     .session
                     .as_ref()
                     .and_then(TerminalSession::persistent_key)
@@ -140,22 +144,27 @@ impl State {
             }
         });
         // A session from before keys carried the workspace joins only where it was recorded.
-        let legacy = self.term.joining.then(|| self.pane_name()).filter(|name| {
-            let workspace = crate::persist::ws_key(&self.cwd);
-            lumen_terminal::terminal_store::restore_all(&self.data_dir)
-                .iter()
-                .any(|snapshot| {
-                    &snapshot.tab_id == name
-                        && crate::persist::ws_key(Path::new(&snapshot.cwd)) == workspace
-                })
-        });
+        let legacy = self
+            .terms
+            .term
+            .joining
+            .then(|| self.pane_name())
+            .filter(|name| {
+                let workspace = crate::persist::ws_key(&self.ws.cwd);
+                lumen_terminal::terminal_store::restore_all(&self.host.data_dir)
+                    .iter()
+                    .any(|snapshot| {
+                        &snapshot.tab_id == name
+                            && crate::persist::ws_key(Path::new(&snapshot.cwd)) == workspace
+                    })
+            });
         Some(DeferredOpen {
-            data_dir: self.data_dir.clone(),
+            data_dir: self.host.data_dir.clone(),
             base,
             key,
             unique,
             replace,
-            join: self.term.joining,
+            join: self.terms.term.joining,
             legacy,
             held: self.held_keys(),
             run,
@@ -216,11 +225,18 @@ impl State {
 
     #[cfg(any(unix, windows))]
     fn held_keys(&self) -> Vec<String> {
-        self.term
+        self.terms
+            .term
             .sessions()
-            .chain(self.term_panes.values().flat_map(TerminalState::sessions))
             .chain(
-                self.parked_terminals
+                self.terms
+                    .term_panes
+                    .values()
+                    .flat_map(TerminalState::sessions),
+            )
+            .chain(
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .values()
                     .flat_map(std::collections::BTreeMap::values)
@@ -237,13 +253,13 @@ impl State {
         rows: u16,
         cols: u16,
     ) -> Result<TerminalSession, String> {
-        self.term.joining = self.daemon_allowed();
+        self.terms.term.joining = self.daemon_allowed();
         let session = self.spawn_configured_shell(rows, cols);
-        self.term.joining = false;
+        self.terms.term.joining = false;
         if session.is_ok() && self.daemon_allowed() {
             let key = self.terminal_pane_key();
-            let cwd = self.cwd.clone();
-            self.agent_status.note_pane_workspace(&key, &cwd);
+            let cwd = self.ws.cwd.clone();
+            self.fleet.agent_status.note_pane_workspace(&key, &cwd);
         }
         session
     }
@@ -260,7 +276,7 @@ impl State {
             } else {
                 plan.legacy = Some(self.pane_name());
             }
-            let config = self.settings_ui.prefs().terminal_config();
+            let config = self.app.settings_ui.prefs().terminal_config();
             TerminalSession::open_deferred(plan, size, config).ok()
         }
         #[cfg(not(any(unix, windows)))]
@@ -287,22 +303,23 @@ impl State {
             return false;
         }
         #[cfg(any(unix, windows))]
-        if !lumen_terminal::daemon::socket_path(&self.data_dir).exists() {
+        if !lumen_terminal::daemon::socket_path(&self.host.data_dir).exists() {
             return false;
         }
         let (rows, cols) = self.terminal_grid_size();
         let Some(session) = self.join_session(None, (rows, cols)) else {
             return false;
         };
-        self.term.session = Some(session);
-        self.term.restored = None;
+        self.terms.term.session = Some(session);
+        self.terms.term.restored = None;
         // The joined tab is identified by its session key, not by the saved screen.
-        self.term.remote = None;
-        self.term
+        self.terms.term.remote = None;
+        self.terms
+            .term
             .store_cache
-            .get_or_insert_with(|| lumen_terminal::terminal_store::load(&self.data_dir));
-        self.term.grid = (rows, cols);
-        self.term.dirty = true;
+            .get_or_insert_with(|| lumen_terminal::terminal_store::load(&self.host.data_dir));
+        self.terms.term.grid = (rows, cols);
+        self.terms.term.dirty = true;
         true
     }
 
@@ -310,21 +327,22 @@ impl State {
     /// when there was nothing to join, and open tabs for the pane's other detached shells.
     pub(crate) fn settle_deferred_terminals(&mut self) -> bool {
         let mut changed = false;
-        if let Some(session) = self.term.session.as_mut() {
+        if let Some(session) = self.terms.term.session.as_mut() {
             let extra = session.take_siblings();
             if session.failed_to_start() {
                 let tab_id = self.pane_session_key();
-                if let Some(snapshot) = lumen_terminal::terminal_store::restore_all(&self.data_dir)
-                    .into_iter()
-                    .find(|snapshot| snapshot.tab_id == tab_id)
+                if let Some(snapshot) =
+                    lumen_terminal::terminal_store::restore_all(&self.host.data_dir)
+                        .into_iter()
+                        .find(|snapshot| snapshot.tab_id == tab_id)
                 {
-                    self.term.session = None;
+                    self.terms.term.session = None;
                     self.show_restored(snapshot);
                     changed = true;
                 }
             }
-            if !extra.is_empty() && self.term.tabs.is_empty() {
-                let size = self.term.grid;
+            if !extra.is_empty() && self.terms.term.tabs.is_empty() {
+                let size = self.terms.term.grid;
                 let tabs: Vec<TerminalTabState> = extra
                     .into_iter()
                     .filter_map(|key| self.join_session(Some(key), size))
@@ -333,9 +351,9 @@ impl State {
                         ..TerminalTabState::default()
                     })
                     .collect();
-                self.term.tab_index = 0;
+                self.terms.term.tab_index = 0;
                 // The strip is the running tab plus these.
-                self.term.tabs.extend(tabs);
+                self.terms.term.tabs.extend(tabs);
                 changed = true;
             }
         }

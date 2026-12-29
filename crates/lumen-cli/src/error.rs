@@ -112,7 +112,7 @@ impl CliError {
     }
 
     /// Another serve/desktop instance already owns this data directory.
-    pub fn already_running(message: impl fmt::Display) -> Self {
+    pub(crate) fn already_running(message: impl fmt::Display) -> Self {
         Self::coded("already_running", message).with_kind(CliErrorKind::AlreadyRunning)
     }
 

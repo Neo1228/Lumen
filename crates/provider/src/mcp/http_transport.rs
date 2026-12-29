@@ -9,20 +9,21 @@ use super::error::McpError;
 use super::jsonrpc::RequestId;
 use crate::mcp::config::{McpServerConfig, without_userinfo};
 use crate::mcp::content::{
-    MAX_PROMPTS, MAX_RESOURCES, McpPrompt, McpResource, extract_prompt_messages,
-    extract_resource_contents, parse_prompt, parse_resource,
+    McpPrompt, McpResource, extract_prompt_messages, extract_resource_contents, parse_prompt,
+    parse_resource,
 };
 use crate::mcp::jsonrpc::{
     Incoming, MAX_MESSAGE_BYTES, PROTOCOL_VERSION, SUPPORTED_VERSIONS, extract_tool_result,
     initialize_params, match_response, notification_message, reply_to_server_request,
-    request_message, rpc_error, tools_call_params, tools_list_params, unbatch,
+    request_message, rpc_error, tools_call_params, unbatch,
 };
-use crate::mcp::manager::{MAX_TOOL_PAGES, MAX_TOOLS, McpTool, parse_tool};
+use crate::mcp::manager::{McpTool, parse_tool};
 use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
+use crate::mcp::pages::{self, Listing};
 use crate::mcp::redact::redact;
 use crate::sse::SseReader;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{BufReader, Read};
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -458,42 +459,18 @@ impl McpHttpClient {
     }
 
     pub(super) fn list_tools(&mut self) -> Result<Vec<McpTool>, McpError> {
-        let mut tools = Vec::new();
-        let mut cursor: Option<String> = None;
-        let mut seen_cursors = BTreeSet::new();
         self.param_headers.clear();
-        for _page in 0..MAX_TOOL_PAGES {
-            let result = self.list("tools/list", tools_list_params(cursor.as_deref()))?;
-            let Some(items) = result.get("tools").and_then(Value::as_array) else {
-                return Err(McpError::Message(
-                    "tools/list result missing tools array".to_string(),
-                ));
-            };
-            for item in items {
-                if tools.len() >= MAX_TOOLS {
-                    return Ok(tools);
-                }
-                if let Some(tool) = parse_tool(item)
-                    && self.accept_headers(&tool)
-                {
-                    tools.push(tool);
-                }
-            }
-            let next = result
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|next| !next.is_empty())
-                .map(str::to_string);
-            let Some(next) = next else {
-                break;
-            };
-            if tools.len() >= MAX_TOOLS || !seen_cursors.insert(next.clone()) {
-                break;
-            }
-            cursor = Some(next);
+        let listed = pages::collect(
+            self,
+            Listing::TOOLS,
+            Self::list,
+            |client, item| parse_tool(item).filter(|tool| client.accept_headers(tool)),
+            |tool| &tool.name,
+        )?;
+        if self.is_modern() {
+            self.tools_fresh.record(listed.ttl_ms);
         }
-        Ok(tools)
+        Ok(listed.items)
     }
 
     /// Note which arguments of `tool` travel as headers; false for a definition the
@@ -519,11 +496,6 @@ impl McpHttpClient {
             return self.request(method, params);
         }
         let result = self.request(method, modern::with_meta(params, json!({})))?;
-        match method {
-            "tools/list" => self.tools_fresh.record(&result),
-            "resources/list" => self.resources_fresh.record(&result),
-            _ => self.prompts_fresh.record(&result),
-        }
         modern::complete(method, result)
     }
 
@@ -546,39 +518,17 @@ impl McpHttpClient {
     }
 
     pub(super) fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
-        let mut resources = Vec::new();
-        let mut cursor: Option<String> = None;
-        let mut seen_cursors = BTreeSet::new();
-        for _page in 0..MAX_TOOL_PAGES {
-            let result = self.list("resources/list", tools_list_params(cursor.as_deref()))?;
-            let Some(items) = result.get("resources").and_then(Value::as_array) else {
-                return Err(McpError::Message(
-                    "resources/list result missing resources array".to_string(),
-                ));
-            };
-            for item in items {
-                if resources.len() >= MAX_RESOURCES {
-                    return Ok(resources);
-                }
-                if let Some(resource) = parse_resource(item) {
-                    resources.push(resource);
-                }
-            }
-            let next = result
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|next| !next.is_empty())
-                .map(str::to_string);
-            let Some(next) = next else {
-                break;
-            };
-            if resources.len() >= MAX_RESOURCES || !seen_cursors.insert(next.clone()) {
-                break;
-            }
-            cursor = Some(next);
+        let listed = pages::collect(
+            self,
+            Listing::RESOURCES,
+            Self::list,
+            |_, item| parse_resource(item),
+            |resource| &resource.uri,
+        )?;
+        if self.is_modern() {
+            self.resources_fresh.record(listed.ttl_ms);
         }
-        Ok(resources)
+        Ok(listed.items)
     }
 
     pub(super) fn read_resource(
@@ -593,39 +543,17 @@ impl McpHttpClient {
     }
 
     pub(super) fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-        let mut prompts = Vec::new();
-        let mut cursor: Option<String> = None;
-        let mut seen_cursors = BTreeSet::new();
-        for _page in 0..MAX_TOOL_PAGES {
-            let result = self.list("prompts/list", tools_list_params(cursor.as_deref()))?;
-            let Some(items) = result.get("prompts").and_then(Value::as_array) else {
-                return Err(McpError::Message(
-                    "prompts/list result missing prompts array".to_string(),
-                ));
-            };
-            for item in items {
-                if prompts.len() >= MAX_PROMPTS {
-                    return Ok(prompts);
-                }
-                if let Some(prompt) = parse_prompt(item) {
-                    prompts.push(prompt);
-                }
-            }
-            let next = result
-                .get("nextCursor")
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|next| !next.is_empty())
-                .map(str::to_string);
-            let Some(next) = next else {
-                break;
-            };
-            if prompts.len() >= MAX_PROMPTS || !seen_cursors.insert(next.clone()) {
-                break;
-            }
-            cursor = Some(next);
+        let listed = pages::collect(
+            self,
+            Listing::PROMPTS,
+            Self::list,
+            |_, item| parse_prompt(item),
+            |prompt| &prompt.name,
+        )?;
+        if self.is_modern() {
+            self.prompts_fresh.record(listed.ttl_ms);
         }
-        Ok(prompts)
+        Ok(listed.items)
     }
 
     pub(super) fn get_prompt(
@@ -699,7 +627,7 @@ fn exchange(
     if stream {
         let mut events = SseReader::new(BufReader::new(reader));
         while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
-            if payload.trim() == "[DONE]" || !report(tx, &payload) {
+            if payload.trim() == "[DONE]" || !report(tx, payload) {
                 break;
             }
         }

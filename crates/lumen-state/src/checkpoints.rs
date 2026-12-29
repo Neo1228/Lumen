@@ -159,6 +159,9 @@ pub struct PendingFileRewind {
     pub changed: Vec<String>,
     /// Files the undone turns changed whose earlier content was never captured: left as they are.
     pub kept: Vec<String>,
+    /// Takes changes back (to before a turn or a message), rather than returning to the end of
+    /// one.
+    pub undo: bool,
     pub(crate) requested: std::time::Instant,
     /// Turns after this id count as later than the restore point.
     base_turn: u64,
@@ -802,6 +805,7 @@ impl CheckpointState {
             paths,
             changed,
             kept,
+            undo: false,
             requested: std::time::Instant::now(),
             base_turn,
         });
@@ -862,6 +866,7 @@ impl CheckpointState {
         Ok(RestorePlan { paths, kept })
     }
 
+    /// Arm a restore to how the files were at the end of turn `target_turn` (`/rewind files`).
     pub(crate) fn request_turn_rewind(
         &mut self,
         session_id: &str,
@@ -936,6 +941,69 @@ impl CheckpointState {
         let label =
             crate::i18n::tr_with("korean.msg.before_message", &[("a1", &(message_index + 1))]);
         self.arm(session_id, &workspace, base_turn, target_turn, label, plan);
+        if let Some(rewind) = &mut self.rewind {
+            rewind.undo = true;
+        }
+        Ok(count)
+    }
+
+    /// Arm a restore that takes back what turn `target_turn` and every later turn of the chat
+    /// changed. Files only earlier turns touched, and files already as they were, are left out.
+    pub(crate) fn request_turn_undo(
+        &mut self,
+        session_id: &str,
+        target_turn: u64,
+    ) -> Result<usize, String> {
+        let Some(workspace) = self
+            .turns
+            .iter()
+            .find(|turn| turn.id == target_turn && turn.session_id == session_id)
+            .map(|turn| turn.workspace.clone())
+        else {
+            return Err(crate::i18n::tr("state.msg.no_checkpoint_for_that_turn").to_string());
+        };
+        let turns = self.session_turns(session_id, &workspace);
+        let position = turns
+            .iter()
+            .position(|turn| turn.id == target_turn)
+            .unwrap_or(turns.len());
+        let touched: HashSet<String> = turns[position..]
+            .iter()
+            .flat_map(|turn| turn.files.iter().map(|file| file.path.clone()))
+            .collect();
+        let mut plan = self.plan_restore(session_id, &workspace, position)?;
+        plan.kept.retain(|path| touched.contains(path));
+        plan.paths.retain_mut(|path| {
+            if !touched.contains(&path.path) {
+                return false;
+            }
+            let Ok(target) = workspace_file(Path::new(&workspace), &path.path) else {
+                return true; // refused by the restore itself
+            };
+            match crate::restore_guard::disk_hash(&target) {
+                Ok(now) if now == path.content => false,
+                Ok(None) => {
+                    path.action = FileAction::Added;
+                    true
+                }
+                _ => true,
+            }
+        });
+        if plan.paths.is_empty() {
+            return Err(plan.nothing_to_restore("state.msg.no_file_changes_before_that_turn"));
+        }
+        let count = plan.paths.len();
+        self.arm(
+            session_id,
+            &workspace,
+            target_turn.saturating_sub(1),
+            Some(target_turn),
+            format!("turn #{target_turn}"),
+            plan,
+        );
+        if let Some(rewind) = &mut self.rewind {
+            rewind.undo = true;
+        }
         Ok(count)
     }
 
@@ -1257,75 +1325,87 @@ fn workspace_file(root: &Path, relative: &str) -> Result<PathBuf, String> {
 
 impl State {
     pub(crate) fn checkpoint_begin_turn(&mut self, session_id: &str, msg_index: usize, cwd: &Path) {
-        self.checkpoints.begin_turn(session_id, msg_index, cwd);
+        self.chat.checkpoints.begin_turn(session_id, msg_index, cwd);
     }
 
     /// Record a file change the turn of chat `session_id` made. Falls back to the chat's last
     /// message when no checkpoint was started, so scripted turns also keep snapshots.
     pub(crate) fn checkpoint_record_change(&mut self, session_id: &str, change: FileChange) {
-        self.checkpoint_ensure(session_id, self.cwd.clone());
+        self.checkpoint_ensure(session_id, self.ws.cwd.clone());
         if let Some((root, change)) = self.task_change(&change) {
             let message = self
+                .chat
                 .checkpoints
                 .pending
                 .get(session_id)
                 .map_or(0, |turn| turn.message_index);
             self.authorship_record_agent(&root, &change);
-            self.checkpoints
+            self.chat
+                .checkpoints
                 .record_sibling(session_id, session_id, message, &root, change);
             return;
         }
         let folder = self
+            .chat
             .checkpoints
             .pending
             .get(session_id)
-            .map_or_else(|| self.cwd.clone(), |turn| turn.workspace.clone());
+            .map_or_else(|| self.ws.cwd.clone(), |turn| turn.workspace.clone());
         self.authorship_record_agent(&folder, &change);
-        self.checkpoints.record_change(session_id, change);
+        self.chat.checkpoints.record_change(session_id, change);
     }
 
     /// Record a subagent's file change for the chat that spawned it, in the agent's folder.
     pub(crate) fn record_agent_change(&mut self, agent: u32, change: FileChange) {
-        let Some(session) = self.agent_sessions.get(&agent).cloned() else {
+        let Some(session) = self.fleet.chat_of(agent).cloned() else {
             return;
         };
-        let Some(index) = self.session_position(&session) else {
+        let Some(index) = self.chats.session_position(&session) else {
             return;
         };
         let folder = self
-            .agent_workspaces
-            .get(&agent)
+            .fleet
+            .folder_of(agent)
             .cloned()
-            .unwrap_or_else(|| self.cwd.clone());
+            .unwrap_or_else(|| self.ws.cwd.clone());
         let message = self.turn_slot(&session).map_or_else(
-            || self.sessions[index].messages.len().saturating_sub(1),
+            || self.chats.sessions[index].messages.len().saturating_sub(1),
             |(_, message)| message,
         );
         if let Some((root, change)) = self.task_change(&change) {
             self.authorship_record_agent(&root, &change);
             let owner = format!("{session}{AGENT_MARK}{agent}");
-            self.checkpoints
+            self.chat
+                .checkpoints
                 .record_sibling(&owner, &session, message, &root, change);
             return;
         }
         self.authorship_record_agent(&folder, &change);
-        self.checkpoints
+        self.chat
+            .checkpoints
             .record_agent(agent, &session, message, &folder, change);
     }
 
     fn checkpoint_ensure(&mut self, session_id: &str, cwd: PathBuf) {
-        if self.checkpoints.pending.contains_key(session_id) {
+        if self.chat.checkpoints.pending.contains_key(session_id) {
             return;
         }
         let message = self
             .turn_slot(session_id)
             .map(|(_, message)| message)
             .or_else(|| {
-                let index = self.session_position(session_id)?;
-                Some(self.sessions.get(index)?.messages.len().saturating_sub(1))
+                let index = self.chats.session_position(session_id)?;
+                Some(
+                    self.chats
+                        .sessions
+                        .get(index)?
+                        .messages
+                        .len()
+                        .saturating_sub(1),
+                )
             });
         if let Some(message) = message {
-            self.checkpoints.begin_turn(session_id, message, &cwd);
+            self.chat.checkpoints.begin_turn(session_id, message, &cwd);
         }
     }
 
@@ -1337,8 +1417,10 @@ impl State {
         message: usize,
         folder: &Path,
     ) {
-        if !self.checkpoints.pending.contains_key(session_id) {
-            self.checkpoints.begin_turn(session_id, message, folder);
+        if !self.chat.checkpoints.pending.contains_key(session_id) {
+            self.chat
+                .checkpoints
+                .begin_turn(session_id, message, folder);
         }
     }
 
@@ -1347,6 +1429,7 @@ impl State {
     pub(crate) fn checkpoint_commit_stopping(&mut self) {
         let id = self.active_session_id();
         if self
+            .chat
             .turn
             .chat(&id)
             .is_some_and(|machine| machine.kind() == crate::turn_machine::PhaseKind::Stopping)
@@ -1356,7 +1439,7 @@ impl State {
     }
 
     pub(crate) fn checkpoint_commit_turn(&mut self, session_id: &str) -> Option<CheckpointTurn> {
-        self.checkpoints.commit_turn(session_id)
+        self.chat.checkpoints.commit_turn(session_id)
     }
 
     /// Checkpoint turn recorded for message `message_index` of `session_id`, if any.
@@ -1365,7 +1448,8 @@ impl State {
         session_id: &str,
         message_index: usize,
     ) -> Option<&CheckpointTurn> {
-        self.checkpoints
+        self.chat
+            .checkpoints
             .turns
             .iter()
             .rev()
@@ -1381,11 +1465,12 @@ impl State {
     ) -> Option<std::sync::Arc<lumen_provider::PreviewFile>> {
         const MAX_DIFF_BYTES: usize = 256 * 1024;
         let key = (turn_id, path.to_owned());
-        if let Some(hit) = self.chat_extras.rollup_diffs.borrow().get(&key) {
+        if let Some(hit) = self.transcript.chat_extras.rollup_diffs.borrow().get(&key) {
             return hit.clone();
         }
         let built = self.build_turn_file_diff(turn_id, path, MAX_DIFF_BYTES);
-        self.chat_extras
+        self.transcript
+            .chat_extras
             .rollup_diffs
             .borrow_mut()
             .insert(key, built.clone());
@@ -1396,6 +1481,7 @@ impl State {
     /// oversized or unsnapshotted files; a missing side is empty).
     pub(crate) fn turn_file_texts(&self, turn_id: u64, path: &str) -> Option<(String, String)> {
         let turn = self
+            .chat
             .checkpoints
             .turns
             .iter()
@@ -1405,7 +1491,7 @@ impl State {
             match hash {
                 None => Some(String::new()),
                 Some(_) if !stored => None,
-                Some(hash) => decoded(&self.checkpoints.read_blob(hash).ok()?),
+                Some(hash) => decoded(&self.chat.checkpoints.read_blob(hash).ok()?),
             }
         };
         Some((
@@ -1421,6 +1507,7 @@ impl State {
         max_bytes: usize,
     ) -> Option<std::sync::Arc<lumen_provider::PreviewFile>> {
         let turn = self
+            .chat
             .checkpoints
             .turns
             .iter()
@@ -1431,7 +1518,7 @@ impl State {
                 None => Some(None),
                 Some(_) if !stored => None,
                 Some(hash) => {
-                    let bytes = self.checkpoints.read_blob(hash).ok()?;
+                    let bytes = self.chat.checkpoints.read_blob(hash).ok()?;
                     if bytes.len() > max_bytes {
                         return None;
                     }
@@ -1449,6 +1536,7 @@ impl State {
     /// `turn_id` (the rollup card's "Review").
     pub fn review_turn_changes(&mut self, turn_id: u64) -> bool {
         let Some(files) = self
+            .chat
             .checkpoints
             .turns
             .iter()
@@ -1474,24 +1562,44 @@ impl State {
         let Some(session) = self.active_session() else {
             return Vec::new();
         };
-        self.checkpoints
+        self.chat
+            .checkpoints
             .turns
             .iter()
             .filter(|turn| turn.session_id == session.id)
             .collect()
     }
 
-    /// Ask to restore the workspace to the end of `turn_id`; requires confirmation.
-    pub fn request_restore_turn_files(&mut self, turn_id: u64) -> bool {
+    /// Whether a later turn of its chat changed files after checkpoint turn `turn_id`, so that
+    /// undoing it takes those back too.
+    #[must_use]
+    pub fn turn_has_later_changes(&self, turn_id: u64) -> bool {
+        let turns = &self.chat.checkpoints.turns;
+        let Some(turn) = turns.iter().find(|turn| turn.id == turn_id) else {
+            return false;
+        };
+        turns.iter().any(|later| {
+            later.session_id == turn.session_id
+                && later.workspace == turn.workspace
+                && (later.message_index, later.id) > (turn.message_index, turn.id)
+        })
+    }
+
+    /// Ask to take back what `turn_id` (and any later turn) changed; requires confirmation.
+    pub fn request_undo_turn_files(&mut self, turn_id: u64) -> bool {
         self.checkpoint_commit_stopping();
         let Some(session) = self.active_session() else {
             return false;
         };
         let session_id = session.id.clone();
-        match self.checkpoints.request_turn_rewind(&session_id, turn_id) {
+        match self
+            .chat
+            .checkpoints
+            .request_turn_undo(&session_id, turn_id)
+        {
             Ok(count) => {
                 let text = crate::i18n::tr_args(
-                    "chat_agents.turn.restore_confirm",
+                    "ui_polish.undo.confirm_status",
                     &[("n", crate::i18n::Arg::Usize(count))],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
@@ -1507,11 +1615,11 @@ impl State {
 
     /// Pending file restore waiting for confirmation.
     pub fn pending_file_rewind(&self) -> Option<&PendingFileRewind> {
-        self.checkpoints.pending_rewind()
+        self.chat.checkpoints.pending_rewind()
     }
 
     pub fn cancel_file_rewind(&mut self) -> bool {
-        let cancelled = self.checkpoints.cancel_rewind();
+        let cancelled = self.chat.checkpoints.cancel_rewind();
         if cancelled {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.file_restore_cancelled"));
         }
@@ -1536,19 +1644,13 @@ impl State {
             return;
         };
         let session_id = session.id.clone();
-        match self.checkpoints.request_back(&session_id, back) {
+        match self.chat.checkpoints.request_back(&session_id, back) {
             Ok(count) => {
                 let text = crate::i18n::tr_args(
-                    "a11y_i18n.plural.state.msg.restore_count_file_s_to_back_turn_s_back_run_rewind_conf_a4b2cb9",
+                    "ui_polish.restore.back_status",
                     &[
-                        (
-                            "count",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&count)),
-                        ),
-                        (
-                            "back",
-                            crate::i18n::Arg::Str(&crate::i18n::display_arg(&back)),
-                        ),
+                        ("n", crate::i18n::Arg::Usize(count)),
+                        ("back", crate::i18n::Arg::Usize(back)),
                     ],
                 );
                 self.status = StatusMessage::info(self.with_restore_warning(text));
@@ -1593,7 +1695,7 @@ mod tests {
         let workspace =
             lumen_core::testutil::TestDir::with_prefix("lumen-ckpt-ws", tag).canonical();
         let mut state = State::new_with_data_dir(data.to_path_buf());
-        state.cwd = workspace.to_path_buf();
+        state.ws.cwd = workspace.to_path_buf();
         (state, data, workspace)
     }
 
@@ -1606,6 +1708,78 @@ mod tests {
             removed: 1,
             executable: false,
         }
+    }
+
+    #[test]
+    fn undo_takes_back_a_turn_and_leaves_files_it_never_touched() {
+        let (mut state, _data, ws) = setup("undo-turn");
+        let text = |name: &str| fs::read_to_string(ws.join(name)).unwrap_or_default();
+        state.new_session();
+        let session_id = state.active_session_id();
+        let turn = |state: &mut State, row: usize, changes: Vec<FileChange>| {
+            state.checkpoint_begin_turn(&session_id, row, &ws);
+            for change in changes {
+                state.checkpoint_record_change(&session_id, change);
+            }
+            state.checkpoint_commit_turn(&session_id).expect("turn").id
+        };
+        let first = turn(&mut state, 1, vec![change("a.txt", Some("a0"), Some("a1"))]);
+        let second = turn(
+            &mut state,
+            3,
+            vec![
+                change("b.txt", Some("b0"), Some("b1")),
+                change("new.txt", None, Some("n")),
+            ],
+        );
+        for (name, contents) in [("a.txt", "by hand"), ("b.txt", "b1"), ("new.txt", "n")] {
+            let _ = fs::write(ws.join(name), contents);
+        }
+        assert!(state.turn_has_later_changes(first));
+        assert!(!state.turn_has_later_changes(second));
+
+        // The latest turn: its own files only, previewed before anything is written.
+        assert!(state.request_undo_turn_files(second));
+        let preview: Vec<(&str, FileAction)> = state
+            .pending_file_rewind()
+            .map(|rewind| {
+                assert!(rewind.undo);
+                rewind
+                    .paths
+                    .iter()
+                    .map(|path| (path.path.as_str(), path.action))
+                    .collect()
+            })
+            .unwrap_or_default();
+        assert_eq!(
+            preview,
+            [
+                ("b.txt", FileAction::Modified),
+                ("new.txt", FileAction::Deleted)
+            ]
+        );
+        assert_eq!(text("b.txt"), "b1", "nothing is written before the confirm");
+        assert!(state.confirm_file_rewind());
+        assert_eq!(text("b.txt"), "b0");
+        assert!(!ws.join("new.txt").exists());
+        assert_eq!(
+            text("a.txt"),
+            "by hand",
+            "an earlier turn's file is left alone"
+        );
+
+        // Again there is nothing left to take back.
+        assert!(!state.request_undo_turn_files(second));
+
+        // An earlier turn takes the later ones with it and names what changed by hand.
+        assert!(state.request_undo_turn_files(first));
+        assert!(
+            state
+                .pending_file_rewind()
+                .is_some_and(|rewind| rewind.changed == ["a.txt"])
+        );
+        assert!(state.confirm_file_rewind());
+        assert_eq!(text("a.txt"), "a0");
     }
 
     #[test]
@@ -1644,8 +1818,12 @@ mod tests {
             .expect("turn 2 checkpoint");
         let _ = fs::write(ws.join("mod.txt"), "v3\n");
 
-        assert!(state.request_restore_turn_files(turn1.id));
-        assert!(state.pending_file_rewind().is_some());
+        // Back to the end of turn 1: the second checkpoint from the last.
+        state.slash_rewind_files("2");
+        assert_eq!(
+            state.pending_file_rewind().and_then(|r| r.target_turn),
+            Some(turn1.id)
+        );
         assert!(state.confirm_file_rewind());
         assert_eq!(
             fs::read_to_string(ws.join("mod.txt")).unwrap_or_default(),
@@ -1660,7 +1838,10 @@ mod tests {
 
         // Restoring before the first turn brings back the deleted file and removes created ones.
         assert_eq!(
-            state.checkpoints.request_message_rewind(&session_id, 2),
+            state
+                .chat
+                .checkpoints
+                .request_message_rewind(&session_id, 2),
             Ok(4)
         );
         assert!(state.confirm_file_rewind());
@@ -1741,7 +1922,11 @@ mod tests {
             let turn2 = state
                 .checkpoint_commit_turn(&session_id)
                 .expect("link entry");
-            assert!(state.request_restore_turn_files(turn2.id));
+            state.slash_rewind_files("1");
+            assert_eq!(
+                state.pending_file_rewind().and_then(|r| r.target_turn),
+                Some(turn2.id)
+            );
             assert!(!state.confirm_file_rewind());
             assert_eq!(
                 fs::read_to_string(outside.join("secret.txt")).unwrap_or_default(),
@@ -1766,7 +1951,7 @@ mod tests {
             .active_session()
             .map(|s| s.messages.len())
             .unwrap_or(0);
-        if let Some(session) = state.sessions.get_mut(session_index) {
+        if let Some(session) = state.chats.sessions.get_mut(session_index) {
             session.messages.push(crate::model::Msg::user("edit"));
             session.messages.push(crate::model::Msg::assistant(""));
         }
@@ -1831,12 +2016,12 @@ mod tests {
         let reloaded = State::new_with_data_dir(data.to_path_buf());
         assert!(
             !reloaded.checkpoint_turns().is_empty()
-                || reloaded.checkpoints.turns.len() <= MAX_TURNS
+                || reloaded.chat.checkpoints.turns.len() <= MAX_TURNS
         );
-        assert!(reloaded.checkpoints.turns.len() <= MAX_TURNS);
+        assert!(reloaded.chat.checkpoints.turns.len() <= MAX_TURNS);
         // Unreferenced blobs were removed by pruning.
         let objects = data.join(DIR_NAME).join(OBJECTS_DIR);
-        let referenced = reloaded.checkpoints.referenced_hashes();
+        let referenced = reloaded.chat.checkpoints.referenced_hashes();
         if let Ok(entries) = fs::read_dir(&objects) {
             for entry in entries.flatten() {
                 if let Some(name) = entry.file_name().to_str() {
@@ -1880,7 +2065,7 @@ mod tests {
     fn a_second_window_keeps_the_first_windows_turns_and_blobs() {
         let (mut first, data, ws) = setup("two-windows");
         let mut second = State::new_with_data_dir(data.to_path_buf());
-        second.cwd = ws.to_path_buf();
+        second.ws.cwd = ws.to_path_buf();
         second.checkpoint_begin_turn("b", 1, &ws);
         second.checkpoint_record_change("b", change("b.txt", Some("old-b\n"), Some("new-b\n")));
         let other = second.checkpoint_commit_turn("b").expect("second window");
@@ -1911,7 +2096,7 @@ mod tests {
             executable: false,
         };
         // Sixty-nine turns written at once: committing each would rewrite the whole index.
-        state.checkpoints.turns = (0..69)
+        state.chat.checkpoints.turns = (0..69)
             .map(|turn| CheckpointTurn {
                 id: turn as u64 + 1,
                 session_id: "a".to_owned(),
@@ -1924,9 +2109,9 @@ mod tests {
                 truncated: false,
             })
             .collect();
-        state.checkpoints.next_id = 70;
-        state.checkpoints.save_index();
-        let index = state.checkpoints.index_path();
+        state.chat.checkpoints.next_id = 70;
+        state.chat.checkpoints.save_index();
+        let index = state.chat.checkpoints.index_path();
         let size = || fs::metadata(&index).expect("index").len();
         assert!(
             size() > MAX_INDEX_BYTES,
@@ -1938,7 +2123,7 @@ mod tests {
         assert!(size() <= MAX_INDEX_BYTES, "{}", size());
         let reloaded = CheckpointState::new(&data);
         assert!(reloaded.turns.len() < 70, "the oldest turns were dropped");
-        assert_eq!(reloaded.turns.len(), state.checkpoints.turns.len());
+        assert_eq!(reloaded.turns.len(), state.chat.checkpoints.turns.len());
         assert_eq!(
             reloaded.turns.last().map(|turn| turn.message_index),
             Some(69)
@@ -1958,12 +2143,12 @@ mod tests {
         let turn = state.checkpoint_commit_turn("a").expect("turn");
         let data_row = turn.files.iter().find(|file| file.path == "data.bin");
         assert_eq!(data_row.map(|file| file.action), Some(FileAction::Modified));
-        assert_eq!(state.checkpoints.request_message_rewind("a", 0), Ok(1));
-        let pending = state.checkpoints.pending_rewind().expect("pending");
+        assert_eq!(state.chat.checkpoints.request_message_rewind("a", 0), Ok(1));
+        let pending = state.chat.checkpoints.pending_rewind().expect("pending");
         assert_eq!(pending.kept, ["data.bin"]);
         let warning = crate::restore_guard::restore_warning(pending).unwrap_or_default();
         assert!(warning.contains("data.bin"), "{warning}");
-        state.checkpoints.confirm_rewind().expect("restore");
+        state.chat.checkpoints.confirm_rewind().expect("restore");
         assert_eq!(
             fs::read_to_string(ws.join("small.txt")).ok().as_deref(),
             Some("old")
@@ -1980,7 +2165,7 @@ mod tests {
         state.checkpoint_begin_turn("a", 0, &ws);
         state.checkpoint_record_change("a", change("one", None, Some("1")));
         let held = lumen_core::fsutil::FileLock::acquire(
-            &state.checkpoints.dir().join(INDEX_LOCK),
+            &state.chat.checkpoints.dir().join(INDEX_LOCK),
             std::time::Duration::from_secs(1),
         )
         .expect("lock");
@@ -1989,7 +2174,7 @@ mod tests {
         drop(held);
         // Another window writes meanwhile; the deferred turn joins it instead of replacing it.
         let mut other = State::new_with_data_dir(data.to_path_buf());
-        other.cwd = ws.to_path_buf();
+        other.ws.cwd = ws.to_path_buf();
         other.checkpoint_begin_turn("b", 0, &ws);
         other.checkpoint_record_change("b", change("two", None, Some("2")));
         other.checkpoint_commit_turn("b").expect("other window");

@@ -16,6 +16,8 @@
 //! Everything is pure data or pure functions over explicit inputs (PATH string, home directory,
 //! clock), so tests use fake CLIs on a temporary PATH and a temporary HOME.
 
+#![warn(unreachable_pub)]
+
 pub mod admin;
 pub mod catalog;
 pub mod detect;

@@ -1,12 +1,14 @@
 //! Privacy and Advanced panes.
 
 use crate::state::Confirm;
+use crate::state::data_removal::Category;
 use crate::state::i18n::Arg;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
     action_button, danger_button, muted_line, status_word, text_field,
 };
+use crate::view::settings::general::preview_lines;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
 use crate::view::settings::rows::{
@@ -523,6 +525,65 @@ pub(super) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         "settings.hooks_and_mcp_servers_must_be_trusted_again_in_every_workspace",
         Confirm::ForgetTrust,
         State::forget_workspace_trust,
+    ));
+    rows.extend(removal_rows(state, cols, kp));
+    rows
+}
+
+/// "Remove Lumen data": the list `lumen uninstall` prints, and the command that removes it. The app
+/// cannot empty its own data folder while it is using it.
+fn removal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let found = state.removal_inventory();
+    let mut rows = vec![anchored(
+        state,
+        kp,
+        "remove-data",
+        settings_action_row(
+            cols,
+            "platform_cli.uninstall.title",
+            "platform_cli.uninstall.desc",
+            vec![action_button(
+                state,
+                kp,
+                "privacy.removal",
+                if found.is_some() {
+                    "platform_cli.uninstall.hide"
+                } else {
+                    "platform_cli.uninstall.show"
+                },
+                State::toggle_removal_inventory,
+            )],
+        ),
+    )];
+    let Some(found) = found else {
+        return rows;
+    };
+    let lines: Vec<String> = found
+        .entries
+        .iter()
+        .map(|entry| {
+            let kind = tr(match entry.category {
+                Category::Hook => "platform_cli.uninstall.hook",
+                Category::Secret => "platform_cli.uninstall.secret",
+                Category::LinkHandler => "platform_cli.uninstall.link",
+                Category::Data => "platform_cli.uninstall.data",
+                Category::Kept => "platform_cli.uninstall.kept",
+            });
+            format!("{kind}: {}", state.tilde_path(&entry.name)) // i18n-ignore
+        })
+        .collect();
+    rows.extend(preview_lines(&lines, cols));
+    rows.push(settings_action_row(
+        cols,
+        "platform_cli.uninstall.run",
+        "platform_cli.uninstall.run_desc",
+        vec![action_button(
+            state,
+            kp,
+            "privacy.removal_copy",
+            "settings.copy",
+            State::copy_uninstall_command,
+        )],
     ));
     rows
 }

@@ -61,7 +61,7 @@ fn truthy(name: &str) -> bool {
 impl Env {
     /// Read the process environment.
     #[must_use]
-    pub fn from_process() -> Self {
+    pub(crate) fn from_process() -> Self {
         Self {
             do_not_track: truthy("DO_NOT_TRACK"),
             disabled: truthy("LUMEN_TELEMETRY_DISABLED"),

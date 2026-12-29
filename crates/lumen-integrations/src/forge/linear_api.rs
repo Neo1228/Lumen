@@ -201,7 +201,7 @@ impl LinearClient {
 
     /// Client for an explicit endpoint (tests, proxies).
     #[must_use]
-    pub fn with_endpoint(endpoint: &str, secret: &str, oauth: bool) -> Self {
+    pub(crate) fn with_endpoint(endpoint: &str, secret: &str, oauth: bool) -> Self {
         Self {
             endpoint: endpoint.to_owned(),
             authorization: if oauth {
@@ -420,8 +420,7 @@ impl LinearClient {
 }
 
 fn failure(reply: &Reply) -> IntegrationsError {
-    let kind = classify(reply, now());
-    IntegrationsError::Http(kind.message("Linear", &error_detail(&reply.body)))
+    classify(reply, now()).error("Linear", &error_detail(&reply.body))
 }
 
 #[cfg(test)]

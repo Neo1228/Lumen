@@ -266,11 +266,11 @@ impl State {
     /// The open remote host dialog.
     #[must_use]
     pub fn remote_panel(&self) -> Option<&RemotePanel> {
-        self.settings_ui.remote.panel.as_ref()
+        self.app.settings_ui.remote.panel.as_ref()
     }
 
     fn remote_panel_mut(&mut self) -> Option<&mut RemotePanel> {
-        self.settings_ui.remote.panel.as_mut()
+        self.app.settings_ui.remote.panel.as_mut()
     }
 
     /// Open the dialog of saved host `index` on `tab`. Every page but [`RemoteTab::Setup`]
@@ -291,7 +291,7 @@ impl State {
             ));
             return;
         }
-        self.settings_ui.remote.panel = Some(RemotePanel {
+        self.app.settings_ui.remote.panel = Some(RemotePanel {
             index,
             key: HostKey::of(&host),
             label: host.label,
@@ -303,7 +303,7 @@ impl State {
     }
 
     pub fn remote_panel_close(&mut self) {
-        self.settings_ui.remote.panel = None;
+        self.app.settings_ui.remote.panel = None;
         self.mark_dirty();
     }
 
@@ -331,13 +331,13 @@ impl State {
         let search = !panel.query.trim().is_empty();
         match panel.tab {
             RemoteTab::Files => {
-                self.pending_focus_key = Some("remote.panel.query".to_owned());
+                self.layout.pending_focus_key = Some("remote.panel.query".to_owned());
                 if search {
                     self.remote_panel_search();
                 }
             }
             RemoteTab::Text => {
-                self.pending_focus_key = Some("remote.panel.query".to_owned());
+                self.layout.pending_focus_key = Some("remote.panel.query".to_owned());
                 if search {
                     self.remote_panel_search();
                 }

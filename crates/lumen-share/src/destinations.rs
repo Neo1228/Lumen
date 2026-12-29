@@ -616,7 +616,10 @@ fn is_loopback_host(host: &str) -> bool {
 }
 
 /// Validate a base URL for API calls: HTTPS, or loopback HTTP for local testing and self-hosting.
-pub fn validate_base_url(raw: &str, allow_loopback_http: bool) -> Result<String, ShareError> {
+pub(crate) fn validate_base_url(
+    raw: &str,
+    allow_loopback_http: bool,
+) -> Result<String, ShareError> {
     let (scheme, host, port, target) = lumen_common::web_policy::split_url(raw)
         .map_err(|err| ShareError::Config(format!("invalid base URL: {err}")))?;
     if target != "/" {

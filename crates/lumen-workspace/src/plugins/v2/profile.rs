@@ -74,7 +74,7 @@ pub const POINT_PROFILES: [(&str, Profile); 17] = [
     ("events", Profile::Command),
 ];
 
-pub fn point_profile(point: &str) -> Option<Profile> {
+pub(crate) fn point_profile(point: &str) -> Option<Profile> {
     POINT_PROFILES
         .iter()
         .find(|(name, _)| *name == point)
@@ -82,4 +82,4 @@ pub fn point_profile(point: &str) -> Option<Profile> {
 }
 
 /// Points reserved for a later format: they must be empty.
-pub const RESERVED_POINTS: [&str; 3] = ["taskSources", "connections", "sidebarCards"];
+pub(crate) const RESERVED_POINTS: [&str; 3] = ["taskSources", "connections", "sidebarCards"];

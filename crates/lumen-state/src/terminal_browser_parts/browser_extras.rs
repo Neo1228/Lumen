@@ -68,12 +68,12 @@ impl State {
     /// Reload keeping the cache (the toolbar button).
     pub fn browser_reload_soft(&mut self) {
         self.browser_reload_menu_close();
-        self.browser_ui.page.loading = true;
-        self.browser_ui.load_progress = 0.05;
+        self.preview.browser_ui.page.loading = true;
+        self.preview.browser_ui.load_progress = 0.05;
         if self.browser_send(LiveCommand::Reload {
             ignore_cache: false,
         }) {
-            self.browser_ui.notice = Some(crate::i18n::tr("state.msg.reloading"));
+            self.preview.browser_ui.notice = Some(crate::i18n::tr("state.msg.reloading"));
         } else {
             self.browser_reload();
         }
@@ -106,10 +106,10 @@ impl State {
         if key == Some("browser.address") {
             // Only load the saved lists on first focus: a reload here would overwrite entries
             // a page visit or a scene put in memory before they were written to disk.
-            if self.browser_ui.history.is_empty() {
+            if self.preview.browser_ui.history.is_empty() {
                 self.browser_history_reload();
             }
-            if self.browser_ui.bookmarks.is_empty() {
+            if self.preview.browser_ui.bookmarks.is_empty() {
                 self.browser_load_bookmarks();
             }
         }
@@ -119,7 +119,7 @@ impl State {
     #[must_use]
     pub fn browser_address_suggestions(&self) -> Vec<AddressSuggestion> {
         // The list stays while Tab walks from the field across the toolbar to its rows.
-        let on_the_way = self.fields.kb_focus.as_deref().is_some_and(|key| {
+        let on_the_way = self.composer.fields.kb_focus.as_deref().is_some_and(|key| {
             key.starts_with("browser.suggest.")
                 || matches!(
                     key,
@@ -133,7 +133,7 @@ impl State {
         if !self.tb_focused("browser.address") && !on_the_way {
             return Vec::new();
         }
-        let ui = &self.browser_ui;
+        let ui = &self.preview.browser_ui;
         let bookmarks: Vec<(String, String)> = ui
             .bookmarks
             .iter()

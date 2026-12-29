@@ -1,81 +1,6 @@
-//! Small helpers kept dependency-free: base64 (for gist text files), safe slugs and random ids.
+//! Small helpers: base64 (for gist text files), safe slugs and random ids.
 
-use rand::Rng;
-
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-/// Standard base64 with padding.
-#[must_use]
-pub fn base64_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b0 = u32::from(chunk[0]);
-        let b1 = u32::from(*chunk.get(1).unwrap_or(&0));
-        let b2 = u32::from(*chunk.get(2).unwrap_or(&0));
-        let triple = (b0 << 16) | (b1 << 8) | b2;
-        out.push(char::from(ALPHABET[((triple >> 18) & 0x3f) as usize]));
-        out.push(char::from(ALPHABET[((triple >> 12) & 0x3f) as usize]));
-        if chunk.len() > 1 {
-            out.push(char::from(ALPHABET[((triple >> 6) & 0x3f) as usize]));
-        } else {
-            out.push('=');
-        }
-        if chunk.len() > 2 {
-            out.push(char::from(ALPHABET[(triple & 0x3f) as usize]));
-        } else {
-            out.push('=');
-        }
-    }
-    out
-}
-
-/// Decode standard base64 with optional whitespace; `None` when malformed.
-#[must_use]
-pub fn base64_decode(text: &str) -> Option<Vec<u8>> {
-    let clean: Vec<u8> = text
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
-    if !clean.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(clean.len() / 4 * 3);
-    for chunk in clean.chunks(4) {
-        let mut values = [0u32; 4];
-        let mut padding = 0usize;
-        for (index, byte) in chunk.iter().enumerate() {
-            if *byte == b'=' {
-                padding += 1;
-                values[index] = 0;
-                continue;
-            }
-            if padding > 0 {
-                return None;
-            }
-            values[index] = u32::from(decode_symbol(*byte)?);
-        }
-        let triple = (values[0] << 18) | (values[1] << 12) | (values[2] << 6) | values[3];
-        out.push(((triple >> 16) & 0xff) as u8);
-        if padding < 2 {
-            out.push(((triple >> 8) & 0xff) as u8);
-        }
-        if padding < 1 {
-            out.push((triple & 0xff) as u8);
-        }
-    }
-    Some(out)
-}
-
-fn decode_symbol(byte: u8) -> Option<u8> {
-    match byte {
-        b'A'..=b'Z' => Some(byte - b'A'),
-        b'a'..=b'z' => Some(byte - b'a' + 26),
-        b'0'..=b'9' => Some(byte - b'0' + 52),
-        b'+' => Some(62),
-        b'/' => Some(63),
-        _ => None,
-    }
-}
+pub use lumen_common::base64::{decode as base64_decode, encode as base64_encode};
 
 /// Lowercase ASCII slug for filenames (letters, digits, `-`).
 #[must_use]
@@ -99,13 +24,7 @@ pub fn slug(text: &str) -> String {
     }
 }
 
-/// Random lowercase hex id of `bytes` random bytes (e.g. 16 bytes = 128-bit token).
-#[must_use]
-pub fn random_hex(bytes: usize) -> String {
-    let mut buf = vec![0u8; bytes];
-    rand::rng().fill_bytes(&mut buf);
-    lumen_common::hash::hex_encode(&buf)
-}
+pub use lumen_common::random::hex as random_hex;
 
 #[cfg(test)]
 mod tests {

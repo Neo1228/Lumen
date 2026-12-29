@@ -37,19 +37,19 @@ impl State {
     /// What is typed in the sessions search box.
     #[must_use]
     pub fn agent_session_query(&self) -> &str {
-        &self.agent_launch.list.query
+        &self.fleet.agent_launch.list.query
     }
 
     pub fn set_agent_session_query(&mut self, query: &str) {
-        query.clone_into(&mut self.agent_launch.list.query);
-        self.agent_launch.list.rewind();
+        query.clone_into(&mut self.fleet.agent_launch.list.query);
+        self.fleet.agent_launch.list.rewind();
         self.mark_dirty();
     }
 
     /// The sessions the search box lets through: title, last message, agent or model.
     #[must_use]
     pub fn agent_sessions_shown(&self) -> Vec<&crate::AgentSessionEntry> {
-        let query = self.agent_launch.list.query.trim().to_lowercase();
+        let query = self.fleet.agent_launch.list.query.trim().to_lowercase();
         self.agent_sessions()
             .iter()
             .filter(|entry| {
@@ -65,14 +65,14 @@ impl State {
     /// How far the sessions list is scrolled, within what the view last reported.
     #[must_use]
     pub fn agent_session_scroll(&self) -> f32 {
-        let list = &self.agent_launch.list;
+        let list = &self.fleet.agent_launch.list;
         list.scroll.clamp(0.0, list.max_scroll())
     }
 
     /// The view reports the content and visible height of the sessions list.
     pub fn report_agent_session_extent(&self, content_h: f32, view_h: f32) {
         if content_h.is_finite() && view_h.is_finite() && view_h > 0.0 {
-            self.agent_launch.list.extent.set((content_h, view_h));
+            self.fleet.agent_launch.list.extent.set((content_h, view_h));
         }
     }
 
@@ -85,7 +85,7 @@ impl State {
     }
 
     fn agent_session_list_shown(&self) -> bool {
-        self.inspector_open
+        self.layout.inspector_open
             && self.inspector_tab() == InspectorTab::Agents
             && !self.viewer_in_inspector()
             && !self.forge_checks().open
@@ -97,7 +97,8 @@ impl State {
             return false;
         }
         let top = self.agent_session_scroll() - delta;
-        self.agent_launch.list.scroll = top.clamp(0.0, self.agent_launch.list.max_scroll());
+        self.fleet.agent_launch.list.scroll =
+            top.clamp(0.0, self.fleet.agent_launch.list.max_scroll());
         true
     }
 
@@ -114,7 +115,7 @@ impl State {
         let Some(index) = self.agent_session_index(key) else {
             return;
         };
-        let (_, view) = self.agent_launch.list.extent.get();
+        let (_, view) = self.fleet.agent_launch.list.extent.get();
         let top = AGENT_SESSION_PAD_Y + index as f32 * AGENT_SESSION_ROW_H;
         let bottom = top + AGENT_SESSION_ROW_H;
         let mut scroll = self.agent_session_scroll();
@@ -123,7 +124,8 @@ impl State {
         } else if bottom + AGENT_SESSION_PAD_Y > scroll + view {
             scroll = bottom + AGENT_SESSION_PAD_Y - view;
         }
-        self.agent_launch.list.scroll = scroll.clamp(0.0, self.agent_launch.list.max_scroll());
+        self.fleet.agent_launch.list.scroll =
+            scroll.clamp(0.0, self.fleet.agent_launch.list.max_scroll());
     }
 
     /// Up, Down, Page and Home/End move the focused row. `true` when consumed.
@@ -131,7 +133,7 @@ impl State {
         if !self.agent_session_list_shown() {
             return false;
         }
-        let Some(focused) = self.fields.kb_focus.as_deref() else {
+        let Some(focused) = self.composer.fields.kb_focus.as_deref() else {
             return false;
         };
         let at = self.agent_session_index(focused);
@@ -141,7 +143,7 @@ impl State {
         let Some(last) = self.agent_sessions_shown().len().checked_sub(1) else {
             return false;
         };
-        let (_, view) = self.agent_launch.list.extent.get();
+        let (_, view) = self.fleet.agent_launch.list.extent.get();
         let page = ((view / AGENT_SESSION_ROW_H).floor() as usize).max(1);
         let next = match (key, at) {
             (KeyInput::Down, None) => 0,
@@ -158,7 +160,7 @@ impl State {
         };
         self.agent_session_reveal(&next_key);
         self.request_focus_key(&next_key);
-        self.fields.kb_focus = Some(next_key);
+        self.composer.fields.kb_focus = Some(next_key);
         true
     }
 }

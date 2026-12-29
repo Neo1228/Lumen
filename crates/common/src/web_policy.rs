@@ -16,7 +16,7 @@ pub const MAX_BYTES: u64 = 2 * 1024 * 1024;
 /// Default extracted text cap in characters.
 pub const MAX_TEXT_CHARS: usize = 40_000;
 /// Default whole-request budget.
-pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
+pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(15);
 /// Default connect budget.
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -61,7 +61,7 @@ pub struct ValidatedUrl {
 
 /// True when `ip` is not a public unicast address.
 #[must_use]
-pub fn is_blocked_ip(ip: IpAddr) -> bool {
+pub(crate) fn is_blocked_ip(ip: IpAddr) -> bool {
     match ip {
         IpAddr::V4(v4) => is_blocked_v4(v4),
         IpAddr::V6(v6) => is_blocked_v6(v6),

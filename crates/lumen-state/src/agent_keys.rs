@@ -11,13 +11,15 @@ impl State {
     /// The key encodings of the agent in the shown terminal tab (none for a plain shell).
     pub(crate) fn active_agent_keys(&self) -> AgentKeys {
         let id = self
+            .terms
             .term
             .agent
             .as_ref()
             .filter(|agent| agent.sleeping.is_none())
             .map(|agent| agent.agent)
             .or_else(|| {
-                self.agent_status
+                self.fleet
+                    .agent_status
                     .store
                     .row(&self.terminal_pane_key())
                     .and_then(|row| lumen_agents::spec(row.payload.agent_type.as_deref()?))

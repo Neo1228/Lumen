@@ -1073,7 +1073,7 @@ impl Http {
         let mut events = SseReader::new(BufReader::new(body));
         let mut answered = false;
         while let Some(payload) = events.next_payload().map_err(|err| err.to_string())? {
-            if let Ok(value) = serde_json::from_str::<Value>(&payload) {
+            if let Ok(value) = serde_json::from_str::<Value>(payload) {
                 answered |= self.pass(&value, sent, id);
             }
         }

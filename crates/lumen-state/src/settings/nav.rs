@@ -1,5 +1,5 @@
 //! Settings navigation: the panes, the search catalogue with its anchors, the focused text field
-//! and the keys that edit it. The view reads [`SettingsUi`] through `State::settings_ui` and sends
+//! and the keys that edit it. The view reads [`SettingsUi`] through `State::app.settings_ui` and sends
 //! every change back through the `State::settings_*` methods.
 
 use std::cell::Cell;
@@ -427,6 +427,18 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
         "editor-link",
         "Editor and diffs",
         "editor settings font wrap keybindings format",
+    ),
+    entry(
+        P::General,
+        "settings-export",
+        "Export settings",
+        "backup profile file move computer",
+    ),
+    entry(
+        P::General,
+        "settings-import",
+        "Import settings",
+        "restore backup profile file move computer",
     ),
     entry(
         P::General,
@@ -902,6 +914,12 @@ const BASE_SETTINGS_ENTRIES: &[SettingsEntry] = &[
     ),
     entry(
         P::Privacy,
+        "remove-data",
+        "Remove Lumen data",
+        "uninstall delete everything hooks keychain",
+    ),
+    entry(
+        P::Privacy,
         "clear-history",
         "Clear session history",
         "delete sessions chats",
@@ -1369,6 +1387,7 @@ pub enum SettingsField {
     TerminalShell,
     TerminalScrollback,
     ColorSchemePath,
+    ProfileImportPath,
     AccountName,
     AccountSearch,
     AccountBaseUrl,
@@ -1477,6 +1496,7 @@ impl SettingsField {
             Self::TerminalShell => "shell",
             Self::TerminalScrollback => "terminal-scrollback",
             Self::ColorSchemePath => "colour-scheme",
+            Self::ProfileImportPath => "profile-import",
             Self::AccountName => "account-name",
             Self::AccountSearch => "account-search",
             Self::AccountBaseUrl => "account-base-url",
@@ -1569,7 +1589,7 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 98] = [
+    pub const ALL: [Self; 99] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -1579,6 +1599,7 @@ impl SettingsField {
         Self::TerminalShell,
         Self::TerminalScrollback,
         Self::ColorSchemePath,
+        Self::ProfileImportPath,
         Self::AccountName,
         Self::AccountSearch,
         Self::AccountBaseUrl,
@@ -1786,6 +1807,7 @@ pub struct SettingsUi {
     pub(crate) integrations: super::integrations::IntegrationsUi,
     /// Custom colour themes read from the data dir.
     pub(crate) themes: ThemesUi,
+    pub(super) transfer: super::transfer::Transfer,
     /// Cached OS Reduce Motion flag, filled on a background thread.
     pub(crate) os_reduce_motion: Arc<AtomicBool>,
     /// Cached OS High Contrast flag, filled on a background thread.
@@ -1883,6 +1905,7 @@ impl SettingsUi {
             privacy: PrivacyUi::default(),
             integrations: super::integrations::IntegrationsUi::default(),
             themes: ThemesUi::load(data_dir),
+            transfer: super::transfer::Transfer::default(),
             os_reduce_motion,
             os_reduce_motion_seen: Cell::new(false),
             os_dark_seen: Cell::new(os_dark.load(std::sync::atomic::Ordering::Relaxed)),
@@ -2084,7 +2107,7 @@ impl SettingsUi {
 
 impl State {
     pub fn settings_ui(&self) -> &SettingsUi {
-        &self.settings_ui
+        &self.app.settings_ui
     }
 
     /// Open Settings on `pane`.
@@ -2096,16 +2119,17 @@ impl State {
     /// Open Settings on `pane` and scroll to the row `anchor`.
     pub fn show_settings_anchor(&mut self, pane: SettingsPane, anchor: &'static str) {
         self.show_settings_pane(pane);
-        self.settings_ui.pending_anchor = Some(anchor);
-        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
+        self.app.settings_ui.pending_anchor = Some(anchor);
+        self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.app.settings_ui.highlight_serial =
+            self.app.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_select_pane(&mut self, pane: SettingsPane) {
-        if pane == SettingsPane::Plugins && !self.headless {
+        if pane == SettingsPane::Plugins && !self.host.headless {
             self.plugin_catalog_ensure_loaded();
         }
-        let ui = &mut self.settings_ui;
+        let ui = &mut self.app.settings_ui;
         ui.pane = pane;
         ui.sub = None;
         ui.general_pages.editing_app = None;
@@ -2121,24 +2145,25 @@ impl State {
         ui.confirm = None;
         ui.mcp.form = None;
         ui.open_select = None;
-        self.settings_scroll = 0.0;
-        self.settings_glide = None;
+        self.layout.settings_scroll = 0.0;
+        self.frame.settings_glide = None;
         self.enter_settings_pane(pane);
     }
 
     /// Back button: leave Settings for the app.
     pub fn settings_back(&mut self) {
-        self.settings_ui.focus = None;
+        self.app.settings_ui.focus = None;
         self.close_settings();
     }
 
     /// The pointer is over the sidebar list (the wheel scrolls it, not the page).
     pub(crate) fn settings_nav_hovered(&self) -> bool {
-        self.hovered.as_deref().is_some_and(|key| {
+        self.frame.hovered.as_deref().is_some_and(|key| {
             key.contains("settings.nav.")
                 || key.contains("settings.result.")
                 || key.contains("settings.sidebar")
         }) && !self
+            .frame
             .hovered
             .as_deref()
             .is_some_and(|key| key.contains("settings.nav.toggle"))
@@ -2149,60 +2174,60 @@ impl State {
         if !delta.is_finite() {
             return;
         }
-        let (content, view) = self.settings_ui.nav_extent.get();
+        let (content, view) = self.app.settings_ui.nav_extent.get();
         let max = (content - view).max(0.0);
-        self.settings_ui.nav_scroll = (self.settings_ui.nav_scroll - delta).clamp(0.0, max);
+        self.app.settings_ui.nav_scroll = (self.app.settings_ui.nav_scroll - delta).clamp(0.0, max);
     }
 
     /// Whether the Appearance pane's Advanced disclosure is expanded.
     #[must_use]
     pub fn appearance_advanced(&self) -> bool {
-        self.settings_ui.appearance_advanced
+        self.app.settings_ui.appearance_advanced
     }
 
     /// Expand or collapse the Appearance pane's Advanced disclosure.
     pub fn toggle_appearance_advanced(&mut self) {
-        self.settings_ui.appearance_advanced = !self.settings_ui.appearance_advanced;
+        self.app.settings_ui.appearance_advanced = !self.app.settings_ui.appearance_advanced;
     }
 
     /// Whether the collapsed section `id` of a settings pane is expanded.
     #[must_use]
     pub fn settings_disclosed(&self, id: &str) -> bool {
-        self.settings_ui.disclosed.contains(id)
+        self.app.settings_ui.disclosed.contains(id)
     }
 
     /// Expand the settings section `id`.
     pub fn settings_disclose(&mut self, id: &'static str) {
-        self.settings_ui.disclosed.insert(id);
+        self.app.settings_ui.disclosed.insert(id);
     }
 
     /// Expand or collapse the settings section `id`.
     pub fn settings_toggle_disclosure(&mut self, id: &'static str) {
-        if !self.settings_ui.disclosed.remove(id) {
-            self.settings_ui.disclosed.insert(id);
+        if !self.app.settings_ui.disclosed.remove(id) {
+            self.app.settings_ui.disclosed.insert(id);
         }
     }
 
     pub fn settings_toggle_nav(&mut self) {
-        self.settings_ui.nav_open = !self.settings_ui.nav_open;
+        self.app.settings_ui.nav_open = !self.app.settings_ui.nav_open;
     }
 
     /// Expand or collapse a row dropdown in Settings.
     pub fn settings_toggle_select(&mut self, id: &'static str) {
-        self.settings_ui.toggle_select(id);
+        self.app.settings_ui.toggle_select(id);
     }
 
     /// Collapse whichever row dropdown is expanded.
     pub fn settings_close_select(&mut self) {
-        self.settings_ui.close_select();
+        self.app.settings_ui.close_select();
     }
 
     pub fn settings_set_query(&mut self, query: &str) {
-        if let Some(field) = self.settings_ui.field_mut(SettingsField::Search) {
+        if let Some(field) = self.app.settings_ui.field_mut(SettingsField::Search) {
             field.set_text(query);
         }
-        self.settings_ui.result_index = 0;
-        self.settings_ui.nav_scroll = 0.0;
+        self.app.settings_ui.result_index = 0;
+        self.app.settings_ui.nav_scroll = 0.0;
     }
 
     pub fn settings_clear_query(&mut self) {
@@ -2210,7 +2235,7 @@ impl State {
     }
 
     pub fn settings_activate_result(&mut self, index: usize) {
-        let hits = self.settings_ui.results();
+        let hits = self.app.settings_ui.results();
         let Some(hit) = hits.get(index) else {
             return;
         };
@@ -2221,9 +2246,10 @@ impl State {
         {
             self.settings_open_sub(sub);
         }
-        self.settings_ui.pending_anchor = Some(anchor);
-        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
+        self.app.settings_ui.pending_anchor = Some(anchor);
+        self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.app.settings_ui.highlight_serial =
+            self.app.settings_ui.highlight_serial.wrapping_add(1);
         if anchor == "mcp-add" {
             self.mcp_form_open(None);
         }
@@ -2233,19 +2259,20 @@ impl State {
     }
 
     pub fn settings_toggle_keys(&mut self) {
-        self.settings_ui.reveal_keys = !self.settings_ui.reveal_keys;
+        self.app.settings_ui.reveal_keys = !self.app.settings_ui.reveal_keys;
     }
 
     /// Scroll the open pane to the row anchored as `anchor` and light it up.
     pub(crate) fn settings_reveal(&mut self, anchor: &'static str) {
-        self.settings_ui.pending_anchor = Some(anchor);
-        self.settings_ui.highlight = Some((anchor, self.store.clock.now()));
-        self.settings_ui.highlight_serial = self.settings_ui.highlight_serial.wrapping_add(1);
+        self.app.settings_ui.pending_anchor = Some(anchor);
+        self.app.settings_ui.highlight = Some((anchor, self.store.clock.now()));
+        self.app.settings_ui.highlight_serial =
+            self.app.settings_ui.highlight_serial.wrapping_add(1);
     }
 
     pub fn settings_focus_field(&mut self, field: SettingsField) {
-        self.settings_ui.focus = Some(field);
-        if let Some(inner) = self.settings_ui.field_mut(field) {
+        self.app.settings_ui.focus = Some(field);
+        if let Some(inner) = self.app.settings_ui.field_mut(field) {
             inner.set_preedit("");
         }
     }
@@ -2253,13 +2280,13 @@ impl State {
     /// Whatever Settings owned lets go when the route leaves it.
     pub(crate) fn settings_leave(&mut self) {
         self.settings_blur();
-        self.settings_ui.open_select = None;
-        self.settings_ui.nav_open = false;
-        self.settings_ui.confirm = None;
+        self.app.settings_ui.open_select = None;
+        self.app.settings_ui.nav_open = false;
+        self.app.settings_ui.confirm = None;
     }
 
     pub fn settings_blur(&mut self) {
-        let was = self.settings_ui.focus.take();
+        let was = self.app.settings_ui.focus.take();
         if was == Some(SettingsField::WorkspaceDir) {
             self.commit_workspace_dir();
         }
@@ -2268,6 +2295,7 @@ impl State {
         }
         if was == Some(SettingsField::NotifyCustomFile) {
             let path = self
+                .app
                 .settings_ui
                 .text(SettingsField::NotifyCustomFile)
                 .to_owned();
@@ -2275,6 +2303,7 @@ impl State {
         }
         if was == Some(SettingsField::OrchestrationDepth) {
             let text = self
+                .app
                 .settings_ui
                 .text(SettingsField::OrchestrationDepth)
                 .to_owned();
@@ -2284,7 +2313,7 @@ impl State {
 
     /// Open a General sub-page (its breadcrumb and back button replace the pane title).
     pub fn settings_open_sub(&mut self, sub: super::SettingsSub) {
-        let ui = &mut self.settings_ui;
+        let ui = &mut self.app.settings_ui;
         ui.pane = SettingsPane::General;
         ui.sub = Some(sub);
         ui.focus = None;
@@ -2292,36 +2321,36 @@ impl State {
         ui.highlight = None;
         ui.confirm = None;
         ui.open_select = None;
-        self.settings_scroll = 0.0;
+        self.layout.settings_scroll = 0.0;
         self.enter_general_sub(sub);
     }
 
     /// Leave the open sub-page for the General pane.
     pub fn settings_close_sub(&mut self) {
-        if self.settings_ui.sub.is_none() {
+        if self.app.settings_ui.sub.is_none() {
             return;
         }
-        self.settings_ui.sub = None;
-        self.settings_ui.focus = None;
-        self.settings_ui.general_pages.editing_app = None;
-        self.settings_ui.custom_draft = None;
-        self.settings_scroll = 0.0;
+        self.app.settings_ui.sub = None;
+        self.app.settings_ui.focus = None;
+        self.app.settings_ui.general_pages.editing_app = None;
+        self.app.settings_ui.custom_draft = None;
+        self.layout.settings_scroll = 0.0;
     }
 
     /// The editing state of a settings text field.
     pub(crate) fn settings_field(&self, field: SettingsField) -> Option<&TextField> {
-        self.settings_ui.field(field)
+        self.app.settings_ui.field(field)
     }
 
     pub(crate) fn settings_field_mut(&mut self, field: SettingsField) -> Option<&mut TextField> {
-        self.settings_ui.field_mut(field)
+        self.app.settings_ui.field_mut(field)
     }
 
     /// Replace the text of `field` (tests and the MCP form prefill).
     pub(crate) fn settings_set_text(&mut self, field: SettingsField, text: &str) {
         if field == SettingsField::Search {
             self.settings_set_query(text);
-        } else if let Some(inner) = self.settings_ui.field_mut(field) {
+        } else if let Some(inner) = self.app.settings_ui.field_mut(field) {
             inner.set_text(text);
             inner.move_doc_end(false);
         }
@@ -2331,22 +2360,23 @@ impl State {
     /// should run now.
     pub fn settings_confirm(&mut self, action: Confirm) -> bool {
         let now = self.store.clock.now();
-        if self.settings_ui.confirm_armed(&action)
+        if self.app.settings_ui.confirm_armed(&action)
             && self
+                .app
                 .settings_ui
                 .confirm
                 .as_ref()
                 .is_some_and(|(_, since)| now.saturating_duration_since(*since) < CONFIRM_WINDOW)
         {
-            self.settings_ui.confirm = None;
+            self.app.settings_ui.confirm = None;
             return true;
         }
-        self.settings_ui.confirm = Some((action, now));
+        self.app.settings_ui.confirm = Some((action, now));
         false
     }
 
     pub fn settings_cancel_confirm(&mut self) {
-        self.settings_ui.confirm = None;
+        self.app.settings_ui.confirm = None;
     }
 
     /// Keyboard focus moved to `key` (`None`: nowhere). A text field that no longer holds focus
@@ -2359,12 +2389,12 @@ impl State {
             })
         });
         if let Some(field) = landed {
-            if self.settings_ui.focus != Some(field) {
+            if self.app.settings_ui.focus != Some(field) {
                 self.settings_focus_field(field);
             }
             return;
         }
-        if self.settings_ui.focus.is_some() {
+        if self.app.settings_ui.focus.is_some() {
             self.settings_blur();
         }
     }
@@ -2376,22 +2406,23 @@ impl State {
 
     /// A settings text field owns the keyboard.
     pub(crate) fn settings_field_active(&self) -> bool {
-        self.settings_ui.focus.is_some() && (self.settings_fullscreen() || self.bots.templates.open)
+        self.app.settings_ui.focus.is_some()
+            && (self.settings_fullscreen() || self.automation.bots.templates.open)
     }
 
     fn edit_settings_field(&mut self, edit: impl FnOnce(&mut TextField)) -> bool {
-        let Some(field) = self.settings_ui.focus else {
+        let Some(field) = self.app.settings_ui.focus else {
             return false;
         };
-        let Some(inner) = self.settings_ui.field_mut(field) else {
+        let Some(inner) = self.app.settings_ui.field_mut(field) else {
             return false;
         };
         let before = inner.revision();
         edit(inner);
         let changed = inner.revision() != before;
         if changed && field == SettingsField::Search {
-            self.settings_ui.result_index = 0;
-            self.settings_ui.nav_scroll = 0.0;
+            self.app.settings_ui.result_index = 0;
+            self.app.settings_ui.nav_scroll = 0.0;
         }
         changed
     }
@@ -2399,7 +2430,7 @@ impl State {
     /// Keys while a settings field has focus. True when the key was consumed (all editing and
     /// caret keys are: they must not reach the composer).
     pub(crate) fn settings_field_key(&mut self, key: &KeyInput) -> bool {
-        let Some(field) = self.settings_ui.focus else {
+        let Some(field) = self.app.settings_ui.focus else {
             return false;
         };
         if !self.settings_field_active() {
@@ -2408,6 +2439,7 @@ impl State {
         match key {
             KeyInput::Enter => {
                 if self
+                    .app
                     .settings_ui
                     .field(field)
                     .is_some_and(|inner| !inner.preedit().is_empty())
@@ -2418,14 +2450,15 @@ impl State {
             }
             KeyInput::Escape => return self.settings_field_escape(field),
             KeyInput::Up | KeyInput::Down if field == SettingsField::Search => {
-                let count = self.settings_ui.results().len();
+                let count = self.app.settings_ui.results().len();
                 if count > 0 {
                     let step = if matches!(key, KeyInput::Up) {
                         count - 1
                     } else {
                         1
                     };
-                    self.settings_ui.result_index = (self.settings_ui.result_index + step) % count;
+                    self.app.settings_ui.result_index =
+                        (self.app.settings_ui.result_index + step) % count;
                 }
             }
             KeyInput::Tab | KeyInput::BackTab => {
@@ -2468,7 +2501,7 @@ impl State {
     }
 
     fn settings_save_endpoint(&mut self, field: SettingsField) {
-        let endpoint = self.settings_ui.text(field).to_owned();
+        let endpoint = self.app.settings_ui.text(field).to_owned();
         if field == SettingsField::TelemetryEndpoint {
             self.set_telemetry_endpoint(&endpoint);
         } else {
@@ -2519,11 +2552,11 @@ impl State {
         }
         match field {
             SettingsField::Search => {
-                let index = self.settings_ui.result_index;
+                let index = self.app.settings_ui.result_index;
                 self.settings_activate_result(index);
             }
             SettingsField::TerminalShell => {
-                let shell = self.settings_ui.text(field).to_owned();
+                let shell = self.app.settings_ui.text(field).to_owned();
                 self.set_terminal_shell(&shell);
                 self.settings_blur();
             }
@@ -2532,23 +2565,27 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::NotifyCustomFile => {
-                let path = self.settings_ui.text(field).to_owned();
+                let path = self.app.settings_ui.text(field).to_owned();
                 self.set_notification_custom_file(&path);
                 self.settings_blur();
             }
             SettingsField::HttpProxyUrl => {
-                let url = self.settings_ui.text(field).to_owned();
+                let url = self.app.settings_ui.text(field).to_owned();
                 self.set_http_proxy_url(&url);
                 self.settings_blur();
             }
             SettingsField::HttpProxyBypass => {
-                let rules = self.settings_ui.text(field).to_owned();
+                let rules = self.app.settings_ui.text(field).to_owned();
                 self.set_http_proxy_bypass(&rules);
                 self.settings_blur();
             }
             SettingsField::ColorSchemePath => {
-                let path = self.settings_ui.text(field).to_owned();
+                let path = self.app.settings_ui.text(field).to_owned();
                 self.import_color_scheme(&path);
+                self.settings_blur();
+            }
+            SettingsField::ProfileImportPath => {
+                self.preview_settings_import();
                 self.settings_blur();
             }
             SettingsField::McpName
@@ -2584,12 +2621,12 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::BrowserCookieFile => {
-                let path = self.settings_ui.text(field).to_owned();
+                let path = self.app.settings_ui.text(field).to_owned();
                 self.browser_import_cookies(&path);
                 self.settings_blur();
             }
             SettingsField::MobileMachineName => {
-                let name = self.settings_ui.text(field).trim().to_owned();
+                let name = self.app.settings_ui.text(field).trim().to_owned();
                 self.set_mobile_machine_name(name);
                 self.settings_blur();
             }
@@ -2628,22 +2665,22 @@ impl State {
             SettingsField::OpenInLabel | SettingsField::OpenInCommand => self.finish_open_in_edit(),
             SettingsField::ShortcutSearch => self.settings_blur(),
             SettingsField::KeybindingsPath => {
-                let path = self.settings_ui.text(field).to_owned();
+                let path = self.app.settings_ui.text(field).to_owned();
                 self.import_shortcuts(&path);
                 self.settings_blur();
             }
             SettingsField::DictationEndpoint => {
-                let endpoint = self.settings_ui.text(field).to_owned();
+                let endpoint = self.app.settings_ui.text(field).to_owned();
                 self.set_dictation_endpoint(&endpoint);
                 self.settings_blur();
             }
             SettingsField::DictationModel => {
-                let model = self.settings_ui.text(field).to_owned();
+                let model = self.app.settings_ui.text(field).to_owned();
                 self.set_dictation_model(&model);
                 self.settings_blur();
             }
             SettingsField::DictationWhisperModel => {
-                let path = self.settings_ui.text(field).to_owned();
+                let path = self.app.settings_ui.text(field).to_owned();
                 self.set_dictation_whisper_model(&path);
                 self.settings_blur();
             }
@@ -2651,7 +2688,7 @@ impl State {
                 self.settings_save_endpoint(field);
             }
             SettingsField::OrchestrationPrompt => {
-                let prompt = self.settings_ui.text(field).to_owned();
+                let prompt = self.app.settings_ui.text(field).to_owned();
                 self.orchestration_set_prompt(&prompt);
                 self.settings_blur();
             }
@@ -2663,14 +2700,14 @@ impl State {
     fn settings_field_escape(&mut self, field: SettingsField) -> bool {
         match field {
             SettingsField::Search => {
-                if self.settings_ui.query().is_empty() {
+                if self.app.settings_ui.query().is_empty() {
                     self.settings_blur();
                     return false;
                 }
                 self.settings_clear_query();
             }
             SettingsField::MobileMachineName => {
-                let name = self.settings_ui.text(field).trim().to_owned();
+                let name = self.app.settings_ui.text(field).trim().to_owned();
                 self.set_mobile_machine_name(name);
                 self.settings_blur();
             }
@@ -2704,12 +2741,13 @@ impl State {
             | SettingsField::BotWebhookSecret => self.settings_blur(),
             SettingsField::BotTemplateSearch => self.bots_close_templates(),
             SettingsField::PluginSource | SettingsField::PluginValue => {
-                self.plugin_host.editing = None;
+                self.ext.plugin_host.editing = None;
                 self.settings_blur();
             }
             SettingsField::TerminalShell
             | SettingsField::McpCatalogSearch
             | SettingsField::ColorSchemePath
+            | SettingsField::ProfileImportPath
             | SettingsField::KeybindingsPath
             | SettingsField::DictationEndpoint
             | SettingsField::DictationModel
@@ -2761,12 +2799,12 @@ impl State {
                 self.settings_blur();
             }
             SettingsField::OpenInLabel | SettingsField::OpenInCommand => {
-                self.settings_ui.general_pages.editing_app = None;
-                self.settings_ui.custom_draft = None;
+                self.app.settings_ui.general_pages.editing_app = None;
+                self.app.settings_ui.custom_draft = None;
                 self.settings_blur();
             }
             SettingsField::ShortcutSearch => {
-                if self.settings_ui.text(field).is_empty() {
+                if self.app.settings_ui.text(field).is_empty() {
                     self.settings_blur();
                 } else {
                     self.settings_set_text(field, "");
@@ -2784,7 +2822,7 @@ impl State {
         let (shift, alt, cmd) = (mods.shift, mods.alt, mods.cmd);
         match chord.key {
             ChordKey::Char('v') if cmd => {
-                if let Some(text) = self.clipboard.text() {
+                if let Some(text) = self.host.clipboard.text() {
                     let line: String = text
                         .lines()
                         .next()
@@ -2843,9 +2881,10 @@ impl State {
             }
             ChordKey::Char('c') if cmd => {
                 if let Some(text) = self
+                    .app
                     .settings_ui
                     .focus
-                    .and_then(|field| self.settings_ui.field(field))
+                    .and_then(|field| self.app.settings_ui.field(field))
                     .and_then(|inner| inner.copy().map(str::to_owned))
                 {
                     self.clipboard_set(&text);
@@ -2854,9 +2893,10 @@ impl State {
             }
             ChordKey::Char('x') if cmd => {
                 if let Some(text) = self
+                    .app
                     .settings_ui
                     .focus
-                    .and_then(|field| self.settings_ui.field(field))
+                    .and_then(|field| self.app.settings_ui.field(field))
                     .and_then(|inner| inner.copy().map(str::to_owned))
                 {
                     self.clipboard_set(&text);
@@ -2887,16 +2927,16 @@ impl State {
     pub(crate) fn poll_settings_ui(&mut self) -> bool {
         let mut changed = false;
         let now = self.store.clock.now();
-        if let Some(y) = self.settings_ui.resolved_scroll.take()
-            && self.settings_ui.pending_anchor.take().is_some()
+        if let Some(y) = self.app.settings_ui.resolved_scroll.take()
+            && self.app.settings_ui.pending_anchor.take().is_some()
         {
             let target = (y - 16.0).max(0.0).min(self.max_settings_scroll());
-            if self.reduce_motion_effective() || self.scene_snap_scrolls {
-                self.settings_scroll = target;
-                self.settings_glide = None;
+            if self.reduce_motion_effective() || self.host.scene_snap_scrolls {
+                self.layout.settings_scroll = target;
+                self.frame.settings_glide = None;
             } else {
-                self.settings_glide = Some(crate::ScrollGlide {
-                    from: self.settings_scroll,
+                self.frame.settings_glide = Some(crate::ScrollGlide {
+                    from: self.layout.settings_scroll,
                     to: target,
                     start: self.store.clock.now(),
                     duration: 0.2,
@@ -2904,33 +2944,35 @@ impl State {
             }
             changed = true;
         }
-        if let Some(glide) = self.settings_glide {
+        if let Some(glide) = self.frame.settings_glide {
             let (value, done) = glide.step(self.store.clock.now());
-            self.settings_scroll = value.max(0.0).min(self.max_settings_scroll());
+            self.layout.settings_scroll = value.max(0.0).min(self.max_settings_scroll());
             if done {
-                self.settings_glide = None;
+                self.frame.settings_glide = None;
             }
             changed = true;
         }
         // A scene shows one instant: however long a loaded machine takes to render it, the
         // highlight and the armed confirmation it was set up with stay.
-        if !self.scene_fixed
+        if !self.host.scene_fixed
             && self
+                .app
                 .settings_ui
                 .highlight
                 .is_some_and(|(_, since)| now.saturating_duration_since(since) >= HIGHLIGHT)
         {
-            self.settings_ui.highlight = None;
+            self.app.settings_ui.highlight = None;
             changed = true;
         }
-        if !self.scene_fixed
+        if !self.host.scene_fixed
             && self
+                .app
                 .settings_ui
                 .confirm
                 .as_ref()
                 .is_some_and(|(_, since)| now.saturating_duration_since(*since) >= CONFIRM_WINDOW)
         {
-            self.settings_ui.confirm = None;
+            self.app.settings_ui.confirm = None;
             changed = true;
         }
         changed |= self.poll_settings_mobile();
@@ -2962,9 +3004,9 @@ impl State {
             }
             SettingsPane::Plugins => self.settings_set_text(SettingsField::PluginSearch, ""),
             SettingsPane::Terminal => {
-                let shell = self.settings_ui.prefs.terminal_shell.clone();
+                let shell = self.app.settings_ui.prefs.terminal_shell.clone();
                 self.settings_set_text(SettingsField::TerminalShell, &shell);
-                let rows = self.settings_ui.prefs.terminal_scrollback().to_string();
+                let rows = self.app.settings_ui.prefs.terminal_scrollback().to_string();
                 self.settings_set_text(SettingsField::TerminalScrollback, &rows);
             }
             SettingsPane::Sharing => {
@@ -2980,7 +3022,7 @@ impl State {
             }
             SettingsPane::Voice => {
                 self.refresh_dictation_backends();
-                self.settings_ui.prefill_dictation_fields();
+                self.app.settings_ui.prefill_dictation_fields();
             }
             SettingsPane::Agent => {
                 self.accounts_reload();
@@ -2997,17 +3039,17 @@ impl State {
             }
             SettingsPane::Git => {
                 self.refresh_git_facts();
-                let prefix = self.settings_ui.workflow.branch_prefix.clone();
-                let hint = self.settings_ui.workflow.commit_hint.clone();
-                let prompt = self.settings_ui.workflow.commit_prompt.clone();
+                let prefix = self.app.settings_ui.workflow.branch_prefix.clone();
+                let hint = self.app.settings_ui.workflow.commit_hint.clone();
+                let prompt = self.app.settings_ui.workflow.commit_prompt.clone();
                 self.settings_set_text(SettingsField::GitBranchPrefix, &prefix);
                 self.settings_set_text(SettingsField::GitCommitHint, &hint);
                 self.settings_set_text(SettingsField::GitCommitPrompt, &prompt);
-                let base = self.settings_ui.workflow.default_base.clone();
+                let base = self.app.settings_ui.workflow.default_base.clone();
                 self.settings_set_text(SettingsField::GitDefaultBase, &base);
             }
             SettingsPane::Browser => {
-                let home = self.settings_ui.workflow.browser_home.clone();
+                let home = self.app.settings_ui.workflow.browser_home.clone();
                 self.settings_set_text(SettingsField::BrowserHome, &home);
                 let agent = self.pane_prefs().browser_custom_user_agent.clone();
                 self.settings_set_text(SettingsField::BrowserUserAgent, &agent);
@@ -3029,21 +3071,21 @@ impl State {
     /// key starts a search.
     pub(crate) fn settings_nav_key(&mut self, key: &KeyInput) -> bool {
         if self.center_tab() != CenterTab::Settings
-            || self.settings_ui.focus.is_some()
-            || self.settings_ui.open_select.is_some()
+            || self.app.settings_ui.focus.is_some()
+            || self.app.settings_ui.open_select.is_some()
         {
             return false;
         }
-        let searching = !self.settings_ui.query().trim().is_empty();
+        let searching = !self.app.settings_ui.query().trim().is_empty();
         match key {
             KeyInput::Up | KeyInput::Down => {
                 let forward = matches!(key, KeyInput::Down);
                 if searching {
-                    let count = self.settings_ui.results().len();
+                    let count = self.app.settings_ui.results().len();
                     if count > 0 {
                         let step = if forward { 1 } else { count - 1 };
-                        self.settings_ui.result_index =
-                            (self.settings_ui.result_index + step) % count;
+                        self.app.settings_ui.result_index =
+                            (self.app.settings_ui.result_index + step) % count;
                     }
                     return true;
                 }
@@ -3056,25 +3098,25 @@ impl State {
                             .filter(move |pane| pane.group() == group)
                     })
                     .filter(|p| {
-                        *p != SettingsPane::Shortcuts || self.settings_ui.shortcuts_available
+                        *p != SettingsPane::Shortcuts || self.app.settings_ui.shortcuts_available
                     })
                     .collect();
                 let at = panes
                     .iter()
-                    .position(|p| *p == self.settings_ui.pane)
+                    .position(|p| *p == self.app.settings_ui.pane)
                     .unwrap_or(0);
                 let next = if forward {
                     (at + 1) % panes.len()
                 } else {
                     (at + panes.len() - 1) % panes.len()
                 };
-                let open = self.settings_ui.nav_open;
+                let open = self.app.settings_ui.nav_open;
                 self.settings_select_pane(panes[next]);
-                self.settings_ui.nav_open = open;
+                self.app.settings_ui.nav_open = open;
                 true
             }
             KeyInput::Enter if searching => {
-                let index = self.settings_ui.result_index;
+                let index = self.app.settings_ui.result_index;
                 self.settings_activate_result(index);
                 true
             }

@@ -88,17 +88,18 @@ fn load(url: &str, path_var: Option<String>) -> Found {
 impl State {
     /// A registry fetch is running.
     pub fn agent_registry_loading(&self) -> bool {
-        self.agent_launch.registry.job.is_some()
+        self.fleet.agent_launch.registry.job.is_some()
     }
 
     /// The registry was read (or the reading failed) since Lumen started.
     pub fn agent_registry_browsed(&self) -> bool {
-        self.agent_launch.registry.found.is_some()
+        self.fleet.agent_launch.registry.found.is_some()
     }
 
     /// Why the registry could not be read.
     pub fn agent_registry_error(&self) -> Option<&str> {
-        self.agent_launch
+        self.fleet
+            .agent_launch
             .registry
             .found
             .as_ref()
@@ -107,12 +108,12 @@ impl State {
     }
 
     pub fn agent_registry_rows(&self) -> &[RegistryRow] {
-        &self.agent_launch.registry.rows
+        &self.fleet.agent_launch.registry.rows
     }
 
     /// Read the registry off the UI thread.
     pub fn browse_agent_registry(&mut self) {
-        let registry = &mut self.agent_launch.registry;
+        let registry = &mut self.fleet.agent_launch.registry;
         if registry.job.is_some() {
             return;
         }
@@ -121,7 +122,7 @@ impl State {
     }
 
     pub(crate) fn poll_agent_registry(&mut self) -> bool {
-        let Some(job) = self.agent_launch.registry.job.as_ref() else {
+        let Some(job) = self.fleet.agent_launch.registry.job.as_ref() else {
             return false;
         };
         let found = match job.poll() {
@@ -129,20 +130,20 @@ impl State {
             JobPoll::Done(found) => found,
             JobPoll::Lost => Err("the registry reader stopped".to_owned()),
         };
-        self.agent_launch.registry.job = None;
-        self.agent_launch.registry.found = Some(found);
+        self.fleet.agent_launch.registry.job = None;
+        self.fleet.agent_launch.registry.found = Some(found);
         self.rebuild_registry_rows();
         true
     }
 
     fn rebuild_registry_rows(&mut self) {
-        let added = registry::added(&self.data_dir);
+        let added = registry::added(&self.host.data_dir);
         let policy = lumen_common::admin_policy::current();
-        let Some(Ok(found)) = &self.agent_launch.registry.found else {
-            self.agent_launch.registry.rows.clear();
+        let Some(Ok(found)) = &self.fleet.agent_launch.registry.found else {
+            self.fleet.agent_launch.registry.rows.clear();
             return;
         };
-        self.agent_launch.registry.rows = found
+        self.fleet.agent_launch.registry.rows = found
             .iter()
             .map(|(entry, plan)| {
                 let command = match plan {
@@ -197,8 +198,8 @@ impl State {
                 })
                 .collect()
         });
-        self.agent_launch.catalog_open = true;
-        self.agent_launch.registry.found = Some(found);
+        self.fleet.agent_launch.catalog_open = true;
+        self.fleet.agent_launch.registry.found = Some(found);
         self.rebuild_registry_rows();
     }
 
@@ -210,7 +211,7 @@ impl State {
 
     /// Save the agent `id` of the registry, or move it to the registry's version.
     pub fn add_registry_agent(&mut self, id: &str) -> bool {
-        let Some(Ok(found)) = &self.agent_launch.registry.found else {
+        let Some(Ok(found)) = &self.fleet.agent_launch.registry.found else {
             return false;
         };
         let Some((entry, Plan::Ready(launch))) = found.iter().find(|(entry, _)| entry.id == id)
@@ -218,7 +219,7 @@ impl State {
             return false;
         };
         let name = entry.name.clone();
-        match registry::add(&self.data_dir, entry, launch) {
+        match registry::add(&self.host.data_dir, entry, launch) {
             Ok(()) => {
                 self.registry_changed("agents.registry.added_msg", &name);
                 true
@@ -233,13 +234,14 @@ impl State {
     /// Remove an agent that was added from the registry.
     pub fn remove_registry_agent(&mut self, id: &str) -> bool {
         let name = self
+            .fleet
             .agent_launch
             .registry
             .rows
             .iter()
             .find(|row| row.id == id)
             .map_or_else(|| id.to_owned(), |row| row.name.clone());
-        match registry::remove(&self.data_dir, id) {
+        match registry::remove(&self.host.data_dir, id) {
             Ok(()) => {
                 self.registry_changed("agents.registry.removed_msg", &name);
                 true
@@ -253,7 +255,7 @@ impl State {
 
     fn registry_changed(&mut self, message: &str, name: &str) {
         self.rebuild_registry_rows();
-        self.providers = Arc::new(ProviderRegistry::discover_in(&self.data_dir));
+        self.models.providers = Arc::new(ProviderRegistry::discover_in(&self.host.data_dir));
         self.status =
             StatusMessage::info(crate::i18n::tr_args(message, &[("name", Arg::Str(name))]));
     }

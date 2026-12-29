@@ -72,22 +72,14 @@ impl BrowserPolicy {
             fs::create_dir_all(parent).map_err(|err| format!("policy dir: {err}"))?;
         }
         let text = serde_json::to_string_pretty(self).map_err(|err| err.to_string())?;
-        let tmp = path.with_extension("json.tmp");
-        let mut options = fs::OpenOptions::new();
-        options.write(true).create(true).truncate(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        use std::io::Write;
-        let mut file = options
-            .open(&tmp)
-            .map_err(|err| format!("policy open: {err}"))?;
-        file.write_all(text.as_bytes())
-            .map_err(|err| format!("policy write: {err}"))?;
-        drop(file);
-        fs::rename(&tmp, &path).map_err(|err| format!("policy rename: {err}"))
+        lumen_common::fs_atomic::write_private_steps(&path, text.as_bytes()).map_err(|failed| {
+            use lumen_common::fs_atomic::Step;
+            match failed.step {
+                Step::Create => format!("policy open: {}", failed.error),
+                Step::Write | Step::Flush => format!("policy write: {}", failed.error),
+                Step::Rename => format!("policy rename: {}", failed.error),
+            }
+        })
     }
 
     /// Add an origin to the allow-list (idempotent) and return whether it was new.
@@ -986,18 +978,7 @@ impl AgentBrowser {
                 } else {
                     self.policy.check_url(target_url)?
                 };
-                let encoded: String = checked
-                    .bytes()
-                    .map(|b| {
-                        if b.is_ascii_alphanumeric()
-                            || matches!(b, b'-' | b'_' | b'.' | b'~' | b':' | b'/')
-                        {
-                            (b as char).to_string()
-                        } else {
-                            format!("%{b:02X}")
-                        }
-                    })
-                    .collect();
+                let encoded = lumen_common::percent::encode(&checked, b":/");
                 let response = agent
                     .put(&format!("{base}/new?{encoded}"))
                     .send_empty()

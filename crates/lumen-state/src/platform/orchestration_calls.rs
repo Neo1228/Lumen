@@ -201,7 +201,7 @@ impl State {
         // The caller's folder; without one, the project open in the window. Never the folder the
         // app process happened to start in.
         let folder =
-            optional_text(params, "workspace").map_or_else(|| self.cwd.clone(), PathBuf::from);
+            optional_text(params, "workspace").map_or_else(|| self.ws.cwd.clone(), PathBuf::from);
         let base = optional_text(params, "base");
         let depth = params
             .get("depth")

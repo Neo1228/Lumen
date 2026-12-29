@@ -44,6 +44,7 @@ fn quitting_mid_turn_persists_the_partial_answer_as_interrupted() {
     drop(state); // the exit path: `Drop` interrupts the turn and flushes
     let reopened = State::new_with_data_dir(data);
     let msg = reopened
+        .chats
         .sessions
         .iter()
         .flat_map(|s| s.messages.iter())
@@ -69,6 +70,7 @@ fn load_marks_a_prompt_without_reply_as_interrupted() {
     state.flush_saves();
     let reopened = State::new_with_data_dir(data);
     let last = reopened
+        .chats
         .sessions
         .iter()
         .find_map(|s| s.messages.last().filter(|m| m.role == RoleKind::Assistant))
@@ -122,6 +124,6 @@ fn file_operations_stay_inside_the_workspace() {
         path: "x.txt".into(),
         is_dir: false,
     });
-    assert_eq!(state.draft, "/rm x.txt");
+    assert_eq!(state.composer.draft, "/rm x.txt");
     let _ = fs::remove_dir_all(&dir);
 }

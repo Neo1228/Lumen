@@ -27,7 +27,7 @@ fn entry(path: &str, kind: &str, depth: usize, expanded: bool) -> RemoteEntry {
 impl State {
     /// Two saved hosts, the first connected with its files open and two ports listening.
     pub(crate) fn scene_remote_hosts(&mut self) {
-        self.settings_ui.workflow.remote_hosts = vec![
+        self.app.settings_ui.workflow.remote_hosts = vec![
             RemoteHost {
                 label: "Build machine".to_owned(),
                 host: "build.internal".to_owned(),
@@ -39,8 +39,8 @@ impl State {
                 ..RemoteHost::default()
             },
         ];
-        let host = self.settings_ui.workflow.remote_hosts[0].clone();
-        let ui = &mut self.settings_ui.remote;
+        let host = self.app.settings_ui.workflow.remote_hosts[0].clone();
+        let ui = &mut self.app.settings_ui.remote;
         ui.restored = true;
         ui.files_open.insert(0);
         let session = ui.slot(0, &host, "ssh");
@@ -74,7 +74,7 @@ impl State {
         self.scene_remote_hosts();
         self.new_session();
         let index = self.active_index();
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return;
         };
         session.title = "Build machine · storefront".to_owned();
@@ -97,7 +97,7 @@ impl State {
             id,
             RemoteChat {
                 model: None,
-                host: HostKey::of(&self.settings_ui.workflow.remote_hosts[0]),
+                host: HostKey::of(&self.app.settings_ui.workflow.remote_hosts[0]),
                 label: "Build machine".to_owned(),
                 workspace: "/srv/storefront".to_owned(),
                 remote_session: None,
@@ -105,7 +105,7 @@ impl State {
                 recorded: 0,
             },
         );
-        self.settings_ui.remote.store = OnceCell::from(store);
+        self.app.settings_ui.remote.store = OnceCell::from(store);
     }
 
     /// The remote host dialog on `tab`, filled as a connected host would fill it.
@@ -114,7 +114,7 @@ impl State {
         if tab == RemoteTab::Model {
             self.scene_remote_chat();
         }
-        let host = self.settings_ui.workflow.remote_hosts[0].clone();
+        let host = self.app.settings_ui.workflow.remote_hosts[0].clone();
         let change = |code: &str, path: &str| RemoteChange {
             code: code.to_owned(),
             path: path.to_owned(),
@@ -205,9 +205,9 @@ impl State {
                 });
             }
         }
-        self.settings_ui.remote.panel = Some(panel);
+        self.app.settings_ui.remote.panel = Some(panel);
         // The scene's chat runs on the first model, set without writing the store.
-        if let Some(store) = self.settings_ui.remote.store.get_mut() {
+        if let Some(store) = self.app.settings_ui.remote.store.get_mut() {
             for chat in store.chats.values_mut() {
                 chat.model = Some(RemoteModel {
                     provider: "claude-cli".to_owned(),
@@ -223,7 +223,7 @@ impl State {
     pub(crate) fn scene_remote_askpass(&mut self) {
         self.scene_remote_hosts();
         let (reply, _) = std::sync::mpsc::channel();
-        self.settings_ui.remote.question = Some(AskpassPrompt::seeded(
+        self.app.settings_ui.remote.question = Some(AskpassPrompt::seeded(
             "Enter passphrase for key '/home/dev/.ssh/id_ed25519': ",
             reply,
         ));

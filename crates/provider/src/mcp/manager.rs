@@ -1,14 +1,13 @@
 use super::error::McpError;
 use crate::config::{truncate_bytes, truncate_chars};
-use crate::mcp::client::McpClient;
 use crate::mcp::config::{McpConfig, McpServerConfig, push_warning};
 use crate::mcp::content::{McpPrompt, McpResource};
 use crate::mcp::deferred::{self, Searchable, TOOL_SEARCH};
-use crate::mcp::http_transport::McpHttpClient;
 use crate::mcp::jsonrpc::MAX_TOOL_OUTPUT_BYTES;
 use crate::mcp::modern::Interaction;
 use crate::mcp::names::{disambiguated_name, mcp_tool_name};
 use crate::mcp::pins;
+use crate::mcp::session::{self, McpSession};
 use crate::types::ApprovalHook;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -78,117 +77,11 @@ const POOL_IDLE: Duration = Duration::from_secs(10 * 60);
 /// How often the pool reaper checks for idle servers.
 const POOL_REAP_INTERVAL: Duration = Duration::from_secs(30);
 
-/// A configured server: its process (when running), its tools and its restart bookkeeping.
-enum Transport {
-    Stdio(McpClient),
-    Http(McpHttpClient),
-}
-
-impl Transport {
-    fn is_alive(&mut self) -> bool {
-        match self {
-            Self::Stdio(client) => client.is_alive(),
-            Self::Http(client) => client.is_alive(),
-        }
-    }
-
-    fn take_tools_dirty(&mut self) -> bool {
-        match self {
-            Self::Stdio(client) => client.take_tools_dirty(),
-            Self::Http(client) => client.take_tools_dirty(),
-        }
-    }
-
-    fn take_resources_dirty(&mut self) -> bool {
-        match self {
-            Self::Stdio(client) => client.take_resources_dirty(),
-            Self::Http(client) => client.take_resources_dirty(),
-        }
-    }
-
-    fn take_prompts_dirty(&mut self) -> bool {
-        match self {
-            Self::Stdio(client) => client.take_prompts_dirty(),
-            Self::Http(client) => client.take_prompts_dirty(),
-        }
-    }
-
-    fn list_tools(&mut self) -> Result<Vec<McpTool>, McpError> {
-        match self {
-            Self::Stdio(client) => Ok(client.list_tools()?),
-            Self::Http(client) => client.list_tools(),
-        }
-    }
-
-    fn call_tool(
-        &mut self,
-        tool_name: &str,
-        arguments: &Value,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        match self {
-            Self::Stdio(client) => client.call_tool(tool_name, arguments, interaction),
-            Self::Http(client) => client.call_tool(tool_name, arguments, interaction),
-        }
-    }
-
-    fn redacted(&self, text: &str) -> String {
-        match self {
-            Self::Stdio(client) => client.redacted(text),
-            Self::Http(client) => client.redacted(text),
-        }
-    }
-
-    fn list_resources(&mut self) -> Result<Vec<McpResource>, McpError> {
-        match self {
-            Self::Stdio(client) => client.list_resources(),
-            Self::Http(client) => client.list_resources(),
-        }
-    }
-
-    fn read_resource(
-        &mut self,
-        uri: &str,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        match self {
-            Self::Stdio(client) => client.read_resource(uri, interaction),
-            Self::Http(client) => client.read_resource(uri, interaction),
-        }
-    }
-
-    fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-        match self {
-            Self::Stdio(client) => client.list_prompts(),
-            Self::Http(client) => client.list_prompts(),
-        }
-    }
-
-    fn get_prompt(
-        &mut self,
-        name: &str,
-        arguments: &BTreeMap<String, String>,
-        interaction: &mut Interaction<'_>,
-    ) -> Result<String, McpError> {
-        match self {
-            Self::Stdio(client) => client.get_prompt(name, arguments, interaction),
-            Self::Http(client) => client.get_prompt(name, arguments, interaction),
-        }
-    }
-
-    #[cfg(test)]
-    fn protocol_version(&self) -> &str {
-        match self {
-            Self::Stdio(client) => &client.protocol_version,
-            Self::Http(client) => &client.protocol_version,
-        }
-    }
-}
-
+/// A configured server: its connection (when running), its tools and its restart bookkeeping.
 struct Server {
     config: McpServerConfig,
     cwd: PathBuf,
-    client: Option<Transport>,
+    client: Option<Box<dyn McpSession>>,
     tools: Vec<McpTool>,
     /// Last listed resources/prompts; refetched when the server sends `list_changed`.
     resources: Vec<McpResource>,
@@ -262,38 +155,21 @@ impl Server {
     fn start(&mut self) -> Result<(), McpError> {
         // The one place a configured server is launched or connected to.
         lumen_common::admin_policy::current().check_mcp(self.config.launch())?;
-        if self.config.is_http() {
-            let mut client = McpHttpClient::connect(&self.config)?;
-            client.negotiate()?;
-            self.tools = if client.offers_tools {
-                client.list_tools()?
-            } else {
-                Vec::new()
-            };
-            self.offers_resources = client.offers_resources;
-            self.offers_prompts = client.offers_prompts;
-            self.resources.clear();
-            self.prompts.clear();
-            self.resources_loaded = false;
-            self.prompts_loaded = false;
-            self.client = Some(Transport::Http(client));
-            return Ok(());
-        }
-        let mut client = McpClient::spawn(&self.cwd, &self.config)?;
+        let mut client = session::connect(&self.cwd, &self.config)?;
         client.negotiate()?;
-        let tools = if client.offers_tools {
+        let offers = client.offers();
+        self.tools = if offers.tools {
             client.list_tools()?
         } else {
             Vec::new()
         };
-        self.tools = tools;
-        self.offers_resources = client.offers_resources;
-        self.offers_prompts = client.offers_prompts;
+        self.offers_resources = offers.resources;
+        self.offers_prompts = offers.prompts;
         self.resources.clear();
         self.prompts.clear();
         self.resources_loaded = false;
         self.prompts_loaded = false;
-        self.client = Some(Transport::Stdio(client));
+        self.client = Some(client);
         Ok(())
     }
 
@@ -372,7 +248,10 @@ static POOL: Mutex<Vec<(Instant, Server)>> = Mutex::new(Vec::new());
 fn retain_live(pool: &mut Vec<(Instant, Server)>, now: Instant) {
     pool.retain_mut(|(idle_since, server)| {
         now.saturating_duration_since(*idle_since) < POOL_IDLE
-            && server.client.as_mut().is_some_and(Transport::is_alive)
+            && server
+                .client
+                .as_mut()
+                .is_some_and(|client| client.is_alive())
     });
 }
 
@@ -407,7 +286,10 @@ fn checkout(cwd: &Path, config: &McpServerConfig) -> Server {
 
 fn check_in(mut server: Server) {
     ensure_reaper();
-    let alive = server.client.as_mut().is_some_and(Transport::is_alive);
+    let alive = server
+        .client
+        .as_mut()
+        .is_some_and(|client| client.is_alive());
     if !alive {
         return;
     }
@@ -811,7 +693,11 @@ impl McpManager {
         let result = client
             .call_tool(&tool_name, arguments, &mut interaction)
             .map(bounded_result);
-        if !server.client.as_mut().is_some_and(Transport::is_alive) {
+        if !server
+            .client
+            .as_mut()
+            .is_some_and(|client| client.is_alive())
+        {
             server.client = None;
             server.record_failure();
         }
@@ -1007,7 +893,11 @@ impl McpManager {
         let result = client
             .call_tool(tool, arguments, &mut interaction)
             .map(|text| truncate_bytes(&text, MAX_TOOL_OUTPUT_BYTES));
-        if !server.client.as_mut().is_some_and(Transport::is_alive) {
+        if !server
+            .client
+            .as_mut()
+            .is_some_and(|client| client.is_alive())
+        {
             server.client = None;
             server.record_failure();
         }
@@ -1052,6 +942,7 @@ impl Drop for McpManager {
 #[cfg(test)]
 mod pool_tests {
     use super::*;
+    use crate::mcp::http_transport::McpHttpClient;
 
     fn idle_server(cwd: &Path) -> Option<Server> {
         let config = McpServerConfig {
@@ -1064,7 +955,7 @@ mod pool_tests {
         };
         let client = McpHttpClient::connect(&config).ok()?;
         let mut server = Server::new(cwd, config);
-        server.client = Some(Transport::Http(client));
+        server.client = Some(Box::new(client));
         Some(server)
     }
 

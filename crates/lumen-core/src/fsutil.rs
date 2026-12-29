@@ -1,8 +1,8 @@
 //! Small filesystem helpers shared by the JSON-backed stores.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+
+pub use lumen_common::fs_atomic::{write_atomic, write_private, write_private_with};
 use std::time::Duration;
 
 /// Path of the copy kept for an unreadable store (`automations.json` -> `automations.json.corrupt`).
@@ -67,28 +67,6 @@ pub fn load_store<T>(path: &Path, cap: u64, parse: impl FnOnce(&[u8]) -> Option<
     }
 }
 
-/// Unique sibling temp path so concurrent writers never share a temp file.
-fn unique_tmp_path(target: &Path) -> PathBuf {
-    static SEQUENCE: AtomicU64 = AtomicU64::new(0);
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(
-        ".tmp-{}-{}",
-        std::process::id(),
-        SEQUENCE.fetch_add(1, Ordering::Relaxed)
-    ));
-    target.with_file_name(name)
-}
-
-/// Write `contents` to a unique sibling temp file, flush it to disk, rename it over `target`
-/// and flush the directory entry, so a crash leaves either the old or the new file and never a
-/// torn one. An existing target keeps its permission bits (a script stays executable); a new
-/// file gets the default mode. For files other users must not read, use [`write_private`].
-///
-/// The temp file is removed when any step fails.
-pub fn write_atomic(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-    write_durably(target, contents.as_ref(), false)
-}
-
 /// Whether the file at `path` can be run as a program; always false where files carry no mode.
 #[must_use]
 pub fn is_executable(path: &Path) -> bool {
@@ -120,88 +98,6 @@ pub fn set_executable(path: &Path) -> std::io::Result<()> {
         let _ = path;
         Ok(())
     }
-}
-
-/// [`write_atomic`] for application data (sessions, tokens, state): the file is owner-only
-/// (`0600` on Unix) from the moment it exists, never briefly world-readable.
-pub fn write_private(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> {
-    write_durably(target, contents.as_ref(), true)
-}
-
-/// [`write_private`] for content produced piece by piece: `fill` writes into the temp file (wrap
-/// it in a `BufWriter`), so a large store never has to exist in memory as one string. Same
-/// guarantees as [`write_private`]; when `fill` fails the temp file is removed and `target` is
-/// untouched.
-pub fn write_private_with(
-    target: &Path,
-    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    write_durably_with(target, true, fill)
-}
-
-fn write_durably(target: &Path, contents: &[u8], private: bool) -> std::io::Result<()> {
-    write_durably_with(target, private, |file| file.write_all(contents))
-}
-
-fn write_durably_with(
-    target: &Path,
-    private: bool,
-    fill: impl FnOnce(&mut std::fs::File) -> std::io::Result<()>,
-) -> std::io::Result<()> {
-    let tmp = unique_tmp_path(target);
-    let result = (|| {
-        let mut file = create_tmp(&tmp, private)?;
-        fill(&mut file)?;
-        if !private && let Ok(meta) = std::fs::metadata(target) {
-            // Best effort: keep the mode of the file being replaced.
-            let _ = file.set_permissions(meta.permissions());
-        }
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&tmp, target)?;
-        sync_parent(target);
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = std::fs::remove_file(&tmp);
-    }
-    result
-}
-
-#[cfg(unix)]
-fn create_tmp(path: &Path, private: bool) -> std::io::Result<std::fs::File> {
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    if private {
-        options.mode(0o600);
-    }
-    options.open(path)
-}
-
-#[cfg(not(unix))]
-fn create_tmp(path: &Path, _private: bool) -> std::io::Result<std::fs::File> {
-    std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(path)
-}
-
-/// Flush the directory entry of a renamed file (Unix; elsewhere the rename is already durable
-/// enough and a directory cannot be opened).
-fn sync_parent(target: &Path) {
-    #[cfg(unix)]
-    if let Some(parent) = target.parent()
-        && let Ok(dir) = std::fs::File::open(if parent.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            parent
-        })
-    {
-        let _ = dir.sync_all();
-    }
-    #[cfg(not(unix))]
-    let _ = target;
 }
 
 /// Create `dir` (and its parents) owner-only (`0700` on Unix) and tighten an existing one that

@@ -17,12 +17,12 @@ impl State {
     /// Files, previews and diffs open as centre tabs (the default); false keeps them in the
     /// inspector.
     pub fn editor_in_centre(&self) -> bool {
-        !self.settings_ui.prefs.open_files_in_side_panel
+        !self.app.settings_ui.prefs.open_files_in_side_panel
     }
 
     /// The foreground buffer occupies the inspector (side-panel mode only).
     pub fn viewer_in_inspector(&self) -> bool {
-        self.viewer.is_some() && !self.editor_in_centre()
+        self.preview.viewer.is_some() && !self.editor_in_centre()
     }
 
     /// A workbench pane is showing the diff or conflict view.
@@ -39,7 +39,7 @@ impl State {
     pub(crate) fn diff_has_focus(&self) -> bool {
         (self.centre_diff_visible()
             && self.group_showing(&TabKind::Diff) == Some(self.focused_group()))
-            || (self.panel_has_inspector_focus() && self.viewer.is_none())
+            || (self.panel_has_inspector_focus() && self.preview.viewer.is_none())
     }
 
     /// Left edge (window x) and width of the pane that draws the file viewer.
@@ -62,7 +62,7 @@ impl State {
         } else {
             widths.inspector
         };
-        (self.viewport.0 - widths.inspector, width)
+        (self.layout.viewport.0 - widths.inspector, width)
     }
 
     /// Width of the pane that draws the file viewer.
@@ -74,7 +74,7 @@ impl State {
     pub(crate) fn show_editor_centre(&mut self, path: &str) {
         // A restore opens every saved buffer in turn: the strip keeps the saved active tab.
         if !self.editor_in_centre()
-            || self.tools.tabs.quiet_centre
+            || self.code.tools.tabs.quiet_centre
             || self.restoring_buffers()
             || path.is_empty()
         {
@@ -106,7 +106,7 @@ impl State {
                 self.sync_centre_tabs();
             }
             None => {
-                self.bench.close(&TabKind::Editor(path.to_owned()));
+                self.layout.bench.close(&TabKind::Editor(path.to_owned()));
                 self.apply_active_tab();
             }
         }
@@ -120,7 +120,9 @@ impl State {
         }
         self.drop_page();
         let host = self.viewer_host_group();
-        self.bench.open_in_group_after(host, TabKind::Diff, None);
+        self.layout
+            .bench
+            .open_in_group_after(host, TabKind::Diff, None);
         self.reveal_tab(TabKind::Diff);
         self.set_focus(FocusArea::Viewer);
     }
@@ -137,8 +139,9 @@ impl State {
 
     /// Whether the buffer for `path` is in front showing its rendered Markdown.
     pub fn editor_tab_previewing(&self, path: &str) -> bool {
-        self.viewer_preview
+        self.preview.viewer_preview
             && self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == path)
@@ -168,7 +171,7 @@ impl State {
     /// workspace to a fresh window process with `kind` in front (the new window restores the
     /// saved tabs, the active one included) and closes this window.
     pub fn tear_off_tab(&mut self, kind: &TabKind) {
-        if !self.bench.primary().tabs.contains(kind) {
+        if !self.layout.bench.primary().tabs.contains(kind) {
             return;
         }
         self.select_tab_kind(kind.clone());
@@ -179,38 +182,46 @@ impl State {
     /// Make the strip agree with what is open: one editor tab per buffer, a diff tab while a
     /// diff is open, a browser tab while the browser shows. Returns whether the strip changed.
     pub(crate) fn sync_centre_tabs(&mut self) -> bool {
-        let before = self.bench.primary().clone();
+        let before = self.layout.bench.primary().clone();
         let centre = self.editor_in_centre();
         let mut apply = false;
         let editor_paths: Vec<String> = self
             .dock()
             .leaf_groups()
             .into_iter()
-            .filter_map(|group| self.bench.group(group))
+            .filter_map(|group| self.layout.bench.group(group))
             .flat_map(|model| model.tabs.iter())
             .filter_map(|tab| tab.editor_path().map(str::to_owned))
             .collect();
         if !centre {
             for path in editor_paths {
-                apply |= self.bench.close(&TabKind::Editor(path)).primary_changed;
+                apply |= self
+                    .layout
+                    .bench
+                    .close(&TabKind::Editor(path))
+                    .primary_changed;
             }
-            apply |= self.bench.close(&TabKind::Diff).primary_changed;
+            apply |= self.layout.bench.close(&TabKind::Diff).primary_changed;
         } else {
             apply |= self.sync_editor_strip(editor_paths);
             let diff_open = self.scm.diff.is_some() || self.scm.conflict.is_some();
             if diff_open {
                 let host = self.viewer_host_group();
-                self.bench.open_in_group_after(host, TabKind::Diff, None);
+                self.layout
+                    .bench
+                    .open_in_group_after(host, TabKind::Diff, None);
             } else {
-                apply |= self.bench.close(&TabKind::Diff).primary_changed;
+                apply |= self.layout.bench.close(&TabKind::Diff).primary_changed;
             }
         }
-        if self.browser_ui.open && !self.bench.contains(&TabKind::Browser) {
-            self.bench.show_in_primary_after(TabKind::Browser, None);
+        if self.preview.browser_ui.open && !self.layout.bench.contains(&TabKind::Browser) {
+            self.layout
+                .bench
+                .show_in_primary_after(TabKind::Browser, None);
         }
         self.sync_browser_pane();
         self.sync_peek_lines();
-        let changed = *self.bench.primary() != before;
+        let changed = *self.layout.bench.primary() != before;
         if apply {
             self.apply_active_tab();
         }
@@ -226,7 +237,7 @@ impl State {
 
     fn sync_editor_strip(&mut self, strip: Vec<String>) -> bool {
         let infos = self.editor_tabs();
-        let settling = self.restoring_buffers() || self.tree.pending_open > 0;
+        let settling = self.restoring_buffers() || self.files.tree.pending_open > 0;
         let mut apply = false;
         let mut stale: Vec<String> = if settling {
             Vec::new()
@@ -246,31 +257,38 @@ impl State {
         while !stale.is_empty() && !missing.is_empty() {
             let old = stale.remove(0);
             let new = missing.remove(0);
-            self.bench
+            self.layout
+                .bench
                 .replace(&TabKind::Editor(old), TabKind::Editor(new));
         }
         for path in stale {
-            apply |= self.bench.close(&TabKind::Editor(path)).primary_changed;
+            apply |= self
+                .layout
+                .bench
+                .close(&TabKind::Editor(path))
+                .primary_changed;
         }
         let mut anchor: Option<TabKind> = None;
         let host = self.viewer_host_group();
         for path in missing {
             let kind = TabKind::Editor(path);
-            self.bench
+            self.layout
+                .bench
                 .open_in_group_after(host, kind.clone(), anchor.as_ref());
             anchor = Some(kind);
         }
         for info in &infos {
             let kind = TabKind::Editor(info.path.clone());
-            let Some(group) = self.bench.group_of(&kind) else {
+            let Some(group) = self.layout.bench.group_of(&kind) else {
                 continue;
             };
             if self
+                .layout
                 .bench
                 .group(group)
                 .is_some_and(|model| model.is_pinned(&kind) != info.pinned)
             {
-                self.bench.toggle_pin(group, &kind);
+                self.layout.bench.toggle_pin(group, &kind);
             }
         }
         apply

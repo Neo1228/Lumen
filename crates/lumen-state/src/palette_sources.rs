@@ -114,7 +114,7 @@ pub(crate) fn compact_age(now: u64, then: u64) -> String {
 
 impl State {
     pub fn jump_filter(&self) -> JumpFilter {
-        self.jump_filter
+        self.palette.jump_filter
     }
 
     /// Open the outline of the active chat: one row per prompt, newest selected.
@@ -123,7 +123,7 @@ impl State {
         self.hydrate_session(&id);
         self.open_jump_picker();
         self.set_jump_filter(JumpFilter::Prompts);
-        self.picker_index = self.jump_results.len().saturating_sub(1);
+        self.palette.picker_index = self.palette.jump_results.len().saturating_sub(1);
     }
 
     /// The user turns of the active chat, oldest first.
@@ -156,40 +156,43 @@ impl State {
     }
 
     pub fn set_jump_filter(&mut self, filter: JumpFilter) {
-        if self.jump_filter == filter {
+        if self.palette.jump_filter == filter {
             return;
         }
-        self.jump_filter = filter;
-        self.jump_filter_open = false;
-        let query = self.picker_query.clone();
-        self.jump_results = self.build_jump_entries(&query);
-        self.picker_index = 0;
+        self.palette.jump_filter = filter;
+        self.palette.jump_filter_open = false;
+        let query = self.palette.picker_query.clone();
+        self.palette.jump_results = self.build_jump_entries(&query);
+        self.palette.picker_index = 0;
     }
 
     /// Open or close the Filter menu next to the search field.
     pub fn toggle_jump_filter_menu(&mut self) {
-        self.jump_filter_open = !self.jump_filter_open;
+        self.palette.jump_filter_open = !self.palette.jump_filter_open;
     }
 
     pub(super) fn cycle_jump_filter(&mut self, forward: bool) {
         let next = if forward {
-            self.jump_filter.next()
+            self.palette.jump_filter.next()
         } else {
-            self.jump_filter.previous()
+            self.palette.jump_filter.previous()
         };
         self.set_jump_filter(next);
     }
 
     /// Cmd+1…6 opens that row of the jump palette; the rows show the same digits.
     pub(crate) fn jump_row_chord(&mut self, chord: lumen_input::Chord) -> bool {
-        if self.picker != crate::types::PickerKind::Jump || !chord.mods.cmd || chord.mods.alt {
+        if self.palette.picker != crate::types::PickerKind::Jump
+            || !chord.mods.cmd
+            || chord.mods.alt
+        {
             return false;
         }
         let lumen_input::ChordKey::Char(key @ '1'..='6') = chord.key else {
             return false;
         };
         let row = key as usize - '1' as usize;
-        if row < self.jump_results.len() {
+        if row < self.palette.jump_results.len() {
             self.picker_pick(row);
         }
         true
@@ -204,8 +207,8 @@ impl State {
         let now = lumen_core::timeutil::now_secs();
         // Workspaces first when browsing; scoring decides the order once a query is typed.
         // Current and recent workspaces lead, then every awake worktree from the sidebar scan.
-        let mut workspaces = self.recent_workspaces.clone();
-        let current = self.cwd.to_string_lossy().into_owned();
+        let mut workspaces = self.ws.recent_workspaces.clone();
+        let current = self.ws.cwd.to_string_lossy().into_owned();
         if !workspaces.iter().any(|path| path == &current) {
             workspaces.insert(0, current);
         }
@@ -267,7 +270,7 @@ impl State {
                 ));
             }
         }
-        for (index, session) in self.sessions.iter().enumerate() {
+        for (index, session) in self.chats.sessions.iter().enumerate() {
             // The line that matched the query, else what the user last asked: the agent's
             // closing sentence reads alike from one session to the next.
             let needle = query.trim().to_lowercase();
@@ -357,8 +360,8 @@ impl State {
         }
         let mut seen_tabs: Vec<TabKind> = Vec::new();
         let mut tab_index = 0i32;
-        for group in self.bench.dock().leaf_groups() {
-            let Some(model) = self.bench.group(group) else {
+        for group in self.layout.bench.dock().leaf_groups() {
+            let Some(model) = self.layout.bench.group(group) else {
                 continue;
             };
             for tab in &model.tabs {
@@ -385,7 +388,7 @@ impl State {
                 tab_index += 1;
             }
         }
-        if self.jump_filter == JumpFilter::Prompts {
+        if self.palette.jump_filter == JumpFilter::Prompts {
             // In chat order, so the outline reads like the chat; a query only narrows it.
             let needle = query.trim().to_lowercase();
             let mut prompts = self.prompt_entries();
@@ -401,7 +404,7 @@ impl State {
                 if bot_scope.is_some() {
                     entry.kind() == JumpKind::Bot
                 } else {
-                    self.jump_filter.matches(entry.kind())
+                    self.palette.jump_filter.matches(entry.kind())
                 }
             })
             .filter_map(|(base, entry)| {
@@ -421,7 +424,8 @@ impl State {
 
     /// Folder name of the open workspace.
     fn workspace_name(&self) -> String {
-        self.cwd
+        self.ws
+            .cwd
             .file_name()
             .map_or_else(String::new, |name| name.to_string_lossy().into_owned())
     }
@@ -429,7 +433,7 @@ impl State {
     /// Branch, repository, age and status of a workspace row, from the last worktree scan.
     fn workspace_jump_meta(&self, path: &str) -> JumpMeta {
         let now = lumen_core::timeutil::now_secs();
-        let current = self.cwd.to_string_lossy() == path;
+        let current = self.ws.cwd.to_string_lossy() == path;
         let mut meta = JumpMeta {
             current,
             ..JumpMeta::default()
@@ -463,7 +467,7 @@ impl State {
     fn palette_tab_text(&self, tab: &TabKind) -> Option<(String, String)> {
         match tab {
             TabKind::Session(id) => {
-                let session = self.sessions.iter().find(|s| &s.id == id)?;
+                let session = self.chats.sessions.iter().find(|s| &s.id == id)?;
                 Some((
                     Self::display_session_title(&session.title),
                     crate::i18n::tr("state.palette.session_tab"),
@@ -507,7 +511,12 @@ impl State {
     pub(super) fn activate_jump_target(&mut self, target: JumpTarget) {
         match target {
             JumpTarget::Session(id) => {
-                if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
+                if let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == id)
+                {
                     self.select_session(index);
                 }
             }

@@ -539,7 +539,7 @@ fn connect_lists_workspaces_opens_tree_and_runs_prompts_over_fake_ssh() {
     assert!(!reply.error);
 
     // `!` and `/diff` must not act on this computer in a remote chat.
-    state.draft = "!echo local".to_owned();
+    state.composer.draft = "!echo local".to_owned();
     state.submit();
     assert!(state.status().contains("Build box"), "{}", state.status());
 
@@ -605,7 +605,7 @@ fn changes_on_the_host_show_in_its_chat() {
     state.settings_remote_connect(0);
     settle(&mut state);
     state.remote_new_chat(0);
-    state.draft = "/diff".to_owned();
+    state.composer.draft = "/diff".to_owned();
     state.submit();
     settle(&mut state);
     let message = state
@@ -666,7 +666,7 @@ fn a_remote_turn_is_counted_and_recorded_here_and_restored_on_the_host() {
     finish_turn(&mut state);
     lumen_core::testutil::wait_for("the worker to be let go", || {
         state.tick();
-        state.settings_ui.remote.live.is_empty()
+        state.app.settings_ui.remote.live.is_empty()
     });
 
     // Stats and the chat's spend pause see the host's turn.
@@ -702,7 +702,7 @@ fn a_remote_turn_is_counted_and_recorded_here_and_restored_on_the_host() {
         state.remote_intercept_line("/rewind 2"),
         "a local rewind stays refused in a remote chat"
     );
-    state.draft = "/rewind files".to_owned();
+    state.composer.draft = "/rewind files".to_owned();
     state.submit();
     finish_turn(&mut state);
     let texts = chat_texts(&state);
@@ -961,7 +961,12 @@ fn a_dead_session_stops_reading_as_connected() {
     let mut state = fake.state(&ws, &data);
     state.settings_remote_connect(0);
     settle(&mut state);
-    let session = state.settings_ui.remote.session_mut(0).expect("session");
+    let session = state
+        .app
+        .settings_ui
+        .remote
+        .session_mut(0)
+        .expect("session");
     let child = session
         .transport
         .as_mut()

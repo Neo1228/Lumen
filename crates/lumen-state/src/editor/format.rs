@@ -17,7 +17,8 @@ impl State {
     }
 
     pub(super) fn start_format_job(&mut self, save_after: Option<bool>) {
-        self.tools.typed_before_format = self
+        self.code.tools.typed_before_format = self
+            .code
             .editor
             .as_ref()
             .filter(|_| save_after.is_some())
@@ -31,11 +32,11 @@ impl State {
 
     /// The formatter command (rustfmt, prettier, ...) on a worker thread.
     pub(crate) fn start_external_format(&mut self, save_after: Option<bool>) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_format"));
             return;
         };
-        if self.tools.format_job.is_some() {
+        if self.code.tools.format_job.is_some() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
             return;
         }
@@ -44,13 +45,13 @@ impl State {
         let full = if Path::new(&path).is_absolute() {
             PathBuf::from(&path)
         } else {
-            self.cwd.join(&path)
+            self.ws.cwd.join(&path)
         };
-        let runner = self.tools.format_runner;
-        let timeout = self.tools.tool_timeout;
+        let runner = self.code.tools.format_runner;
+        let timeout = self.code.tools.tool_timeout;
         let snapshot = text.clone();
         let configured = self.configured_formatter(&path);
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.formatting"));
         let job = if let Some(command) = configured {
             Job::spawn(move || {
@@ -61,7 +62,7 @@ impl State {
         } else {
             Job::spawn(move || runner(&full, &snapshot, timeout))
         };
-        self.tools.format_job = Some(FormatJob {
+        self.code.tools.format_job = Some(FormatJob {
             job,
             path,
             text,
@@ -75,7 +76,7 @@ impl State {
             .extension()
             .and_then(|ext| ext.to_str())?
             .to_ascii_lowercase();
-        let formatters = &self.settings_ui.prefs.editor_formatters;
+        let formatters = &self.app.settings_ui.prefs.editor_formatters;
         if let Some(command) = formatters
             .get(&ext)
             .filter(|command| !command.trim().is_empty())
@@ -104,7 +105,7 @@ impl State {
     }
 
     pub(crate) fn poll_format_job(&mut self) -> bool {
-        let Some(pending) = self.tools.format_job.as_ref() else {
+        let Some(pending) = self.code.tools.format_job.as_ref() else {
             return false;
         };
         let result = match pending.job.poll() {
@@ -112,17 +113,18 @@ impl State {
             JobPoll::Done(result) => result,
             JobPoll::Lost => Err(crate::i18n::tr("korean.msg.formatter_stopped_unexpectedly")),
         };
-        let Some(done) = self.tools.format_job.take() else {
+        let Some(done) = self.code.tools.format_job.take() else {
             return false;
         };
         let current = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path == done.path && editor.text == done.text);
         if !current {
             self.status = StatusMessage::info(if done.save_after.is_some() {
                 crate::i18n::tr("state.msg.save_cancelled_buffer_changed_while_formatting")
-            } else if self.editor.is_some() {
+            } else if self.code.editor.is_some() {
                 crate::i18n::tr("state.msg.format_discarded_buffer_changed")
             } else {
                 crate::i18n::tr("state.msg.format_discarded_editor_closed")
@@ -178,7 +180,7 @@ impl State {
     ) {
         let changed_verb = &crate::i18n::tr_source(changed_verb);
         let same_verb = &crate::i18n::tr_source(same_verb);
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         let path = editor.path.clone();

@@ -35,7 +35,9 @@ impl Shared {
 /// Give the chat on screen a reply: only a chat with messages can be brought back.
 fn answer(state: &mut State) {
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::assistant("done"));
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::assistant("done"));
 }
 
 /// A chat with one record in its ledger.
@@ -43,7 +45,7 @@ fn recorded_chat(state: &mut State) -> (String, std::path::PathBuf) {
     answer(state);
     let session = state.active_session_id();
     state.evidence_approval(&session, "run_command", "ls", true);
-    let path = ledger_path(&state.data_dir, &session);
+    let path = ledger_path(&state.host.data_dir, &session);
     assert_eq!(read_records(&path).len(), 1);
     (session, path)
 }
@@ -106,7 +108,7 @@ fn tap(data_dir: &Path, id: u64, decision: &str) {
 
 /// A card of `state` waiting on `cargo build`, with the thread that asked.
 fn waiting_card(state: &State) -> (u64, JoinHandle<ApprovalDecision>) {
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     // A lost answer must fail the test, not stall it.
     gate.limit.set(Duration::from_secs(5)).expect("limit");
     let asking = Arc::clone(&gate);
@@ -126,7 +128,7 @@ fn a_phone_approval_reaches_the_window_that_asked() {
     let mut window = shared.process();
     let mut other = shared.process();
     let (id, waiter) = waiting_card(&window);
-    tap(&window.data_dir, id, "approve");
+    tap(&window.host.data_dir, id, "approve");
 
     other.poll_companion_approvals();
     window.poll_companion_approvals();
@@ -170,7 +172,7 @@ fn status(data_dir: &Path, run: &str, request: &str) -> PermissionStatus {
 fn a_second_window_leaves_the_first_ones_attention_cards_and_answers() {
     let shared = Shared::new("attention-cards");
     let mut window = shared.process();
-    let data_dir = window.data_dir.clone();
+    let data_dir = window.host.data_dir.clone();
     let (run, request) = waiting_worker(&data_dir);
     window.poll_companion_approvals();
     let id = window
@@ -197,16 +199,16 @@ fn a_phone_is_shown_the_approval_card_of_a_window_that_did_not_save_last() {
     window.poll_companion_approvals();
     other.new_session();
     other.save_now();
-    let waiting = lumen_companion::pwa::waiting_approvals(&window.data_dir).expect("snapshot");
+    let waiting = lumen_companion::pwa::waiting_approvals(&window.host.data_dir).expect("snapshot");
     assert!(waiting.contains(&id), "{waiting:?}");
 
-    tap(&window.data_dir, id, "approve");
+    tap(&window.host.data_dir, id, "approve");
     other.poll_companion_approvals();
     window.poll_companion_approvals();
 
     assert_eq!(waiter.join().ok(), Some(ApprovalDecision::Approve));
     window.poll_companion_approvals();
-    let waiting = lumen_companion::pwa::waiting_approvals(&window.data_dir).expect("snapshot");
+    let waiting = lumen_companion::pwa::waiting_approvals(&window.host.data_dir).expect("snapshot");
     assert!(!waiting.contains(&id), "{waiting:?}");
 }
 
@@ -220,14 +222,14 @@ fn a_phone_stop_for_a_chat_with_approvals_waits_for_the_window_running_it() {
         let held = held.lock().unwrap_or_else(PoisonError::into_inner);
         let _ = held.recv_timeout(Duration::from_secs(20));
     }));
-    window.provider = "fake".into();
-    window.model = "hold".into();
-    window.draft = "go".into();
+    window.models.provider = "fake".into();
+    window.models.model = "hold".into();
+    window.composer.draft = "go".into();
     window.submit();
     assert!(window.busy());
     let session = window.active_session_id();
     let mut other = shared.process();
-    enqueue(&window.data_dir, CliRequest::StopTurn { session }).expect("queue");
+    enqueue(&window.host.data_dir, CliRequest::StopTurn { session }).expect("queue");
 
     other.tick();
     window.tick();
@@ -240,7 +242,7 @@ fn a_phone_stop_for_a_chat_with_approvals_waits_for_the_window_running_it() {
 fn a_failed_attention_answer_can_be_given_again() {
     let shared = Shared::new("attention-retry");
     let mut window = shared.process();
-    let data_dir = window.data_dir.clone();
+    let data_dir = window.host.data_dir.clone();
     let (run, request) = waiting_worker(&data_dir);
     window.poll_companion_approvals();
     let id = window

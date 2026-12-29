@@ -16,12 +16,12 @@ pub(super) const MIN_SPLIT_PANE_H: f32 = 180.0;
 impl State {
     /// Focus a pane; ignored when it does not exist.
     pub(super) fn set_focused_group(&mut self, group: u32) {
-        self.bench.focus_group(group);
+        self.layout.bench.focus_group(group);
     }
 
     /// The focused pane (the primary one when the focused pane went away).
     pub(super) fn focused_dock_group(&self) -> u32 {
-        self.bench.focused_group()
+        self.layout.bench.focused_group()
     }
 
     pub(super) fn focused_group_is_readonly_session(&self) -> bool {
@@ -34,13 +34,13 @@ impl State {
     }
 
     pub(super) fn start_spawn_prompt(&mut self) {
-        self.picker = PickerKind::None;
-        self.searching = false;
+        self.palette.picker = PickerKind::None;
+        self.chats.searching = false;
         self.set_focus(FocusArea::Chat);
         self.set_focused_group(PRIMARY_GROUP);
         self.clear_draft_history();
-        self.draft = "/spawn scout ".into();
-        self.cursor = self.draft.len();
+        self.composer.draft = "/spawn scout ".into();
+        self.composer.caret_to_end();
     }
 
     pub fn toggle_split_terminal(&mut self) {
@@ -56,7 +56,7 @@ impl State {
             if self.terminal_close_needs_confirm() {
                 return;
             }
-            self.bench.merge_group(group);
+            self.layout.bench.merge_group(group);
             self.apply_active_tab();
             self.release_terminal_if_closed();
             self.normalize_terminal_focus();
@@ -68,7 +68,8 @@ impl State {
             if !self.ensure_terminal_session() {
                 return;
             }
-            self.bench
+            self.layout
+                .bench
                 .split(TabKind::Terminal, PRIMARY_GROUP, DockEdge::Right);
             self.apply_active_tab();
             self.adopt_split_terminal_pane();
@@ -145,18 +146,18 @@ impl State {
 
     /// The split pane drawn expanded over the whole dock card, when it still exists.
     pub fn expanded_group(&self) -> Option<u32> {
-        let group = self.expanded_group?;
+        let group = self.layout.expanded_group?;
         (self.dock().is_split() && self.dock().group(group).is_some()).then_some(group)
     }
 
     /// Expand the focused split pane over the card, or collapse it back.
     pub fn toggle_expand_pane(&mut self) {
         let group = self.focused_dock_group();
-        if self.expanded_group.is_some() {
-            self.expanded_group = None;
+        if self.layout.expanded_group.is_some() {
+            self.layout.expanded_group = None;
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_sizes_restored"));
         } else if self.dock().is_split() && self.dock().group(group).is_some() {
-            self.expanded_group = Some(group);
+            self.layout.expanded_group = Some(group);
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_expanded"));
         } else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.pane_nothing_to_expand"));
@@ -185,9 +186,9 @@ impl State {
         }
         let mut changed = false;
         for id in ids {
-            changed |= self.bench.set_split_ratio(id, 0.5);
+            changed |= self.layout.bench.set_split_ratio(id, 0.5);
         }
-        self.expanded_group = None;
+        self.layout.expanded_group = None;
         self.status = StatusMessage::info(if changed {
             crate::i18n::tr("state.msg.pane_equalized")
         } else {
@@ -197,10 +198,11 @@ impl State {
     }
 
     pub(super) fn split_source_blocked(&self, tab: &TabKind, target_group: u32) -> bool {
-        if self.bench.group_of(tab) != Some(target_group) {
+        if self.layout.bench.group_of(tab) != Some(target_group) {
             return false;
         }
-        self.bench
+        self.layout
+            .bench
             .group(target_group)
             .is_none_or(|model| model.tabs.len() <= 1)
     }
@@ -254,14 +256,14 @@ impl State {
             return;
         }
         let shown = tab.clone();
-        if self.bench.split(tab, target_group, edge).is_none() {
+        if self.layout.bench.split(tab, target_group, edge).is_none() {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.could_not_split_pane"));
             return;
         }
-        self.drag = Drag::None;
+        self.layout.drag = Drag::None;
         self.apply_active_tab();
         // The pane just made takes the keyboard, whatever the primary strip turned to.
-        if let Some(group) = self.bench.group_of(&shown) {
+        if let Some(group) = self.layout.bench.group_of(&shown) {
             self.focus_pane(group);
         }
         self.settle_panes();
@@ -314,7 +316,7 @@ impl State {
                 return;
             }
         }
-        if self.bench.toggle_axis(group).is_some() {
+        if self.layout.bench.toggle_axis(group).is_some() {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.split_orientation_toggled"));
             self.save();
@@ -326,11 +328,11 @@ impl State {
     }
 
     pub fn request_window_command(&mut self, command: lumen_input::WindowCommand) {
-        self.pending_window_command = Some(command);
+        self.layout.pending_window_command = Some(command);
     }
 
     pub fn take_window_command(&mut self) -> Option<lumen_input::WindowCommand> {
-        self.pending_window_command.take()
+        self.layout.pending_window_command.take()
     }
 
     pub(crate) fn group_has_terminal(&self, group: u32) -> bool {
@@ -348,8 +350,8 @@ impl State {
         if has_terminal && self.terminal_close_needs_confirm() {
             return;
         }
-        self.bench.merge_all();
-        self.expanded_group = None;
+        self.layout.bench.merge_all();
+        self.layout.expanded_group = None;
         self.apply_active_tab();
         self.settle_panes();
         self.release_terminal_if_closed();
@@ -368,19 +370,19 @@ impl State {
         if self.group_has_terminal(group) && self.terminal_close_needs_confirm() {
             return;
         }
-        let Some(model) = self.bench.group(group) else {
+        let Some(model) = self.layout.bench.group(group) else {
             return;
         };
         // Files, the diff and the page close what stands behind their tab too.
         for tab in model.tabs.clone() {
-            if self.close_viewer_tab(&tab) && self.bench.contains(&tab) {
+            if self.close_viewer_tab(&tab) && self.layout.bench.contains(&tab) {
                 // Unsaved edits: the pane stays while the question is up.
                 return;
             }
         }
-        if self.bench.group(group).is_none() || self.bench.close_group(group) {
-            if self.expanded_group == Some(group) {
-                self.expanded_group = None;
+        if self.layout.bench.group(group).is_none() || self.layout.bench.close_group(group) {
+            if self.layout.expanded_group == Some(group) {
+                self.layout.expanded_group = None;
             }
             self.apply_active_tab();
             self.settle_panes();
@@ -403,7 +405,7 @@ impl State {
     }
 
     pub fn select_group_tab(&mut self, group: u32, kind: &TabKind) {
-        if self.bench.select(group, kind) {
+        if self.layout.bench.select(group, kind) {
             if group == PRIMARY_GROUP {
                 self.apply_active_tab();
             }
@@ -422,7 +424,7 @@ impl State {
 
     pub fn cycle_group_tab(&mut self, group: u32, delta: i32) {
         let next_tab = {
-            let Some(model) = self.bench.group(group) else {
+            let Some(model) = self.layout.bench.group(group) else {
                 return;
             };
             let len = model.tabs.len();
@@ -464,8 +466,8 @@ impl State {
         if *kind == TabKind::Terminal && self.terminal_close_needs_confirm() {
             return;
         }
-        if self.bench.group_of(kind) == Some(group) && self.close_viewer_tab(kind) {
-            if !self.bench.contains(kind) {
+        if self.layout.bench.group_of(kind) == Some(group) && self.close_viewer_tab(kind) {
+            if !self.layout.bench.contains(kind) {
                 self.note_tab_closed(kind.clone());
                 // Closing in a pane leaves the keyboard there.
                 if self.dock().group(group).is_some() {
@@ -476,7 +478,7 @@ impl State {
             }
             return;
         }
-        if self.bench.close_in(group, kind).removed {
+        if self.layout.bench.close_in(group, kind).removed {
             self.note_tab_closed(kind.clone());
             self.settle_panes();
             self.release_terminal_if_closed();
@@ -486,7 +488,7 @@ impl State {
     }
 
     pub fn move_tab_to_group(&mut self, kind: &TabKind, target_group: u32) {
-        let source_group = self.bench.group_of(kind);
+        let source_group = self.layout.bench.group_of(kind);
         if source_group == Some(PRIMARY_GROUP)
             && target_group != PRIMARY_GROUP
             && self.tabs().tabs.len() <= 1
@@ -496,7 +498,7 @@ impl State {
             ));
             return;
         }
-        if self.bench.move_to(kind, target_group) {
+        if self.layout.bench.move_to(kind, target_group) {
             if source_group == Some(PRIMARY_GROUP) || target_group == PRIMARY_GROUP {
                 self.apply_active_tab();
             }

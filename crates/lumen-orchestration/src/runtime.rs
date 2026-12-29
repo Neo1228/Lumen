@@ -2154,7 +2154,7 @@ fn name_failed_criteria(run: &mut Run, task_id: &str) {
 }
 
 /// Parse a worker's result from its stdout JSON (or its exit status).
-pub fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
+pub(crate) fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
     if output.timed_out {
         return (false, "worker timed out".to_owned());
     }
@@ -2215,7 +2215,7 @@ pub fn parse_worker_result(output: &AgentOutput) -> (bool, String) {
 }
 
 /// Parse a reviewer's decision: `{"approved": true|false, "summary": "..."}`.
-pub fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
+pub(crate) fn parse_reviewer_result(output: &AgentOutput) -> (bool, String) {
     if output.timed_out {
         return (false, "reviewer timed out".to_owned());
     }

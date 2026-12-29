@@ -18,11 +18,11 @@ const SETTINGS_FILE: &str = "settings.json";
 const LOG_FILE: &str = "events.jsonl";
 const OUTBOX_FILE: &str = "outbox.jsonl";
 /// Events kept in the local log.
-pub const LOG_CAP: usize = 500;
+pub(crate) const LOG_CAP: usize = 500;
 /// Events kept in the outbox while no endpoint accepts them.
-pub const OUTBOX_CAP: usize = 1000;
+pub(crate) const OUTBOX_CAP: usize = 1000;
 /// Events accepted per session before the rest are dropped.
-pub const SESSION_CAP: u32 = 1000;
+pub(crate) const SESSION_CAP: u32 = 1000;
 const MAX_FILE_BYTES: u64 = 512 * 1024;
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

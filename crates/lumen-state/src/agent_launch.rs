@@ -455,65 +455,69 @@ fn warm_agent_digests(statuses: &[(&'static str, AgentCliStatus)]) {
 impl State {
     /// The catalog rows, in catalog order.
     pub fn agent_clis(&self) -> &[AgentCli] {
-        &self.agent_launch.clis
+        &self.fleet.agent_launch.clis
     }
 
     pub fn agent_cli(&self, id: &str) -> Option<&AgentCli> {
         let id = lumen_agents::canonical_id(id);
-        self.agent_launch.clis.iter().find(|row| row.id == id)
+        self.fleet.agent_launch.clis.iter().find(|row| row.id == id)
     }
 
     pub fn agent_catalog_open(&self) -> bool {
-        self.agent_launch.catalog_open
+        self.fleet.agent_launch.catalog_open
     }
 
     pub fn agent_detection_running(&self) -> bool {
-        self.agent_launch.detecting
+        self.fleet.agent_launch.detecting
     }
 
     /// A CLI detection, session scan or conversation lookup is running, or a prompt waits for
     /// its composer: something only a poll notices finishing.
     pub(crate) fn agent_launch_pending(&self) -> bool {
-        self.agent_launch.detect_job.is_some()
-            || self.agent_launch.sessions_job.is_some()
-            || self.agent_launch.post_start.is_some()
-            || self.agent_launch.hibernate.scan.is_some()
-            || self.agent_launch.maintain.pending()
+        self.fleet.agent_launch.detect_job.is_some()
+            || self.fleet.agent_launch.sessions_job.is_some()
+            || self.fleet.agent_launch.post_start.is_some()
+            || self.fleet.agent_launch.hibernate.scan.is_some()
+            || self.fleet.agent_launch.maintain.pending()
             || self.agent_registry_loading()
     }
 
     pub fn agent_expanded(&self) -> Option<&str> {
-        self.agent_launch.expanded.as_deref()
+        self.fleet.agent_launch.expanded.as_deref()
     }
 
     pub fn agent_sessions(&self) -> &[AgentSessionEntry] {
-        &self.agent_launch.sessions
+        &self.fleet.agent_launch.sessions
     }
 
     pub fn agent_sessions_loading(&self) -> bool {
-        self.agent_launch.sessions_loading
+        self.fleet.agent_launch.sessions_loading
     }
 
     pub fn agent_failure(&self) -> Option<&AgentFailure> {
-        self.agent_launch.failure.as_ref()
+        self.fleet.agent_launch.failure.as_ref()
     }
 
     /// The settings field being edited: `(agent id, field, buffer)`. The IME preedit follows it.
     pub fn agent_editing(&self) -> Option<(&str, AgentField, &str)> {
-        self.agent_launch
-            .editing
-            .as_ref()
-            .map(|(id, field)| (id.as_str(), *field, self.agent_launch.edit_field.text()))
+        self.fleet.agent_launch.editing.as_ref().map(|(id, field)| {
+            (
+                id.as_str(),
+                *field,
+                self.fleet.agent_launch.edit_field.text(),
+            )
+        })
     }
 
     /// The editing state of the active catalog field, when it is `field`.
     pub(crate) fn agent_edit_field(&self, field: AgentField) -> Option<&TextField> {
-        let (_, active) = self.agent_launch.editing.as_ref()?;
-        (*active == field).then_some(&self.agent_launch.edit_field)
+        let (_, active) = self.fleet.agent_launch.editing.as_ref()?;
+        (*active == field).then_some(&self.fleet.agent_launch.edit_field)
     }
 
     pub(crate) fn agent_edit_field_mut(&mut self, field: AgentField) -> Option<&mut TextField> {
         let active = self
+            .fleet
             .agent_launch
             .editing
             .as_ref()
@@ -521,47 +525,48 @@ impl State {
         if active != field {
             return None;
         }
-        Some(&mut self.agent_launch.edit_field)
+        Some(&mut self.fleet.agent_launch.edit_field)
     }
 
     pub fn agent_editing_active(&self) -> bool {
-        self.agent_launch.editing.is_some()
+        self.fleet.agent_launch.editing.is_some()
     }
 
     /// Scroll offset of the catalog overlay's list, in pixels.
     pub fn agent_catalog_scroll(&self) -> f32 {
-        self.agent_launch.catalog_scroll
+        self.fleet.agent_launch.catalog_scroll
     }
 
     /// Put the catalog list at `offset` pixels.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_agent_catalog_scroll_for_test(&mut self, offset: f32) {
-        self.agent_launch.catalog_scroll = offset;
+        self.fleet.agent_launch.catalog_scroll = offset;
     }
 
     /// Wheel over the catalog overlay: scroll the list and keep the event from the page behind it.
     pub(crate) fn agent_catalog_wheel(&mut self, delta: f32) -> bool {
-        if !self.agent_launch.catalog_open {
+        if !self.fleet.agent_launch.catalog_open {
             return false;
         }
         // Room for every catalog row and every registry row; the view clamps to what it shows.
         let max = 14_000.0;
-        self.agent_launch.catalog_scroll =
-            (self.agent_launch.catalog_scroll - delta).clamp(0.0, max);
+        self.fleet.agent_launch.catalog_scroll =
+            (self.fleet.agent_launch.catalog_scroll - delta).clamp(0.0, max);
         true
     }
 
     /// Open the launcher overlay: start detection when it has not run and rescan workspace sessions.
     pub fn open_agent_catalog(&mut self) {
-        self.agent_launch.catalog_open = true;
-        self.agent_launch.expanded = None;
-        self.agent_launch.editing = None;
-        self.agent_launch.edit_field.set_text("");
-        self.agent_launch.catalog_scroll = 0.0;
-        self.picker = PickerKind::None;
-        self.searching = false;
-        if self.agent_launch.detect_job.is_none()
+        self.fleet.agent_launch.catalog_open = true;
+        self.fleet.agent_launch.expanded = None;
+        self.fleet.agent_launch.editing = None;
+        self.fleet.agent_launch.edit_field.set_text("");
+        self.fleet.agent_launch.catalog_scroll = 0.0;
+        self.palette.picker = PickerKind::None;
+        self.chats.searching = false;
+        if self.fleet.agent_launch.detect_job.is_none()
             && !self
+                .fleet
                 .agent_launch
                 .clis
                 .iter()
@@ -573,22 +578,22 @@ impl State {
     }
 
     pub fn close_agent_catalog(&mut self) {
-        self.agent_launch.catalog_open = false;
-        self.agent_launch.editing = None;
-        self.agent_launch.edit_field.set_text("");
-        self.agent_launch.expanded = None;
-        self.agent_launch.catalog_scroll = 0.0;
+        self.fleet.agent_launch.catalog_open = false;
+        self.fleet.agent_launch.editing = None;
+        self.fleet.agent_launch.edit_field.set_text("");
+        self.fleet.agent_launch.expanded = None;
+        self.fleet.agent_launch.catalog_scroll = 0.0;
     }
 
     /// Start (or restart) detection of every catalog CLI off the UI thread.
     pub fn refresh_agent_clis(&mut self) {
-        for row in &mut self.agent_launch.clis {
+        for row in &mut self.fleet.agent_launch.clis {
             row.status = AgentCliStatus::Checking;
         }
-        self.agent_launch.detecting = true;
+        self.fleet.agent_launch.detecting = true;
         #[cfg(test)]
-        if let Some(path) = self.agent_launch.detect_path_override.clone() {
-            self.agent_launch.detect_job = Some(Job::spawn(move || {
+        if let Some(path) = self.fleet.agent_launch.detect_path_override.clone() {
+            self.fleet.agent_launch.detect_job = Some(Job::spawn(move || {
                 let found =
                     crate::agent_launch_detect::detect_clis_in(&path, &[], Duration::from_secs(30));
                 lumen_agents::plugin::all_specs()
@@ -599,9 +604,14 @@ impl State {
             }));
             return;
         }
-        let specs: Vec<&'static AgentCliSpec> =
-            self.agent_launch.clis.iter().map(|row| row.spec).collect();
-        self.agent_launch.detect_job = Some(Job::spawn(move || detect_clis(&specs)));
+        let specs: Vec<&'static AgentCliSpec> = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter()
+            .map(|row| row.spec)
+            .collect();
+        self.fleet.agent_launch.detect_job = Some(Job::spawn(move || detect_clis(&specs)));
     }
 
     /// Make the catalog rows match the agents plugins contribute: add rows for new entries,
@@ -610,9 +620,10 @@ impl State {
         &mut self,
         entries: &[lumen_agents::plugin::PluginAgent],
     ) -> bool {
-        let holder = self.agent_launch.data_dir.display().to_string();
+        let holder = self.fleet.agent_launch.data_dir.display().to_string();
         if !lumen_agents::plugin::set_plugin_agents(&holder, entries)
             && self
+                .fleet
                 .agent_launch
                 .clis
                 .iter()
@@ -622,9 +633,9 @@ impl State {
         {
             return false;
         }
-        let file = load_catalog_file(&self.agent_launch.data_dir.join(AGENT_CATALOG_FILE));
+        let file = load_catalog_file(&self.fleet.agent_launch.data_dir.join(AGENT_CATALOG_FILE));
         let wanted = lumen_agents::plugin::plugin_specs_of(&holder);
-        let mut rows: Vec<AgentCli> = std::mem::take(&mut self.agent_launch.clis)
+        let mut rows: Vec<AgentCli> = std::mem::take(&mut self.fleet.agent_launch.clis)
             .into_iter()
             .filter(|row| !row.id.starts_with("plugin/"))
             .collect();
@@ -633,8 +644,8 @@ impl State {
             rows.push(AgentCli::from_spec(spec, file.agents.get(spec.id)));
         }
         let added = rows.len() > before;
-        self.agent_launch.clis = rows;
-        if added || self.agent_launch.detect_job.is_some() {
+        self.fleet.agent_launch.clis = rows;
+        if added || self.fleet.agent_launch.detect_job.is_some() {
             self.refresh_agent_clis();
         }
         true
@@ -642,40 +653,46 @@ impl State {
 
     /// Start (or restart) the Claude/Codex session scan for the current workspace.
     pub fn refresh_agent_sessions(&mut self) {
-        let home = self.agent_launch.sessions_home.clone().or_else(home_dir);
+        let home = self
+            .fleet
+            .agent_launch
+            .sessions_home
+            .clone()
+            .or_else(home_dir);
         let Some(home) = home else {
-            self.agent_launch.sessions.clear();
-            self.agent_launch.sessions_loading = false;
-            self.agent_launch.sessions_job = None;
+            self.fleet.agent_launch.sessions.clear();
+            self.fleet.agent_launch.sessions_loading = false;
+            self.fleet.agent_launch.sessions_job = None;
             return;
         };
-        let workspace = self.cwd.clone();
-        if self.agent_launch.sessions_workspace.as_ref() != Some(&workspace) {
+        let workspace = self.ws.cwd.clone();
+        if self.fleet.agent_launch.sessions_workspace.as_ref() != Some(&workspace) {
             // Another workspace lists other sessions: start at its newest.
-            self.agent_launch.list.rewind();
+            self.fleet.agent_launch.list.rewind();
         }
-        self.agent_launch.sessions_workspace = Some(workspace.clone());
-        self.agent_launch.sessions_loading = true;
-        self.agent_launch.sessions_job = Some(Job::spawn(move || {
+        self.fleet.agent_launch.sessions_workspace = Some(workspace.clone());
+        self.fleet.agent_launch.sessions_loading = true;
+        self.fleet.agent_launch.sessions_job = Some(Job::spawn(move || {
             discover_agent_sessions(&home, &workspace)
         }));
     }
 
     /// Expand or collapse the settings panel of one agent row.
     pub fn toggle_agent_expanded(&mut self, id: &str) {
-        if self.agent_launch.expanded.as_deref() == Some(id) {
-            self.agent_launch.expanded = None;
+        if self.fleet.agent_launch.expanded.as_deref() == Some(id) {
+            self.fleet.agent_launch.expanded = None;
             if self
+                .fleet
                 .agent_launch
                 .editing
                 .as_ref()
                 .is_some_and(|(editing, _)| editing == id)
             {
-                self.agent_launch.editing = None;
-                self.agent_launch.edit_field.set_text("");
+                self.fleet.agent_launch.editing = None;
+                self.fleet.agent_launch.edit_field.set_text("");
             }
         } else {
-            self.agent_launch.expanded = Some(id.to_owned());
+            self.fleet.agent_launch.expanded = Some(id.to_owned());
         }
     }
 
@@ -693,24 +710,24 @@ impl State {
             AgentField::Env => row.env.clone(),
             AgentField::Prompt => row.prompt.clone(),
         };
-        self.agent_launch.editing = Some((id.to_owned(), field));
-        self.agent_launch.edit_field.set_text(&value);
-        self.agent_launch.edit_field.move_doc_end(false);
-        self.agent_launch.expanded = Some(id.to_owned());
+        self.fleet.agent_launch.editing = Some((id.to_owned(), field));
+        self.fleet.agent_launch.edit_field.set_text(&value);
+        self.fleet.agent_launch.edit_field.move_doc_end(false);
+        self.fleet.agent_launch.expanded = Some(id.to_owned());
     }
 
     pub fn cancel_agent_edit(&mut self) {
-        self.agent_launch.editing = None;
-        self.agent_launch.edit_field.set_text("");
+        self.fleet.agent_launch.editing = None;
+        self.fleet.agent_launch.edit_field.set_text("");
     }
 
     /// Commit the edited buffer through the field's setter. On a validation error the editor
     /// stays open so the text can be fixed.
     pub(crate) fn commit_agent_edit(&mut self) -> bool {
-        let Some((id, field)) = self.agent_launch.editing.clone() else {
+        let Some((id, field)) = self.fleet.agent_launch.editing.clone() else {
             return true;
         };
-        let text = self.agent_launch.edit_field.text().to_owned();
+        let text = self.fleet.agent_launch.edit_field.text().to_owned();
         let ok = match field {
             AgentField::Command => self.set_agent_command(&id, &text),
             AgentField::Args => self.set_agent_args(&id, &text),
@@ -718,15 +735,15 @@ impl State {
             AgentField::Prompt => self.set_agent_prompt(&id, &text),
         };
         if ok {
-            self.agent_launch.editing = None;
-            self.agent_launch.edit_field.set_text("");
+            self.fleet.agent_launch.editing = None;
+            self.fleet.agent_launch.edit_field.set_text("");
         }
         ok
     }
 
     fn save_agent_catalog(&mut self) -> bool {
         let mut file = AgentCatalogFile::default();
-        for row in &self.agent_launch.clis {
+        for row in &self.fleet.agent_launch.clis {
             let prefs = row.prefs();
             if prefs != AgentPrefs::default() {
                 file.agents.insert(row.id.to_owned(), prefs);
@@ -745,7 +762,7 @@ impl State {
                 return false;
             }
         };
-        let dir = &self.agent_launch.data_dir;
+        let dir = &self.fleet.agent_launch.data_dir;
         if let Err(err) = fs::create_dir_all(dir)
             .map_err(|err| err.to_string())
             .and_then(|()| {
@@ -779,7 +796,13 @@ impl State {
             ));
             return false;
         }
-        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+        let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        else {
             return false;
         };
         row.command = trimmed;
@@ -804,7 +827,13 @@ impl State {
             .chars()
             .take(MAX_FIELD_CHARS)
             .collect::<String>();
-        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+        let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        else {
             return false;
         };
         row.args = trimmed;
@@ -844,7 +873,13 @@ impl State {
             .chars()
             .take(MAX_FIELD_CHARS)
             .collect::<String>();
-        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+        let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        else {
             return false;
         };
         row.env = normalized;
@@ -869,7 +904,13 @@ impl State {
             .chars()
             .take(MAX_FIELD_CHARS)
             .collect::<String>();
-        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+        let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        else {
             return false;
         };
         row.prompt = trimmed;
@@ -906,7 +947,13 @@ impl State {
             .chars()
             .take(MAX_MODEL_CHARS)
             .collect::<String>();
-        let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) else {
+        let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        else {
             return false;
         };
         row.model = model;
@@ -963,16 +1010,16 @@ impl State {
     }
 
     pub fn dismiss_agent_failure(&mut self) {
-        self.agent_launch.failure = None;
+        self.fleet.agent_launch.failure = None;
     }
 
     /// Retry the agent launch that produced the failure card.
     pub fn retry_agent_launch(&mut self) -> bool {
-        let Some(request) = self.agent_launch.last_request.clone() else {
-            self.agent_launch.failure = None;
+        let Some(request) = self.fleet.agent_launch.last_request.clone() else {
+            self.fleet.agent_launch.failure = None;
             return false;
         };
-        self.agent_launch.failure = None;
+        self.fleet.agent_launch.failure = None;
         self.launch_agent_with(
             &request.agent_id,
             request.model.as_deref(),
@@ -1045,19 +1092,23 @@ impl State {
                 permission: permission_override,
             },
         );
-        self.agent_launch.last_request = Some(LaunchRequest {
+        self.fleet.agent_launch.last_request = Some(LaunchRequest {
             agent_id: row.id.to_owned(),
             model: model_override.map(str::to_owned),
             prompt: prompt_override.map(str::to_owned),
             permission: permission_override,
         });
         let mut planned = planned;
-        add_task_roots(row.id, &mut planned.args, &self.task_extra_roots(&self.cwd));
+        add_task_roots(
+            row.id,
+            &mut planned.args,
+            &self.task_extra_roots(&self.ws.cwd),
+        );
         let ok = self.spawn_agent_program(&row, planned, row.name, true);
         if ok {
             let permission = permission_of(
                 permission_override
-                    .unwrap_or_else(|| self.agent_launch.prefs.permission_for(row.id)),
+                    .unwrap_or_else(|| self.fleet.agent_launch.prefs.permission_for(row.id)),
             );
             self.register_tab_agent(AgentLaunchRecord {
                 agent: row.spec.id,
@@ -1121,11 +1172,15 @@ impl State {
             }
         }
         let title = format!("{} {}", row.name, if fork { "fork" } else { "resume" });
-        self.agent_launch.last_request = None;
-        add_task_roots(row.id, &mut planned.args, &self.task_extra_roots(&self.cwd));
+        self.fleet.agent_launch.last_request = None;
+        add_task_roots(
+            row.id,
+            &mut planned.args,
+            &self.task_extra_roots(&self.ws.cwd),
+        );
         let ok = self.spawn_agent_program(&row, planned, &title, false);
         if ok {
-            let permission = permission_of(self.agent_launch.prefs.permission_for(row.id));
+            let permission = permission_of(self.fleet.agent_launch.prefs.permission_for(row.id));
             let session = lumen_agents::sleep::SessionRef {
                 id: session_id.to_owned(),
                 transcript_path: None,
@@ -1147,6 +1202,7 @@ impl State {
     /// it cannot be repeated (a resumed session).
     pub(crate) fn repeat_held_launch(&mut self, agent_id: &str) -> bool {
         let Some(request) = self
+            .fleet
             .agent_launch
             .last_request
             .clone()
@@ -1193,7 +1249,7 @@ impl State {
             ));
             return None;
         };
-        if !self.agent_launch.prefs.agent_enabled(row.id) {
+        if !self.fleet.agent_launch.prefs.agent_enabled(row.id) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.agent_is_turned_off_in_settings",
                 &[("name", crate::i18n::Arg::Str(row.name))],
@@ -1233,13 +1289,13 @@ impl State {
             return false;
         }
         let command = format_command(row.program, &planned.args);
-        self.agent_launch.failure = None;
-        self.agent_launch.post_start = None;
+        self.fleet.agent_launch.failure = None;
+        self.fleet.agent_launch.post_start = None;
         self.begin_agent_run();
         if let Err(err) =
             self.open_terminal_program(&planned.program, &planned.args, &planned.env, title)
         {
-            self.agent_launch.hibernate.pending_run = None;
+            self.fleet.agent_launch.hibernate.pending_run = None;
             if track_failure {
                 let observation = lumen_agents::failure::Observation {
                     spawn_error: Some(&err),
@@ -1251,7 +1307,7 @@ impl State {
                     lumen_agents::Platform::current(),
                     &observation,
                 );
-                self.agent_launch.failure = Some(AgentFailure {
+                self.fleet.agent_launch.failure = Some(AgentFailure {
                     agent_id: row.id.to_owned(),
                     name: row.name.to_owned(),
                     summary: crate::i18n::tr_with("korean.msg.could_not_start_2", &[("err", &err)]),
@@ -1264,19 +1320,20 @@ impl State {
             }
             return false;
         }
-        let background = self.agent_launch.background;
+        let background = self.fleet.agent_launch.background;
         if !background {
-            self.agent_launch.running =
+            self.fleet.agent_launch.running =
                 crate::agent_launch_detect::agent_spec(row.id).map(|spec| spec.id);
         }
         let process_id = self
+            .terms
             .term
             .session
             .as_ref()
             .and_then(|session| session.process_id());
         // The quick-failure watch follows the terminal on screen.
         if track_failure && !background {
-            self.agent_launch.track = Some(LaunchTrack {
+            self.fleet.agent_launch.track = Some(LaunchTrack {
                 agent_id: row.id.to_owned(),
                 name: row.name.to_owned(),
                 command,
@@ -1286,11 +1343,13 @@ impl State {
         }
         if let Some(post) = planned.post_start {
             let hidden_run = self
+                .fleet
                 .agent_launch
                 .hibernate
                 .spawned_run
                 .filter(|_| background);
-            self.agent_launch.post_start = Some(PostStartRun::new(post, process_id, hidden_run));
+            self.fleet.agent_launch.post_start =
+                Some(PostStartRun::new(post, process_id, hidden_run));
         }
         if !background {
             self.close_agent_catalog();
@@ -1307,15 +1366,16 @@ impl State {
         prompt: &str,
     ) -> bool {
         self.sync_terminal_pane();
-        let elsewhere = folder != self.cwd;
+        let elsewhere = folder != self.ws.cwd;
         // Another folder has its own splits; only the primary pane exists in every one.
         let group = if elsewhere {
             lumen_core::dock::PRIMARY_GROUP
         } else {
-            self.term.group
+            self.terms.term.group
         };
         let shown = elsewhere.then(|| {
             let mut pane = self
+                .terms
                 .parked_terminals
                 .workspaces
                 .get_mut(&crate::persist::ws_key(folder))
@@ -1323,27 +1383,28 @@ impl State {
                 .unwrap_or_default();
             pane.group = group;
             (
-                std::mem::replace(&mut self.term, pane),
-                std::mem::replace(&mut self.cwd, folder.to_path_buf()),
-                self.terminal_error.take(),
+                std::mem::replace(&mut self.terms.term, pane),
+                std::mem::replace(&mut self.ws.cwd, folder.to_path_buf()),
+                self.terms.terminal_error.take(),
             )
         });
-        let active = self.term.active_tab_index();
-        let tabs = self.term.tab_count();
-        let had_session = self.term.session.is_some();
-        self.agent_launch.background = true;
+        let active = self.terms.term.active_tab_index();
+        let tabs = self.terms.term.tab_count();
+        let had_session = self.terms.term.session.is_some();
+        self.fleet.agent_launch.background = true;
         let started = self.launch_agent_cli_with(id, None, Some(prompt));
-        self.agent_launch.background = false;
+        self.fleet.agent_launch.background = false;
         // A new tab was opened beside a live one: the one that was shown stays shown.
-        if had_session && self.term.tab_count() > tabs {
-            self.term.show_stashed_tab(active);
+        if had_session && self.terms.term.tab_count() > tabs {
+            self.terms.term.show_stashed_tab(active);
         }
         if let Some((pane, cwd, error)) = shown {
-            let filled = std::mem::replace(&mut self.term, pane);
-            self.cwd = cwd;
-            self.terminal_error = error;
+            let filled = std::mem::replace(&mut self.terms.term, pane);
+            self.ws.cwd = cwd;
+            self.terms.terminal_error = error;
             if filled.session.is_some() || !filled.tabs.is_empty() {
-                self.parked_terminals
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .entry(crate::persist::ws_key(folder))
                     .or_default()
@@ -1358,16 +1419,20 @@ impl State {
     pub(crate) fn poll_agent_launch(&mut self) -> bool {
         let mut changed = self.poll_agent_maintain();
         changed |= self.poll_agent_registry();
-        if let Some(job) = self.agent_launch.detect_job.as_ref() {
+        if let Some(job) = self.fleet.agent_launch.detect_job.as_ref() {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(statuses) => {
-                    self.agent_launch.detect_job = None;
-                    self.agent_launch.detecting = false;
+                    self.fleet.agent_launch.detect_job = None;
+                    self.fleet.agent_launch.detecting = false;
                     warm_agent_digests(&statuses);
                     for (id, status) in statuses {
-                        if let Some(row) =
-                            self.agent_launch.clis.iter_mut().find(|row| row.id == id)
+                        if let Some(row) = self
+                            .fleet
+                            .agent_launch
+                            .clis
+                            .iter_mut()
+                            .find(|row| row.id == id)
                         {
                             row.status = status;
                         }
@@ -1375,9 +1440,9 @@ impl State {
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.agent_launch.detect_job = None;
-                    self.agent_launch.detecting = false;
-                    for row in &mut self.agent_launch.clis {
+                    self.fleet.agent_launch.detect_job = None;
+                    self.fleet.agent_launch.detecting = false;
+                    for row in &mut self.fleet.agent_launch.clis {
                         row.status = AgentCliStatus::Missing;
                     }
                     self.status = StatusMessage::error(crate::i18n::tr(
@@ -1387,27 +1452,27 @@ impl State {
                 }
             }
         }
-        if let Some(job) = self.agent_launch.sessions_job.as_ref() {
+        if let Some(job) = self.fleet.agent_launch.sessions_job.as_ref() {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(sessions) => {
-                    self.agent_launch.sessions_job = None;
-                    self.agent_launch.sessions = sessions;
-                    self.agent_launch.sessions_loading = false;
+                    self.fleet.agent_launch.sessions_job = None;
+                    self.fleet.agent_launch.sessions = sessions;
+                    self.fleet.agent_launch.sessions_loading = false;
                     changed = true;
                 }
                 JobPoll::Lost => {
-                    self.agent_launch.sessions_job = None;
-                    self.agent_launch.sessions_loading = false;
+                    self.fleet.agent_launch.sessions_job = None;
+                    self.fleet.agent_launch.sessions_loading = false;
                     changed = true;
                 }
             }
         }
         let sessions_tab =
-            self.inspector_open && self.inspector_tab() == crate::InspectorTab::Agents;
-        if (self.agent_launch.catalog_open || sessions_tab)
-            && self.agent_launch.sessions_job.is_none()
-            && self.agent_launch.sessions_workspace.as_deref() != Some(self.cwd.as_path())
+            self.layout.inspector_open && self.inspector_tab() == crate::InspectorTab::Agents;
+        if (self.fleet.agent_launch.catalog_open || sessions_tab)
+            && self.fleet.agent_launch.sessions_job.is_none()
+            && self.fleet.agent_launch.sessions_workspace.as_deref() != Some(self.ws.cwd.as_path())
         {
             self.refresh_agent_sessions();
             changed = true;
@@ -1425,11 +1490,11 @@ impl State {
     }
 
     fn poll_agent_track(&mut self) -> bool {
-        let Some(track) = self.agent_launch.track.clone() else {
+        let Some(track) = self.fleet.agent_launch.track.clone() else {
             return false;
         };
         if let Some(exit) = self.terminal_exit_info().cloned() {
-            self.agent_launch.track = None;
+            self.fleet.agent_launch.track = None;
             let failed = exit.code != 0 || exit.signal.is_some();
             if failed && track.started.elapsed() <= QUICK_FAILURE_WINDOW {
                 let output = self.terminal_output_tail();
@@ -1459,7 +1524,7 @@ impl State {
                         ),
                     ],
                 ));
-                self.agent_launch.failure = Some(AgentFailure {
+                self.fleet.agent_launch.failure = Some(AgentFailure {
                     agent_id: track.agent_id,
                     name: track.name,
                     summary,
@@ -1474,14 +1539,15 @@ impl State {
             return false;
         }
         let current_pid = self
+            .terms
             .term
             .session
             .as_ref()
             .and_then(|session| session.process_id());
-        let missing = self.term.session.is_none();
+        let missing = self.terms.term.session.is_none();
         let replaced = track.process_id.is_some() && current_pid != track.process_id;
         if missing || replaced {
-            self.agent_launch.track = None;
+            self.fleet.agent_launch.track = None;
             return true;
         }
         false
@@ -1505,10 +1571,10 @@ impl State {
     /// Route keys while the catalog overlay is open: editing fields, Escape to close, Tab between
     /// fields. Returns false when the overlay is closed.
     pub(crate) fn agent_catalog_key(&mut self, key: &KeyInput) -> bool {
-        if !self.agent_launch.catalog_open {
+        if !self.fleet.agent_launch.catalog_open {
             return false;
         }
-        if let Some((id, field)) = self.agent_launch.editing.clone() {
+        if let Some((id, field)) = self.fleet.agent_launch.editing.clone() {
             self.agent_edit_key(&id, field, key);
             return true;
         }
@@ -1521,13 +1587,13 @@ impl State {
     fn agent_edit_key(&mut self, id: &str, field: AgentField, key: &KeyInput) {
         match key {
             KeyInput::Enter => {
-                if self.agent_launch.edit_field.preedit().is_empty() {
+                if self.fleet.agent_launch.edit_field.preedit().is_empty() {
                     self.commit_agent_edit();
                 }
             }
             KeyInput::Escape => self.cancel_agent_edit(),
             KeyInput::Tab | KeyInput::BackTab
-                if self.agent_launch.edit_field.preedit().is_empty()
+                if self.fleet.agent_launch.edit_field.preedit().is_empty()
                     && self.commit_agent_edit() =>
             {
                 let at = AgentField::ALL
@@ -1543,7 +1609,7 @@ impl State {
                 self.begin_agent_edit(id, AgentField::ALL[next]);
             }
             _ => {
-                edit_field_key(&mut self.agent_launch.edit_field, key);
+                edit_field_key(&mut self.fleet.agent_launch.edit_field, key);
             }
         }
     }
@@ -1551,14 +1617,14 @@ impl State {
     /// Chords while the catalog overlay is open: paste into an edited field; everything else is
     /// swallowed so shortcuts do not act on the page behind the modal.
     pub(crate) fn agent_catalog_chord(&mut self, chord: Chord) -> bool {
-        if !self.agent_launch.catalog_open {
+        if !self.fleet.agent_launch.catalog_open {
             return false;
         }
-        if self.agent_launch.editing.is_some() {
+        if self.fleet.agent_launch.editing.is_some() {
             let mods = chord.mods;
             match chord.key {
                 ChordKey::Char('v') if mods.cmd => {
-                    if let Some(text) = self.clipboard.text() {
+                    if let Some(text) = self.host.clipboard.text() {
                         let line: String = text
                             .lines()
                             .next()
@@ -1566,32 +1632,34 @@ impl State {
                             .chars()
                             .filter(|c| !c.is_control())
                             .collect();
-                        self.agent_launch.edit_field.insert(&line);
+                        self.fleet.agent_launch.edit_field.insert(&line);
                     }
                     return true;
                 }
                 ChordKey::Backspace if mods.cmd => {
-                    self.agent_launch.edit_field.set_text("");
+                    self.fleet.agent_launch.edit_field.set_text("");
                     return true;
                 }
                 ChordKey::Backspace if mods.alt => {
-                    self.agent_launch.edit_field.delete_word_back();
+                    self.fleet.agent_launch.edit_field.delete_word_back();
                     return true;
                 }
                 ChordKey::Char('a') if mods.cmd => {
-                    self.agent_launch.edit_field.select_all();
+                    self.fleet.agent_launch.edit_field.select_all();
                     return true;
                 }
                 ChordKey::Char('c') if mods.cmd => {
-                    if let Some(text) = self.agent_launch.edit_field.copy().map(str::to_owned) {
+                    if let Some(text) = self.fleet.agent_launch.edit_field.copy().map(str::to_owned)
+                    {
                         self.clipboard_set(&text);
                     }
                     return true;
                 }
                 ChordKey::Char('x') if mods.cmd => {
-                    if let Some(text) = self.agent_launch.edit_field.copy().map(str::to_owned) {
+                    if let Some(text) = self.fleet.agent_launch.edit_field.copy().map(str::to_owned)
+                    {
                         self.clipboard_set(&text);
-                        self.agent_launch.edit_field.cut();
+                        self.fleet.agent_launch.edit_field.cut();
                     }
                     return true;
                 }
@@ -1600,12 +1668,20 @@ impl State {
                     let right = matches!(chord.key, ChordKey::Right | ChordKey::End);
                     let line = matches!(chord.key, ChordKey::Home | ChordKey::End);
                     match (mods.cmd, mods.alt, line, right) {
-                        (true, _, _, true) => self.agent_launch.edit_field.move_line_end(shift),
-                        (true, _, _, false) => self.agent_launch.edit_field.move_line_start(shift),
-                        (_, true, _, true) => self.agent_launch.edit_field.move_word_right(shift),
-                        (_, true, _, false) => self.agent_launch.edit_field.move_word_left(shift),
-                        (_, _, _, true) => self.agent_launch.edit_field.move_right(shift),
-                        (_, _, _, false) => self.agent_launch.edit_field.move_left(shift),
+                        (true, _, _, true) => {
+                            self.fleet.agent_launch.edit_field.move_line_end(shift)
+                        }
+                        (true, _, _, false) => {
+                            self.fleet.agent_launch.edit_field.move_line_start(shift)
+                        }
+                        (_, true, _, true) => {
+                            self.fleet.agent_launch.edit_field.move_word_right(shift)
+                        }
+                        (_, true, _, false) => {
+                            self.fleet.agent_launch.edit_field.move_word_left(shift)
+                        }
+                        (_, _, _, true) => self.fleet.agent_launch.edit_field.move_right(shift),
+                        (_, _, _, false) => self.fleet.agent_launch.edit_field.move_left(shift),
                     }
                     return true;
                 }
@@ -1617,7 +1693,13 @@ impl State {
 
     /// Seed an installed agent for deterministic scenes (no CLI probe).
     pub(crate) fn seed_agent_cli(&mut self, id: &str, version: &str) {
-        if let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) {
+        if let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        {
             row.status = AgentCliStatus::Installed {
                 path: format!("/usr/local/bin/{id}"),
                 version: Some(version.to_owned()),
@@ -1627,36 +1709,45 @@ impl State {
 
     /// Scenes about another part of the catalog list only the seeded agents.
     pub(crate) fn keep_installed_agent_clis(&mut self) {
-        self.agent_launch.clis.retain(|cli| cli.status.installed());
+        self.fleet
+            .agent_launch
+            .clis
+            .retain(|cli| cli.status.installed());
     }
 
     #[cfg(any(test, feature = "test-support"))]
     /// Replace the detection status of one agent (view/state tests without real CLIs).
     pub fn set_agent_cli_status_for_test(&mut self, id: &str, status: AgentCliStatus) {
-        if let Some(row) = self.agent_launch.clis.iter_mut().find(|row| row.id == id) {
+        if let Some(row) = self
+            .fleet
+            .agent_launch
+            .clis
+            .iter_mut()
+            .find(|row| row.id == id)
+        {
             row.status = status;
         }
     }
 
     /// Hand the list its sessions: scenes and tests never scan the account's home.
     pub(crate) fn set_agent_sessions_for_scene(&mut self, sessions: Vec<AgentSessionEntry>) {
-        self.agent_launch.sessions = sessions;
-        self.agent_launch.sessions_job = None;
-        self.agent_launch.sessions_loading = false;
-        self.agent_launch.sessions_workspace = Some(self.cwd.clone());
+        self.fleet.agent_launch.sessions = sessions;
+        self.fleet.agent_launch.sessions_job = None;
+        self.fleet.agent_launch.sessions_loading = false;
+        self.fleet.agent_launch.sessions_workspace = Some(self.ws.cwd.clone());
     }
 
     #[cfg(any(test, feature = "test-support"))]
     /// Point session discovery at a test home instead of the account's home.
     pub fn set_agent_sessions_home_for_test(&mut self, home: PathBuf) {
-        self.agent_launch.sessions_home = Some(home);
+        self.fleet.agent_launch.sessions_home = Some(home);
     }
 
     #[cfg(test)]
     #[cfg(unix)]
     /// Backdate the active launch so a slow-exit failure path can be tested without sleeping.
     pub(crate) fn backdate_agent_launch_for_test(&mut self, age: Duration) {
-        if let Some(track) = self.agent_launch.track.as_mut() {
+        if let Some(track) = self.fleet.agent_launch.track.as_mut() {
             track.started = Instant::now() - age;
         }
     }

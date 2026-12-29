@@ -59,7 +59,7 @@ pub use self::view::{
     TerminalView,
 };
 
-/// Key of the floating panel's [`TerminalState`] in `term_panes` and `State::term.group`.
+/// Key of the floating panel's [`TerminalState`] in `term_panes` and `State::terms.term.group`.
 pub(crate) const FLOATING_GROUP: u32 = u32::MAX - 1;
 
 use crate::State;
@@ -74,16 +74,17 @@ const CLOSE_CONFIRM_WINDOW: Duration = Duration::from_secs(5);
 const BELL_FLASH: Duration = Duration::from_millis(180);
 
 impl State {
-    /// The dock group whose terminal state should currently be synced into `self.term`.
+    /// The dock group whose terminal state should currently be synced into `self.terms.term`.
     ///
     /// The focused group wins while it shows the terminal; otherwise the group whose active
     /// tab is the terminal; otherwise the group that owns the terminal tab; primary last.
     pub(super) fn active_terminal_group(&self) -> u32 {
-        if self.floating.open {
+        if self.terms.floating.open {
             return FLOATING_GROUP;
         }
         let focused = self.focused_dock_group();
         if self
+            .layout
             .bench
             .group(focused)
             .is_some_and(|model| model.active == TabKind::Terminal)
@@ -102,40 +103,42 @@ impl State {
         if self.center_tab() == CenterTab::Terminal {
             return PRIMARY_GROUP;
         }
-        self.bench
+        self.layout
+            .bench
             .group_of(&TabKind::Terminal)
-            .unwrap_or(self.term.group)
+            .unwrap_or(self.terms.term.group)
     }
 
     fn group_has_terminal_tab(&self, group: u32) -> bool {
-        self.bench
+        self.layout
+            .bench
             .group(group)
             .is_some_and(|model| model.tabs.contains(&TabKind::Terminal))
     }
 
-    /// Move the active pane's terminal state into `self.term`, stashing the previous owner's
+    /// Move the active pane's terminal state into `self.terms.term`, stashing the previous owner's
     /// state in `term_panes` while its pane still holds the terminal tab. This keeps per-pane
     /// session and tab lists independent. The caller polls `sync_terminal_pane` before work.
     pub(super) fn sync_terminal_pane(&mut self) {
         let target = self.active_terminal_group();
-        if target == self.term.group {
+        if target == self.terms.term.group {
             return;
         }
-        let old_group = self.term.group;
-        let mut next = self.term_panes.remove(&target).unwrap_or_default();
+        let old_group = self.terms.term.group;
+        let mut next = self.terms.term_panes.remove(&target).unwrap_or_default();
         next.group = target;
-        std::mem::swap(&mut self.term, &mut next);
-        self.term.group = target;
+        std::mem::swap(&mut self.terms.term, &mut next);
+        self.terms.term.group = target;
         next.group = old_group;
         if self.group_has_terminal_tab(old_group) {
-            self.term_panes.insert(old_group, next);
+            self.terms.term_panes.insert(old_group, next);
         } else {
             next.shutdown();
         }
         // A pane that has never had a shell (new split) starts one once the terminal shows.
-        if self.term.session.is_none()
-            && self.term.tabs.is_empty()
-            && self.term.restored.is_none()
+        if self.terms.term.session.is_none()
+            && self.terms.term.tabs.is_empty()
+            && self.terms.term.restored.is_none()
             && self.center_tab() != CenterTab::Terminal
             && self
                 .dock()
@@ -145,7 +148,7 @@ impl State {
             // A pane restored from the previous run joins its running shell, else shows its
             // saved screen until restarted.
             let tab_id = self.pane_session_key();
-            let snapshot = lumen_terminal::terminal_store::restore_all(&self.data_dir)
+            let snapshot = lumen_terminal::terminal_store::restore_all(&self.host.data_dir)
                 .into_iter()
                 .find(|snapshot| snapshot.tab_id == tab_id);
             if let Some(snapshot) = snapshot {
@@ -156,12 +159,12 @@ impl State {
                 let (rows, cols) = self.terminal_grid_size();
                 match self.open_configured_shell(rows, cols) {
                     Ok(session) => {
-                        self.term.session = Some(session);
-                        self.term.run_of = None;
-                        self.term.grid = (rows, cols);
-                        self.term.dirty = true;
+                        self.terms.term.session = Some(session);
+                        self.terms.term.run_of = None;
+                        self.terms.term.grid = (rows, cols);
+                        self.terms.term.dirty = true;
                     }
-                    Err(err) => self.terminal_error = Some(err),
+                    Err(err) => self.terms.terminal_error = Some(err),
                 }
             }
         }
@@ -171,11 +174,11 @@ impl State {
     /// the old group no longer has a terminal tab (it was only a placeholder owner).
     pub(super) fn adopt_split_terminal_pane(&mut self) {
         let target = self.active_terminal_group();
-        if target == self.term.group || self.term_panes.contains_key(&target) {
+        if target == self.terms.term.group || self.terms.term_panes.contains_key(&target) {
             return;
         }
-        if !self.group_has_terminal_tab(self.term.group) {
-            self.term.group = target;
+        if !self.group_has_terminal_tab(self.terms.term.group) {
+            self.terms.term.group = target;
         }
     }
 
@@ -184,16 +187,17 @@ impl State {
     /// request (status explains); a repeat within five seconds proceeds.
     pub(super) fn terminal_close_needs_confirm(&mut self) -> bool {
         let busy = self
+            .terms
             .term
             .session
             .as_ref()
             .is_some_and(TerminalSession::foreground_busy)
-            || self.term.tabs.iter().any(|tab| {
+            || self.terms.term.tabs.iter().any(|tab| {
                 tab.session
                     .as_ref()
                     .is_some_and(TerminalSession::foreground_busy)
             })
-            || self.term_panes.values().any(|pane| {
+            || self.terms.term_panes.values().any(|pane| {
                 pane.session
                     .as_ref()
                     .is_some_and(TerminalSession::foreground_busy)
@@ -209,6 +213,7 @@ impl State {
     /// Closing only the active tab stops only that shell, so another tab's command must not block it.
     fn terminal_active_close_needs_confirm(&mut self) -> bool {
         let busy = self
+            .terms
             .term
             .session
             .as_ref()
@@ -217,19 +222,20 @@ impl State {
     }
 
     pub(crate) fn confirm_terminal_close(&mut self, busy: bool) -> bool {
-        if !busy || !self.settings_ui.prefs.confirm_close_running {
-            self.term.close_armed = None;
+        if !busy || !self.app.settings_ui.prefs.confirm_close_running {
+            self.terms.term.close_armed = None;
             return false;
         }
         if self
+            .terms
             .term
             .close_armed
             .is_some_and(|armed| armed.elapsed() < CLOSE_CONFIRM_WINDOW)
         {
-            self.term.close_armed = None;
+            self.terms.term.close_armed = None;
             return false;
         }
-        self.term.close_armed = Some(Instant::now());
+        self.terms.term.close_armed = Some(Instant::now());
         self.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.terminal_has_a_running_command_close_the_tab_again_to_stop_it",
         ));
@@ -237,7 +243,7 @@ impl State {
     }
 
     pub(super) fn terminal_tab_open(&self) -> bool {
-        self.floating.open
+        self.terms.floating.open
             || self.tabs().tabs.contains(&TabKind::Terminal)
             || self.dock().leaf_groups().into_iter().any(|group| {
                 group != PRIMARY_GROUP
@@ -251,46 +257,52 @@ impl State {
     /// With no terminal tab left anywhere the PTY has no owner: snapshot it, then
     /// stop the shell and its whole process tree (the daemon session too).
     pub(super) fn release_terminal_if_closed(&mut self) {
-        self.term.close_armed = None;
+        self.terms.term.close_armed = None;
         // The floating panel owns the active shell while open; closing a dock tab must not
         // stop it (the dock state waits in `term_panes`).
-        if self.floating.open {
+        if self.terms.floating.open {
             return;
         }
         if self.terminal_tab_open()
-            || (self.term.session.is_none()
-                && self.term.tabs.is_empty()
-                && self.term_panes.is_empty())
+            || (self.terms.term.session.is_none()
+                && self.terms.term.tabs.is_empty()
+                && self.terms.term_panes.is_empty())
         {
             return;
         }
-        let (rows, cols) = self.term.grid;
+        let (rows, cols) = self.terms.term.grid;
         let now = now_secs();
         self.persist_terminal_snapshot(rows, cols, now);
         let ended = self
             .terminal_remote()
             .into_iter()
-            .chain(self.term.tabs.iter().filter_map(|tab| tab.remote.clone()))
+            .chain(
+                self.terms
+                    .term
+                    .tabs
+                    .iter()
+                    .filter_map(|tab| tab.remote.clone()),
+            )
             .collect();
         self.end_remote_shells(ended);
-        if let Some(mut session) = self.term.session.take() {
+        if let Some(mut session) = self.terms.term.session.take() {
             session.kill();
         }
-        for tab in self.term.tabs.drain(..) {
+        for tab in self.terms.term.tabs.drain(..) {
             if let Some(mut session) = tab.session {
                 session.kill();
             }
         }
-        self.term.tab_index = 0;
-        self.term.title = None;
-        self.term.remote = None;
-        self.term.cwd = Default::default();
-        self.term.forget_restored();
-        self.term.dirty = false;
-        for pane in self.term_panes.values_mut() {
+        self.terms.term.tab_index = 0;
+        self.terms.term.title = None;
+        self.terms.term.remote = None;
+        self.terms.term.cwd = Default::default();
+        self.terms.term.forget_restored();
+        self.terms.term.dirty = false;
+        for pane in self.terms.term_panes.values_mut() {
             pane.shutdown();
         }
-        self.term_panes.clear();
+        self.terms.term_panes.clear();
     }
 
     /// Terminal cell width and row height from the font-size preference. The view measures the
@@ -303,11 +315,11 @@ impl State {
 
     /// The named palette chosen in preferences.
     pub fn terminal_palette(&self) -> TerminalPalette {
-        self.settings_ui.prefs().terminal_palette()
+        self.app.settings_ui.prefs().terminal_palette()
     }
 
     pub(super) fn terminal_grid_size(&self) -> (u16, u16) {
-        if let Some(fit) = self.term.mobile_viewport {
+        if let Some(fit) = self.terms.term.mobile_viewport {
             return (fit.rows, fit.cols);
         }
         let (cell_w, row_h) = self.terminal_metrics();
@@ -316,9 +328,9 @@ impl State {
         if let Some(grid) = self.reported_terminal_grid() {
             return (grid.rows.clamp(6, 80), grid.cols.clamp(30, 240));
         }
-        if self.term.session.is_some() && self.term.grid != (0, 0) {
+        if self.terms.term.session.is_some() && self.terms.term.grid != (0, 0) {
             // Not drawn right now (hidden): keep the PTY at the size it has.
-            return self.term.grid;
+            return self.terms.term.grid;
         }
         // Prefer the actual dock pane geometry so embedded split terminals do
         // not wrap against the full-window grid height.
@@ -356,17 +368,17 @@ impl State {
         // A restore in flight is rewriting the store; writing now could be overwritten (or
         // overwrite it). `dirty` stays set, so the next tick retries. One write at a time:
         // queued writes would only serialize the same in-memory snapshot twice.
-        if self.term.restore_job.is_some() || self.term.snapshot_job.is_some() {
+        if self.terms.term.restore_job.is_some() || self.terms.term.snapshot_job.is_some() {
             return;
         }
-        let Some(terminal) = self.term.session.as_ref() else {
+        let Some(terminal) = self.terms.term.session.as_ref() else {
             return;
         };
         // History and screen: the store keeps the newest 500 rows, so scrollback survives a restart.
         let lines = terminal.transcript(500);
         let cursor = terminal.cursor();
-        let cwd = self.cwd.to_string_lossy().into_owned();
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.to_string_lossy().into_owned();
+        let data_dir = self.host.data_dir.clone();
         let tab_id = self.pane_session_key();
         let session_key = terminal.persistent_key().map(str::to_owned);
         // A daemon-held shell is marked so the next run joins it.
@@ -376,17 +388,16 @@ impl State {
                 .into_owned()
         });
         let remote = self.terminal_remote();
-        let agent =
-            self.term
-                .agent
-                .as_ref()
-                .map(|agent| lumen_terminal::terminal_store::RestoredAgent {
-                    id: agent.agent.to_owned(),
-                    session: agent.session.as_ref().map(|session| session.id.clone()),
-                    pane_key: agent.pane_key.clone(),
-                });
+        let agent = self.terms.term.agent.as_ref().map(|agent| {
+            lumen_terminal::terminal_store::RestoredAgent {
+                id: agent.agent.to_owned(),
+                session: agent.session.as_ref().map(|session| session.id.clone()),
+                pane_key: agent.pane_key.clone(),
+            }
+        });
         let store = {
             let store = self
+                .terms
                 .term
                 .store_cache
                 .get_or_insert_with(|| lumen_terminal::terminal_store::load(&data_dir));
@@ -415,8 +426,8 @@ impl State {
         };
         // Serialize and fsync off the UI thread: the snapshot is already in `store_cache`, so
         // the next tick can render without waiting for disk.
-        self.term.last_save = now;
-        self.term.snapshot_job = Some(Job::spawn(move || {
+        self.terms.term.last_save = now;
+        self.terms.term.snapshot_job = Some(Job::spawn(move || {
             lumen_terminal::terminal_store::save(&store, &data_dir).is_ok()
         }));
     }
@@ -432,8 +443,8 @@ impl State {
     pub fn open_terminal(&mut self) {
         self.exit_edit_mode();
         self.show_tab(TabKind::Terminal);
-        self.picker = PickerKind::None;
-        self.searching = false;
+        self.palette.picker = PickerKind::None;
+        self.chats.searching = false;
         if self.spawn_terminal_session() {
             self.status = StatusMessage::info(crate::i18n::tr("terminal.title"));
         }
@@ -443,11 +454,12 @@ impl State {
     /// status line) when it cannot start.
     pub(super) fn spawn_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
-        if self.term.session.is_some() {
+        if self.terms.term.session.is_some() {
             return true;
         }
         // A stopped remote screen waits for Restart: a local shell must not take its place.
         if self
+            .terms
             .term
             .restored
             .as_ref()
@@ -458,17 +470,17 @@ impl State {
         let (rows, cols) = self.terminal_grid_size();
         match self.open_configured_shell(rows, cols) {
             Ok(session) => {
-                self.term.session = Some(session);
-                self.term.run_of = None;
-                self.term.forget_restored();
-                self.terminal_error = None;
-                self.term.grid = (rows, cols);
-                self.term.dirty = true;
+                self.terms.term.session = Some(session);
+                self.terms.term.run_of = None;
+                self.terms.term.forget_restored();
+                self.terms.terminal_error = None;
+                self.terms.term.grid = (rows, cols);
+                self.terms.term.dirty = true;
                 self.note_feature("terminal");
                 true
             }
             Err(err) => {
-                self.terminal_error = Some(err.clone());
+                self.terms.terminal_error = Some(err.clone());
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.terminal_failed_err",
                     &[(
@@ -483,46 +495,47 @@ impl State {
 
     /// Clear per-view terminal state when switching or creating a tab.
     fn reset_terminal_transient(&mut self) {
-        self.term.pointer = Default::default();
-        self.term.search = Default::default();
-        self.term.history = Default::default();
-        self.term.paste_prompt = None;
-        self.term.hover = None;
-        self.term.context_link = None;
-        self.term.preedit.clear();
-        self.term.focus_reported = None;
-        self.term.close_armed = None;
-        self.term.grid_report.set(None);
+        self.terms.term.pointer = Default::default();
+        self.terms.term.search = Default::default();
+        self.terms.term.history = Default::default();
+        self.terms.term.paste_prompt = None;
+        self.terms.term.hover = None;
+        self.terms.term.context_link = None;
+        self.terms.term.preedit.clear();
+        self.terms.term.focus_reported = None;
+        self.terms.term.close_armed = None;
+        self.terms.term.grid_report.set(None);
     }
 
     /// Number of terminal tabs in the strip (0 when no terminal exists).
     pub fn terminal_tab_count(&self) -> usize {
-        self.term.tab_count()
+        self.terms.term.tab_count()
     }
 
     /// The window title the shell set, if any. Scenes ignore it: it names the host's user,
     /// machine and directory, and arrives whenever the shell gets round to printing it.
     pub(crate) fn shell_title(&self, session: Option<&TerminalSession>) -> Option<String> {
         session
-            .filter(|_| !self.scene_fixed)
+            .filter(|_| !self.host.scene_fixed)
             .and_then(TerminalSession::title)
             .filter(|title| !title.trim().is_empty())
     }
 
     /// The terminal tab strip: title, active marker and exit state of every tab.
     pub fn terminal_tab_info(&self) -> Vec<TerminalTabInfo> {
-        let total = self.term.tab_count();
-        let active = self.term.active_tab_index();
+        let total = self.terms.term.tab_count();
+        let active = self.terms.term.active_tab_index();
         let mut out = Vec::with_capacity(total);
         for index in 0..total {
             if index == active {
                 let title = tab_title(
-                    self.term.title.clone(),
-                    self.shell_title(self.term.session.as_ref()),
+                    self.terms.term.title.clone(),
+                    self.shell_title(self.terms.term.session.as_ref()),
                     index,
                     total,
                 );
                 let exited = self
+                    .terms
                     .term
                     .session
                     .as_ref()
@@ -534,7 +547,7 @@ impl State {
                 });
             } else {
                 let stash = if index < active { index } else { index - 1 };
-                if let Some(tab) = self.term.tabs.get(stash) {
+                if let Some(tab) = self.terms.term.tabs.get(stash) {
                     let title = tab_title(
                         tab.title.clone(),
                         self.shell_title(tab.session.as_ref()),
@@ -556,9 +569,9 @@ impl State {
     /// Open another terminal tab with its own shell, leaving the current tab running.
     pub fn terminal_new_tab(&mut self) -> bool {
         self.sync_terminal_pane();
-        if self.term.session.is_none()
-            && self.term.remote.is_none()
-            && self.term.tabs.iter().all(|tab| tab.session.is_none())
+        if self.terms.term.session.is_none()
+            && self.terms.term.remote.is_none()
+            && self.terms.term.tabs.iter().all(|tab| tab.session.is_none())
         {
             let started = self.spawn_terminal_session();
             if started {
@@ -570,19 +583,19 @@ impl State {
         match self.spawn_configured_shell(rows, cols) {
             Ok(session) => {
                 self.stash_into_new_tab();
-                self.term.session = Some(session);
-                self.term.run_of = None;
-                self.term.grid = (rows, cols);
-                self.term.last_save = 0;
-                self.term.dirty = true;
-                self.terminal_error = None;
+                self.terms.term.session = Some(session);
+                self.terms.term.run_of = None;
+                self.terms.term.grid = (rows, cols);
+                self.terms.term.last_save = 0;
+                self.terms.term.dirty = true;
+                self.terms.terminal_error = None;
                 self.set_focus(FocusArea::Terminal);
                 self.status = StatusMessage::info(crate::i18n::tr("terminal.new_tab"));
                 self.mark_dirty();
                 true
             }
             Err(err) => {
-                self.terminal_error = Some(err.clone());
+                self.terms.terminal_error = Some(err.clone());
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.terminal_failed_err",
                     &[(
@@ -597,14 +610,14 @@ impl State {
 
     /// Stash the active tab and leave an empty one at the end of the strip as the active tab.
     fn stash_into_new_tab(&mut self) {
-        let old_index = self.term.active_tab_index();
-        let old = self.term.stash_active();
-        let insert = old_index.min(self.term.tabs.len());
-        self.term.tabs.insert(insert, old);
-        self.term.tab_index = self.term.tabs.len();
-        self.term.title = None;
-        self.term.cwd = Default::default();
-        self.term.forget_restored();
+        let old_index = self.terms.term.active_tab_index();
+        let old = self.terms.term.stash_active();
+        let insert = old_index.min(self.terms.term.tabs.len());
+        self.terms.term.tabs.insert(insert, old);
+        self.terms.term.tab_index = self.terms.term.tabs.len();
+        self.terms.term.title = None;
+        self.terms.term.cwd = Default::default();
+        self.terms.term.forget_restored();
         self.reset_terminal_transient();
     }
 
@@ -620,57 +633,57 @@ impl State {
 
     fn terminal_select_tab_mode(&mut self, index: usize, clear_search: bool) {
         self.sync_terminal_pane();
-        let total = self.term.tab_count();
-        let current = self.term.active_tab_index();
+        let total = self.terms.term.tab_count();
+        let current = self.terms.term.active_tab_index();
         if index >= total || index == current {
             return;
         }
         let stash_index = if index < current { index } else { index - 1 };
-        if stash_index >= self.term.tabs.len() {
+        if stash_index >= self.terms.term.tabs.len() {
             return;
         }
-        let target = self.term.tabs.remove(stash_index);
-        let old = self.term.stash_active();
+        let target = self.terms.term.tabs.remove(stash_index);
+        let old = self.terms.term.stash_active();
         let insert = if current < index {
             current
         } else {
             current - 1
         };
-        let insert = insert.min(self.term.tabs.len());
-        self.term.tabs.insert(insert, old);
-        self.term.load_tab(target);
-        self.term.tab_index = index;
+        let insert = insert.min(self.terms.term.tabs.len());
+        self.terms.term.tabs.insert(insert, old);
+        self.terms.term.load_tab(target);
+        self.terms.term.tab_index = index;
         self.wake_sleeping_agent();
         if clear_search {
             self.reset_terminal_transient();
         } else {
             self.reset_terminal_transient_keep_search();
         }
-        self.term.dirty = true;
+        self.terms.term.dirty = true;
         self.normalize_terminal_focus();
         self.mark_dirty();
     }
 
     /// Like [`Self::reset_terminal_transient`] but leaves the find bar and its hits open.
     fn reset_terminal_transient_keep_search(&mut self) {
-        self.term.pointer = Default::default();
-        self.term.history = Default::default();
-        self.term.paste_prompt = None;
-        self.term.hover = None;
-        self.term.context_link = None;
-        self.term.preedit.clear();
-        self.term.focus_reported = None;
-        self.term.close_armed = None;
-        self.term.grid_report.set(None);
+        self.terms.term.pointer = Default::default();
+        self.terms.term.history = Default::default();
+        self.terms.term.paste_prompt = None;
+        self.terms.term.hover = None;
+        self.terms.term.context_link = None;
+        self.terms.term.preedit.clear();
+        self.terms.term.focus_reported = None;
+        self.terms.term.close_armed = None;
+        self.terms.term.grid_report.set(None);
     }
 
     /// Step through terminal tabs with wrap-around (`delta` +1 next, -1 previous).
     pub fn terminal_cycle_tab(&mut self, delta: i32) {
-        let total = self.term.tab_count();
+        let total = self.terms.term.tab_count();
         if total <= 1 {
             return;
         }
-        let current = self.term.active_tab_index() as i32;
+        let current = self.terms.term.active_tab_index() as i32;
         let next = (current + delta).rem_euclid(total as i32) as usize;
         self.terminal_select_tab(next);
     }
@@ -678,7 +691,7 @@ impl State {
     /// Close the active terminal tab; with one tab left this closes the terminal.
     pub fn terminal_close_active_tab(&mut self) {
         self.sync_terminal_pane();
-        let total = self.term.tab_count();
+        let total = self.terms.term.tab_count();
         if total <= 1 {
             self.terminal_close_command();
             return;
@@ -686,25 +699,25 @@ impl State {
         if self.terminal_active_close_needs_confirm() {
             return;
         }
-        self.term.close_armed = None;
+        self.terms.term.close_armed = None;
         self.end_remote_shells(self.terminal_remote().into_iter().collect());
-        if let Some(mut session) = self.term.session.take() {
+        if let Some(mut session) = self.terms.term.session.take() {
             session.kill();
         }
-        let current = self.term.active_tab_index();
-        let next = if current < self.term.tabs.len() {
+        let current = self.terms.term.active_tab_index();
+        let next = if current < self.terms.term.tabs.len() {
             current
         } else {
             current.saturating_sub(1)
         };
-        let next = next.min(self.term.tabs.len().saturating_sub(1));
-        let target = self.term.tabs.remove(next);
-        self.term.load_tab(target);
-        self.term.tab_index = next;
+        let next = next.min(self.terms.term.tabs.len().saturating_sub(1));
+        let target = self.terms.term.tabs.remove(next);
+        self.terms.term.load_tab(target);
+        self.terms.term.tab_index = next;
         self.wake_sleeping_agent();
         self.reset_terminal_transient();
-        self.term.dirty = true;
-        self.terminal_error = None;
+        self.terms.term.dirty = true;
+        self.terms.terminal_error = None;
         self.normalize_terminal_focus();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.closed_terminal_tab"));
         self.mark_dirty();
@@ -712,7 +725,7 @@ impl State {
 
     /// The agent the Restart button of a stopped screen would resume.
     pub fn terminal_resume_agent(&self) -> Option<&str> {
-        let agent = self.term.restored.as_ref()?.agent.as_ref()?;
+        let agent = self.terms.term.restored.as_ref()?.agent.as_ref()?;
         self.agent_cli(&agent.id).map(|cli| cli.name)
     }
 
@@ -722,7 +735,7 @@ impl State {
             self.reconnect_remote_terminal(&remote);
             return;
         }
-        let had_session = match self.term.session.take() {
+        let had_session = match self.terms.term.session.take() {
             Some(mut session) => {
                 session.kill();
                 true
@@ -731,15 +744,16 @@ impl State {
         };
         // A stopped agent screen restarts the agent, in its own conversation when it had one.
         let stopped_agent = self
+            .terms
             .term
             .restored
             .as_ref()
             .filter(|snapshot| snapshot.source != "daemon")
             .and_then(|snapshot| snapshot.agent.clone())
-            .filter(|_| self.term.session.is_none());
+            .filter(|_| self.terms.term.session.is_none());
         if let Some(agent) = stopped_agent {
-            self.term.forget_restored();
-            self.terminal_error = None;
+            self.terms.term.forget_restored();
+            self.terms.terminal_error = None;
             match &agent.session {
                 Some(session) => self.resume_agent_session(&agent.id, session),
                 None => self.launch_agent_cli(&agent.id),
@@ -749,12 +763,13 @@ impl State {
         // "Restart" on a restored screen must not end a daemon shell that is still running.
         let rejoin = !had_session
             && self
+                .terms
                 .term
                 .restored
                 .as_ref()
                 .is_some_and(|snapshot| snapshot.source == "daemon");
-        self.term.forget_restored();
-        self.terminal_error = None;
+        self.terms.term.forget_restored();
+        self.terms.terminal_error = None;
         let (rows, cols) = self.terminal_grid_size();
         let started = if rejoin {
             self.open_configured_shell(rows, cols)
@@ -763,14 +778,14 @@ impl State {
         };
         match started {
             Ok(session) => {
-                self.term.session = Some(session);
-                self.term.run_of = None;
-                self.term.grid = (rows, cols);
-                self.term.dirty = true;
+                self.terms.term.session = Some(session);
+                self.terms.term.run_of = None;
+                self.terms.term.grid = (rows, cols);
+                self.terms.term.dirty = true;
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_restarted"));
             }
             Err(err) => {
-                self.terminal_error = Some(err.clone());
+                self.terms.terminal_error = Some(err.clone());
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.terminal_failed_err",
                     &[(
@@ -787,13 +802,14 @@ impl State {
     pub fn terminal_jump_prompt(&mut self, older: bool) -> bool {
         self.sync_terminal_pane();
         let moved = self
+            .terms
             .term
             .session
             .as_mut()
             .is_some_and(|session| session.jump_prompt(older));
         if moved {
-            self.term.hover = None;
-            self.term.dirty = true;
+            self.terms.term.hover = None;
+            self.terms.term.dirty = true;
         }
         moved
     }
@@ -802,6 +818,7 @@ impl State {
     pub fn terminal_copy_last_output(&mut self) {
         self.sync_terminal_pane();
         let output = self
+            .terms
             .term
             .session
             .as_ref()
@@ -833,7 +850,7 @@ impl State {
     /// Scroll the terminal view through its history: positive rows go towards older output.
     /// True when the view moved (a redraw is due).
     pub fn terminal_scroll(&mut self, rows: i32) -> bool {
-        let Some(terminal) = self.term.session.as_mut() else {
+        let Some(terminal) = self.terms.term.session.as_mut() else {
             return false;
         };
         let before = terminal.view_offset();
@@ -846,11 +863,11 @@ impl State {
         if !self.pane_prefs().terminal_scroll_on_input {
             return;
         }
-        if let Some(session) = self.term.session.as_mut()
+        if let Some(session) = self.terms.term.session.as_mut()
             && session.view_offset() > 0
         {
             session.scroll_to_bottom();
-            self.term.dirty = true;
+            self.terms.term.dirty = true;
         }
     }
 
@@ -866,11 +883,11 @@ impl State {
 
     pub(super) fn terminal_send(&mut self, bytes: &[u8]) {
         self.sync_terminal_pane();
-        if let Some(terminal) = self.term.session.as_mut() {
+        if let Some(terminal) = self.terms.term.session.as_mut() {
             terminal.write(bytes);
         }
-        if self.term.broadcast {
-            for pane in self.term_panes.values_mut() {
+        if self.terms.term.broadcast {
+            for pane in self.terms.term_panes.values_mut() {
                 if pane.broadcast
                     && let Some(terminal) = pane.session.as_mut()
                 {
@@ -881,7 +898,7 @@ impl State {
     }
 
     pub fn terminal_screen(&self) -> Option<TerminalScreen> {
-        if let Some(terminal) = self.term.session.as_ref() {
+        if let Some(terminal) = self.terms.term.session.as_ref() {
             return Some((
                 terminal.lines(),
                 terminal.cursor(),
@@ -889,7 +906,8 @@ impl State {
                 terminal.exited,
             ));
         }
-        self.term
+        self.terms
+            .term
             .restored
             .as_ref()
             .map(|snapshot| (snapshot.scrollback.clone(), snapshot.cursor, false, true))
@@ -899,7 +917,7 @@ impl State {
     /// screen), or what is on the restored screen.
     pub fn terminal_copy(&mut self) {
         self.sync_terminal_pane();
-        let text = match self.term.session.as_ref() {
+        let text = match self.terms.term.session.as_ref() {
             Some(session) => session.transcript(TRANSCRIPT_LINES).join("\n"),
             None => self
                 .terminal_screen()
@@ -918,6 +936,7 @@ impl State {
     /// Terminal.app's "interrupt" behaviour on an empty selection.
     pub(super) fn terminal_copy_or_interrupt(&mut self) {
         let selected = self
+            .terms
             .term
             .session
             .as_ref()
@@ -949,25 +968,25 @@ impl State {
         self.sync_terminal_pane();
         let cols = cols.clamp(30, 240);
         let rows = rows.clamp(6, 80);
-        if self.term.mobile_viewport.is_none() {
-            self.term.mobile_previous_grid = Some(self.terminal_grid_size());
+        if self.terms.term.mobile_viewport.is_none() {
+            self.terms.term.mobile_previous_grid = Some(self.terminal_grid_size());
         }
-        self.term.mobile_viewport = Some(MobileViewport {
+        self.terms.term.mobile_viewport = Some(MobileViewport {
             cols,
             rows,
             restore_at: None,
         });
-        self.term.dirty = true;
+        self.terms.term.dirty = true;
         (rows, cols)
     }
 
     /// The last mobile subscriber left: hold the phone grid now and restore after the configured
     /// delay, or indefinitely when the setting is `indefinite`.
     pub(crate) fn terminal_release_mobile_viewport(&mut self, now: Instant) -> bool {
-        let Some(fit) = self.term.mobile_viewport.as_mut() else {
+        let Some(fit) = self.terms.term.mobile_viewport.as_mut() else {
             return false;
         };
-        let delay = match self.settings_ui.workflow.mobile_auto_restore.as_str() {
+        let delay = match self.app.settings_ui.workflow.mobile_auto_restore.as_str() {
             "60s" => Some(Duration::from_secs(60)),
             "5m" => Some(Duration::from_secs(300)),
             "30m" => Some(Duration::from_secs(1800)),
@@ -980,7 +999,7 @@ impl State {
     /// Explicit desktop restore: drop any mobile lease and return the terminal to the pane grid
     /// on the next poll.
     pub(crate) fn terminal_restore_for_desktop(&mut self) -> bool {
-        let held = self.term.mobile_viewport.is_some();
+        let held = self.terms.term.mobile_viewport.is_some();
         if held {
             self.restore_mobile_viewport();
         }
@@ -989,20 +1008,20 @@ impl State {
 
     /// Drop the phone grid and put the PTY back on the desktop grid captured when the lease began.
     fn restore_mobile_viewport(&mut self) {
-        self.term.mobile_viewport = None;
-        if let Some((rows, cols)) = self.term.mobile_previous_grid.take() {
-            self.term.grid = (rows, cols);
-            if let Some(session) = self.term.session.as_mut() {
+        self.terms.term.mobile_viewport = None;
+        if let Some((rows, cols)) = self.terms.term.mobile_previous_grid.take() {
+            self.terms.term.grid = (rows, cols);
+            if let Some(session) = self.terms.term.session.as_mut() {
                 session.resize(rows, cols);
             }
-            self.term.dirty = true;
+            self.terms.term.dirty = true;
         }
     }
 
     /// `(cols, rows, holds_after_leave, restoring_at)` for the IPC viewport query.
     pub(crate) fn terminal_mobile_viewport_info(&self) -> (u16, u16, bool, Option<Instant>) {
         let (rows, cols) = self.terminal_grid_size();
-        match self.term.mobile_viewport {
+        match self.terms.term.mobile_viewport {
             Some(fit) => (fit.cols, fit.rows, fit.restore_at.is_none(), fit.restore_at),
             None => (cols, rows, false, None),
         }
@@ -1016,15 +1035,15 @@ impl State {
     /// The "jump to bottom" chip: back to the live screen.
     pub fn terminal_jump_to_bottom(&mut self) {
         self.sync_terminal_pane();
-        if let Some(session) = self.term.session.as_mut() {
+        if let Some(session) = self.terms.term.session.as_mut() {
             session.scroll_to_bottom();
         }
-        self.term.hover = None;
+        self.terms.term.hover = None;
     }
 
     /// Cmd+A: select the whole scrollback and screen.
     pub(super) fn terminal_select_all(&mut self) {
-        if let Some(session) = self.term.session.as_ref() {
+        if let Some(session) = self.terms.term.session.as_ref() {
             session.select_all();
         }
     }
@@ -1033,7 +1052,7 @@ impl State {
     /// paste (the window delivers a clipboard paste as one `Text`), which is sanitised and
     /// bracketed when the program asked for it.
     pub(super) fn terminal_text(&mut self, text: &str) {
-        self.term.preedit.clear();
+        self.terms.term.preedit.clear();
         self.terminal_snap_to_bottom();
         // A JIS keyboard's yen key types U+00A5; shells want the backslash it stands for.
         if self.pane_prefs().terminal_jis_yen && matches!(text, "\u{a5}" | "\u{ffe5}") {
@@ -1060,7 +1079,7 @@ impl State {
             return;
         }
         self.close_tab(crate::tabs::TERMINAL_TAB);
-        if self.term.session.is_none() && !self.terminal_tab_open() {
+        if self.terms.term.session.is_none() && !self.terminal_tab_open() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_closed"));
         }
     }
@@ -1074,7 +1093,7 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let title = crate::i18n::tr("state.msg.terminal_bell_2");
         self.push_inbox(&title, detail, "bell", &session_id);
         self.push_toast(
@@ -1091,7 +1110,7 @@ impl State {
     /// taking the emulator locks at the active-tab cadence.
     fn sync_inactive_terminal_tabs(&mut self, now: Instant) -> u32 {
         let mut bells = 0_u32;
-        for tab in &mut self.term.tabs {
+        for tab in &mut self.terms.term.tabs {
             let due = tab
                 .last_poll
                 .is_none_or(|at| now.duration_since(at) >= Duration::from_secs(1));
@@ -1132,20 +1151,21 @@ impl State {
     pub(super) fn poll_terminal_session(&mut self) -> bool {
         self.sync_terminal_pane();
         self.sync_parked_terminals();
-        if self.term.session.is_none()
-            && self.term.tabs.is_empty()
-            && self.term.restored.is_none()
-            && self.term.group != PRIMARY_GROUP
+        if self.terms.term.session.is_none()
+            && self.terms.term.tabs.is_empty()
+            && self.terms.term.restored.is_none()
+            && self.terms.term.group != PRIMARY_GROUP
         {
             return false;
         }
         // Inactive terminal tabs still need polling so an exited shell is reaped and its screen
         // refresh/exit state is kept current without a visible frame.
         let mut bells = self.sync_inactive_terminal_tabs(Instant::now());
-        if self.term.session.is_none() {
+        if self.terms.term.session.is_none() {
             return false;
         }
         if self
+            .terms
             .term
             .mobile_viewport
             .is_some_and(|fit| fit.restore_at.is_some_and(|at| Instant::now() >= at))
@@ -1154,25 +1174,27 @@ impl State {
         }
         let mut changed = false;
         if self
+            .terms
             .term
             .bell_flash
             .is_some_and(|at| at.elapsed() >= BELL_FLASH)
         {
-            self.term.bell_flash = None;
+            self.terms.term.bell_flash = None;
             changed = true;
         }
         let (rows, cols) = self.terminal_grid_size();
-        if let (Some(grid), Some(terminal)) =
-            (self.reported_terminal_grid(), self.term.session.as_mut())
-        {
+        if let (Some(grid), Some(terminal)) = (
+            self.reported_terminal_grid(),
+            self.terms.term.session.as_mut(),
+        ) {
             terminal.set_cell_pixels(grid.cell_w, grid.row_h);
         }
-        if self.term.grid != (rows, cols) {
-            self.term.grid = (rows, cols);
-            if let Some(terminal) = self.term.session.as_mut() {
+        if self.terms.term.grid != (rows, cols) {
+            self.terms.term.grid = (rows, cols);
+            if let Some(terminal) = self.terms.term.session.as_mut() {
                 terminal.resize(rows, cols);
             }
-            self.term.dirty = true;
+            self.terms.term.dirty = true;
             changed = true;
         }
         let colors = self.terminal_colors();
@@ -1182,8 +1204,8 @@ impl State {
         };
         let mut output = false;
         let focused = self.terminal_input_active();
-        let sync_focus = self.term.focus_reported != Some(focused);
-        self.term.focus_reported = Some(focused);
+        let sync_focus = self.terms.term.focus_reported != Some(focused);
+        self.terms.term.focus_reported = Some(focused);
         let allow_osc52 = self.pane_prefs().terminal_allow_osc52;
         let render = {
             let prefs = self.pane_prefs();
@@ -1197,7 +1219,7 @@ impl State {
                 },
             }
         };
-        if let Some(terminal) = self.term.session.as_mut() {
+        if let Some(terminal) = self.terms.term.session.as_mut() {
             terminal.set_render_options(render);
             terminal.set_default_colors(defaults);
             terminal.set_colors(colors);
@@ -1206,12 +1228,12 @@ impl State {
             }
             if terminal.poll() {
                 changed = true;
-                self.term.dirty = true;
+                self.terms.term.dirty = true;
                 output = true;
             }
             for text in terminal.take_clipboard() {
                 // A program asked to copy (OSC 52): it may fill the clipboard, never read it.
-                if allow_osc52 && self.clipboard.set_text(&text) {
+                if allow_osc52 && self.host.clipboard.set_text(&text) {
                     self.status = StatusMessage::success(crate::i18n::tr_args(
                         "a11y_i18n.plural.state.msg.copied_arg0_characters_from_the_terminal",
                         &[(
@@ -1226,10 +1248,10 @@ impl State {
             bells = bells.saturating_add(terminal.take_bells());
         }
         if bells > 0 {
-            self.term.bell_flash = Some(Instant::now());
-            self.term.bell_serial = self.term.bell_serial.wrapping_add(1);
+            self.terms.term.bell_flash = Some(Instant::now());
+            self.terms.term.bell_serial = self.terms.term.bell_serial.wrapping_add(1);
             changed = true;
-            self.term.dirty = true;
+            self.terms.term.dirty = true;
             self.announce_terminal_bell(focused);
         }
         if changed {
@@ -1239,11 +1261,12 @@ impl State {
         changed |= self.terminal_autoscroll_tick();
         let now = now_secs();
         let quiet = self
+            .terms
             .term
             .session
             .as_ref()
             .is_some_and(|terminal| terminal.quiet_for() >= Duration::from_secs(1));
-        if self.term.dirty && quiet && now.saturating_sub(self.term.last_save) >= 5 {
+        if self.terms.term.dirty && quiet && now.saturating_sub(self.terms.term.last_save) >= 5 {
             self.persist_terminal_snapshot(rows, cols, now);
         }
         changed
@@ -1264,6 +1287,7 @@ impl State {
     pub(crate) fn terminal_visible_live(&self) -> bool {
         // An exited shell produces no output: let the window go back to slow idle polling.
         if self
+            .terms
             .term
             .session
             .as_ref()
@@ -1271,7 +1295,7 @@ impl State {
         {
             return false;
         }
-        if self.floating.open {
+        if self.terms.floating.open {
             return true;
         }
         if self.center_tab() == CenterTab::Terminal || self.tabs().active == TabKind::Terminal {
@@ -1293,14 +1317,14 @@ impl State {
             return true;
         }
         // Menus and pickers read Tab themselves (a menu closes, a list steps).
-        self.edit_mode
+        self.code.edit_mode
             || self.terminal_input_active()
-            || self.context_menu.is_some()
+            || self.frame.context_menu.is_some()
             || matches!(
                 self.nav_overlay(),
                 crate::NavOverlay::QuickMenu | crate::NavOverlay::Board
             )
-            || self.picker != PickerKind::None
+            || self.palette.picker != PickerKind::None
             || self.composer_popup_open()
     }
 
@@ -1317,20 +1341,20 @@ impl State {
         if self.browser_wants_raw_escape() {
             return true;
         }
-        self.edit_mode
+        self.code.edit_mode
             || self.terminal_input_active()
-            || self.searching
-            || self.context_menu.is_some()
+            || self.chats.searching
+            || self.frame.context_menu.is_some()
             || self.nav_overlay_open()
-            || self.picker != PickerKind::None
-            || self.worker_sheet.is_some()
-            || self.browser_ui.open
+            || self.palette.picker != PickerKind::None
+            || self.fleet.worker_sheet.is_some()
+            || self.preview.browser_ui.open
             || self.composer_popup_open()
     }
 
     pub(super) fn terminal_input_active(&self) -> bool {
-        self.term.session.is_some()
-            && (self.floating.open && self.focus() == FocusArea::Terminal
+        self.terms.term.session.is_some()
+            && (self.terms.floating.open && self.focus() == FocusArea::Terminal
                 || (self.center_tab() == CenterTab::Terminal && !self.viewer_pane_focused())
                 || (self.focus() == FocusArea::Terminal && self.terminal_visible_live()))
     }
@@ -1438,7 +1462,7 @@ pub(crate) struct TerminalState {
     pub(super) joining: bool,
     pub(crate) session: Option<TerminalSession>,
     /// Inactive terminal tabs (the active one lives in the fields below so the rest of the
-    /// state keeps addressing `self.term.session`), in strip order without the active slot.
+    /// state keeps addressing `self.terms.term.session`), in strip order without the active slot.
     pub(crate) tabs: Vec<TerminalTabState>,
     /// Position of the active terminal tab among `tabs.len() + 1` tabs.
     pub(crate) tab_index: usize,
@@ -1680,24 +1704,25 @@ impl State {
         &mut self,
         snapshot: lumen_terminal::terminal_store::TerminalSnapshot,
     ) {
-        self.term.remote.clone_from(&snapshot.remote);
+        self.terms.term.remote.clone_from(&snapshot.remote);
         if let Some(remote) = &snapshot.remote {
-            self.term.title = Some(self.remote_terminal_title(remote));
+            self.terms.term.title = Some(self.remote_terminal_title(remote));
         }
         if let Some(agent) = &snapshot.agent {
             // Its process ended with the last run: nothing is working any more.
-            self.agent_status.store.clear_pane(&agent.pane_key);
-            self.term.title = self.agent_cli(&agent.id).map(|cli| cli.name.to_owned());
+            self.fleet.agent_status.store.clear_pane(&agent.pane_key);
+            self.terms.term.title = self.agent_cli(&agent.id).map(|cli| cli.name.to_owned());
         }
-        self.term.restored = Some(snapshot);
+        self.terms.term.restored = Some(snapshot);
     }
 
     /// The host behind the active terminal tab. A tab rejoined from the daemon is looked up by
     /// its session key.
     pub(crate) fn terminal_remote(&self) -> Option<RemoteTerminal> {
-        self.term.remote.clone().or_else(|| {
-            let key = self.term.session.as_ref()?.persistent_key()?;
-            self.term
+        self.terms.term.remote.clone().or_else(|| {
+            let key = self.terms.term.session.as_ref()?.persistent_key()?;
+            self.terms
+                .term
                 .store_cache
                 .as_ref()?
                 .remote_sessions
@@ -1717,34 +1742,34 @@ impl State {
     /// Start restoring the last terminal's scrollback unless a shell, a restored screen or a
     /// restore already exists.
     pub(super) fn start_terminal_restore(&mut self) {
-        if self.headless
-            || self.term.session.is_some()
-            || self.term.restored.is_some()
-            || self.term.restore_job.is_some()
+        if self.host.headless
+            || self.terms.term.session.is_some()
+            || self.terms.term.restored.is_some()
+            || self.terms.term.restore_job.is_some()
         {
             return;
         }
-        let restorer = self.term.restorer;
-        let data_dir = self.data_dir.clone();
-        let workspace = self.cwd.clone();
-        self.term.restore_job = Some(Job::spawn(move || restorer(&data_dir, &workspace)));
+        let restorer = self.terms.term.restorer;
+        let data_dir = self.host.data_dir.clone();
+        let workspace = self.ws.cwd.clone();
+        self.terms.term.restore_job = Some(Job::spawn(move || restorer(&data_dir, &workspace)));
     }
 
     /// Apply a finished restore or snapshot write. True when the screen changed.
     pub(super) fn poll_terminal_restore(&mut self) -> bool {
         self.poll_snapshot_save();
-        let Some(job) = self.term.restore_job.as_ref() else {
+        let Some(job) = self.terms.term.restore_job.as_ref() else {
             return false;
         };
         match job.poll() {
             JobPoll::Pending => false,
             JobPoll::Lost => {
-                self.term.restore_job = None;
+                self.terms.term.restore_job = None;
                 false
             }
             JobPoll::Done(snapshot) => {
-                self.term.restore_job = None;
-                if self.term.session.is_some() || self.term.restored.is_some() {
+                self.terms.term.restore_job = None;
+                if self.terms.term.session.is_some() || self.terms.term.restored.is_some() {
                     return false;
                 }
                 if let Some(snapshot) = &snapshot
@@ -1763,19 +1788,19 @@ impl State {
 
     /// Clear `dirty` once the background snapshot write reports success.
     pub(super) fn poll_snapshot_save(&mut self) {
-        let Some(job) = self.term.snapshot_job.as_ref() else {
+        let Some(job) = self.terms.term.snapshot_job.as_ref() else {
             return;
         };
         match job.poll() {
             JobPoll::Pending => {}
             JobPoll::Done(saved) => {
-                self.term.snapshot_job = None;
+                self.terms.term.snapshot_job = None;
                 if saved {
-                    self.term.dirty = false;
+                    self.terms.term.dirty = false;
                 }
             }
             JobPoll::Lost => {
-                self.term.snapshot_job = None;
+                self.terms.term.snapshot_job = None;
             }
         }
     }

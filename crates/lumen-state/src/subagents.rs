@@ -12,7 +12,12 @@ impl State {
         let Some(session) = self.active_session().map(|session| session.id.clone()) else {
             return;
         };
-        if self.approval.agent_sessions.request_stop(&session, call) {
+        if self
+            .chat
+            .approval
+            .agent_sessions
+            .request_stop(&session, call)
+        {
             self.status = StatusMessage::info(crate::i18n::tr("chat_agents.subagent.stopping"));
             self.deny_subagent_approvals(&session, call);
         }
@@ -39,18 +44,18 @@ impl State {
     /// The subagent that raised pending request `id`; `None` for the main agent's own.
     #[must_use]
     pub fn approval_subagent(&self, id: u64) -> Option<lumen_provider::SubagentRef> {
-        self.approval.gate.extra(id).context.subagent
+        self.chat.approval.gate.extra(id).context.subagent
     }
 
     /// Most subagents the built-in agent runs at once.
     #[must_use]
     pub fn subagent_parallel(&self) -> usize {
-        self.settings_ui.prefs.subagent_parallel
+        self.app.settings_ui.prefs.subagent_parallel
     }
 
     /// Change how many subagents run at once; turns already running keep theirs.
     pub fn set_subagent_parallel(&mut self, count: usize) {
-        self.settings_ui.prefs.subagent_parallel =
+        self.app.settings_ui.prefs.subagent_parallel =
             count.clamp(1, lumen_provider::SUBAGENT_PARALLEL_MAX);
         self.save_prefs();
     }
@@ -61,18 +66,18 @@ impl State {
         self.turn_is_here()
             && self
                 .active_session()
-                .is_some_and(|session| self.approval.agent_sessions.stoppable(&session.id))
+                .is_some_and(|session| self.chat.approval.agent_sessions.stoppable(&session.id))
     }
 
     /// The token cap of each subagent; 0 is no cap.
     #[must_use]
     pub fn subagent_token_budget(&self) -> u64 {
-        self.settings_ui.prefs.subagent_token_budget
+        self.app.settings_ui.prefs.subagent_token_budget
     }
 
     /// Change the token cap of each subagent; turns already running keep theirs.
     pub fn set_subagent_token_budget(&mut self, tokens: u64) {
-        self.settings_ui.prefs.subagent_token_budget = tokens;
+        self.app.settings_ui.prefs.subagent_token_budget = tokens;
         self.save_prefs();
     }
 

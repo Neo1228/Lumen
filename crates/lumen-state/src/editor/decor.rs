@@ -88,7 +88,7 @@ fn line_col(text: &str, offset: usize) -> (usize, usize) {
 impl State {
     /// Spans to paint on `lines` (a visible window), clipped to it.
     pub fn editor_decor(&self, lines: Range<usize>) -> EditorDecor {
-        let Some(editor) = self.editor.as_ref().filter(|_| self.edit_mode) else {
+        let Some(editor) = self.code.editor.as_ref().filter(|_| self.code.edit_mode) else {
             return EditorDecor::default();
         };
         let text = &editor.text;
@@ -138,7 +138,7 @@ impl State {
 
     /// Rows of a Vim block selection or a plain editor column selection.
     fn decorate_block(&self, decor: &mut EditorDecor, lines: Range<usize>) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         if let Some(((first, left), (last, right))) = self.editor_block_selection() {
@@ -169,7 +169,9 @@ impl State {
             }
             return;
         }
-        if !self.vim_mode || !matches!(self.tools.vim.mode(), Mode::Visual(VisualKind::Block)) {
+        if !self.code.vim_mode
+            || !matches!(self.code.tools.vim.mode(), Mode::Visual(VisualKind::Block))
+        {
             return;
         }
         let Some(selection) = self.vim_selection() else {
@@ -192,27 +194,27 @@ impl State {
 
     /// The engine's selection spans for the current text (the engine needs a buffer to measure).
     pub(super) fn vim_selection(&self) -> Option<Vec<Range<usize>>> {
-        let editor = self.editor.as_ref()?;
+        let editor = self.code.editor.as_ref()?;
         let buf = lumen_editor::vim::Buffer::from_parts(
             editor.text.clone(),
             editor.cursor,
             Default::default(),
         );
-        self.tools.vim.selection(&buf).map(|s| s.spans)
+        self.code.tools.vim.selection(&buf).map(|s| s.spans)
     }
 
     /// Height of everything the editor shows besides its text: bar, problems panel, footer.
     pub fn editor_chrome_height(&self) -> f32 {
-        if !self.edit_mode || self.editor.is_none() {
+        if !self.code.edit_mode || self.code.editor.is_none() {
             return 0.0;
         }
-        let bar = self.tools.bar.as_ref().map_or(0.0, EditorBar::height);
-        let problems = if self.tools.problems_open {
+        let bar = self.code.tools.bar.as_ref().map_or(0.0, EditorBar::height);
+        let problems = if self.code.tools.problems_open {
             24.0 + self.editor_problems().len().clamp(1, PROBLEM_ROWS) as f32 * PROBLEM_ROW_H
         } else {
             0.0
         };
-        let picker = if self.tools.status_picker.is_some() {
+        let picker = if self.code.tools.status_picker.is_some() {
             30.0
         } else {
             0.0
@@ -222,8 +224,8 @@ impl State {
 
     /// Line numbers in the gutter: (absolute numbers shown, relative to the caret line).
     pub fn editor_number_mode(&self) -> (bool, bool) {
-        if self.vim_mode {
-            let o = self.tools.vim.options();
+        if self.code.vim_mode {
+            let o = self.code.tools.vim.options();
             (o.number || o.relative_number, o.relative_number)
         } else {
             (true, false)
@@ -232,16 +234,16 @@ impl State {
 
     /// Footer data for the open editor.
     pub fn editor_footer(&self) -> Option<EditorFooter> {
-        let editor = self.editor.as_ref().filter(|_| self.edit_mode)?;
+        let editor = self.code.editor.as_ref().filter(|_| self.code.edit_mode)?;
         let (line, column) = line_col(&editor.text, editor.cursor);
         let (errors, warnings) = self.editor_problem_counts();
-        let command = if self.vim_mode {
-            match self.tools.vim.command_line() {
+        let command = if self.code.vim_mode {
+            match self.code.tools.vim.command_line() {
                 Some((prompt, text)) => format!("{prompt}{text}"),
                 None => {
-                    let pending = self.tools.vim.pending_keys();
+                    let pending = self.code.tools.vim.pending_keys();
                     if pending.is_empty() {
-                        self.tools.vim_message.clone().unwrap_or_default()
+                        self.code.tools.vim_message.clone().unwrap_or_default()
                     } else {
                         pending
                     }
@@ -251,14 +253,14 @@ impl State {
             String::new()
         };
         Some(EditorFooter {
-            mode: self.vim_mode.then(|| self.tools.vim.mode_label()),
+            mode: self.code.vim_mode.then(|| self.code.tools.vim.mode_label()),
             command,
             line: line + 1,
             column: column + 1,
             lines: editor.text.matches('\n').count() + usize::from(!editor.text.ends_with('\n')),
             eol: editor.eol.label(),
             encoding: editor.encoding.label(),
-            indent: status::indent_label(self.tools.indent),
+            indent: status::indent_label(self.code.tools.indent),
             errors,
             warnings,
             language: self.editor_language(),
@@ -269,26 +271,26 @@ impl State {
 
     /// Bracket pair next to the caret as (line, column) pairs, cached per caret and text revision.
     pub(super) fn bracket_marks(&self) -> Option<BracketPair> {
-        let editor = self.editor.as_ref()?;
-        let key = (editor.cursor, self.tools.text_rev);
-        if let Some((cached, found)) = self.tools.bracket_cache.get()
+        let editor = self.code.editor.as_ref()?;
+        let key = (editor.cursor, self.code.tools.text_rev);
+        if let Some((cached, found)) = self.code.tools.bracket_cache.get()
             && cached == key
         {
             return found;
         }
         let found = brackets::matching_pair(&editor.text, editor.cursor)
             .map(|(a, b)| (line_col(&editor.text, a), line_col(&editor.text, b)));
-        self.tools.bracket_cache.set(Some((key, found)));
+        self.code.tools.bracket_cache.set(Some((key, found)));
         found
     }
 
     /// Caret, selection and bracket pair as (line, column) pairs; the block caret for Vim's Normal
     /// and Visual modes.
     pub(super) fn vim_marks_for_view(&self) -> (Option<BracketPair>, bool) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return (None, false);
         };
-        let mode = self.tools.vim.mode();
+        let mode = self.code.tools.vim.mode();
         let block_caret = matches!(mode, Mode::Normal | Mode::Visual(_));
         let selection = match mode {
             Mode::Visual(VisualKind::Char | VisualKind::Line) => {
@@ -325,7 +327,7 @@ impl State {
     }
 
     pub fn eol_label(&self) -> Option<&'static str> {
-        self.editor.as_ref().map(|editor| match editor.eol {
+        self.code.editor.as_ref().map(|editor| match editor.eol {
             Eol::Lf => "LF",
             Eol::Crlf => "CRLF",
             Eol::Cr => "CR",

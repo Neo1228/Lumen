@@ -76,14 +76,14 @@ impl State {
     }
 
     pub fn set_tab_order(&mut self, order: TabOrder) {
-        self.settings_ui.prefs.tab_order = order;
+        self.app.settings_ui.prefs.tab_order = order;
         self.save_prefs();
     }
 
     /// The Ctrl+Tab switcher overlay while it is open.
     pub fn tab_switcher(&self) -> Option<TabSwitcherView> {
         let now = self.store.clock.now();
-        let (view, at) = self.settings_ui.general.tab_switcher.as_ref()?;
+        let (view, at) = self.app.settings_ui.general.tab_switcher.as_ref()?;
         if self.store.clock.since(*at) > Duration::from_millis(1600) {
             return None;
         }
@@ -92,7 +92,7 @@ impl State {
     }
 
     pub fn dismiss_tab_switcher(&mut self) {
-        self.settings_ui.general.tab_switcher = None;
+        self.app.settings_ui.general.tab_switcher = None;
     }
 
     pub(crate) fn show_tab_switcher(&mut self, items: Vec<TabSwitcherItem>, selected: usize) {
@@ -101,11 +101,12 @@ impl State {
         }
         let selected = selected.min(items.len() - 1);
         let now = self.store.clock.now();
-        self.settings_ui.general.tab_switcher = Some((TabSwitcherView { items, selected }, now));
+        self.app.settings_ui.general.tab_switcher =
+            Some((TabSwitcherView { items, selected }, now));
     }
 
     pub fn set_preview_tabs(&mut self, on: bool) {
-        self.settings_ui.prefs.preview_tabs = on;
+        self.app.settings_ui.prefs.preview_tabs = on;
         if !on {
             self.clear_preview_flags();
         }
@@ -114,13 +115,13 @@ impl State {
 
     /// Switch between centre editor tabs (default) and the old inspector-hosted viewer.
     pub fn set_open_files_in_side_panel(&mut self, on: bool) {
-        if self.settings_ui.prefs.open_files_in_side_panel == on {
+        if self.app.settings_ui.prefs.open_files_in_side_panel == on {
             return;
         }
-        self.settings_ui.prefs.open_files_in_side_panel = on;
+        self.app.settings_ui.prefs.open_files_in_side_panel = on;
         if on {
             // The viewer comes back to the inspector: it must be open to show it.
-            self.inspector_open = true;
+            self.layout.inspector_open = true;
         }
         self.sync_centre_tabs();
         self.save_prefs();
@@ -128,38 +129,38 @@ impl State {
     }
 
     pub fn set_confirm_close_pinned(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_close_pinned = on;
+        self.app.settings_ui.prefs.confirm_close_pinned = on;
         self.save_prefs();
     }
 
     pub fn set_auto_save(&mut self, on: bool) {
-        self.settings_ui.prefs.auto_save = on;
-        self.settings_ui.general.autosave_seen = None;
+        self.app.settings_ui.prefs.auto_save = on;
+        self.app.settings_ui.general.autosave_seen = None;
         self.save_prefs();
     }
 
     pub fn set_confirm_close_running(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_close_running = on;
-        self.settings_ui.general.close_armed = None;
+        self.app.settings_ui.prefs.confirm_close_running = on;
+        self.app.settings_ui.general.close_armed = None;
         self.save_prefs();
     }
 
     pub fn set_confirm_delete_automation(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_delete_automation = on;
-        self.settings_ui.confirm = None;
+        self.app.settings_ui.prefs.confirm_delete_automation = on;
+        self.app.settings_ui.confirm = None;
         self.save_prefs();
     }
 
     pub fn set_confirm_force_push(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_force_push = on;
-        self.settings_ui.confirm = None;
+        self.app.settings_ui.prefs.confirm_force_push = on;
+        self.app.settings_ui.confirm = None;
         self.save_prefs();
     }
 
     /// Remove an automation from its Settings row: the first press arms the button when the
     /// confirmation is on, the second removes it.
     pub fn settings_remove_automation(&mut self, id: &str) {
-        if self.settings_ui.prefs.confirm_delete_automation
+        if self.app.settings_ui.prefs.confirm_delete_automation
             && !self.settings_confirm(crate::Confirm::AutomationRemove(id.to_owned()))
         {
             return;
@@ -180,7 +181,7 @@ impl State {
     pub(crate) fn note_tab_active(&mut self) {
         let active = self.tabs().active.clone();
         let open = self.tabs().tabs.clone();
-        let mru = &mut self.settings_ui.general.tab_mru;
+        let mru = &mut self.app.settings_ui.general.tab_mru;
         mru.retain(|tab| open.contains(tab));
         if mru.first() != Some(&active) {
             mru.retain(|tab| *tab != active);
@@ -193,6 +194,7 @@ impl State {
         self.note_tab_active();
         let open = self.tabs().tabs.clone();
         let mut order: Vec<TabKind> = self
+            .app
             .settings_ui
             .general
             .tab_mru
@@ -210,33 +212,34 @@ impl State {
 
     /// Save the open editor once the buffer has rested for the configured auto-save delay.
     pub(crate) fn autosave_tick(&mut self) -> bool {
-        if !self.settings_ui.prefs.auto_save {
+        if !self.app.settings_ui.prefs.auto_save {
             return false;
         }
-        let pause = Duration::from_millis(u64::from(self.settings_ui.prefs.auto_save_delay_ms()));
-        let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) else {
-            self.settings_ui.general.autosave_seen = None;
+        let pause =
+            Duration::from_millis(u64::from(self.app.settings_ui.prefs.auto_save_delay_ms()));
+        let Some(editor) = self.code.editor.as_ref().filter(|editor| editor.dirty) else {
+            self.app.settings_ui.general.autosave_seen = None;
             return false;
         };
         // A draft nobody saved yet is not written behind the user's back.
         if editor.conflict || editor.never_saved() {
-            self.settings_ui.general.autosave_seen = None;
+            self.app.settings_ui.general.autosave_seen = None;
             return false;
         }
-        let signature = self.tools.text_rev;
+        let signature = self.code.tools.text_rev;
         let now = self.store.clock.now();
-        match self.settings_ui.general.autosave_seen {
+        match self.app.settings_ui.general.autosave_seen {
             Some((seen, since)) if seen == signature => {
                 if self.store.clock.since(since) < pause {
                     return false;
                 }
             }
             _ => {
-                self.settings_ui.general.autosave_seen = Some((signature, now));
+                self.app.settings_ui.general.autosave_seen = Some((signature, now));
                 return false;
             }
         }
-        self.settings_ui.general.autosave_seen = None;
+        self.app.settings_ui.general.autosave_seen = None;
         self.save_editor(false);
         true
     }
@@ -244,19 +247,19 @@ impl State {
     /// Whether closing `kind` should wait for a second request: a running chat turn or a busy
     /// terminal, with the confirmation switched on.
     pub(crate) fn close_needs_second_ask(&mut self, kind: &TabKind, running: bool) -> bool {
-        if !self.settings_ui.prefs.confirm_close_running || !running {
-            self.settings_ui.general.close_armed = None;
+        if !self.app.settings_ui.prefs.confirm_close_running || !running {
+            self.app.settings_ui.general.close_armed = None;
             return false;
         }
         let now = self.store.clock.now();
-        if let Some((armed, at)) = &self.settings_ui.general.close_armed
+        if let Some((armed, at)) = &self.app.settings_ui.general.close_armed
             && armed == kind
             && self.store.clock.since(*at) < Duration::from_secs(6)
         {
-            self.settings_ui.general.close_armed = None;
+            self.app.settings_ui.general.close_armed = None;
             return false;
         }
-        self.settings_ui.general.close_armed = Some((kind.clone(), now));
+        self.app.settings_ui.general.close_armed = Some((kind.clone(), now));
         true
     }
 }

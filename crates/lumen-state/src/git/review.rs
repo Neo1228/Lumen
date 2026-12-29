@@ -73,7 +73,7 @@ impl State {
             .collect();
         let size = output.len() as u64;
         self.drop_clean_editor();
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 0,
             path: path.to_owned(),
             is_binary: false,
@@ -89,7 +89,7 @@ impl State {
             selected_line: None,
         });
         self.reveal_inspector();
-        self.viewer_scroll = 0.0;
+        self.preview.viewer_scroll = 0.0;
         self.set_focus(FocusArea::Viewer);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.viewing_arg0",
@@ -115,7 +115,7 @@ impl State {
             ));
             return;
         }
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             self.push_system(crate::i18n::tr(
                 "korean.msg.open_a_file_or_diff_and_select_a_line_to",
             ));
@@ -126,7 +126,7 @@ impl State {
             "korean.msg.review_note_on",
             &[("a1", &viewer.path), ("line", &line), ("note", &note)],
         );
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();

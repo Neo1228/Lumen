@@ -437,20 +437,10 @@ fn save_grants(data_dir: &Path, grants: &BTreeMap<String, String>) -> Result<(),
         .map_err(|err| err.to_string())
 }
 
-fn hex(bytes: &[u8]) -> String {
-    const DIGITS: &[u8; 16] = b"0123456789abcdef";
-    let mut out = String::with_capacity(bytes.len() * 2);
-    for byte in bytes {
-        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        out.push(char::from(DIGITS[usize::from(byte & 0x0f)]));
-    }
-    out
-}
-
 fn fingerprint(text: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(text.as_bytes());
-    hex(&hasher.finalize())
+    lumen_common::hash::hex_encode(&hasher.finalize())
 }
 
 fn canonical_root(root: &Path) -> Result<PathBuf, String> {

@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 mod flow;
 mod input;
 
+#[cfg(test)]
 pub(crate) use flow::intrinsic_size;
+pub(crate) use flow::intrinsic_width;
 pub(crate) use input::FieldRender;
 
 static DEPTH_TRUNCATION_REPORTED: AtomicBool = AtomicBool::new(false);

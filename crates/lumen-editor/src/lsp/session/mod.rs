@@ -88,6 +88,7 @@ impl Session {
             |n| n.to_string_lossy().into_owned(),
         );
         let mut server = proc::command(command);
+        proc::withhold_lumen_secrets(&mut server);
         server
             .args(args)
             .current_dir(root)
@@ -842,5 +843,22 @@ pub(super) fn server_request_result(
             Some(json!([{"uri": path_to_uri(root), "name": name}]))
         }
         _ => None,
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_language_server_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_language_server_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        let _session = Session::spawn(&program, &[], &dir).expect("spawn");
+        assert_clean(&dir);
     }
 }

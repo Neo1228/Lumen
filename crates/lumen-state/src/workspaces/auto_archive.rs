@@ -34,7 +34,8 @@ impl State {
         current: &std::path::Path,
         branch: &str,
     ) -> Option<PathBuf> {
-        self.nav
+        self.ws
+            .nav
             .list
             .repos
             .iter()
@@ -47,9 +48,9 @@ impl State {
 
     /// Remember which request each worktree has open, and return the ones that vanished.
     pub(crate) fn note_workspace_prs(&mut self) -> Vec<Vanished> {
-        let mut seen = self.nav.list.prefs.pr_seen.clone();
+        let mut seen = self.ws.nav.list.prefs.pr_seen.clone();
         let mut vanished = Vec::new();
-        for repo in &self.nav.list.repos {
+        for repo in &self.ws.nav.list.repos {
             for item in &repo.items {
                 let Some(branch) = item.entry.branch.as_deref() else {
                     continue;
@@ -58,7 +59,7 @@ impl State {
                     continue;
                 }
                 let worktree = item.entry.path.to_string_lossy().into_owned();
-                if let Some(badge) = self.nav.pr.badge_for(&repo.root, branch) {
+                if let Some(badge) = self.ws.nav.pr.badge_for(&repo.root, branch) {
                     seen.insert(worktree, badge.number);
                 } else if let Some(number) = seen.get(&worktree) {
                     vanished.push(Vanished {
@@ -69,8 +70,8 @@ impl State {
                 }
             }
         }
-        if seen != self.nav.list.prefs.pr_seen {
-            self.nav.list.prefs.pr_seen = seen;
+        if seen != self.ws.nav.list.prefs.pr_seen {
+            self.ws.nav.list.prefs.pr_seen = seen;
             self.save_nav_prefs();
         }
         vanished
@@ -78,7 +79,7 @@ impl State {
 
     /// Ask the forge what became of the requests that left the open list.
     pub(crate) fn check_vanished_prs(&mut self, vanished: Vec<Vanished>) {
-        if vanished.is_empty() || !self.settings_ui.workflow().archive_merged_workspaces {
+        if vanished.is_empty() || !self.app.settings_ui.workflow().archive_merged_workspaces {
             return;
         }
         self.spawn_task(
@@ -103,7 +104,7 @@ impl State {
     /// agent stay; they are looked at again after the next fetch.
     pub(crate) fn archive_ended_workspaces(&mut self, ended: &[Vanished]) {
         let current =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let mut archived = Vec::new();
         for entry in ended {
             let path = PathBuf::from(&entry.worktree);
@@ -114,7 +115,7 @@ impl State {
             {
                 continue;
             }
-            let prefs = &mut self.nav.list.prefs;
+            let prefs = &mut self.ws.nav.list.prefs;
             prefs.pr_seen.remove(&entry.worktree);
             if prefs.archived.insert(entry.worktree.clone()) {
                 archived.push(format!("#{}", entry.number));
@@ -149,8 +150,8 @@ mod tests {
         let data = std::env::temp_dir().join(format!("lumen-archive-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&data);
         let mut state = State::new_with_data_dir(data.clone());
-        let current =
-            lumen_common::paths::canonicalize(&state.cwd).unwrap_or_else(|_| state.cwd.clone());
+        let current = lumen_common::paths::canonicalize(&state.ws.cwd)
+            .unwrap_or_else(|_| state.ws.cwd.clone());
         let entry = |path: &std::path::Path, number| Vanished {
             root: current.clone(),
             worktree: path.to_string_lossy().into_owned(),
@@ -158,7 +159,7 @@ mod tests {
         };
         let other = current.join("finished-work");
         state.archive_ended_workspaces(&[entry(&current, 1), entry(&other, 2)]);
-        let archived = &state.nav.list.prefs.archived;
+        let archived = &state.ws.nav.list.prefs.archived;
         assert!(archived.contains(other.to_string_lossy().as_ref()));
         assert!(!archived.contains(current.to_string_lossy().as_ref()));
         let _ = std::fs::remove_dir_all(data);

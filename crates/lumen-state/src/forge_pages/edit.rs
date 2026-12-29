@@ -378,7 +378,7 @@ impl State {
         }
         self.forge.pr.action = Some(tr("git.forge.pr.edit.saving"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let kind = self.forge.pr.kind;
         let task_selector = selector.clone();
         self.spawn_task(
@@ -478,7 +478,7 @@ impl State {
         self.forge.pr.action_error = None;
         self.forge.pr.action = Some(tr("git.forge.pr.ai.reading"));
         let selector = self.forge.pr.selector.clone();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge diff",
             move || -> Result<String, String> {
@@ -520,7 +520,7 @@ impl State {
                 &prefs.commit_hint,
             )
         };
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
@@ -529,6 +529,7 @@ impl State {
             return;
         }
         let message = self
+            .chats
             .sessions
             .get(index)
             .map_or(0, |session| session.messages.len().saturating_sub(1));
@@ -552,7 +553,7 @@ impl State {
             .pr
             .ai
             .as_ref()
-            .is_none_or(|pending| self.turn.busy_in(&pending.session))
+            .is_none_or(|pending| self.chat.turn.busy_in(&pending.session))
         {
             return false;
         }
@@ -561,6 +562,7 @@ impl State {
         };
         self.forge.pr.action = None;
         let reply = self
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == pending.session)
@@ -662,7 +664,7 @@ impl State {
         self.forge.pr.action = Some(tr("git.forge.pr.react.working"));
         self.forge.pr.action_error = None;
         let selector = self.forge.pr.selector.clone();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let content = content.to_owned();
         self.spawn_task(
             "forge reaction",
@@ -705,7 +707,7 @@ impl State {
         };
         let generation = self.forge.pr.generation;
         let kind = self.forge.pr.kind;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge reactions",
             move || -> Result<Vec<(String, Vec<Reaction>)>, String> {

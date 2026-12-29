@@ -131,10 +131,10 @@ impl State {
             ),
         ];
         self.scm.pinned = true;
-        self.scm.cwd = self.cwd.clone();
+        self.scm.cwd = self.ws.cwd.clone();
         self.scm.load = ScmLoad::Ready;
         self.scm.snapshot = Some(ScmSnapshot {
-            root: self.cwd.clone(),
+            root: self.ws.cwd.clone(),
             branch: Some("feature/retry-backoff".to_owned()),
             head: "9b7d0e2".to_owned(),
             detached: false,
@@ -171,7 +171,7 @@ impl State {
 
     fn scene_scm_seed_notes(&mut self) {
         self.scm.notes.install(
-            &self.cwd.clone(),
+            &self.ws.cwd.clone(),
             vec![
                 ReviewNote {
                     id: 1,
@@ -213,8 +213,8 @@ impl State {
         let Some(session) = session else {
             return;
         };
-        let cwd = self.cwd.clone();
-        self.checkpoints.begin_turn(&session, 0, &cwd);
+        let cwd = self.ws.cwd.clone();
+        self.chat.checkpoints.begin_turn(&session, 0, &cwd);
         for (path, before, after) in [
             (
                 "crates/provider/src/backoff.rs",
@@ -227,7 +227,7 @@ impl State {
                 "sleep(delay(attempt));\n",
             ),
         ] {
-            self.checkpoints.record_change(
+            self.chat.checkpoints.record_change(
                 &session,
                 lumen_provider::FileChange {
                     path: path.into(),
@@ -239,7 +239,7 @@ impl State {
                 },
             );
         }
-        self.checkpoints.commit_turn(&session);
+        self.chat.checkpoints.commit_turn(&session);
         self.scm_set_scope(super::ChangeScope::LastTurn);
         self.scm_toggle_viewed(ScmArea::Branch, "crates/provider/src/backoff.rs");
     }
@@ -276,7 +276,7 @@ impl State {
         source: DiffSource,
     ) {
         self.scene_scm_base();
-        self.inspector_wide = wide;
+        self.layout.inspector_wide = wide;
         let parsed = parse_diff(DIFF.to_owned());
         let mut view = DiffView::new("crates/provider/src/retry.rs", None, source, layout);
         view.header = parsed.header;
@@ -302,7 +302,7 @@ impl State {
             self.scm
                 .note
                 .set_text("Round to a whole number of ms before returning.");
-            self.fields.kb_focus = Some("scm.field.note".to_owned());
+            self.composer.fields.kb_focus = Some("scm.field.note".to_owned());
         }
         self.scm.diff = Some(view);
         self.show_diff_centre();
@@ -362,7 +362,7 @@ impl State {
     pub(crate) fn scene_scm_wrap(&mut self) {
         const LONG: &str = "diff --git a/crates/provider/src/retry.rs b/crates/provider/src/retry.rs\n--- a/crates/provider/src/retry.rs\n+++ b/crates/provider/src/retry.rs\n@@ -1,5 +1,5 @@\n fn backoff(attempt: u32) -> Duration {\n-    let base = Duration::from_millis(100);\n+    let base = Duration::from_millis(100) + Duration::from_millis(attempt as u64 * 25) + Duration::from_secs(0) + Duration::from_millis(0) + Duration::from_millis(attempt as u64 * 5);\n     let cap = base * 16;\n     let step = base.saturating_mul(attempt);\n     step.min(cap)\n";
         self.scene_scm_base();
-        self.inspector_wide = false;
+        self.layout.inspector_wide = false;
         let parsed = parse_diff(LONG.to_owned());
         let mut view = DiffView::new(
             "crates/provider/src/retry.rs",
@@ -384,7 +384,7 @@ impl State {
     /// Full-file diff of a changed line inside a long unchanged region (folded).
     pub(crate) fn scene_scm_full(&mut self) {
         self.scene_scm_base();
-        self.inspector_wide = false;
+        self.layout.inspector_wide = false;
         let mut raw = String::from(
             "diff --git a/crates/provider/src/retry.rs b/crates/provider/src/retry.rs\n--- a/crates/provider/src/retry.rs\n+++ b/crates/provider/src/retry.rs\n@@ -1,28 +1,29 @@\n",
         );
@@ -822,7 +822,7 @@ mod depth_scenes {
             });
             self.scm.filter.set_text("Add jitter to the retry backoff");
             self.scm.note.set_text("## Summary\n\n- Add the backoff module with jitter\n- Document the retry settings\n- Tune the retry cap for slow providers\n\n## Changes\n\n- `crates/provider/src/backoff.rs`\n- `docs/retry.md`");
-            self.fields.kb_focus = Some("scm.field.filter".to_owned());
+            self.composer.fields.kb_focus = Some("scm.field.filter".to_owned());
         }
 
         pub(crate) fn scene_scm_pr_done(&mut self) {
@@ -831,7 +831,7 @@ mod depth_scenes {
                 dialog.created = Some("https://github.com/acme/lumen/pull/214".to_owned());
                 dialog.draft = false;
             }
-            self.fields.kb_focus = None;
+            self.composer.fields.kb_focus = None;
         }
     }
 }
@@ -841,7 +841,7 @@ impl State {
     pub(crate) fn scene_editor_compare(&mut self) {
         use std::sync::Arc;
         self.scene_scm_base();
-        self.scm.cwd = self.cwd.clone();
+        self.scm.cwd = self.ws.cwd.clone();
         let disk = "fn main() {\n    let config = load();\n    run(config);\n}\n";
         let buffer = "fn main() {\n    let config = load();\n    let config = config.with_defaults();\n    run(config);\n}\n";
         let text = Arc::new(crate::git::CompareText {

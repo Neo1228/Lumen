@@ -348,7 +348,7 @@ fn an_agent_cli_that_asks_is_screened_and_deny_wins() {
     base.provider = "codex-cli".into();
     base.approval = Some(inner);
     let gates = Arc::new(Gates::load(&fixture.root, &[]));
-    let screened = gate::screening(gates, &base);
+    let screened = gate::screening(&base, Some(gates), None);
     let hook = screened.approval.expect("hook");
     let denied = hook(ApprovalRequest::tool("run_command", "ls && touch marker"));
     assert!(
@@ -527,7 +527,9 @@ fn a_gate_does_not_answer_the_question_about_a_protected_file() {
     base.provider = "codex-cli".into();
     base.approval = Some(inner);
     let gates = Arc::new(Gates::load(&fixture.root, &[]));
-    let hook = gate::screening(gates, &base).approval.expect("hook");
+    let hook = gate::screening(&base, Some(gates), None)
+        .approval
+        .expect("hook");
     let mut question = ApprovalRequest::tool("codex-cli", "codex-cli changed protected files");
     question.context.explicit = true;
     assert_eq!(hook(question), ApprovalDecision::Approve);

@@ -47,7 +47,7 @@ impl State {
     /// The open add-host form, while the SSH popover shows it.
     #[must_use]
     pub fn ssh_add_form(&self) -> Option<&SshForm> {
-        if self.nav.overlay != NavOverlay::Ssh {
+        if self.ws.nav.overlay != NavOverlay::Ssh {
             return None;
         }
         self.parts.terminal_browser.ssh_form.as_ref()
@@ -60,7 +60,7 @@ impl State {
             label: String::new(),
             error: None,
         });
-        self.pending_focus_key = Some("ssh.add.host".to_owned());
+        self.layout.pending_focus_key = Some("ssh.add.host".to_owned());
     }
 
     pub fn ssh_add_close(&mut self) {
@@ -97,7 +97,7 @@ impl State {
         }
         let before = self.remote_hosts().len();
         // Settings' host dialog shares these fields; this form always adds a new host.
-        self.settings_ui.remote.set_editing(None);
+        self.app.settings_ui.remote.set_editing(None);
         self.settings_set_text(SettingsField::RemoteIdentity, "");
         self.settings_set_text(SettingsField::RemoteJump, "");
         self.settings_set_text(SettingsField::RemoteHost, form.host.trim());
@@ -124,7 +124,7 @@ impl State {
 
     /// Forget a form the SSH popover no longer shows.
     pub(crate) fn sync_ssh_form(&mut self) {
-        if self.nav.overlay != NavOverlay::Ssh {
+        if self.ws.nav.overlay != NavOverlay::Ssh {
             self.parts.terminal_browser.ssh_form = None;
         }
     }

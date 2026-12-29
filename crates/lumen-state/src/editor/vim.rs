@@ -219,7 +219,7 @@ impl State {
     /// index, else what the inspector's width allows (the editor lives there); 0 when neither is
     /// known, and every line then counts as one row.
     fn vim_wrap_chars(&self) -> usize {
-        let known = self.tools.metrics.borrow().max_chars();
+        let known = self.code.tools.metrics.borrow().max_chars();
         if known > 0 {
             return known;
         }
@@ -233,7 +233,7 @@ impl State {
 
     /// Height of the editor text area, in pixels (as `ensure_editor_caret_visible` measures it).
     fn vim_text_height(&self) -> f32 {
-        (self.viewport.1
+        (self.layout.viewport.1
             - lumen_core::layout::APP_HEADER_H
             - self.status_bar_h()
             - 75.0
@@ -245,18 +245,20 @@ impl State {
 
     /// Bring the wrapped-row index up to date with the buffer and the wrap width.
     fn vim_sync_metrics(&self, max_chars: usize) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
-        let mut metrics = self.tools.metrics.borrow_mut();
-        if metrics.editor_rev() != Some(self.tools.text_rev) || metrics.max_chars() != max_chars {
-            metrics.rebuild_from_text(self.tools.text_rev, &editor.text, max_chars);
+        let mut metrics = self.code.tools.metrics.borrow_mut();
+        if metrics.editor_rev() != Some(self.code.tools.text_rev)
+            || metrics.max_chars() != max_chars
+        {
+            metrics.rebuild_from_text(self.code.tools.text_rev, &editor.text, max_chars);
         }
     }
 
     /// The logical line that owns screen row `row`, from the wrapped-row index.
     fn vim_line_at_row(&self, row: usize) -> usize {
-        let metrics = self.tools.metrics.borrow();
+        let metrics = self.code.tools.metrics.borrow();
         // Every line holds a row at least, so no line index passes the row count.
         let mut low = 0;
         let mut high = metrics.row_of_line(usize::MAX);
@@ -274,22 +276,22 @@ impl State {
     /// Closed folds of the open buffer as (first line, last line), 0-based: each folds into one
     /// row in the view. Vim uses its manual folds; every other mode folds indentation blocks.
     pub fn editor_folds(&self) -> Vec<(usize, usize)> {
-        if self.edit_mode && self.vim_mode {
-            let Some(editor) = self.editor.as_ref() else {
+        if self.code.edit_mode && self.code.vim_mode {
+            let Some(editor) = self.code.editor.as_ref() else {
                 return Vec::new();
             };
-            return self.tools.vim_marks.closed_folds(&editor.text);
+            return self.code.tools.vim_marks.closed_folds(&editor.text);
         }
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return Vec::new();
         };
-        if self.tools.fold_path != viewer.path || self.tools.folded_lines.is_empty() {
+        if self.code.tools.fold_path != viewer.path || self.code.tools.folded_lines.is_empty() {
             return Vec::new();
         }
         let mut closed: Vec<(usize, usize)> = self
             .editor_fold_ranges()
             .into_iter()
-            .filter(|(first, _)| self.tools.folded_lines.contains(first))
+            .filter(|(first, _)| self.code.tools.folded_lines.contains(first))
             .collect();
         closed.sort_by_key(|(first, _)| *first);
         // Nested closed folds inside an already closed outer fold are hidden by it; the row
@@ -308,9 +310,9 @@ impl State {
     fn vim_view(&self) -> (ViewInfo, usize) {
         let max_chars = self.vim_wrap_chars();
         let row_h = self.editor_row_height();
-        let first_row = (self.viewer_scroll.max(0.0) / row_h).ceil();
+        let first_row = (self.preview.viewer_scroll.max(0.0) / row_h).ceil();
         // The row cut off at the top does not count as visible.
-        let hidden = first_row * row_h - self.viewer_scroll.max(0.0);
+        let hidden = first_row * row_h - self.preview.viewer_scroll.max(0.0);
         let rows = (((self.vim_text_height() - hidden) / row_h).floor() as usize).max(2);
         let first_row = first_row as usize;
         let top = if max_chars == 0 {
@@ -329,23 +331,23 @@ impl State {
         f: impl FnOnce(&mut lumen_editor::vim::Vim, &mut Buffer, &mut dyn VimHost) -> R,
     ) -> Option<(R, bool)> {
         let (view, max_chars) = self.vim_view();
-        let editor = self.editor.as_mut()?;
+        let editor = self.code.editor.as_mut()?;
         let file = editor.path.clone();
         let mut buf = Buffer::from_parts(
             std::mem::take(&mut editor.text),
             editor.cursor,
-            std::mem::take(&mut self.tools.vim_marks),
+            std::mem::take(&mut self.code.tools.vim_marks),
         );
         buf.history = std::mem::take(&mut editor.history);
         let out = {
             let mut host = Host {
-                clipboard: &*self.clipboard,
-                cwd: &self.cwd,
+                clipboard: &*self.host.clipboard,
+                cwd: &self.ws.cwd,
                 file,
                 view,
                 max_chars,
             };
-            f(&mut self.tools.vim, &mut buf, &mut host)
+            f(&mut self.code.tools.vim, &mut buf, &mut host)
         };
         let changed = buf.revision() != 0;
         editor.history = std::mem::take(&mut buf.history);
@@ -353,11 +355,11 @@ impl State {
         editor.text = text;
         editor.cursor = cursor.min(editor.text.len());
         editor.anchor = None;
-        self.tools.vim_marks = marks;
+        self.code.tools.vim_marks = marks;
         if changed {
             editor.dirty = editor.text != editor.original_text;
             // Extra cursors left from the plain editor no longer point anywhere.
-            self.tools.multi.clear();
+            self.code.tools.multi.clear();
         }
         self.sync_editor_view(changed);
         self.ensure_editor_caret_visible();
@@ -370,20 +372,20 @@ impl State {
             return false;
         };
         self.after_vim(events);
-        if self.tools.vim.mode() == Mode::Insert {
+        if self.code.tools.vim.mode() == Mode::Insert {
             match key {
                 VimKey::Char(ch) => self.lsp_after_typing(Some(ch)),
                 VimKey::Backspace => self.lsp_after_typing(None),
                 _ => {}
             }
         } else {
-            self.tools.completion = None;
+            self.code.tools.completion = None;
         }
         true
     }
 
     pub(super) fn after_vim(&mut self, events: Vec<VimEvent>) {
-        self.tools.vim_message = self.tools.vim.take_message();
+        self.code.tools.vim_message = self.code.tools.vim.take_message();
         for event in events {
             self.vim_event(event);
         }
@@ -393,7 +395,7 @@ impl State {
     /// The status line while the editor is open in vim mode: file, state, mode, then whatever the
     /// engine wants said (`3 fewer lines`, `E486: ...`).
     fn vim_status(&mut self) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let file = path_label(&editor.path);
@@ -414,8 +416,8 @@ impl State {
                 )],
             )
         };
-        line.push_str(&format!(" · {}", self.tools.vim.mode_label()));
-        if let Some(message) = &self.tools.vim_message {
+        line.push_str(&format!(" · {}", self.code.tools.vim.mode_label()));
+        if let Some(message) = &self.code.tools.vim_message {
             line.push_str(&format!(" · {message}"));
         }
         self.status = StatusMessage::from(line);
@@ -429,15 +431,15 @@ impl State {
                 force,
             } => self.vim_write_to(&path, force),
             VimEvent::WriteQuit => {
-                self.tools.after_save = Some(PendingAction::LeaveEdit);
+                self.code.tools.after_save = Some(PendingAction::LeaveEdit);
                 self.save_editor(false);
             }
             VimEvent::Quit { force: true } => {
                 self.discard_editor();
             }
             VimEvent::Quit { force: false } => {
-                if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-                    self.tools.vim_message =
+                if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+                    self.code.tools.vim_message =
                         Some("E37: No write since last change (add ! to override)".into());
                 } else {
                     self.exit_edit_mode();
@@ -451,8 +453,8 @@ impl State {
                 path: None,
                 force: false,
             } => {
-                if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-                    self.tools.vim_message =
+                if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+                    self.code.tools.vim_message =
                         Some("E37: No write since last change (add ! to override)".into());
                 }
             }
@@ -463,8 +465,8 @@ impl State {
                 if force {
                     self.discard_editor();
                     self.open_file(&path);
-                } else if self.editor.as_ref().is_some_and(|editor| editor.dirty) {
-                    self.tools.vim_message =
+                } else if self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
+                    self.code.tools.vim_message =
                         Some("E37: No write since last change (add ! to override)".into());
                 } else {
                     self.exit_edit_mode();
@@ -477,7 +479,7 @@ impl State {
 
     /// Screen row of the caret: wrapped rows above its line plus its row inside the line.
     fn vim_caret_row(&self, max_chars: usize) -> usize {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return 0;
         };
         let caret = boundary::floor(&editor.text, editor.cursor);
@@ -499,20 +501,20 @@ impl State {
                 col >= start && col <= end && (col < end || end == text.chars().count())
             })
             .unwrap_or(0);
-        self.tools.metrics.borrow().row_of_line(line) + within
+        self.code.tools.metrics.borrow().row_of_line(line) + within
     }
 
     /// `zz` / `zt` / `zb`: put the caret's row in the middle, at the top or at the bottom of the
     /// screen rows the view shows.
     fn scroll_caret_to(&mut self, target: ScrollTo) {
-        if self.editor.is_none() {
+        if self.code.editor.is_none() {
             return;
         }
         let (view, max_chars) = self.vim_view();
         let rows = view.rows as f32;
         let row_h = self.editor_row_height();
         let top = self.vim_caret_row(max_chars) as f32 * row_h;
-        self.viewer_scroll = match target {
+        self.preview.viewer_scroll = match target {
             ScrollTo::Top => top,
             ScrollTo::Center => top - (rows * row_h - row_h) / 2.0,
             ScrollTo::Bottom => top - (rows - 1.0) * row_h,
@@ -523,11 +525,11 @@ impl State {
     /// `:w <file>`: write the buffer to another file of the workspace. The open file, its path and
     /// its unsaved state stay as they are, as in Vim. Writing the open file's own path is `:w`.
     fn vim_write_to(&mut self, raw: &str, force: bool) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let path = raw.trim().trim_matches(['"', '\'']);
-        let message = match editor.write_copy(&self.cwd, path, force) {
+        let message = match editor.write_copy(&self.ws.cwd, path, force) {
             Ok((written, bytes)) => {
                 let lines = editor.text.lines().count().max(1);
                 let message = crate::i18n::tr_args(
@@ -577,7 +579,7 @@ impl State {
                 ),
             },
         };
-        self.tools.vim_message = Some(message);
+        self.code.tools.vim_message = Some(message);
     }
 
     /// Edit the buffer as one undoable step of the engine's own history.
@@ -592,7 +594,7 @@ impl State {
 
     /// Mode the engine is in (`Normal` while the editor has none).
     pub fn vim_editor_mode(&self) -> Mode {
-        self.tools.vim.mode()
+        self.code.tools.vim.mode()
     }
 
     pub(super) fn handle_vim_key(&mut self, key: &KeyInput) -> bool {
@@ -611,9 +613,9 @@ impl State {
             KeyInput::Enter | KeyInput::Newline => VimKey::Enter,
             KeyInput::Escape => {
                 // Escape in Normal mode with nothing pending leaves the editor, as everywhere.
-                if self.tools.vim.mode() == Mode::Normal
-                    && self.tools.vim.pending_keys().is_empty()
-                    && self.tools.vim_message.is_none()
+                if self.code.tools.vim.mode() == Mode::Normal
+                    && self.code.tools.vim.pending_keys().is_empty()
+                    && self.code.tools.vim_message.is_none()
                 {
                     if !self.guard_unsaved(PendingAction::LeaveEdit) {
                         self.exit_edit_mode();
@@ -624,7 +626,7 @@ impl State {
             }
             KeyInput::Tab => VimKey::Tab,
             KeyInput::BackTab => {
-                self.tools.vim_message =
+                self.code.tools.vim_message =
                     Some(crate::i18n::tr("state.msg.outdent_with_in_normal_mode"));
                 self.vim_status();
                 return true;
@@ -669,7 +671,7 @@ impl State {
         let ChordKey::Char(ch) = chord.key else {
             return false;
         };
-        let mode = self.tools.vim.mode();
+        let mode = self.code.tools.vim.mode();
         let in_text = matches!(mode, Mode::Insert | Mode::Replace | Mode::Command(_));
         let wanted = match ch {
             'r' => !matches!(mode, Mode::Command(_)),

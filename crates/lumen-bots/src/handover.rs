@@ -4,7 +4,7 @@
 use crate::model::NAME_MAX;
 
 /// Longest goal kept in the takeover prompt, in characters.
-pub const GOAL_MAX: usize = 4_000;
+pub(crate) const GOAL_MAX: usize = 4_000;
 /// Branch prefixes that name the kind of change, not what the work is.
 const BRANCH_KINDS: &[&str] = &[
     "fix", "feat", "feature", "chore", "refactor", "docs", "test", "perf", "build", "ci", "wip",
@@ -88,7 +88,7 @@ pub struct TakeOver {
 
 /// The bot's one-line answer when no goal came with the workspace.
 #[must_use]
-pub fn ask_line(workspace: &str, agents: &[String]) -> String {
+pub(crate) fn ask_line(workspace: &str, agents: &[String]) -> String {
     let count = agents.len();
     let tail = if count == 0 {
         String::new()

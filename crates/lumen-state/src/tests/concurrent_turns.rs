@@ -76,8 +76,8 @@ fn with_model(state: &mut State) -> Gates {
             });
         })
     );
-    state.provider = "fake".into();
-    state.model = "fake-model".into();
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
     gates
 }
 
@@ -98,13 +98,14 @@ fn chat_in(state: &mut State, dir: &Path, name: &str, prompt: &str) -> String {
     state.set_workspace(&folder(dir, name));
     state.new_session();
     let id = state.active_session_id();
-    state.draft = prompt.into();
+    state.composer.draft = prompt.into();
     state.submit();
     id
 }
 
 fn reply(state: &State, id: &str) -> String {
     state
+        .chats
         .sessions
         .iter()
         .find(|session| session.id == id)
@@ -114,7 +115,7 @@ fn reply(state: &State, id: &str) -> String {
 }
 
 fn show(state: &mut State, id: &str) {
-    let index = state.session_position(id).expect("session");
+    let index = state.chats.session_position(id).expect("session");
     state.select_session(index);
 }
 
@@ -127,11 +128,11 @@ fn two_chats_stream_at_once_and_each_reply_gets_its_own_text() {
     wait_for(&mut state, |s| {
         reply(s, &a) == "alpha:" && reply(s, &b) == "beta:"
     });
-    assert!(state.turn.busy_in(&a) && state.turn.busy_in(&b));
+    assert!(state.chat.turn.busy_in(&a) && state.chat.turn.busy_in(&b));
     release(&gates, "beta");
-    wait_for(&mut state, |s| !s.turn.busy_in(&b));
+    wait_for(&mut state, |s| !s.chat.turn.busy_in(&b));
     assert!(
-        state.turn.busy_in(&a),
+        state.chat.turn.busy_in(&a),
         "one ending leaves the other running"
     );
     release(&gates, "alpha");
@@ -145,23 +146,23 @@ fn one_writer_per_folder_and_the_cap_queue_with_a_reason() {
     let (mut state, dir) = fresh_state("turns-limits");
     let gates = with_model(&mut state);
     let a = chat_in(&mut state, &dir, "shared", "first");
-    let title = state.chat_title(&a).expect("title").to_owned();
+    let title = state.chats.chat_title(&a).expect("title").to_owned();
     let b = chat_in(&mut state, &dir, "shared", "second");
-    assert!(!state.turn.busy_in(&b));
+    assert!(!state.chat.turn.busy_in(&b));
     assert_eq!(state.chat_queued_count(), 1);
     assert!(state.status.contains(&title), "{:?}", state.status);
     for n in 1..MAX_CONCURRENT_TURNS {
         chat_in(&mut state, &dir, &format!("own-{n}"), &format!("own {n}"));
     }
-    assert_eq!(state.turn.running().count(), MAX_CONCURRENT_TURNS);
+    assert_eq!(state.chat.turn.running().count(), MAX_CONCURRENT_TURNS);
     let last = chat_in(&mut state, &dir, "extra", "over the cap");
-    assert!(!state.turn.busy_in(&last));
+    assert!(!state.chat.turn.busy_in(&last));
     let cards = state.chat_queue_cards();
     assert!(cards.iter().all(|card| card.waiting.is_some()), "{cards:?}");
     release(&gates, "first");
-    wait_for(&mut state, |s| s.turn.busy_in(&b));
+    wait_for(&mut state, |s| s.chat.turn.busy_in(&b));
     release(&gates, "second");
-    wait_for(&mut state, |s| s.turn.busy_in(&last));
+    wait_for(&mut state, |s| s.chat.turn.busy_in(&last));
 }
 
 #[test]
@@ -173,7 +174,7 @@ fn approvals_belong_to_their_turn_and_the_chat_on_screen_answers_its_own() {
     let b = chat_in(&mut state, &dir, "b", "ask b");
     wait_for(&mut state, |s| s.pending_approvals().len() == 2);
     for id in [&a, &b] {
-        let index = state.session_position(id).expect("session");
+        let index = state.chats.session_position(id).expect("session");
         assert_eq!(state.session_state(index), Some(AgentMarkState::Waiting));
     }
     // The second asked later, but its chat is the one on screen.
@@ -185,7 +186,7 @@ fn approvals_belong_to_their_turn_and_the_chat_on_screen_answers_its_own() {
     assert_eq!(reply(&state, &b), "ask b:");
     assert_eq!(state.pending_approvals().len(), 1);
     release(&gates, "ask a");
-    wait_for(&mut state, |s| !s.turn.busy_in(&a));
+    wait_for(&mut state, |s| !s.chat.turn.busy_in(&a));
     assert_eq!(state.pending_approvals().len(), 1, "b still asks");
 }
 
@@ -200,25 +201,25 @@ fn stop_and_send_now_touch_only_their_own_chat() {
     // Cmd+Enter in a second chat of the same folder waits instead of killing the first.
     state.new_session();
     let b = state.active_session_id();
-    state.draft = "urgent".into();
+    state.composer.draft = "urgent".into();
     assert!(state.steer_composer_draft());
-    assert!(state.turn.busy_in(&a));
+    assert!(state.chat.turn.busy_in(&a));
     assert_eq!(state.chat_queued_count(), 1);
     assert!(state.send_queued_now(0));
     state.stop();
-    assert!(state.turn.busy_in(&a));
+    assert!(state.chat.turn.busy_in(&a));
     assert_eq!(state.pending_approvals().len(), 1);
 
     let c = chat_in(&mut state, &dir, "other", "gamma");
     wait_for(&mut state, |s| reply(s, &c) == "gamma:");
     state.stop();
-    assert!(!state.turn.busy_in(&c) && state.turn.busy_in(&a));
+    assert!(!state.chat.turn.busy_in(&c) && state.chat.turn.busy_in(&a));
     assert_eq!(state.pending_approvals().len(), 1);
     assert!(reply(&state, &c).ends_with("_Stopped_"));
 
     show(&mut state, &a);
     state.stop();
-    assert!(!state.turn.busy_in(&a));
+    assert!(!state.chat.turn.busy_in(&a));
     assert!(state.pending_approvals().is_empty());
     let _ = (b, gates);
 }
@@ -233,10 +234,10 @@ fn a_typed_answer_goes_to_the_question_on_screen_not_the_oldest_one() {
     let b = chat_in(&mut state, &dir, "b", "plan b");
     wait_for(&mut state, |s| s.pending_approvals().len() == 2);
     assert!(
-        state.turn.busy_in(&b),
+        state.chat.turn.busy_in(&b),
         "the prompt typed in b did not answer a"
     );
-    state.draft = "smaller steps".into();
+    state.composer.draft = "smaller steps".into();
     assert!(state.answer_pending_with_draft("smaller steps"));
     let left = state.pending_approvals();
     assert_eq!(left.len(), 1);
@@ -252,7 +253,7 @@ fn a_typed_answer_goes_to_the_question_on_screen_not_the_oldest_one() {
 #[test]
 fn a_request_from_a_turn_that_no_longer_runs_is_denied() {
     let (mut state, _dir) = fresh_state("turns-orphan");
-    let gate = Arc::clone(&state.approval.gate);
+    let gate = Arc::clone(&state.chat.approval.gate);
     let asked = std::thread::spawn(move || {
         gate.request(
             approvals::Owner::Turn(99),
@@ -344,7 +345,7 @@ fn a_chat_without_a_request_never_answers_another_chats() {
     state.decide_pending_approval(true);
     assert_eq!(state.pending_approvals().len(), 1, "a still asks");
     show(&mut state, &a);
-    assert!(state.turn.busy_in(&a));
+    assert!(state.chat.turn.busy_in(&a));
     state.decide_pending_approval(true);
     wait_for(&mut state, |s| reply(s, &a) == "ask a:yes");
     release(&gates, "ask a");
@@ -358,7 +359,7 @@ fn a_writing_subagent_owns_its_folder() {
     state.new_session();
     assert!(state.spawn_agent(AgentRole::Worker, "worker job").is_some());
     let b = chat_in(&mut state, &dir, "shared", "second");
-    assert!(!state.turn.busy_in(&b));
+    assert!(!state.chat.turn.busy_in(&b));
     assert_eq!(state.chat_queued_count(), 1);
     assert!(
         state.spawn_agent(AgentRole::Worker, "rival job").is_none(),
@@ -366,7 +367,7 @@ fn a_writing_subagent_owns_its_folder() {
     );
     assert!(state.spawn_agent(AgentRole::Scout, "look").is_some());
     release(&gates, "worker job");
-    wait_for(&mut state, |s| s.turn.busy_in(&b));
+    wait_for(&mut state, |s| s.chat.turn.busy_in(&b));
     release(&gates, "look");
     release(&gates, "second");
 }
@@ -386,6 +387,7 @@ fn stop_cancels_only_the_subagents_of_its_chat() {
     state.stop();
     let running = |state: &State, id: u32| {
         state
+            .fleet
             .agents
             .iter()
             .any(|run| run.id == id && run.status.is_active())
@@ -419,7 +421,7 @@ fn a_limit_continues_in_the_chat_that_hit_it() {
     let b = state.active_session_id();
     release(&gates, "fail 429");
     wait_for(&mut state, |s| {
-        !s.turn.busy_in(&b) && s.turn.busy_in(&a) && reply(s, &a).ends_with(':')
+        !s.chat.turn.busy_in(&b) && s.chat.turn.busy_in(&a) && reply(s, &a).ends_with(':')
     });
     assert_eq!(state.active_session_id(), b);
     assert!(state.usage_limit().is_none());
@@ -432,10 +434,10 @@ fn a_failed_turn_names_the_provider_that_ran_it() {
     let gates = with_model(&mut state);
     assert!(state.add_fake_model("other", "other-model", |_, _| {}));
     let a = chat_in(&mut state, &dir, "a", "fail 401");
-    state.provider = "other".into();
-    state.model = "other-model".into();
+    state.models.provider = "other".into();
+    state.models.model = "other-model".into();
     release(&gates, "fail 401");
-    wait_for(&mut state, |s| !s.turn.busy_in(&a));
+    wait_for(&mut state, |s| !s.chat.turn.busy_in(&a));
     let text = reply(&state, &a);
     assert!(text.contains("fake") && !text.contains("other"), "{text}");
 }
@@ -458,11 +460,12 @@ fn words_said_before_the_first_call_are_marked_as_its_introduction() {
             text: String::new(),
         });
     }));
-    state.provider = "fake".into();
-    state.model = "fake-model".into();
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
     let a = chat_in(&mut state, &dir, "a", "go");
-    wait_for(&mut state, |s| !s.turn.busy_in(&a));
+    wait_for(&mut state, |s| !s.chat.turn.busy_in(&a));
     let msg = state
+        .chats
         .sessions
         .iter()
         .find(|session| session.id == a)

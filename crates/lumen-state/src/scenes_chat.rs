@@ -52,7 +52,7 @@ impl State {
         ];
         let mut failed = Msg::assistant("The provider returned 429: rate limit reached.");
         failed.error = true;
-        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        self.transcript.chat_extras.clock_pin = Some(SCENE_NOW as i64);
         if let Some(session) = self.active_session_mut() {
             session.messages = vec![ask, answer, failed];
         }
@@ -83,7 +83,7 @@ impl State {
             tool("edit_file", "src/backoff.rs", "completed"),
         ];
         answer.timestamp = SCENE_NOW - 10 * 60;
-        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        self.transcript.chat_extras.clock_pin = Some(SCENE_NOW as i64);
         let session_id = self.active_session().map(|session| session.id.clone());
         if let Some(session) = self.active_session_mut() {
             session.messages = vec![ask, answer];
@@ -101,7 +101,7 @@ impl State {
         let mut answer =
             Msg::assistant("The delay now stops growing at 30 seconds, and a test pins it.");
         answer.timestamp = SCENE_NOW - 2 * 3_600;
-        self.chat_extras.clock_pin = Some(SCENE_NOW as i64);
+        self.transcript.chat_extras.clock_pin = Some(SCENE_NOW as i64);
         let session_id = self.active_session().map(|session| session.id.clone());
         if let Some(session) = self.active_session_mut() {
             session.messages = vec![ask, answer];
@@ -139,12 +139,12 @@ impl State {
                 ),
             ),
         ];
-        let cwd = self.cwd.clone();
-        self.checkpoints.begin_turn(session_id, index, &cwd);
+        let cwd = self.ws.cwd.clone();
+        self.chat.checkpoints.begin_turn(session_id, index, &cwd);
         for (path, before, after) in changes {
             let removed = before.map_or(0, |text| text.lines().count() as u32);
             let added = after.map_or(0, |text| text.lines().count() as u32);
-            self.checkpoints.record_change(
+            self.chat.checkpoints.record_change(
                 session_id,
                 FileChange {
                     path: path.into(),
@@ -156,7 +156,7 @@ impl State {
                 },
             );
         }
-        self.checkpoints.commit_turn(session_id);
+        self.chat.checkpoints.commit_turn(session_id);
     }
 
     /// A finished turn folded under "Worked for", then a running one with its current step.
@@ -192,7 +192,7 @@ impl State {
         // The elapsed time on the activity line must not move between renders.
         self.store.clock.freeze();
         let id = self.active_session_id();
-        if let Some(machine) = self.turn.chat_mut(&id) {
+        if let Some(machine) = self.chat.turn.chat_mut(&id) {
             machine.backdate(std::time::Duration::from_secs(130));
         }
     }
@@ -206,7 +206,7 @@ impl State {
             "And bump the version\nkeep the tag format as it is",
             "Finally open the pull request",
         ] {
-            self.turn.queue.push_back(PendingPrompt {
+            self.chat.turn.queue.push_back(PendingPrompt {
                 text: text.into(),
                 workspace: None,
                 session: None,
@@ -218,13 +218,13 @@ impl State {
             });
         }
         for name in ["error.png", "trace.png"] {
-            self.pending_images.push(ImageAttachment {
+            self.composer.pending_images.push(ImageAttachment {
                 name: name.into(),
                 media_type: "image/png".into(),
                 data: String::new(),
             });
         }
-        self.todos = [
+        let items = [
             ("Read the retry module", TodoStatus::Completed),
             ("Compare the delay caps", TodoStatus::InProgress),
             ("Update the changelog", TodoStatus::Pending),
@@ -235,7 +235,7 @@ impl State {
             status,
         })
         .collect();
-        self.todos_stamp = Some((self.cwd.clone(), None));
-        self.draft = "Also check the".into();
+        self.chat.load_todos(self.ws.cwd.clone(), None, items);
+        self.composer.draft = "Also check the".into();
     }
 }

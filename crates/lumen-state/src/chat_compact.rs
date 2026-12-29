@@ -417,7 +417,7 @@ fn attempt(
                     emit(if routed {
                         ChatEvent::RoutedUsage {
                             model: request.model.clone(),
-                            purpose: lumen_provider::Purpose::Side,
+                            purpose: lumen_provider::Purpose::Compaction,
                             input_tokens,
                             output_tokens,
                             cached_input_tokens,
@@ -431,6 +431,11 @@ fn attempt(
                             cost_usd,
                         }
                     });
+                }
+            }
+            ChatEvent::CacheWrite { tokens } => {
+                if let Some(emit) = emit.as_deref_mut() {
+                    emit(ChatEvent::CacheWrite { tokens });
                 }
             }
             _ => {}

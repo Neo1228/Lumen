@@ -1,12 +1,16 @@
 //! Bounded child-process helpers: capped pipe reads, process-group spawn,
 //! deadline waits and tree kill.
 
+mod env_policy;
 #[cfg(windows)]
 mod job;
 pub mod login_env;
 mod shell_env;
 mod tree;
 
+pub use env_policy::{
+    APP_SECRET_VARS, INJECTED_SECRET_VARS, helper_environment, withhold_lumen_secrets,
+};
 #[cfg(windows)]
 pub use job::{Containment, contain};
 pub use login_env::command;
@@ -271,30 +275,6 @@ pub fn apply_cwd_env(command: &mut Command) {
     command.envs(source(&dir));
 }
 
-/// Credentials Lumen puts into the processes it starts: a terminal's status-hook token and the
-/// password-prompt channel of its `ssh`. A copy inherited from an outer Lumen is stale, so no
-/// child gets one it was not handed.
-pub const INJECTED_SECRET_VARS: [&str; 2] = ["LUMEN_AGENT_HOOK_TOKEN", "LUMEN_ASKPASS"];
-
-/// Credentials only Lumen itself reads. An agent CLI has no use for them. `LUMEN_IPC_TOKEN` is not
-/// one: the `lumen` command an agent runs signs in with it, and without it would use the
-/// unrestricted token on disk.
-pub const APP_SECRET_VARS: [&str; 2] = ["LUMEN_REMOTE_PASSWORD", "LUMEN_GITEA_TOKEN"];
-
-/// Keep Lumen's own credentials out of an agent process. Everything else it inherits stays, the
-/// provider keys and tokens of the user's environment included, as does a variable `command` was
-/// explicitly given.
-pub fn withhold_lumen_secrets(command: &mut Command) {
-    for name in INJECTED_SECRET_VARS.into_iter().chain(APP_SECRET_VARS) {
-        let given = command
-            .get_envs()
-            .any(|(key, value)| key == name && value.is_some());
-        if !given {
-            command.env_remove(name);
-        }
-    }
-}
-
 /// Result of [`capture`].
 #[derive(Debug)]
 #[must_use = "the captured output and outcome are the point of the call"]
@@ -537,33 +517,6 @@ mod tests {
 #[cfg(test)]
 mod cwd_env_tests {
     use super::*;
-
-    #[test]
-    fn agents_get_no_lumen_credentials_but_keep_provider_keys() {
-        let mut command = command("agent");
-        command
-            .env("ANTHROPIC_API_KEY", "user-key")
-            .env("LUMEN_GITEA_TOKEN", "given-on-purpose");
-        withhold_lumen_secrets(&mut command);
-        let changes: Vec<_> = command.get_envs().collect();
-        let removed = |name: &str| changes.contains(&(OsStr::new(name), None));
-        for name in [
-            "LUMEN_AGENT_HOOK_TOKEN",
-            "LUMEN_ASKPASS",
-            "LUMEN_REMOTE_PASSWORD",
-        ] {
-            assert!(removed(name), "{name}");
-        }
-        assert!(!removed("LUMEN_GITEA_TOKEN"), "explicitly given");
-        for name in [
-            "ANTHROPIC_API_KEY",
-            "OPENAI_API_KEY",
-            "LUMEN_IPC_TOKEN",
-            "PATH",
-        ] {
-            assert!(!removed(name), "{name} is the user's");
-        }
-    }
 
     #[test]
     fn installed_variables_follow_the_working_directory() {

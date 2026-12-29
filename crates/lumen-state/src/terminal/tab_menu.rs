@@ -28,33 +28,33 @@ impl State {
 
     /// Font size in px of the active terminal pane: its own zoom, else the Settings size.
     pub fn terminal_font_px(&self) -> f32 {
-        self.term.font_zoom.map_or_else(
-            || self.settings_ui.prefs().terminal_font_size(),
+        self.terms.term.font_zoom.map_or_else(
+            || self.app.settings_ui.prefs().terminal_font_size(),
             |zoom| zoom.clamp(PANE_FONT_MIN, PANE_FONT_MAX),
         )
     }
 
     /// Row height in px of the active terminal pane (its font times the line height).
     pub fn terminal_row_px(&self) -> f32 {
-        let prefs = self.settings_ui.prefs();
+        let prefs = self.app.settings_ui.prefs();
         let row = self.terminal_font_px() * prefs.terminal_line_height();
         (row * 100.0).round() / 100.0
     }
 
     /// Whether the active pane has its own zoom.
     pub fn terminal_pane_zoomed(&self) -> bool {
-        self.term.font_zoom.is_some()
+        self.terms.term.font_zoom.is_some()
     }
 
     /// Zoom only the active terminal pane: `dir` is `1` in, `-1` out, `0` back to the Settings
     /// size. Other panes and the saved preference stay as they are.
     pub(crate) fn zoom_terminal_pane(&mut self, dir: i32) {
-        let global = self.settings_ui.prefs().terminal_font_size();
+        let global = self.app.settings_ui.prefs().terminal_font_size();
         if dir == 0 {
-            self.term.font_zoom = None;
+            self.terms.term.font_zoom = None;
         } else {
             let next = (self.terminal_font_px() + dir as f32).clamp(PANE_FONT_MIN, PANE_FONT_MAX);
-            self.term.font_zoom = Some((next * 2.0).round() / 2.0);
+            self.terms.term.font_zoom = Some((next * 2.0).round() / 2.0);
         }
         let percent = (self.terminal_font_px() / global * 100.0).round();
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -70,12 +70,16 @@ impl State {
 
     /// Id of the active terminal pane (`pane-<group>`; `pane-0` is the centre pane).
     pub fn terminal_pane_id(&self) -> String {
-        format!("pane-{}", self.term.group)
+        format!("pane-{}", self.terms.term.group)
     }
 
     /// Id of the active terminal tab: its pane and its place among the pane's terminal tabs.
     pub fn terminal_tab_id(&self) -> String {
-        format!("{}.t{}", self.terminal_pane_id(), self.term.tab_index + 1)
+        format!(
+            "{}.t{}",
+            self.terminal_pane_id(),
+            self.terms.term.tab_index + 1
+        )
     }
 
     /// Copy the active pane's id.
@@ -96,12 +100,13 @@ impl State {
 
     /// Whether the active terminal tab runs a catalog agent.
     pub fn terminal_has_agent(&self) -> bool {
-        self.term.agent.is_some()
+        self.terms.term.agent.is_some()
     }
 
     /// Whether the agent of the active terminal tab can fork its session.
     pub fn terminal_agent_can_fork(&self) -> bool {
-        self.term
+        self.terms
+            .term
             .agent
             .as_ref()
             .is_some_and(|agent| can_fork(agent.agent))
@@ -110,7 +115,7 @@ impl State {
     /// The agent id and conversation of the active terminal tab, read from the agent's own
     /// session files when the tab has not learned it yet. Reports why when there is none.
     fn terminal_agent_session(&mut self) -> Option<(&'static str, SessionRef)> {
-        let Some(agent) = self.term.agent.as_ref() else {
+        let Some(agent) = self.terms.term.agent.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_agent"));
             return None;
         };
@@ -119,13 +124,13 @@ impl State {
             return Some((name, session.clone()));
         }
         let (cwd, launched) = (agent.cwd.clone(), agent.launched);
-        let home = self.agent_launch.sessions_home().or_else(home_dir);
+        let home = self.fleet.agent_launch.sessions_home().or_else(home_dir);
         let found = home.and_then(|home| find_session(&home, &cwd, name, launched));
         let Some(found) = found else {
             self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_session"));
             return None;
         };
-        if let Some(agent) = self.term.agent.as_mut() {
+        if let Some(agent) = self.terms.term.agent.as_mut() {
             agent.session = Some(found.clone());
         }
         Some((name, found))
@@ -168,24 +173,24 @@ impl State {
 
     /// Colour index of a tab, in whichever strip holds it.
     pub fn tab_color(&self, kind: &TabKind) -> Option<u8> {
-        self.bench.tab_color(kind)
+        self.layout.bench.tab_color(kind)
     }
 
     /// The name the user gave a tab, in whichever strip holds it.
     pub fn tab_title_override(&self, kind: &TabKind) -> Option<&str> {
-        self.bench.tab_title(kind)
+        self.layout.bench.tab_title(kind)
     }
 
     /// Give a tab an accent colour (`None` clears it).
     pub(crate) fn set_tab_color(&mut self, group: u32, kind: &TabKind, color: Option<u8>) {
-        if self.bench.set_tab_color(group, kind, color) {
+        if self.layout.bench.set_tab_color(group, kind, color) {
             self.save();
         }
     }
 
     /// Name a tab (empty restores its own title).
     pub(crate) fn set_tab_title(&mut self, group: u32, kind: &TabKind, title: &str) {
-        if self.bench.set_tab_title(group, kind, title) {
+        if self.layout.bench.set_tab_title(group, kind, title) {
             self.save();
         }
     }

@@ -175,7 +175,7 @@ impl CompanionServer {
 
     /// Pair a device without the HTTP flow; returns its token.
     #[cfg(test)]
-    pub fn pair_device_for_tests(&self, name: &str) -> Result<String, String> {
+    pub(crate) fn pair_device_for_tests(&self, name: &str) -> Result<String, String> {
         use super::store::AddError;
         let (token, device) = super::auth::token::issue_device(name);
         self.inner

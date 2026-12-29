@@ -15,9 +15,9 @@ impl State {
         let Some(index) = self.composer_index_at(x, y) else {
             return false;
         };
-        let clicks = self.fields.register_click(x, y);
+        let clicks = self.composer.fields.register_click(x, y);
         self.click_composer_field();
-        self.preedit.clear();
+        self.composer.preedit.clear();
         self.edit_draft(|field| match clicks {
             2 => {
                 let text = field.text();
@@ -36,13 +36,13 @@ impl State {
             }
             _ => field.move_to(index, shift),
         });
-        self.fields.drag = (clicks == 1).then_some(FieldDrag::Composer);
+        self.composer.fields.drag = (clicks == 1).then_some(FieldDrag::Composer);
         true
     }
 
     /// Drag-extend the composer selection to the pointer. `true` when it changed.
     pub(crate) fn composer_pointer_drag(&mut self, x: f32, y: f32) -> bool {
-        if self.fields.drag != Some(FieldDrag::Composer) {
+        if self.composer.fields.drag != Some(FieldDrag::Composer) {
             return false;
         }
         let Some((boxed, geometry)) = self.composer_box() else {
@@ -50,32 +50,33 @@ impl State {
         };
         // Past the top or bottom edge the field scrolls with the drag.
         if y < boxed.text_top {
-            self.fields.scroll = (self.fields.scroll - COMPOSER_LINE_H * 0.5).max(0.0);
+            self.composer.fields.scroll =
+                (self.composer.fields.scroll - COMPOSER_LINE_H * 0.5).max(0.0);
         } else if y > boxed.field_bottom {
-            self.fields.scroll =
-                (self.fields.scroll + COMPOSER_LINE_H * 0.5).min(geometry.max_scroll());
+            self.composer.fields.scroll =
+                (self.composer.fields.scroll + COMPOSER_LINE_H * 0.5).min(geometry.max_scroll());
         }
         let Some(index) = self.composer_index_at(x, y) else {
             return false;
         };
         let before = (
-            self.cursor,
-            self.fields.draft.anchor(),
-            self.fields.scroll.to_bits(),
+            self.composer.cursor,
+            self.composer.fields.draft.anchor(),
+            self.composer.fields.scroll.to_bits(),
         );
         self.edit_draft(|field| field.move_to(index, true));
         // `ensure_composer_caret_visible` may fight the edge scroll; the drag wins.
         before
             != (
-                self.cursor,
-                self.fields.draft.anchor(),
-                self.fields.scroll.to_bits(),
+                self.composer.cursor,
+                self.composer.fields.draft.anchor(),
+                self.composer.fields.scroll.to_bits(),
             )
     }
 
     pub(crate) fn field_pointer_up(&mut self) {
-        self.fields.drag = None;
-        self.fields.drag_field = None;
-        self.fields.drag_scm = None;
+        self.composer.fields.drag = None;
+        self.composer.fields.drag_field = None;
+        self.composer.fields.drag_scm = None;
     }
 }

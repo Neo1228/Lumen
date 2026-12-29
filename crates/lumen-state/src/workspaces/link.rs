@@ -578,35 +578,35 @@ impl LinkedItem {
 impl State {
     /// Start looking up the typed issue or pull request on a worker.
     pub fn new_workspace_lookup_link(&mut self) {
-        let Some(root) = self.nav.create.root().cloned() else {
+        let Some(root) = self.ws.nav.create.root().cloned() else {
             return;
         };
-        if self.nav.create.link_job.is_some() {
+        if self.ws.nav.create.link_job.is_some() {
             return;
         }
-        let raw = self.nav.create.link.text().trim().to_owned();
+        let raw = self.ws.nav.create.link.text().trim().to_owned();
         if raw.is_empty() {
-            self.nav.create.link_error = Some(crate::i18n::tr(
+            self.ws.nav.create.link_error = Some(crate::i18n::tr(
                 "korean.msg.enter_an_issue_or_pull_request_number_or",
             ));
             return;
         }
         // Reject a malformed selector before spawning a worker.
         if let Err(err) = parse_selector(&raw) {
-            self.nav.create.link_error = Some(crate::error_text::localize(&err));
+            self.ws.nav.create.link_error = Some(crate::error_text::localize(&err));
             return;
         }
-        self.nav.create.link_error = None;
-        self.nav.create.linked = None;
-        self.nav.create.branch = None;
-        self.nav.create.link_job = Some(Job::spawn(crate::i18n::inherit(move || {
+        self.ws.nav.create.link_error = None;
+        self.ws.nav.create.linked = None;
+        self.ws.nav.create.branch = None;
+        self.ws.nav.create.link_job = Some(Job::spawn(crate::i18n::inherit(move || {
             fetch_link(&root, &raw)
         })));
     }
 
     /// Apply a linked forge item to the open dialog: name, branch, base and prompt.
     pub(crate) fn apply_linked_item(&mut self, item: LinkedItem) {
-        let create = &mut self.nav.create;
+        let create = &mut self.ws.nav.create;
         let name_empty = create.name.text().trim().is_empty();
         if name_empty {
             create.name.set_text(&item.worktree_name());

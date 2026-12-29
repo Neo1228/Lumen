@@ -24,8 +24,8 @@ fn shift_enter_inserts_a_real_newline_and_paste_keeps_lines() {
     state.handle_key(KeyInput::Newline);
     type_text(&mut state, "two");
     type_text(&mut state, "\nthree\r\nfour");
-    assert_eq!(state.draft, "one\ntwo\nthree\nfour");
-    assert_eq!(state.cursor, state.draft.len());
+    assert_eq!(state.composer.draft, "one\ntwo\nthree\nfour");
+    assert_eq!(state.composer.cursor, state.composer.draft.len());
 }
 
 #[test]
@@ -35,10 +35,10 @@ fn shift_arrows_select_and_typing_replaces_the_selection() {
     for _ in 0..5 {
         assert!(press(&mut state, chord(ChordKey::Left, true, false, false)));
     }
-    assert_eq!(state.fields.draft.selection(), Some(6..11));
+    assert_eq!(state.composer.fields.draft.selection(), Some(6..11));
     type_text(&mut state, "there");
-    assert_eq!(state.draft, "hello there");
-    assert!(!state.fields.draft.has_selection());
+    assert_eq!(state.composer.draft, "hello there");
+    assert!(!state.composer.fields.draft.has_selection());
 }
 
 #[test]
@@ -49,18 +49,18 @@ fn alt_backspace_removes_the_previous_word_and_cmd_backspace_the_line_start() {
         &mut state,
         chord(ChordKey::Backspace, false, true, false)
     ));
-    assert_eq!(state.draft, "alpha beta\ngamma ");
+    assert_eq!(state.composer.draft, "alpha beta\ngamma ");
     assert!(press(
         &mut state,
         chord(ChordKey::Backspace, false, false, true)
     ));
-    assert_eq!(state.draft, "alpha beta\n");
+    assert_eq!(state.composer.draft, "alpha beta\n");
     assert!(press(&mut state, chord(ChordKey::Left, false, false, true)));
-    assert_eq!(state.cursor, "alpha beta\n".len());
+    assert_eq!(state.composer.cursor, "alpha beta\n".len());
     assert!(press(&mut state, chord(ChordKey::Up, false, false, true)));
-    assert_eq!(state.cursor, 0);
+    assert_eq!(state.composer.cursor, 0);
     assert!(press(&mut state, chord(ChordKey::Down, false, false, true)));
-    assert_eq!(state.cursor, state.draft.len());
+    assert_eq!(state.composer.cursor, state.composer.draft.len());
 }
 
 #[test]
@@ -68,53 +68,56 @@ fn select_all_and_undo_redo_use_one_coalesced_history() {
     let (mut state, _dir) = fresh_state("ti-undo");
     type_text(&mut state, "first");
     state.handle_key(KeyInput::SelectAll);
-    assert_eq!(state.fields.draft.selection(), Some(0..5));
+    assert_eq!(state.composer.fields.draft.selection(), Some(0..5));
     type_text(&mut state, "x");
-    assert_eq!(state.draft, "x");
+    assert_eq!(state.composer.draft, "x");
     state.handle_key(KeyInput::Undo);
-    assert_eq!(state.draft, "first");
+    assert_eq!(state.composer.draft, "first");
     state.handle_key(KeyInput::Redo);
-    assert_eq!(state.draft, "x");
+    assert_eq!(state.composer.draft, "x");
 }
 
 #[test]
 fn up_down_move_between_lines_and_recall_only_from_an_empty_draft() {
     let (mut state, _dir) = fresh_state("ti-recall");
     let index = state.active_index();
-    state.sessions[index]
+    state.chats.sessions[index]
         .messages
         .push(Msg::user("first prompt"));
-    state.sessions[index]
+    state.chats.sessions[index]
         .messages
         .push(Msg::assistant("answer"));
-    state.sessions[index]
+    state.chats.sessions[index]
         .messages
         .push(Msg::user("second prompt"));
     // Empty composer: Up walks back through sent prompts, Down walks forward and clears.
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.draft, "second prompt");
+    assert_eq!(state.composer.draft, "second prompt");
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.draft, "first prompt");
+    assert_eq!(state.composer.draft, "first prompt");
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.draft, "first prompt", "stops at the oldest");
+    assert_eq!(state.composer.draft, "first prompt", "stops at the oldest");
     state.handle_key(KeyInput::Down);
-    assert_eq!(state.draft, "second prompt");
+    assert_eq!(state.composer.draft, "second prompt");
     state.handle_key(KeyInput::Down);
-    assert_eq!(state.draft, "");
+    assert_eq!(state.composer.draft, "");
     // A typed draft is never replaced: Up only moves the caret.
     type_text(&mut state, "typed\nlines");
-    let before = state.draft.clone();
+    let before = state.composer.draft.clone();
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.draft, before);
+    assert_eq!(state.composer.draft, before);
     assert!(
-        (3..=5).contains(&state.cursor),
+        (3..=5).contains(&state.composer.cursor),
         "same visual column on the first line: {}",
-        state.cursor
+        state.composer.cursor
     );
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.cursor, 0, "first line: caret goes to the start");
+    assert_eq!(
+        state.composer.cursor, 0,
+        "first line: caret goes to the start"
+    );
     state.handle_key(KeyInput::Up);
-    assert_eq!(state.draft, before, "no recall over a typed draft");
+    assert_eq!(state.composer.draft, before, "no recall over a typed draft");
 }
 
 // ---- picker query -----------------------------------------------------------------------------
@@ -139,11 +142,12 @@ fn escape_in_a_live_terminal_reaches_the_shell() {
         .expect("chmod sink script");
     let path = script.to_str().expect("utf-8 script path");
     let session =
-        match lumen_terminal::terminal::TerminalSession::spawn_program(&state.cwd, path, 20, 80) {
+        match lumen_terminal::terminal::TerminalSession::spawn_program(&state.ws.cwd, path, 20, 80)
+        {
             Ok(session) => session,
             Err(error) => panic!("cannot spawn a pty (is /dev/ptmx available?): {error}"),
         };
-    state.term.session = Some(session);
+    state.terms.term.session = Some(session);
     state.show_center(CenterTab::Terminal);
     assert!(
         wait_until(|| ready.exists()),
@@ -171,17 +175,17 @@ fn editor_types_space_enter_and_indents_like_a_text_editor() {
     type_text(&mut state, "// edited ");
     assert!(state.wants_text_input());
     assert_eq!(
-        state.editor.as_ref().map(|e| e.text.as_str()),
+        state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("// edited fn main() {}\n")
     );
     state.handle_key(KeyInput::Newline);
     state.handle_key(KeyInput::Enter);
     type_text(&mut state, "a b");
     assert_eq!(
-        state.editor.as_ref().map(|e| e.text.as_str()),
+        state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("// edited \n\na bfn main() {}\n")
     );
-    assert!(state.editor.as_ref().is_some_and(|e| e.dirty));
+    assert!(state.code.editor.as_ref().is_some_and(|e| e.dirty));
 }
 
 #[test]
@@ -194,12 +198,16 @@ fn escape_with_unsaved_edits_asks_instead_of_dropping_them() {
         Some(&EditPrompt::Unsaved(PendingAction::LeaveEdit))
     );
     state.resolve_edit_prompt(PromptChoice::Cancel);
-    assert!(state.edit_mode && state.edit_prompt().is_none());
+    assert!(state.code.edit_mode && state.edit_prompt().is_none());
     state.handle_key(KeyInput::Escape);
     state.resolve_edit_prompt(PromptChoice::Discard);
-    assert!(!state.edit_mode && state.editor.is_none());
+    assert!(!state.code.edit_mode && state.code.editor.is_none());
     assert_eq!(
-        state.viewer.as_ref().map(|v| v.lines.as_ref().clone()),
+        state
+            .preview
+            .viewer
+            .as_ref()
+            .map(|v| v.lines.as_ref().clone()),
         Some(vec!["one".to_owned()])
     );
 }
@@ -217,7 +225,7 @@ fn opening_another_file_while_dirty_offers_save_discard_cancel() {
     );
     // Cancel keeps everything.
     state.resolve_edit_prompt(PromptChoice::Cancel);
-    assert!(state.editor.as_ref().is_some_and(|e| e.dirty));
+    assert!(state.code.editor.as_ref().is_some_and(|e| e.dirty));
     // Save writes the file, then opens the other one.
     state.open_file("other.rs");
     state.resolve_edit_prompt(PromptChoice::Save);
@@ -228,6 +236,7 @@ fn opening_another_file_while_dirty_offers_save_discard_cancel() {
     assert!(wait_until(|| {
         state.tick();
         state
+            .preview
             .viewer
             .as_ref()
             .is_some_and(|v| v.path.ends_with("other.rs"))
@@ -237,6 +246,7 @@ fn opening_another_file_while_dirty_offers_save_discard_cancel() {
     assert!(wait_until(|| {
         state.tick();
         state
+            .preview
             .viewer
             .as_ref()
             .is_some_and(|v| v.path.ends_with("note.rs"))
@@ -249,7 +259,7 @@ fn opening_another_file_while_dirty_offers_save_discard_cancel() {
         std::fs::read_to_string(dir.join("workspace/note.rs")).unwrap_or_default(),
         "Xone\n"
     );
-    assert!(state.editor.is_none());
+    assert!(state.code.editor.is_none());
 }
 
 #[test]
@@ -258,7 +268,7 @@ fn back_to_files_with_dirty_edits_prompts_and_discard_closes() {
     type_text(&mut state, "X");
     state.close_viewer();
     assert!(
-        state.viewer.is_some(),
+        state.preview.viewer.is_some(),
         "viewer stays until the user decides"
     );
     assert_eq!(
@@ -266,7 +276,7 @@ fn back_to_files_with_dirty_edits_prompts_and_discard_closes() {
         Some(&EditPrompt::Unsaved(PendingAction::CloseViewer))
     );
     state.resolve_edit_prompt(PromptChoice::Discard);
-    assert!(state.viewer.is_none() && state.editor.is_none());
+    assert!(state.preview.viewer.is_none() && state.code.editor.is_none());
 }
 
 #[test]
@@ -283,7 +293,7 @@ fn disk_conflict_raises_a_banner_with_overwrite_and_reload() {
     assert!(state.status.contains("changed on disk"));
     state.resolve_edit_prompt(PromptChoice::Reload);
     assert_eq!(
-        state.editor.as_ref().map(|e| e.text.as_str()),
+        state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("theirs changed on disk\n")
     );
     assert!(state.edit_prompt().is_none());
@@ -307,13 +317,13 @@ fn korean_preedit_and_commit_compose_without_stray_jamo() {
     for (preedit, commit) in [(["ㅁ", "무"], "무"), (["ㅅ", "스"], "스")] {
         for step in preedit {
             state.handle_key(KeyInput::Preedit(step.into()));
-            assert_eq!(state.preedit, step);
+            assert_eq!(state.composer.preedit, step);
         }
         state.handle_key(KeyInput::Text(commit.into()));
-        assert_eq!(state.preedit, "");
+        assert_eq!(state.composer.preedit, "");
     }
-    assert_eq!(state.draft, "무스");
-    assert_eq!(state.cursor, "무스".len());
+    assert_eq!(state.composer.draft, "무스");
+    assert_eq!(state.composer.cursor, "무스".len());
 }
 
 // ---- shared dialog / panel fields -------------------------------------------------------------

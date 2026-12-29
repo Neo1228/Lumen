@@ -3,6 +3,7 @@
 //! exchange and refresh. Tokens are stored per bot home in `tool-oauth.json` (owner-only, 0600),
 //! each with the `issuer` whose client and tokens they are.
 
+use lumen_common::percent::encode;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::Duration;
@@ -381,18 +382,6 @@ pub fn register_client(
     })
 }
 
-fn encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
-            out.push(byte as char);
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
 /// Authorization URL for the browser (`response_type=code`, PKCE S256, `state`, `resource`).
 #[must_use]
 pub fn authorize_url(
@@ -405,16 +394,16 @@ pub fn authorize_url(
     let mut url = format!(
         "{}?response_type=code&client_id={}&redirect_uri={}&state={}&code_challenge={}&code_challenge_method=S256",
         discovery.authorization_endpoint,
-        encode(&registration.client_id),
-        encode(redirect_uri),
-        encode(state),
-        encode(&pkce.challenge),
+        encode(&registration.client_id, b""),
+        encode(redirect_uri, b""),
+        encode(state, b""),
+        encode(&pkce.challenge, b""),
     );
     if !discovery.scope.is_empty() {
-        url.push_str(&format!("&scope={}", encode(&discovery.scope)));
+        url.push_str(&format!("&scope={}", encode(&discovery.scope, b"")));
     }
     if !discovery.resource.is_empty() {
-        url.push_str(&format!("&resource={}", encode(&discovery.resource)));
+        url.push_str(&format!("&resource={}", encode(&discovery.resource, b"")));
     }
     url
 }

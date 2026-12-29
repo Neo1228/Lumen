@@ -188,7 +188,7 @@ impl State {
                     ],
                 ));
                 // The hook belongs to the workspace that pushed, not the one now open.
-                let current = s.task_workspace().unwrap_or(&s.cwd).to_path_buf();
+                let current = s.task_workspace().unwrap_or(&s.ws.cwd).to_path_buf();
                 let payload = serde_json::json!({
                     "event": "on_git_output",
                     "operation": if force { "force-push" } else { "push" },

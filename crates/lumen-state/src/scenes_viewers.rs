@@ -150,9 +150,9 @@ fn plain_viewer(path: &str, binary: bool, size: u64, lines: Vec<String>) -> View
 
 impl State {
     fn scene_viewer_file(&mut self, viewer: ViewerState) {
-        self.viewer = Some(viewer);
-        self.inspector_open = true;
-        self.viewer_preview = false;
+        self.preview.viewer = Some(viewer);
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
         self.scene_adopt_viewer();
     }
@@ -184,12 +184,12 @@ impl State {
             text.len() as u64,
             text.lines().map(str::to_owned).collect(),
         ));
-        self.viewer_preview = true;
+        self.preview.viewer_preview = true;
     }
 
     /// A PDF with thumbnails open on page 3 of 12; `rendered` false leaves no renderer.
     pub(crate) fn scene_viewer_pdf(&mut self, rendered: bool, thumbs: bool) {
-        self.tools.ext.search_dirs = Some(Vec::new());
+        self.code.tools.ext.search_dirs = Some(Vec::new());
         self.scene_viewer_file(plain_viewer(
             "docs/architecture-overview.pdf",
             true,
@@ -215,7 +215,8 @@ impl State {
                 ));
             }
         }
-        self.tools
+        self.code
+            .tools
             .ext
             .pdf
             .seed("docs/architecture-overview.pdf", info, 3, thumbs, pages);
@@ -257,7 +258,7 @@ impl State {
             size,
             vec!["00000000  52 49 46 46".into()],
         ));
-        self.tools.ext.media.seed(path, Some(info));
+        self.code.tools.ext.media.seed(path, Some(info));
     }
 
     /// An editable CSV with one selected cell, or (`editing`) one being typed into.
@@ -280,7 +281,7 @@ impl State {
         self.table_select(2, 1);
         if editing {
             self.table_begin_edit();
-            if let Some(edit) = self.tools.table.editing.as_mut() {
+            if let Some(edit) = self.code.tools.table.editing.as_mut() {
                 edit.field.set_text("Rear Admiral");
                 edit.field.move_line_end(false);
             }
@@ -311,11 +312,15 @@ impl State {
         .iter()
         .map(|line| (*line).to_owned())
         .collect();
-        self.tools.ext.search_dirs = Some(Vec::new());
-        self.tools.ext.mermaid.set(drawn, Ok(Some(diagram_png())));
-        self.tools.ext.mermaid.set(kept, Ok(None));
+        self.code.tools.ext.search_dirs = Some(Vec::new());
+        self.code
+            .tools
+            .ext
+            .mermaid
+            .set(drawn, Ok(Some(diagram_png())));
+        self.code.tools.ext.mermaid.set(kept, Ok(None));
         self.scene_viewer_file(plain_viewer("docs/pipeline.md", false, 330, lines));
-        self.viewer_preview = true;
+        self.preview.viewer_preview = true;
     }
 
     /// A Markdown preview holding one already drawn Mermaid diagram of `source`.
@@ -326,10 +331,14 @@ impl State {
             .chain(std::iter::once("```"))
             .map(str::to_owned)
             .collect();
-        self.tools.ext.search_dirs = Some(Vec::new());
-        self.tools.ext.mermaid.set(source, Ok(Some(diagram_png())));
+        self.code.tools.ext.search_dirs = Some(Vec::new());
+        self.code
+            .tools
+            .ext
+            .mermaid
+            .set(source, Ok(Some(diagram_png())));
         self.scene_viewer_file(plain_viewer("docs/diagram.md", false, 330, lines));
-        self.viewer_preview = true;
+        self.preview.viewer_preview = true;
     }
 
     /// A source file in the editor with the minimap and the inline blame of the caret line.
@@ -339,8 +348,14 @@ impl State {
             self.set_editor_inline_blame(true);
         }
         self.scene_open_file("crates/framework/src/lib.rs");
-        if blame && let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
-            if let Some(viewer) = self.viewer.as_mut() {
+        if blame
+            && let Some(path) = self
+                .preview
+                .viewer
+                .as_ref()
+                .map(|viewer| viewer.path.clone())
+        {
+            if let Some(viewer) = self.preview.viewer.as_mut() {
                 viewer.selected_line = Some(24);
             }
             let when = self.display_now_secs().saturating_sub(3 * 86_400 + 600);
@@ -363,13 +378,13 @@ impl State {
         self.scene_open_file("crates/framework/src/lib.rs");
         self.enter_edit_mode();
         self.handle_key(lumen_input::KeyInput::Text("// local edit ".into()));
-        self.tools.prompt = Some(crate::EditPrompt::Conflict);
+        self.code.tools.prompt = Some(crate::EditPrompt::Conflict);
     }
 
     /// Recent pasted images as chips above the terminal grid.
     pub(crate) fn scene_terminal_chips(&mut self) {
         self.scene_terminal_empty();
-        let dir = crate::terminal::images::pasted_images_dir(&self.data_dir);
+        let dir = crate::terminal::images::pasted_images_dir(&self.host.data_dir);
         let _ = std::fs::create_dir_all(&dir);
         let mut chips = Vec::new();
         for (name, tint, bars) in [
@@ -386,7 +401,7 @@ impl State {
                 });
             }
         }
-        self.term.recent_images = chips;
+        self.terms.term.recent_images = chips;
     }
 }
 

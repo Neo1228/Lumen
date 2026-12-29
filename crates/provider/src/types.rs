@@ -78,31 +78,11 @@ impl Effort {
         }
     }
 
+    /// The levels `provider` accepts, from its row of the provider table.
     pub fn for_provider(provider: &str) -> Vec<Effort> {
-        match provider {
-            "opengateway" | "lumen-native" => vec![
-                Effort::Minimal,
-                Effort::Low,
-                Effort::Medium,
-                Effort::High,
-                Effort::XHigh,
-                Effort::Max,
-            ],
-            "codex-cli" => vec![
-                Effort::Low,
-                Effort::Medium,
-                Effort::High,
-                Effort::XHigh,
-                Effort::Ultra,
-                Effort::Persistent,
-                Effort::Max,
-            ],
-            "claude-cli" => vec![Effort::Low, Effort::Medium, Effort::High, Effort::Max],
-            "openai" => vec![Effort::Low, Effort::Medium, Effort::High],
-            "ollama" => vec![Effort::Medium],
-            acp if acp.starts_with("acp-") => vec![Effort::Medium],
-            _ => Self::ALL.to_vec(),
-        }
+        crate::registry::table::lookup(provider)
+            .map_or(&Self::ALL[..], |row| row.efforts)
+            .to_vec()
     }
 }
 
@@ -330,6 +310,14 @@ pub enum ChatEvent {
     /// (already included in its `input_tokens`, and priced into its cost).
     CacheWrite {
         tokens: u64,
+    },
+    /// The model request about to be sent cannot reuse the cache of the conversation's previous
+    /// one. `prefix` is the version of its tool definitions and system prompt: it changes exactly
+    /// when their bytes do. Sent by the adapters that build their own prompts, never for a side
+    /// request or a subagent.
+    CacheBreak {
+        cause: crate::CacheBreakCause,
+        prefix: String,
     },
     /// Rate-limit/retry/request-id headers from a provider HTTP response.
     ResponseHeaders(ResponseHeaders),

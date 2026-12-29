@@ -121,15 +121,15 @@ impl State {
     /// Whether the pet feature gate is on (the Settings `pet_enabled` hook).
     #[must_use]
     pub fn pet_enabled(&self) -> bool {
-        self.pet.prefs.pet_enabled
+        self.attention.pet.prefs.pet_enabled
     }
 
     /// Turn the pet feature on or off. The Settings pane calls this through the state hook.
     pub fn set_pet_enabled(&mut self, on: bool) {
-        if self.pet.prefs.pet_enabled == on {
+        if self.attention.pet.prefs.pet_enabled == on {
             return;
         }
-        self.pet.prefs.pet_enabled = on;
+        self.attention.pet.prefs.pet_enabled = on;
         self.save_pet_prefs(if on {
             crate::i18n::tr("state.msg.pet_enabled")
         } else {
@@ -140,13 +140,13 @@ impl State {
     /// Whether the pet overlay and its status segment are shown while enabled.
     #[must_use]
     pub fn pet_visible(&self) -> bool {
-        self.pet.prefs.pet_visible
+        self.attention.pet.prefs.pet_visible
     }
 
     /// Dismiss or restore the pet without changing the feature gate (status-bar segment).
     pub fn toggle_pet_visible(&mut self) {
-        self.pet.prefs.pet_visible = !self.pet.prefs.pet_visible;
-        let visible = self.pet.prefs.pet_visible;
+        self.attention.pet.prefs.pet_visible = !self.attention.pet.prefs.pet_visible;
+        let visible = self.attention.pet.prefs.pet_visible;
         self.save_pet_prefs(if visible {
             crate::i18n::tr("state.msg.pet_shown")
         } else {
@@ -155,7 +155,7 @@ impl State {
     }
 
     fn save_pet_prefs(&mut self, message: String) {
-        self.status = match self.pet.save() {
+        self.status = match self.attention.pet.save() {
             Ok(()) => StatusMessage::info(message),
             Err(err) => StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_save_pet_preferences_err",
@@ -170,14 +170,15 @@ impl State {
     /// True when the overlay should draw: feature enabled and not dismissed.
     #[must_use]
     pub fn pet_shown(&self) -> bool {
-        self.pet.prefs.pet_enabled && self.pet.prefs.pet_visible
+        self.attention.pet.prefs.pet_enabled && self.attention.pet.prefs.pet_visible
     }
 
     /// The pet's current reaction to agent state.
     #[must_use]
     pub fn pet_mood(&self) -> PetMood {
         let status = self.status.text();
-        if self.approval.gate.pending_count() > 0 || contains_ascii_ignore_case(status, "approval")
+        if self.chat.approval.gate.pending_count() > 0
+            || contains_ascii_ignore_case(status, "approval")
         {
             return PetMood::Waiting;
         }
@@ -193,39 +194,40 @@ impl State {
     /// Frame counter of the pet animation, bumped by `poll_pet`.
     #[must_use]
     pub fn pet_frame(&self) -> u32 {
-        self.pet.frame
+        self.attention.pet.frame
     }
 
     /// Advance the animation frame while the pet is on screen and reacting to live work.
     pub(super) fn poll_pet(&mut self) -> bool {
-        if self.headless || !self.pet_shown() || self.reduce_motion_effective() {
+        if self.host.headless || !self.pet_shown() || self.reduce_motion_effective() {
             return false;
         }
         let mood = self.pet_mood();
         if !mood.animates() {
-            self.pet.since = None;
+            self.attention.pet.since = None;
             return false;
         }
         let now = self.store.clock.now();
         let due = self
+            .attention
             .pet
             .since
             .is_none_or(|since| self.store.clock.since(since) >= mood.frame_interval());
         if !due {
             return false;
         }
-        self.pet.since = Some(now);
-        self.pet.frame = self.pet.frame.wrapping_add(1);
+        self.attention.pet.since = Some(now);
+        self.attention.pet.frame = self.attention.pet.frame.wrapping_add(1);
         true
     }
 
     /// Caption of the status-bar pet segment (`Pet` / `Pet hidden`), `None` when disabled.
     #[must_use]
     pub fn pet_segment_label(&self) -> Option<String> {
-        if !self.pet.prefs.pet_enabled {
+        if !self.attention.pet.prefs.pet_enabled {
             return None;
         }
-        Some(if self.pet.prefs.pet_visible {
+        Some(if self.attention.pet.prefs.pet_visible {
             "Pet".to_owned()
         } else {
             "Pet hidden".to_owned()
@@ -241,7 +243,7 @@ impl State {
         // The pet's frame follows the store clock: stopped, the scene shows one fixed frame
         // (the poll that follows lands on the fourth) however long the snapshot takes, instead
         // of one more frame per interval.
-        self.pet.frame = 3;
+        self.attention.pet.frame = 3;
         self.store.clock.freeze();
     }
 }

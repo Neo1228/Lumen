@@ -411,7 +411,7 @@ fn through_claude(req: &ChatRequest, path: &str) -> bool {
 #[cfg(unix)]
 fn as_the_registry_sends_it(req: &ChatRequest) -> ChatRequest {
     let gates = Arc::new(Gates::load(&req.cwd, &[]));
-    gate::screening(gates, req)
+    gate::screening(req, Some(gates), None)
 }
 
 /// A permission request, then the write it was for through the client's `fs/write_text_file`.
@@ -794,7 +794,8 @@ fn a_post_tool_report_reaches_an_acp_agent_after_its_turn() {
         std::fs::write(&fixed, "").expect("write");
         answer(&mut agent, &again["id"], json!({"stopReason": "end_turn"}));
     });
-    let req = fixture.request("acp-test", HarnessMode::Build);
+    let mut req = fixture.request("acp-test", HarnessMode::Build);
+    req.approval = Some(auto_approve_hook());
     acp::run(wire, "Fake", &req, &mut |_| {}).expect("turn");
 }
 
@@ -871,7 +872,12 @@ fn a_codex_that_refuses_the_gate_policy_ends_the_turn() {
     });
     let req = fixture.request("codex-cli", HarnessMode::Build);
     let error = codex::run(wire, &req, &mut |_| {}).expect_err("refused");
-    assert!(error.to_string().contains("gate hooks need"), "{error}");
+    assert!(
+        error
+            .to_string()
+            .contains("gate hooks and administrator rules need"),
+        "{error}"
+    );
     assert!(!rx.recv().expect("server"), "no second thread/start");
 }
 

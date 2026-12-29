@@ -26,13 +26,13 @@ pub(crate) struct SaveFlight {
 impl State {
     /// Whether a save is running off the UI thread.
     pub fn editor_save_in_flight(&self) -> bool {
-        self.tools.save_job.is_some()
+        self.code.tools.save_job.is_some()
     }
 
     /// Queue the foreground buffer's save. `false` when the caller should write in place.
     pub(super) fn queue_editor_save(&mut self, force: bool) -> bool {
-        let foreground = self.editor.as_ref().map(|editor| editor.path.as_str());
-        if let Some(flight) = self.tools.save_job.as_mut() {
+        let foreground = self.code.editor.as_ref().map(|editor| editor.path.as_str());
+        if let Some(flight) = self.code.tools.save_job.as_mut() {
             if foreground != Some(flight.path.as_str()) {
                 // One worker save at a time: another file's save writes in place.
                 return false;
@@ -41,14 +41,14 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
             return true;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
         if editor.text.len() < ASYNC_SAVE_BYTES {
             return false;
         }
         let path = editor.path.clone();
-        let request = match editor.save_request(&self.cwd, force) {
+        let request = match editor.save_request(&self.ws.cwd, force) {
             Ok(request) => request,
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -64,8 +64,8 @@ impl State {
         self.status = StatusMessage::info(crate::i18n::tr("editor_files.save.saving"));
         let tracker = self.authorship_tracker();
         let typed = self.take_typed_before_format(&path);
-        let (cwd, saved_path) = (self.cwd.clone(), path.clone());
-        self.tools.save_job = Some(SaveFlight {
+        let (cwd, saved_path) = (self.ws.cwd.clone(), path.clone());
+        self.code.tools.save_job = Some(SaveFlight {
             job: Job::spawn(move || {
                 let trace = tracker.and_then(|t| SaveTrace::begin(t, cwd, &saved_path, typed));
                 let result = request.run();
@@ -88,13 +88,15 @@ impl State {
         path: &str,
     ) -> Option<&mut lumen_editor::editor::EditorState> {
         if self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path == path)
         {
-            return self.editor.as_mut();
+            return self.code.editor.as_mut();
         }
-        self.tools
+        self.code
+            .tools
             .tabs
             .slots
             .iter_mut()
@@ -104,7 +106,7 @@ impl State {
     }
 
     pub(crate) fn poll_save_job(&mut self) -> bool {
-        let Some(flight) = self.tools.save_job.as_ref() else {
+        let Some(flight) = self.code.tools.save_job.as_ref() else {
             return false;
         };
         let result = match flight.job.poll() {
@@ -112,10 +114,11 @@ impl State {
             JobPoll::Done(result) => result,
             JobPoll::Lost => Err(crate::i18n::tr("korean.msg.save_stopped_unexpectedly")),
         };
-        let Some(done) = self.tools.save_job.take() else {
+        let Some(done) = self.code.tools.save_job.take() else {
             return false;
         };
         let foreground = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path == done.path);
@@ -129,7 +132,7 @@ impl State {
                 let still_dirty = editor.dirty;
                 let lines = (!still_dirty).then(|| editor_plain_lines(&editor.text));
                 if foreground {
-                    if let Some(viewer) = self.viewer.as_mut() {
+                    if let Some(viewer) = self.preview.viewer.as_mut() {
                         if let Some(lines) = lines {
                             viewer.lines = std::sync::Arc::new(lines);
                         }
@@ -149,7 +152,7 @@ impl State {
                     self.remote_after_save(&done.path);
                     self.save();
                     if still_dirty && done.again.is_none() {
-                        self.tools.after_save = None;
+                        self.code.tools.after_save = None;
                     } else if done.again.is_none() {
                         self.run_after_save();
                     }
@@ -160,7 +163,7 @@ impl State {
                 if conflict && let Some(editor) = self.editor_state_for_path(&done.path) {
                     editor.mark_conflict();
                 }
-                self.tools.after_save = None;
+                self.code.tools.after_save = None;
                 if !foreground {
                     return true;
                 }
@@ -172,7 +175,7 @@ impl State {
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&done.path)),
                         )],
                     ));
-                    self.tools.prompt = Some(EditPrompt::Conflict);
+                    self.code.tools.prompt = Some(EditPrompt::Conflict);
                 } else {
                     self.status = StatusMessage::error(crate::i18n::tr_args(
                         "state.msg.save_failed_err",
@@ -187,7 +190,7 @@ impl State {
         }
         if let Some(force) = done.again
             && foreground
-            && self.editor.as_ref().is_some_and(|editor| editor.dirty)
+            && self.code.editor.as_ref().is_some_and(|editor| editor.dirty)
         {
             self.save_editor_now(force);
         }

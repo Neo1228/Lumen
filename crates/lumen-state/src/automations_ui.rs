@@ -10,7 +10,7 @@ use lumen_workspace::automations::{Automation, AutomationRun, CatchUp, RunStatus
 
 use crate::State;
 use crate::status::StatusMessage;
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 use crate::workspaces::dialog::{field, multi_field};
 
 /// Page tabs.
@@ -377,9 +377,8 @@ impl State {
     pub fn open_automations_page(&mut self) {
         self.note_feature("automations");
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.route_to_page(crate::pages::PageKind::Automations);
         self.set_focus(FocusArea::Chat);
@@ -388,7 +387,7 @@ impl State {
 
     /// Reload definitions from disk (the page's refresh button).
     pub fn refresh_automations(&mut self) {
-        self.automations = lumen_workspace::automations::load(&self.data_dir);
+        self.automation.automations = lumen_workspace::automations::load(&self.host.data_dir);
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.automations_refreshed"));
     }
 
@@ -403,7 +402,8 @@ impl State {
 
     /// Display name of an automation by id (the id itself when it is gone).
     pub fn automation_name(&self, id: &str) -> String {
-        self.automations
+        self.automation
+            .automations
             .items
             .iter()
             .find(|item| item.id == id)
@@ -425,7 +425,8 @@ impl State {
     /// Saved automations matching the page search query (name, schedule, workspace, prompt).
     pub fn automation_rows(&self) -> Vec<Automation> {
         let query = self.pages.automations.query.trim().to_lowercase();
-        self.automations
+        self.automation
+            .automations
             .items
             .iter()
             .filter(|item| {
@@ -448,12 +449,13 @@ impl State {
     }
 
     pub fn automation_editor_open_create(&mut self) {
-        self.pages.automations.editor = Some(AutomationDraft::new(&self.cwd));
+        self.pages.automations.editor = Some(AutomationDraft::new(&self.ws.cwd));
         self.pages.automations.selected = None;
     }
 
     pub fn automation_editor_open_edit(&mut self, id: &str) {
         let Some(item) = self
+            .automation
             .automations
             .items
             .iter()
@@ -462,7 +464,7 @@ impl State {
         else {
             return;
         };
-        let mut draft = AutomationDraft::new(&self.cwd);
+        let mut draft = AutomationDraft::new(&self.ws.cwd);
         draft.id = Some(item.id.clone());
         draft.name = field(&item.name);
         draft.prompt = multi_field();
@@ -718,7 +720,7 @@ impl State {
         let editing = draft.id.clone();
         let result = match &editing {
             Some(id) => lumen_workspace::automations::update(
-                &mut self.automations,
+                &mut self.automation.automations,
                 id,
                 &name,
                 &schedule,
@@ -728,7 +730,7 @@ impl State {
                 fresh,
             ),
             None => lumen_workspace::automations::add_with_options(
-                &mut self.automations,
+                &mut self.automation.automations,
                 &name,
                 &schedule,
                 &workspace,
@@ -738,9 +740,13 @@ impl State {
             ),
         }
         .and_then(|mut item| {
-            lumen_workspace::automations::set_agent(&mut self.automations, &item.id, &agent)?;
+            lumen_workspace::automations::set_agent(
+                &mut self.automation.automations,
+                &item.id,
+                &agent,
+            )?;
             item.agent = agent.clone();
-            lumen_workspace::automations::save(&self.automations)?;
+            lumen_workspace::automations::save(&self.automation.automations)?;
             Ok(item)
         });
         match result {
@@ -788,8 +794,8 @@ impl State {
         let Some(id) = self.pages.automations.delete_target.take() else {
             return;
         };
-        match lumen_workspace::automations::remove(&mut self.automations, &id)
-            .and_then(|()| lumen_workspace::automations::save(&self.automations))
+        match lumen_workspace::automations::remove(&mut self.automation.automations, &id)
+            .and_then(|()| lumen_workspace::automations::save(&self.automation.automations))
         {
             Ok(()) => {
                 if self.pages.automations.selected.as_deref() == Some(id.as_str()) {
@@ -812,12 +818,13 @@ impl State {
 
     /// Run history newest first, resolved with automation names and launch workspaces.
     pub fn automation_runs(&self) -> Vec<AutomationRunRow> {
-        lumen_workspace::automations::history(&self.data_dir, 100)
+        lumen_workspace::automations::history(&self.host.data_dir, 100)
             .into_iter()
             .rev()
             .map(|run| {
                 let status_label = status_label(&run.status);
                 let item = self
+                    .automation
                     .automations
                     .items
                     .iter()
@@ -841,7 +848,7 @@ impl State {
 
     /// True while an automation precheck/run job is in flight (the Rerun action waits).
     pub fn automation_rerunning(&self) -> bool {
-        self.automation_job.is_some()
+        self.automation.automation_job.is_some()
     }
 
     /// Rerun a recorded automation from its run row. Missing automations or workspaces surface
@@ -855,7 +862,13 @@ impl State {
             return false;
         };
         let id = row.run.automation_id.clone();
-        if !self.automations.items.iter().any(|item| item.id == id) {
+        if !self
+            .automation
+            .automations
+            .items
+            .iter()
+            .any(|item| item.id == id)
+        {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.automation_error_err",
                 &[(
@@ -1018,7 +1031,7 @@ impl State {
         use lumen_workspace::automations::{Automation, AutomationStore};
         let now = Self::AUTOMATION_SCENE_NOW;
         self.pin_scene_clock(now);
-        let workspace = self.cwd.display().to_string();
+        let workspace = self.ws.cwd.display().to_string();
         let mut items = vec![
             Automation {
                 id: "nightly-audit".to_owned(),
@@ -1071,15 +1084,15 @@ impl State {
                 agent: String::new(),
             });
         }
-        let _ = std::fs::create_dir_all(&self.data_dir);
-        self.automations = AutomationStore {
-            data_dir: self.data_dir.clone(),
+        let _ = std::fs::create_dir_all(&self.host.data_dir);
+        self.automation.automations = AutomationStore {
+            data_dir: self.host.data_dir.clone(),
             items,
         };
-        let _ = lumen_workspace::automations::save(&self.automations);
+        let _ = lumen_workspace::automations::save(&self.automation.automations);
         let lines = scene_run_lines(&workspace, now);
         let _ = std::fs::write(
-            self.data_dir.join("automations.runs.jsonl"),
+            self.host.data_dir.join("automations.runs.jsonl"),
             format!("{}\n", lines.join("\n")),
         );
     }
@@ -1092,12 +1105,12 @@ impl State {
     pub(crate) fn scene_automations_empty(&mut self) {
         use lumen_workspace::automations::AutomationStore;
         self.pin_scene_clock(Self::AUTOMATION_SCENE_NOW);
-        self.automations = AutomationStore {
-            data_dir: self.data_dir.clone(),
+        self.automation.automations = AutomationStore {
+            data_dir: self.host.data_dir.clone(),
             items: Vec::new(),
         };
-        let _ = lumen_workspace::automations::save(&self.automations);
-        let _ = std::fs::write(self.data_dir.join("automations.runs.jsonl"), "");
+        let _ = lumen_workspace::automations::save(&self.automation.automations);
+        let _ = std::fs::write(self.host.data_dir.join("automations.runs.jsonl"), "");
         self.open_automations_page();
     }
 

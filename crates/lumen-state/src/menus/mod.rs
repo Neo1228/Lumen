@@ -27,7 +27,7 @@ use crate::types::FocusArea;
 
 use crate::status::StatusMessage;
 
-/// What a menu row does. Session indices are `State::sessions` positions at the time the menu
+/// What a menu row does. Session indices are `State::chats.sessions` positions at the time the menu
 /// opened; message and inbox indices are positions in the active transcript and the inbox.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum MenuAction {
@@ -328,7 +328,7 @@ impl State {
             EditorMenuAction::Cut => self.handle_key(KeyInput::Cut),
             EditorMenuAction::Copy => self.handle_key(KeyInput::Copy),
             EditorMenuAction::Paste => {
-                if let Some(text) = self.clipboard.text() {
+                if let Some(text) = self.host.clipboard.text() {
                     self.handle_key(KeyInput::Text(text));
                 } else {
                     self.paste_clipboard_image();
@@ -369,11 +369,11 @@ impl State {
             MenuAction::TextField(action) => self.queue_text_edit(action),
             MenuAction::OpenSession(index) => self.select_session(index),
             MenuAction::CopySessionPath(_) => {
-                let path = self.cwd.display().to_string();
+                let path = self.ws.cwd.display().to_string();
                 self.copy_text(&path, "path");
             }
             MenuAction::CopySessionTitle(index) => {
-                if let Some(title) = self.sessions.get(index).map(|s| s.title.clone()) {
+                if let Some(title) = self.chats.sessions.get(index).map(|s| s.title.clone()) {
                     self.copy_text(&title, "title");
                 }
             }
@@ -385,6 +385,7 @@ impl State {
             MenuAction::RenameSession(index) => {
                 self.select_session(index);
                 let title = self
+                    .chats
                     .sessions
                     .get(index)
                     .map(|s| s.title.clone())
@@ -472,7 +473,7 @@ impl State {
                 }
             }
             MenuAction::AddSelectionToChat { line } => {
-                if let (Some(line), Some(viewer)) = (line, self.viewer.as_mut()) {
+                if let (Some(line), Some(viewer)) = (line, self.preview.viewer.as_mut()) {
                     viewer.selected_line = Some(line);
                 }
                 self.editor_add_selection_to_chat();
@@ -537,14 +538,14 @@ impl State {
 
     /// Serial of the last composer glow, when text was handed to the composer.
     pub const fn composer_glow(&self) -> Option<u64> {
-        self.composer_glow
+        self.frame.composer_glow
     }
 
     /// Put `text` in the composer (cursor at the end) and focus it.
     pub(super) fn prefill_composer(&mut self, text: &str) {
-        self.draft = text.to_owned();
-        self.cursor = self.draft.len();
-        self.composer_glow = Some(self.composer_glow.unwrap_or(0).wrapping_add(1));
+        self.composer.draft = text.to_owned();
+        self.composer.caret_to_end();
+        self.frame.composer_glow = Some(self.frame.composer_glow.unwrap_or(0).wrapping_add(1));
         self.focus_composer();
         self.set_focus(FocusArea::Chat);
         self.status = StatusMessage::info(crate::i18n::tr(
@@ -553,7 +554,7 @@ impl State {
     }
 
     fn toggle_session_read(&mut self, index: usize) {
-        if let Some(session) = self.sessions.get_mut(index) {
+        if let Some(session) = self.chats.sessions.get_mut(index) {
             session.unread = !session.unread;
             self.save();
         }
@@ -563,9 +564,10 @@ impl State {
     /// A session that is still answering asks first; every delete can be undone.
     pub fn delete_session_at(&mut self, index: usize) {
         if self
+            .chats
             .sessions
             .get(index)
-            .is_some_and(|session| self.turn.busy_in(&session.id))
+            .is_some_and(|session| self.chat.turn.busy_in(&session.id))
         {
             self.open_confirm_delete_session(index);
             return;

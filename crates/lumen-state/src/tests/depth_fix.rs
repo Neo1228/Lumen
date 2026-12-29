@@ -22,7 +22,7 @@ fn last_message(state: &State) -> String {
 fn talk(state: &mut State, texts: &[&str]) {
     state.new_session();
     let index = state.active_index();
-    state.sessions[index].messages = texts
+    state.chats.sessions[index].messages = texts
         .iter()
         .enumerate()
         .map(|(i, text)| {
@@ -49,16 +49,16 @@ fn transcript(state: &State) -> Vec<String> {
 fn a_mistyped_command_keeps_the_typed_text() {
     let (mut state, dir) = fresh_state("depth-unknown");
     for typed in ["/dif the last change", "/etc is full, why?"] {
-        state.draft = typed.to_owned();
-        state.cursor = typed.len();
+        state.composer.draft = typed.to_owned();
+        state.composer.cursor = typed.len();
         state.submit();
-        assert_eq!(state.draft, typed, "{}", last_message(&state));
-        assert_eq!(state.cursor, typed.len());
+        assert_eq!(state.composer.draft, typed, "{}", last_message(&state));
+        assert_eq!(state.composer.cursor, typed.len());
     }
     // A command that ran leaves the composer empty.
-    state.draft = "/help".to_owned();
+    state.composer.draft = "/help".to_owned();
     state.submit();
-    assert_eq!(state.draft, "");
+    assert_eq!(state.composer.draft, "");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -68,13 +68,13 @@ fn undo_can_be_restored() {
     talk(&mut state, &["one", "answer one", "two", "answer two"]);
     state.handle_command("/undo");
     assert_eq!(transcript(&state), ["one", "answer one"]);
-    assert_eq!(state.draft, "two");
+    assert_eq!(state.composer.draft, "two");
     state.handle_command("/rewind restore");
     assert_eq!(
         transcript(&state),
         ["one", "answer one", "two", "answer two"]
     );
-    assert_eq!(state.draft, "");
+    assert_eq!(state.composer.draft, "");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -85,11 +85,13 @@ fn clear_keeps_a_copy_and_restore_puts_it_in_front_of_new_messages() {
     state.handle_command("/clear");
     assert!(transcript(&state).is_empty());
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::user("later"));
-    state.draft = "still typing".to_owned();
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::user("later"));
+    state.composer.draft = "still typing".to_owned();
     state.handle_command("/rewind restore");
     assert_eq!(transcript(&state), ["one", "answer one", "later"]);
-    assert_eq!(state.draft, "still typing");
+    assert_eq!(state.composer.draft, "still typing");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -224,8 +226,14 @@ fn a_new_automation_uses_the_local_time_zone() {
 fn deleting_an_automation_follows_the_setting_and_drops_its_history() {
     let (mut state, dir) = fresh_state("depth-delete");
     let id = create_automation(&mut state, &dir, "0 9 * * *");
-    lumen_workspace::automations::record_outcome(&state.data_dir, &id, 1, RunStatus::Completed, "")
-        .expect("history");
+    lumen_workspace::automations::record_outcome(
+        &state.host.data_dir,
+        &id,
+        1,
+        RunStatus::Completed,
+        "",
+    )
+    .expect("history");
     state.automation_request_delete(&id);
     assert_eq!(state.automation_delete_target(), Some(id.as_str()));
     state.automation_cancel_delete();
@@ -239,8 +247,8 @@ fn deleting_an_automation_follows_the_setting_and_drops_its_history() {
 #[test]
 fn removing_a_skill_moves_its_folder_to_the_trash() {
     let (mut state, dir) = fresh_state("depth-skill");
-    state.cwd = dir.to_path_buf();
-    state.trash_dir = Some(dir.join("trash"));
+    state.ws.cwd = dir.to_path_buf();
+    state.files.trash_dir = Some(dir.join("trash"));
     let folder = dir.join(".lumen/skills/notes-helper");
     fs::create_dir_all(&folder).expect("folder");
     let file = folder.join("SKILL.md");
@@ -249,7 +257,7 @@ fn removing_a_skill_moves_its_folder_to_the_trash() {
     let path = state
         .skills_all()
         .into_iter()
-        .find(|entry| entry.name == "notes-helper" && entry.path.starts_with(&state.cwd))
+        .find(|entry| entry.name == "notes-helper" && entry.path.starts_with(&state.ws.cwd))
         .map(|entry| entry.path.to_string_lossy().into_owned())
         .expect("listed");
     state.skills_remove_press(&path);
@@ -263,7 +271,7 @@ fn removing_a_skill_moves_its_folder_to_the_trash() {
 #[test]
 fn a_note_has_a_menu_and_rename_selects_its_heading() {
     let (mut state, dir) = fresh_state("depth-note-menu");
-    state.cwd = dir.to_path_buf();
+    state.ws.cwd = dir.to_path_buf();
     let notes = dir.join(".lumen/notes");
     fs::create_dir_all(&notes).expect("folder");
     fs::write(notes.join("a.md"), "# Old name\n\nbody\n").expect("note");
@@ -273,12 +281,12 @@ fn a_note_has_a_menu_and_rename_selects_its_heading() {
     state.rename_note("a.md");
     for _ in 0..600 {
         state.tick();
-        if state.editor.is_some() {
+        if state.code.editor.is_some() {
             break;
         }
         thread::sleep(Duration::from_millis(5));
     }
-    let editor = state.editor.as_ref().expect("editing");
+    let editor = state.code.editor.as_ref().expect("editing");
     let from = editor.anchor.unwrap_or(editor.cursor).min(editor.cursor);
     let to = editor.anchor.unwrap_or(editor.cursor).max(editor.cursor);
     assert_eq!(editor.text.get(from..to), Some("Old name"));
@@ -298,23 +306,24 @@ fn a_new_worktree_branch_follows_the_repository_prefix() {
 #[test]
 fn retired_settings_move_to_the_ones_that_replaced_them() {
     let (mut state, dir) = fresh_state("depth-retired");
-    let data = state.data_dir.clone();
-    state.settings_ui.workflow.worktree_location = "data".to_owned();
+    let data = state.host.data_dir.clone();
+    state.app.settings_ui.workflow.worktree_location = "data".to_owned();
     state
+        .app
         .settings_ui
         .general_file
-        .adopt_worktree_location(&mut state.settings_ui.workflow, &data);
+        .adopt_worktree_location(&mut state.app.settings_ui.workflow, &data);
     assert_eq!(
         state.workspace_dir(),
         data.join("worktrees").to_string_lossy()
     );
-    assert!(!state.settings_ui.workflow.worktrees_in_data_dir());
-    state.settings_ui.prefs.voice_model_location = 1;
-    state.settings_ui.prefs.adopt_voice_location();
+    assert!(!state.app.settings_ui.workflow.worktrees_in_data_dir());
+    state.app.settings_ui.prefs.voice_model_location = 1;
+    state.app.settings_ui.prefs.adopt_voice_location();
     assert_eq!(
-        state.settings_ui.prefs.dictation_engine,
+        state.app.settings_ui.prefs.dictation_engine,
         DictationEngine::Endpoint
     );
-    assert_eq!(state.settings_ui.prefs.voice_model_location, 0);
+    assert_eq!(state.app.settings_ui.prefs.voice_model_location, 0);
     let _ = fs::remove_dir_all(&dir);
 }

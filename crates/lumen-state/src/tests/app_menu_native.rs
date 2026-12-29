@@ -53,8 +53,8 @@ fn cmd(key: char, shift: bool) -> Chord {
 
 fn native_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    state.recent_workspaces.clear();
-    state.recent_files.clear();
+    state.ws.recent_workspaces.clear();
+    state.ws.recent_files.clear();
     state.set_menu_bar_mode(MenuBarMode::Native);
     (state, dir)
 }

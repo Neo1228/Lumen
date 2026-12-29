@@ -201,8 +201,13 @@ impl State {
     }
 
     fn worktree_current(&mut self) {
-        let key = self.cwd.to_string_lossy().into_owned();
-        let meta = self.workspace_meta.get(&key).cloned().unwrap_or_default();
+        let key = self.ws.cwd.to_string_lossy().into_owned();
+        let meta = self
+            .ws
+            .workspace_meta
+            .get(&key)
+            .cloned()
+            .unwrap_or_default();
         self.push_system(format!(
             "Worktree: {}\nStatus: {}\nComment: {}",
             key,
@@ -225,7 +230,7 @@ impl State {
         if target.is_absolute() {
             target
         } else {
-            self.cwd.join(target)
+            self.ws.cwd.join(target)
         }
     }
 
@@ -256,8 +261,8 @@ impl State {
             self.push_system("Usage: /worktree rename <name>");
             return;
         }
-        let key = lumen_common::paths::canonicalize(&self.cwd)
-            .unwrap_or_else(|_| self.cwd.clone())
+        let key = lumen_common::paths::canonicalize(&self.ws.cwd)
+            .unwrap_or_else(|_| self.ws.cwd.clone())
             .to_string_lossy()
             .into_owned();
         self.set_workspace_title(&key, title);
@@ -280,7 +285,7 @@ impl State {
         let canonical =
             lumen_common::paths::canonicalize(&target).unwrap_or_else(|_| target.clone());
         if canonical.starts_with(
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone()),
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone()),
         ) {
             self.push_system(crate::i18n::tr(
                 "korean.msg.cannot_remove_the_active_workspace_switc",
@@ -291,8 +296,8 @@ impl State {
             self.push_system(self.status.to_string());
             return;
         }
-        let cwd = self.cwd.clone();
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let data_dir = self.host.data_dir.clone();
         self.spawn_task(
             format!("git worktree remove {}", target.display()),
             move || -> Result<String, String> {
@@ -393,14 +398,15 @@ impl State {
             ));
             return;
         }
-        let repo = worktree_scan::main_checkout(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+        let repo =
+            worktree_scan::main_checkout(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let branch = parts
             .get(2)
             .map_or_else(|| self.default_branch(&repo, name), |b| (*b).to_owned());
         let placement = self.workspace_placement();
         let home = self.home_for_settings();
         // The repository's own base (`.lumen/repo.json`) wins over the Git settings one.
-        let repo_base = worktree_scan::main_checkout(&self.cwd)
+        let repo_base = worktree_scan::main_checkout(&self.ws.cwd)
             .map(|root| lumen_workspace::repo_config::load(&root).default_base)
             .unwrap_or_default();
         let base = if repo_base.trim().is_empty() {
@@ -408,9 +414,9 @@ impl State {
         } else {
             repo_base.trim().to_owned()
         };
-        let cwd = self.cwd.clone();
-        let timeout = self.shell_timeout;
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let timeout = self.ws.shell_timeout;
+        let data_dir = self.host.data_dir.clone();
         let update_base = self.settings_ui().workflow().update_local_base_branch;
         let name = name.to_owned();
         let work_name = name.clone();
@@ -462,7 +468,7 @@ impl State {
                     ));
                     s.push_system(crate::i18n::tr_with(
                         "korean.msg.created_worktree_on_branch_2",
-                        &[("a1", &s.cwd.display()), ("branch", &branch)],
+                        &[("a1", &s.ws.cwd.display()), ("branch", &branch)],
                     ));
                     if !log.is_empty() {
                         s.push_system(log.join("\n"));
@@ -482,7 +488,7 @@ impl State {
         status: Option<String>,
     ) -> WorkspaceMeta {
         let key = workspace.to_string_lossy().into_owned();
-        let meta = self.workspace_meta.entry(key.clone()).or_default();
+        let meta = self.ws.workspace_meta.entry(key.clone()).or_default();
         if let Some(text) = comment {
             meta.comment = shorten(&text, 500);
         }
@@ -554,7 +560,7 @@ impl State {
             ));
             return;
         }
-        let current = self.cwd.clone();
+        let current = self.ws.cwd.clone();
         let meta = self.set_checkpoint(&current, comment, status);
         self.status = StatusMessage::success(crate::i18n::tr_args(
             "state.msg.checkpoint_arg0_arg1",

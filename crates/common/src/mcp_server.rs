@@ -11,7 +11,7 @@ const LIST_TTL_MS: u64 = 60 * 60 * 1000;
 const VERSION_KEY: &str = "io.modelcontextprotocol/protocolVersion";
 
 /// What one method answers; `None` when the server has no such method.
-pub type MethodAnswer = Option<Result<Value, (i64, String)>>;
+pub(crate) type MethodAnswer = Option<Result<Value, (i64, String)>>;
 
 /// Whether `request` is in the 2026-07-28 shape.
 #[must_use]

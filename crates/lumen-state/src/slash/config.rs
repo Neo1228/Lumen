@@ -18,10 +18,10 @@ impl State {
         if rest.is_empty() {
             self.push_system(crate::i18n::tr_with(
                 "korean.msg.approval_mode",
-                &[("a1", &self.approval_mode.label())],
+                &[("a1", &self.chat.approval_mode.label())],
             ));
         } else if let Some(mode) = ApprovalMode::parse(rest) {
-            self.approval_mode = mode;
+            self.chat.approval_mode = mode;
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.approvals_arg0",
                 &[(
@@ -31,7 +31,7 @@ impl State {
             ));
             self.save();
         } else if rest.trim() == "rules" {
-            let rules = crate::approval_rules::list(&self.data_dir, &self.cwd);
+            let rules = crate::approval_rules::list(&self.host.data_dir, &self.ws.cwd);
             if rules.is_empty() {
                 self.push_system(crate::i18n::tr("chat_agents.approval.no_rules"));
             } else {
@@ -56,7 +56,7 @@ impl State {
             }
         } else if let Some(number) = rest.trim().strip_prefix("forget ") {
             let removed = number.trim().parse::<usize>().ok().is_some_and(|n| {
-                n > 0 && crate::approval_rules::forget(&self.data_dir, &self.cwd, n - 1)
+                n > 0 && crate::approval_rules::forget(&self.host.data_dir, &self.ws.cwd, n - 1)
             });
             self.status = if removed {
                 StatusMessage::success(crate::i18n::tr("chat_agents.approval.forgot"))
@@ -83,6 +83,7 @@ impl State {
         }
         let query = rest.to_lowercase();
         let found = self
+            .models
             .providers
             .models()
             .iter()
@@ -107,6 +108,7 @@ impl State {
     pub(super) fn slash_provider(&mut self, rest: &str) {
         if rest.is_empty() {
             let mut providers: Vec<String> = self
+                .models
                 .providers
                 .models()
                 .iter()
@@ -119,6 +121,7 @@ impl State {
         }
         let query = rest.to_lowercase();
         let found = self
+            .models
             .providers
             .models()
             .iter()
@@ -138,7 +141,7 @@ impl State {
         if rest.is_empty() {
             self.push_system(format!(
                 "Effort: {} · usage: /effort <minimal|low|medium|high|xhigh|ultra|persistent|max>",
-                self.effort.label()
+                self.models.effort.label()
             ));
         } else if let Some(effort) = Effort::parse(rest) {
             self.select_effort(effort);
@@ -154,7 +157,7 @@ impl State {
         if rest.is_empty() {
             self.push_system(format!(
                 "Mode: {} · usage: /mode <plan|build|full>",
-                self.mode.label()
+                self.models.mode.label()
             ));
         } else if let Some(mode) = HarnessMode::parse(rest) {
             self.select_mode(mode);
@@ -168,7 +171,7 @@ impl State {
             "dark" | "on" => self.set_theme(true),
             "light" | "off" => self.set_theme(false),
             "" => {
-                let next = !self.theme_dark;
+                let next = !self.app.theme_dark;
                 self.set_theme(next);
             }
             _ => {
@@ -210,7 +213,7 @@ impl State {
     }
 
     pub(super) fn slash_vim(&mut self, rest: &str) {
-        match parse_toggle(rest, self.vim_mode) {
+        match parse_toggle(rest, self.code.vim_mode) {
             Some(on) => self.set_vim_mode(on),
             None => {
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.usage_vim_on_off"))
@@ -219,7 +222,7 @@ impl State {
     }
 
     pub(super) fn slash_format_on_save(&mut self, rest: &str) {
-        match parse_toggle(rest, self.format_on_save) {
+        match parse_toggle(rest, self.code.format_on_save) {
             Some(on) => self.set_format_on_save(on),
             None => {
                 self.status =

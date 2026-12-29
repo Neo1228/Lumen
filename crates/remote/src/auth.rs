@@ -1,15 +1,9 @@
 //! Credential checks for the SSH handler.
 
+use lumen_common::secrets::constant_time_eq;
 use std::sync::Arc;
 
 use russh::keys::PublicKey;
-
-pub(crate) fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    a.iter().zip(b).fold(0u8, |diff, (l, r)| diff | (l ^ r)) == 0
-}
 
 #[derive(Clone)]
 pub(crate) struct AuthData {

@@ -213,7 +213,7 @@ impl SecretStore {
     fn write_index(&self, index: &BTreeMap<String, Location>) -> Result<(), SecretError> {
         let text =
             serde_json::to_string_pretty(index).map_err(|err| SecretError::Io(err.to_string()))?;
-        file::write_private(&self.index_path, text.as_bytes())
+        crate::fs_atomic::write_private(&self.index_path, text.as_bytes())
             .map_err(|err| SecretError::Io(err.to_string()))
     }
 

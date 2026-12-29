@@ -82,7 +82,7 @@ impl State {
     /// reset terminal) plus Lumen's own.
     #[allow(clippy::too_many_lines, reason = "one data table of menu rows")]
     pub(crate) fn terminal_context_entries(&self) -> Vec<MenuEntry> {
-        let session = self.term.session.as_ref();
+        let session = self.terms.term.session.as_ref();
         let live = session.is_some_and(|session| !session.exited);
         let selected = session.is_some_and(TerminalSession::has_selection);
         let has_output = self
@@ -95,7 +95,7 @@ impl State {
         // Groups follow the reference: clipboard and tools, pane layout, title and copies, close,
         // then clear and reset. Labels are Title Case source strings of the catalog.
         let mut rows = Vec::new();
-        if let Some(link) = &self.term.context_link {
+        if let Some(link) = &self.terms.term.context_link {
             rows.push(row(
                 "Open Link",
                 action(TerminalAction::OpenLink(link.clone())),
@@ -144,7 +144,7 @@ impl State {
         ));
         if self.terminal_broadcast_available() {
             rows.push(row(
-                if self.term.broadcast {
+                if self.terms.term.broadcast {
                     "Stop Broadcast Input"
                 } else {
                     "Broadcast Input to Selected Panes"
@@ -207,7 +207,7 @@ impl State {
         rows.push(row(
             "Clear Title",
             action(TerminalAction::ClearTitle),
-            self.term.title.is_some(),
+            self.terms.term.title.is_some(),
             false,
         ));
         rows.push(row(
@@ -289,7 +289,7 @@ impl State {
 
     /// The actions of a plain click on a link: open it or copy it.
     pub(crate) fn terminal_link_menu_entries(&self) -> Vec<MenuEntry> {
-        let Some(link) = &self.term.context_link else {
+        let Some(link) = &self.terms.term.context_link else {
             return Vec::new();
         };
         vec![
@@ -310,14 +310,14 @@ impl State {
 
     /// Show the link actions menu at window (`x`, `y`) for `link`.
     pub(crate) fn terminal_open_link_menu(&mut self, x: f32, y: f32, link: String) {
-        self.term.context_link = Some(link);
+        self.terms.term.context_link = Some(link);
         self.open_context_menu_at(x, y, LINK_MENU_KEY);
     }
 
     /// The context menu opened at window (`x`, `y`): remember the link under the pointer so the
     /// menu can offer it.
     pub(crate) fn terminal_context_opened(&mut self, x: f32, y: f32, key: Option<&str>) {
-        self.term.context_link = None;
+        self.terms.term.context_link = None;
         if !key.is_some_and(|key| key.contains("terminal.")) {
             return;
         }
@@ -328,10 +328,11 @@ impl State {
             return;
         }
         let hit = grid_cell(&grid, x, y);
-        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.term.session.as_ref()) else {
+        let (Ok(row), Some(session)) = (u16::try_from(hit.row), self.terms.term.session.as_ref())
+        else {
             return;
         };
-        self.term.context_link = session.link_at(row, hit.col).map(|link| link.target);
+        self.terms.term.context_link = session.link_at(row, hit.col).map(|link| link.target);
     }
 
     /// A secondary press on the terminal grid pastes the clipboard when "Right-click to paste" is
@@ -429,8 +430,10 @@ impl State {
 
     /// Whether more than one terminal pane can exchange broadcast input.
     pub fn terminal_broadcast_available(&self) -> bool {
-        let active = usize::from(self.term.session.is_some() || !self.term.tabs.is_empty());
+        let active =
+            usize::from(self.terms.term.session.is_some() || !self.terms.term.tabs.is_empty());
         let others = self
+            .terms
             .term_panes
             .values()
             .filter(|pane| pane.session.is_some() || !pane.tabs.is_empty())
@@ -440,16 +443,16 @@ impl State {
 
     /// Whether this pane is selected for broadcast input.
     pub fn terminal_broadcast(&self) -> bool {
-        self.term.broadcast
+        self.terms.term.broadcast
     }
 
     /// Select or unselect this pane for broadcast input. When selected, input typed in a
     /// selected pane is also written to every other selected terminal pane.
     pub fn terminal_toggle_broadcast(&mut self) {
         self.sync_terminal_pane();
-        self.term.broadcast = !self.term.broadcast;
-        self.term.dirty = true;
-        self.status = StatusMessage::info(if self.term.broadcast {
+        self.terms.term.broadcast = !self.terms.term.broadcast;
+        self.terms.term.dirty = true;
+        self.status = StatusMessage::info(if self.terms.term.broadcast {
             crate::i18n::tr("state.msg.broadcast_input_on_for_this_terminal_pane")
         } else {
             crate::i18n::tr("state.msg.broadcast_input_off_for_this_terminal_pane")
@@ -460,6 +463,7 @@ impl State {
     /// [`Self::terminal_copy_or_interrupt`]).
     fn terminal_copy_selection(&mut self) {
         let Some(text) = self
+            .terms
             .term
             .session
             .as_ref()
@@ -486,6 +490,7 @@ impl State {
     /// Quote the selection into the composer draft as a Markdown block quote and focus it.
     fn terminal_add_selection_to_chat(&mut self) {
         let Some(text) = self
+            .terms
             .term
             .session
             .as_ref()
@@ -509,7 +514,7 @@ impl State {
     /// Paste the clipboard into the shell (bracketed when the program asked for it). A
     /// multi-line paste asks for confirmation first.
     pub fn terminal_paste_clipboard(&mut self) {
-        let Some(text) = self.clipboard.text().filter(|text| !text.is_empty()) else {
+        let Some(text) = self.host.clipboard.text().filter(|text| !text.is_empty()) else {
             if self.terminal_input_active() && !self.terminal_exited() {
                 self.start_terminal_image_paste();
             } else {
@@ -518,6 +523,7 @@ impl State {
             return;
         };
         if self
+            .terms
             .term
             .session
             .as_ref()
@@ -533,12 +539,12 @@ impl State {
     /// Recent pasted image chips for the terminal header (newest first, up to 4).
     #[must_use]
     pub fn terminal_recent_images(&self) -> &[super::images::TerminalImageChip] {
-        &self.term.recent_images
+        &self.terms.term.recent_images
     }
 
     /// Open a pasted image chip's file in the viewer.
     pub fn terminal_open_recent_image(&mut self, index: usize) {
-        let Some(chip) = self.term.recent_images.get(index).cloned() else {
+        let Some(chip) = self.terms.term.recent_images.get(index).cloned() else {
             return;
         };
         let display = chip.path.display().to_string();
@@ -550,17 +556,18 @@ impl State {
         if !self.terminal_input_active() || self.terminal_exited() {
             return false;
         }
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         match super::images::save_pasted_image(&data_dir, bytes) {
             Ok(path) => {
-                self.term.recent_images.insert(
+                self.terms.term.recent_images.insert(
                     0,
                     super::images::TerminalImageChip {
                         path: path.clone(),
                         label: label.to_owned(),
                     },
                 );
-                self.term
+                self.terms
+                    .term
                     .recent_images
                     .truncate(super::images::MAX_RECENT_IMAGES);
                 // A remote shell cannot read this computer's path: copy the file there first.
@@ -591,28 +598,40 @@ impl State {
     /// Erase the screen and the scrollback; a shell at its prompt redraws it.
     pub fn terminal_clear(&mut self) {
         self.sync_terminal_pane();
-        let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
+        let Some(session) = self
+            .terms
+            .term
+            .session
+            .as_mut()
+            .filter(|session| !session.exited)
+        else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.clear();
-        self.term.hover = None;
-        self.term.dirty = true;
+        self.terms.term.hover = None;
+        self.terms.term.dirty = true;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_cleared"));
         self.refresh_terminal_search(true);
     }
 
     /// Switch off the input modes a crashed program left on, keeping the shell and its text.
     pub fn terminal_reset_modes(&mut self) {
-        let Some(session) = self.term.session.as_mut().filter(|session| !session.exited) else {
+        let Some(session) = self
+            .terms
+            .term
+            .session
+            .as_mut()
+            .filter(|session| !session.exited)
+        else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.terminal_is_not_running"));
             return;
         };
         session.reset_input_modes();
-        self.term.pointer.drag = None;
-        self.term.hover = None;
+        self.terms.term.pointer.drag = None;
+        self.terms.term.hover = None;
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_input_modes_reset"));
     }
 
@@ -627,7 +646,7 @@ impl State {
             .take(MAX_TITLE_CHARS)
             .collect();
         if title.is_empty() {
-            self.term.title = None;
+            self.terms.term.title = None;
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.terminal_title_cleared"));
         } else {
             self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -637,14 +656,15 @@ impl State {
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&title)),
                 )],
             ));
-            self.term.title = Some(title);
+            self.terms.term.title = Some(title);
         }
         self.mark_dirty();
     }
 
     /// The terminal tab's label: the name the user set, else "Terminal".
     pub fn terminal_tab_label(&self) -> String {
-        self.term
+        self.terms
+            .term
             .title
             .clone()
             .unwrap_or_else(|| crate::i18n::tr("tab.terminal"))
@@ -684,12 +704,12 @@ impl State {
             "broadcast" => match argument.trim() {
                 "" | "toggle" => self.terminal_toggle_broadcast(),
                 "on" => {
-                    if !self.term.broadcast {
+                    if !self.terms.term.broadcast {
                         self.terminal_toggle_broadcast();
                     }
                 }
                 "off" => {
-                    if self.term.broadcast {
+                    if self.terms.term.broadcast {
                         self.terminal_toggle_broadcast();
                     }
                 }
@@ -734,7 +754,7 @@ impl State {
         env: &[(String, String)],
         title: &str,
     ) -> Result<(), String> {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.open_terminal_program_in(&cwd, program, args, env, title)
     }
 
@@ -750,15 +770,17 @@ impl State {
     ) -> Result<(), String> {
         self.sync_terminal_pane();
         let (rows, cols) = self.terminal_grid_size();
-        let run = self.agent_launch.hibernate.pending_run.take();
+        let run = self.fleet.agent_launch.hibernate.pending_run.take();
         // Only an exited shell or the sleeping agent being woken gives up its tab.
         let sleeper = self
+            .terms
             .term
             .agent
             .as_ref()
             .filter(|agent| agent.sleeping.is_some())
             .map(|agent| agent.id);
         let new_tab = self
+            .terms
             .term
             .session
             .as_ref()
@@ -766,12 +788,12 @@ impl State {
             || sleeper.is_some_and(|id| run != Some(id));
         let pane_key = match run {
             Some(run) => self.agent_run_key(run),
-            None if new_tab => format!("pane:{}", self.term.group),
+            None if new_tab => format!("pane:{}", self.terms.term.group),
             None => self.terminal_pane_key(),
         };
         // The worktree's port block and project variables first: the caller's own win.
         let mut env: Vec<(String, String)> =
-            lumen_workspace::worktree_env::env_for(&self.data_dir, cwd)
+            lumen_workspace::worktree_env::env_for(&self.host.data_dir, cwd)
                 .into_iter()
                 .chain(env.iter().cloned())
                 .collect();
@@ -786,13 +808,13 @@ impl State {
         ] {
             env.retain(|(existing, _)| existing != key);
         }
-        env.extend(self.agent_status.hook_env(&pane_key));
+        env.extend(self.fleet.agent_status.hook_env(&pane_key));
         let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let env: Vec<(&str, &str)> = env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
             .collect();
-        let config = self.settings_ui.prefs().terminal_config();
+        let config = self.app.settings_ui.prefs().terminal_config();
         let launch = lumen_terminal::daemon::Program {
             cwd,
             program,
@@ -804,7 +826,7 @@ impl State {
         let mut session = match self.spawn_program_session(&launch, !new_tab, config) {
             Ok(session) => session,
             Err(err) => {
-                self.terminal_error = Some(crate::error_text::localize(&err));
+                self.terms.terminal_error = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.terminal_failed_err",
                     &[(
@@ -818,39 +840,40 @@ impl State {
         session.set_remote(is_remote_program(program));
         let (predict, style) = self.terminal_prediction();
         session.set_prediction(predict, style);
-        let background = self.agent_launch.background;
+        let background = self.fleet.agent_launch.background;
         if !background {
             self.exit_edit_mode();
             self.show_tab(TabKind::Terminal);
-            self.picker = PickerKind::None;
-            self.searching = false;
+            self.palette.picker = PickerKind::None;
+            self.chats.searching = false;
         }
         if new_tab {
             self.stash_into_new_tab();
         }
-        if let Some(mut old) = self.term.session.replace(session) {
+        if let Some(mut old) = self.terms.term.session.replace(session) {
             old.kill();
         }
-        self.term.forget_restored();
-        self.term.remote = None;
-        self.term.run_of = None;
-        self.terminal_error = None;
-        self.term.grid = (rows, cols);
-        self.term.dirty = true;
-        self.term.hover = None;
-        self.term.pointer = Default::default();
-        self.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
+        self.terms.term.forget_restored();
+        self.terms.term.remote = None;
+        self.terms.term.run_of = None;
+        self.terms.terminal_error = None;
+        self.terms.term.grid = (rows, cols);
+        self.terms.term.dirty = true;
+        self.terms.term.hover = None;
+        self.terms.term.pointer = Default::default();
+        self.terms.term.title = (!title.trim().is_empty()).then(|| title.trim().to_owned());
         // A program that is not an agent run replaces whatever agent the tab held.
         match run {
-            Some(_) => self.agent_launch.hibernate.spawned_run = run,
+            Some(_) => self.fleet.agent_launch.hibernate.spawned_run = run,
             None if self
+                .terms
                 .term
                 .agent
                 .as_ref()
                 .is_some_and(|a| a.sleeping.is_some()) => {}
-            None => self.term.agent = None,
+            None => self.terms.term.agent = None,
         }
-        self.agent_status.note_pane_workspace(&pane_key, cwd);
+        self.fleet.agent_status.note_pane_workspace(&pane_key, cwd);
         if !background {
             self.set_focus(FocusArea::Terminal);
         }
@@ -867,7 +890,8 @@ impl State {
 
     /// How the program in the terminal ended, once it has.
     pub fn terminal_exit_info(&self) -> Option<&lumen_terminal::terminal::ExitInfo> {
-        self.term
+        self.terms
+            .term
             .session
             .as_ref()
             .and_then(TerminalSession::exit_info)

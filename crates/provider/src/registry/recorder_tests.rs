@@ -152,6 +152,43 @@ fn a_recorded_turn_keeps_its_ledger_files_and_a_restore_point() {
     assert!(ws.join("shell.txt").exists());
 }
 
+#[test]
+fn the_ledger_keeps_cache_breaks_cache_writes_and_auxiliary_calls_apart() {
+    let dir = TestDir::with_prefix("lumen-record", "cache");
+    let ws = workspace(&dir);
+    let data = dir.join("data");
+    let responder: FakeResponder = Arc::new(|_, emit| {
+        emit(ChatEvent::CacheBreak {
+            cause: crate::CacheBreakCause::ToolsChanged,
+            prefix: "0123456789abcdef".into(),
+        });
+        emit(ChatEvent::CacheWrite { tokens: 7 });
+        emit(ChatEvent::Usage {
+            input_tokens: 10,
+            output_tokens: 4,
+            cached_input_tokens: 2,
+            cost_usd: 0.25,
+        });
+    });
+    let registry = registry(&dir, "codex-cli", responder);
+    let recording = Recording {
+        data_dir: Some(data.clone()),
+        session: "cache".into(),
+        restore_point: false,
+    };
+    let mut asked = turn(&ws);
+    asked.side = true;
+    let (result, done) = registry.send_recorded(&asked, &recording, &mut |_| {});
+    result.unwrap();
+    assert_eq!(done.cache_write_tokens, 7);
+    let ledger = records(&record::ledger_path(&data, "cache"));
+    let row = |kind: &str| ledger.iter().find(|r| r["kind"] == kind).cloned().unwrap();
+    assert_eq!(row("cache_break")["cause"], "tools");
+    assert_eq!(row("cache_break")["prefix"], "0123456789abcdef");
+    assert_eq!(row("usage")["purpose"], "side");
+    assert_eq!(row("usage")["cache_write_tokens"], 7);
+}
+
 /// The turn compares the whole folder before and after: it must stay quick on a big checkout,
 /// and name neither ignored folders, link targets nor the bytes of a large binary.
 #[test]

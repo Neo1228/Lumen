@@ -178,8 +178,8 @@ impl State {
                 .filter(|session| !session.exited)
                 .and_then(TerminalSession::process_id)
         };
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .flat_map(|pane| {
                 std::iter::once((pane.agent.as_ref(), live(pane.session.as_ref()))).chain(
                     pane.tabs
@@ -200,8 +200,8 @@ impl State {
 
     /// The live agent running in pane `key`.
     fn terminal_agent_in(&self, key: &str) -> Option<TerminalOwner> {
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .flat_map(|pane| {
                 std::iter::once((pane.agent.as_ref(), pane.session.as_ref())).chain(
                     pane.tabs
@@ -226,6 +226,7 @@ impl State {
     fn pane_state(&self, key: &str) -> PaneState {
         use crate::agent_status::AgentStatusState;
         let row = self
+            .fleet
             .agent_status
             .store
             .rows()
@@ -240,7 +241,7 @@ impl State {
     /// Whether a queued message may go to pane `key` now. A pane whose agent is gone also
     /// answers true, so its message is dealt with.
     pub(crate) fn pane_agent_ready(&self, key: &str) -> bool {
-        self.handoff.enter.is_none()
+        self.terms.handoff.enter.is_none()
             && (self.terminal_agent_in(key).is_none() || self.pane_state(key) == PaneState::Idle)
     }
 
@@ -253,6 +254,7 @@ impl State {
     /// agent that exited leaves its message held, to edit or remove.
     pub(crate) fn deliver_queued_to_terminal(&mut self, index: usize) -> bool {
         let Some(key) = self
+            .chat
             .turn
             .queue
             .get(index)
@@ -261,13 +263,13 @@ impl State {
             return false;
         };
         let Some(owner) = self.terminal_agent_in(&key) else {
-            if let Some(pending) = self.turn.queue.get_mut(index) {
+            if let Some(pending) = self.chat.turn.queue.get_mut(index) {
                 pending.held = true;
             }
             self.status = StatusMessage::info(crate::i18n::tr("review_loop.queued.agent_gone"));
             return false;
         };
-        let Some(pending) = self.turn.queue.remove(index) else {
+        let Some(pending) = self.chat.turn.queue.remove(index) else {
             return false;
         };
         if self.paste_to_terminal(&owner, &pending.text, true) {
@@ -301,14 +303,15 @@ impl State {
         };
         session.write(&post.paste_bytes());
         if submit {
-            self.handoff.enter = Some((Instant::now() + delay, owner.process, owner.pane.clone()));
+            self.terms.handoff.enter =
+                Some((Instant::now() + delay, owner.process, owner.pane.clone()));
         }
         true
     }
 
     fn terminal_by_process(&mut self, process: u32) -> Option<&mut TerminalSession> {
-        std::iter::once(&mut self.term)
-            .chain(self.term_panes.values_mut())
+        std::iter::once(&mut self.terms.term)
+            .chain(self.terms.term_panes.values_mut())
             .flat_map(|pane| {
                 pane.session
                     .iter_mut()
@@ -354,8 +357,9 @@ impl State {
         if let Some(owner) = self.owning_terminal_agent() {
             let state = self.pane_state(&owner.pane);
             // One paste at a time: a second would land before the first one's Enter.
-            let waiting = self.handoff.enter.is_some()
+            let waiting = self.terms.handoff.enter.is_some()
                 || self
+                    .chat
                     .turn
                     .queue
                     .iter()
@@ -372,10 +376,10 @@ impl State {
                 };
             }
         }
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
-        if self.context.compacting || self.enter_would_queue() {
+        if self.chat.context.compacting || self.enter_would_queue() {
             let session = self.active_session().map(|s| s.id.clone());
             return if self.queue_prompt(prompt, session, notes) {
                 Handoff::Queued
@@ -393,7 +397,7 @@ impl State {
 
     fn queue_for_terminal(&mut self, pane: String, prompt: String, notes: Vec<u64>) -> Handoff {
         if self.queue_prompt(prompt, None, notes)
-            && let Some(pending) = self.turn.queue.back_mut()
+            && let Some(pending) = self.chat.turn.queue.back_mut()
         {
             pending.terminal = Some(pane);
             Handoff::Queued
@@ -404,18 +408,18 @@ impl State {
 
     /// True while a pasted message still waits for its Enter.
     pub(crate) fn handoff_pending(&self) -> bool {
-        self.handoff.enter.is_some()
+        self.terms.handoff.enter.is_some()
     }
 
     /// Press Enter after a paste into a terminal agent once it is due. Called from `tick`.
     pub(crate) fn poll_agent_handoff(&mut self) -> bool {
-        let Some((due, process, pane)) = self.handoff.enter.clone() else {
+        let Some((due, process, pane)) = self.terms.handoff.enter.clone() else {
             return false;
         };
         if Instant::now() < due {
             return false;
         }
-        self.handoff.enter = None;
+        self.terms.handoff.enter = None;
         // It may have started working or asked for permission since the paste.
         if self.pane_state(&pane) == PaneState::Idle
             && let Some(session) = self.terminal_by_process(process)
@@ -439,7 +443,7 @@ impl State {
             return;
         };
         let current =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let Some(worktree) = self
             .sibling_worktree_on(&current, &branch)
             .filter(|path| *path != current)
@@ -452,7 +456,7 @@ impl State {
     /// Ask the owning agent to fix the failed check `item`, with the end of its log. `log` is
     /// used when it is already on screen; otherwise it is read first.
     fn send_check(&mut self, check: CheckItem, log: Option<String>, can_log: bool) {
-        let cwd: PathBuf = self.cwd.clone();
+        let cwd: PathBuf = self.ws.cwd.clone();
         match log {
             Some(log) => {
                 self.enter_request_workspace();
@@ -623,7 +627,7 @@ mod tests {
         let end = Instant::now() + Duration::from_secs(30);
         loop {
             state.poll_agent_handoff();
-            let seen = state.term.session.as_mut().is_some_and(|session| {
+            let seen = state.terms.term.session.as_mut().is_some_and(|session| {
                 session.poll();
                 // The terminal echoes the typed text, and `cat` prints it again after Enter.
                 session
@@ -647,6 +651,7 @@ mod tests {
         let now = crate::agent_status::real_now_ms();
         let update = crate::agent_status::normalize_hook("claude", &body, "pane:0", now);
         state
+            .fleet
             .agent_status
             .store
             .apply_hook(update.expect("hook event"), now);
@@ -655,7 +660,8 @@ mod tests {
     #[cfg(unix)]
     fn with_agent(dir: &Path) -> State {
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.term.session = TerminalSession::spawn_with_args(dir, "/bin/cat", &[], 24, 80).ok();
+        state.terms.term.session =
+            TerminalSession::spawn_with_args(dir, "/bin/cat", &[], 24, 80).ok();
         let launch = crate::agent_hibernate::AgentLaunchRecord {
             agent: "claude",
             user_args: Vec::new(),
@@ -664,7 +670,7 @@ mod tests {
             permission: lumen_agents::launch::Permission::Manual,
             session: None,
         };
-        state.term.agent = Some(crate::agent_hibernate::TabAgent::new(
+        state.terms.term.agent = Some(crate::agent_hibernate::TabAgent::new(
             1,
             "pane:0".into(),
             launch,

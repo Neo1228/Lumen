@@ -279,10 +279,10 @@ fn destructive_privacy_actions_need_a_second_press() {
     state.clear_notification_inbox();
     assert!(state.inbox().is_empty());
 
-    state.recent_files.push("a.rs".into());
+    state.ws.recent_files.push("a.rs".into());
     state.clear_recent_history();
     state.clear_recent_history();
-    assert!(state.recent_files.is_empty());
+    assert!(state.ws.recent_files.is_empty());
 
     // An expired arming must not confirm even when no frame polled the expiry.
     state.new_session();
@@ -345,25 +345,25 @@ fn every_missing_tailnet_step_has_its_own_message() {
 #[test]
 fn forgetting_workspace_trust_deletes_every_grant() {
     let (mut state, _dir) = fresh_state("settings-forget");
-    fs::create_dir_all(state.cwd.join(".lumen")).expect("dir");
+    fs::create_dir_all(state.ws.cwd.join(".lumen")).expect("dir");
     fs::write(
-        state.cwd.join(".lumen/hooks.json"),
+        state.ws.cwd.join(".lumen/hooks.json"),
         r#"{"on_turn_complete": ["true"]}"#,
     )
     .expect("hooks");
-    trust_workspace_hooks(&state, &state.cwd.clone());
+    trust_workspace_hooks(&state, &state.ws.cwd.clone());
     assert!(state.data_dir().join("workspace-trust.json").exists());
     state.forget_workspace_trust();
     assert!(state.data_dir().join("workspace-trust.json").exists());
     state.forget_workspace_trust();
     assert!(!state.data_dir().join("workspace-trust.json").exists());
-    assert!(lumen_workspace::hooks::pending_trust(state.data_dir(), &state.cwd).is_some());
+    assert!(lumen_workspace::hooks::pending_trust(state.data_dir(), &state.ws.cwd).is_some());
 }
 
 #[test]
 fn companion_network_mode_uses_https_with_fingerprint_and_ca() {
     let (mut state, _dir) = fresh_state("settings-mobile-tls");
-    state.settings_ui.mobile.port = 0;
+    state.app.settings_ui.mobile.port = 0;
     state.mobile_start(true);
     let mobile = state.settings_ui().mobile();
     assert!(mobile.running(), "{:?}", mobile.error());

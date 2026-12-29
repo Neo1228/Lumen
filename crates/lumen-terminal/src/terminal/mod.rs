@@ -13,10 +13,11 @@
 //! shell, its descendants and the jobs it started, and `Drop` reaps it. There is no detached
 //! "persisted session" mode; the scrollback is snapshotted to disk instead.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, Sender, SyncSender};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -171,8 +172,8 @@ struct Shared {
     /// Directory the shell reported (`OSC 7`).
     cwd: Mutex<Option<String>>,
     /// Every byte read from the PTY is copied here (set by a terminal daemon while a client is
-    /// attached); sent under the emulator lock, see [`replay`].
-    tap: Mutex<Option<Sender<Vec<u8>>>>,
+    /// attached). Bounded: a full queue pauses the reader. See [`replay`].
+    tap: Mutex<Option<SyncSender<Vec<u8>>>>,
     clipboard: Mutex<Vec<String>>,
     bells: AtomicU32,
     colors: Mutex<DefaultColors>,
@@ -346,11 +347,14 @@ fn wsl_host_dir() -> std::path::PathBuf {
     std::env::temp_dir()
 }
 
-/// The pane's variables on top of the inherited ones. A shell keeps everything the user's login
-/// gave it; only a credential an outer Lumen put into this process is dropped, so a pane holds the
-/// hook token it was handed and no other.
+/// The pane's variables on top of the inherited ones. A shell keeps the user's environment but
+/// not Lumen's own credentials, those an outer Lumen put into this process included, so a pane
+/// holds the hook token it was handed and no other. The shell's startup files may set them again.
 fn set_pane_env(cmd: &mut CommandBuilder, env: &[(&str, &str)]) {
-    for name in lumen_core::proc::INJECTED_SECRET_VARS {
+    for name in lumen_core::proc::INJECTED_SECRET_VARS
+        .into_iter()
+        .chain(lumen_core::proc::APP_SECRET_VARS)
+    {
         cmd.env_remove(name);
     }
     for (key, value) in env {
@@ -363,6 +367,7 @@ fn local_parts(
     cwd: &Path,
     program: &str,
     args: &[&str],
+    inherited: &[(OsString, OsString)],
     env: &[(&str, &str)],
     rows: u16,
     cols: u16,
@@ -384,6 +389,9 @@ fn local_parts(
         cmd.env_remove(name);
     }
     for (name, value) in lumen_core::proc::login_env::overlay_vars() {
+        cmd.env(name, value);
+    }
+    for (name, value) in inherited {
         cmd.env(name, value);
     }
     cmd.args(args);
@@ -533,9 +541,28 @@ impl TerminalSession {
         cols: u16,
         config: TerminalConfig,
     ) -> Result<Self, String> {
+        Self::spawn_inheriting(cwd, program, args, &[], env, rows, cols, config)
+    }
+
+    /// [`Self::spawn_with_env_config`] with `inherited` variables that need not be Unicode,
+    /// set before `env`: the terminal daemon's copy of the app's environment.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the public spawn arguments and one more"
+    )]
+    pub(crate) fn spawn_inheriting(
+        cwd: &Path,
+        program: &str,
+        args: &[&str],
+        inherited: &[(OsString, OsString)],
+        env: &[(&str, &str)],
+        rows: u16,
+        cols: u16,
+        config: TerminalConfig,
+    ) -> Result<Self, String> {
         let (rows, cols) = clamp_grid(rows, cols);
         Self::assemble(
-            local_parts(cwd, program, args, env, rows, cols)?,
+            local_parts(cwd, program, args, inherited, env, rows, cols)?,
             rows,
             cols,
             config,
@@ -643,16 +670,22 @@ impl TerminalSession {
                             if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
                                 *lock(&reader_shared.cwd) = Some(path);
                             }
-                            {
+                            // The tap is read under the emulator lock: a client attaching after
+                            // it has these bytes in its replay and must not get them again.
+                            let tap = {
                                 let mut emu = reader_shared.emu.lock();
                                 emu.feed(&buffer[..n]);
                                 reader_shared
                                     .handle_events(&mut emu, if muted { &sink } else { &replies });
-                                if let Some(tap) = lock(&reader_shared.tap).as_ref() {
-                                    let _ = tap.send(buffer[..n].to_vec());
-                                }
-                            }
+                                lock(&reader_shared.tap).clone()
+                            };
                             reader_shared.changed();
+                            // Waits while the client is behind, so the kernel holds the program
+                            // back instead of the queue growing. Outside the lock, which the
+                            // consumer's side takes. Fails only after the client left.
+                            if let Some(tap) = tap {
+                                let _ = tap.send(buffer[..n].to_vec());
+                            }
                         }
                         Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
                         Err(_) => break,

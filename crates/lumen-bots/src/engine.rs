@@ -10,7 +10,7 @@ use crate::model::ConnectorConfig;
 /// Window of the per-sender rate limit.
 pub const RATE_WINDOW: Duration = Duration::from_secs(60);
 /// How often one sender is told they are not allowed (or rate limited).
-pub const NOTICE_EVERY: Duration = Duration::from_secs(3600);
+pub(crate) const NOTICE_EVERY: Duration = Duration::from_secs(3600);
 const RATE_NOTICE_EVERY: Duration = Duration::from_secs(60);
 
 /// A slash command every connector understands.
@@ -25,7 +25,7 @@ pub enum Command {
 
 /// The command in `text`, if the message is exactly one (`/status`, `/stop now`, `/start`).
 #[must_use]
-pub fn parse_command(text: &str) -> Option<Command> {
+pub(crate) fn parse_command(text: &str) -> Option<Command> {
     let first = text.split_whitespace().next()?.strip_prefix('/')?;
     match first.to_lowercase().as_str() {
         "status" => Some(Command::Status),

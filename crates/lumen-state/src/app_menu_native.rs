@@ -25,7 +25,7 @@ impl State {
     /// The window host reports whether the system menu bar is in use; when it is, the in-window
     /// bar is not drawn (unless the setting asks for it).
     pub fn set_native_menu_active(&mut self, active: bool) {
-        self.menu.app_menu.native_active = active;
+        self.frame.menu.app_menu.native_active = active;
     }
 
     /// The model for the system menu bar: every menu while the setting is `Native`, otherwise only
@@ -60,7 +60,7 @@ impl State {
         match action {
             // Stepping needs somewhere to go.
             Some(AppMenuAction::Keymap("workspace.next" | "workspace.previous")) => {
-                self.sessions.len() >= 2
+                self.chats.sessions.len() >= 2
             }
             _ => true,
         }
@@ -132,7 +132,8 @@ impl State {
             ),
             accelerator: claim(
                 seen,
-                self.keys
+                self.app
+                    .keys
                     .map
                     .chords("app.quit")
                     .first()
@@ -210,7 +211,7 @@ impl State {
         };
         if let Some(role) = role_for(action) {
             let accelerator = match role_chord_id(role) {
-                Some(action_id) => self.keys.map.chords(action_id).first().copied(),
+                Some(action_id) => self.app.keys.map.chords(action_id).first().copied(),
                 None if role == MenuRole::Minimize => Some(command_chord('m', false)),
                 None => None,
             };
@@ -234,7 +235,7 @@ impl State {
     /// First chord the keymap binds to the action a row runs (only keymap rows have one).
     fn keymap_chord_for(&self, action: &AppMenuAction) -> Option<Chord> {
         match action {
-            AppMenuAction::Keymap(id) => self.keys.map.chords(id).first().copied(),
+            AppMenuAction::Keymap(id) => self.app.keys.map.chords(id).first().copied(),
             _ => None,
         }
     }

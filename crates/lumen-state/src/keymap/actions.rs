@@ -19,20 +19,21 @@ impl State {
 
     /// Keymap actions that run before the focused text target reads the chord.
     pub(crate) fn keymap_before(&mut self, chord: Chord, target: TextTarget) -> bool {
-        if self.picker != PickerKind::None {
+        if self.palette.picker != PickerKind::None {
             return false;
         }
         let hit = self
+            .app
             .keys
             .map
             .resolve_where(chord, |scope| self.keymap_scope_active(scope));
         let Some(hit) = hit else {
             // A chord a row of another surface owns stays that surface's (and the text field's).
-            if self.keys.map.resolve(chord).is_some() {
+            if self.app.keys.map.resolve(chord).is_some() {
                 return false;
             }
             // Built-in chords win; a chord nothing binds may belong to an active plugin.
-            if chord.mods.cmd && self.keys.map.is_vacated_default(chord) {
+            if chord.mods.cmd && self.app.keys.map.is_vacated_default(chord) {
                 return true;
             }
             return self.plugin_chord(chord);
@@ -41,7 +42,7 @@ impl State {
         // and a composer holding text; the keymap only gets them when the target passes.
         let editing = match target {
             TextTarget::Terminal | TextTarget::Editor => true,
-            TextTarget::Composer => !self.draft.is_empty(),
+            TextTarget::Composer => !self.composer.draft.is_empty(),
             _ => false,
         };
         if hit.def.after_target || (!chord.mods.cmd && editing) {
@@ -53,10 +54,11 @@ impl State {
 
     /// Keymap actions the focused text target did not take.
     pub(crate) fn keymap_after(&mut self, chord: Chord) -> bool {
-        if self.picker != PickerKind::None {
+        if self.palette.picker != PickerKind::None {
             return false;
         }
         match self
+            .app
             .keys
             .map
             .resolve_where(chord, |scope| self.keymap_scope_active(scope))
@@ -79,19 +81,19 @@ impl State {
             super::Scope::Settings => self.center_tab() == CenterTab::Settings,
             super::Scope::Explorer => {
                 self.focus() == FocusArea::Files
-                    && self.inspector_open
+                    && self.layout.inspector_open
                     && !self.files_text_input_active()
             }
             super::Scope::Diff => self.diff_has_focus() && self.scm.diff.is_some(),
             super::Scope::Bots => {
                 self.center_tab() == CenterTab::Settings
-                    && self.settings_ui.pane() == crate::SettingsPane::Bots
+                    && self.app.settings_ui.pane() == crate::SettingsPane::Bots
             }
             super::Scope::Tabs => self.focus() != FocusArea::Viewer,
             super::Scope::Approval => {
                 self.focus() == FocusArea::Chat
                     && self.center_tab() == CenterTab::Chat
-                    && self.draft.is_empty()
+                    && self.composer.draft.is_empty()
                     && !self.visible_approvals().is_empty()
             }
         }
@@ -100,7 +102,7 @@ impl State {
     /// Ctrl+Shift+`ch` while a live terminal has the keyboard on Windows/Linux, where Ctrl+key
     /// belongs to the shell: only the Shift layer can reach the keymap.
     pub(crate) fn keymap_terminal_chord(&mut self, ch: char) -> bool {
-        if cfg!(target_os = "macos") || self.picker != PickerKind::None {
+        if cfg!(target_os = "macos") || self.palette.picker != PickerKind::None {
             return false;
         }
         let chord = Chord {
@@ -111,7 +113,7 @@ impl State {
                 cmd: true,
             },
         };
-        match self.keys.map.resolve(chord) {
+        match self.app.keys.map.resolve(chord) {
             Some(hit) => {
                 self.run_action(hit);
                 true
@@ -197,7 +199,7 @@ impl State {
             "tab.openQuickCommandsMenu" => self.open_quick_menu(),
             "browser.showHistory" => self.browser_history_open(),
             "browser.hardReload" => {
-                if self.browser_ui.open {
+                if self.preview.browser_ui.open {
                     self.browser_reload();
                 }
             }
@@ -224,7 +226,7 @@ impl State {
             "workspace.create" => self.open_new_workspace(),
             "workspace.delete" => self.delete_workspace_by_chord(),
             "workspace.rename" => {
-                let path = self.cwd.to_string_lossy().into_owned();
+                let path = self.ws.cwd.to_string_lossy().into_owned();
                 self.rename_workspace_row(&path);
             }
             "tab.newBrowser" => self.browser_show_panel(),
@@ -235,7 +237,7 @@ impl State {
                 }
             }
             "editor.toggleWordWrap" => {
-                let on = !self.settings_ui.prefs.word_wrap;
+                let on = !self.app.settings_ui.prefs.word_wrap;
                 self.set_word_wrap(on);
             }
             "browser.back" => self.browser_back(),
@@ -257,7 +259,7 @@ impl State {
 
     /// The UI zoom factor the window multiplies into its display scale.
     pub fn ui_zoom(&self) -> f32 {
-        self.keys.zoom
+        self.app.keys.zoom
     }
 
     /// Zoom belongs to the focused surface: a browser page, a live terminal, the file editor,
@@ -281,19 +283,19 @@ impl State {
     }
 
     pub(crate) fn zoom_by(&mut self, delta: f32) {
-        self.set_zoom(self.keys.zoom + delta);
+        self.set_zoom(self.app.keys.zoom + delta);
     }
 
     pub(crate) fn set_zoom(&mut self, zoom: f32) {
         // Round to the step so repeated presses return to exactly 1.0.
         let zoom = (zoom / ZOOM_STEP).round() * ZOOM_STEP;
-        self.keys.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
+        self.app.keys.zoom = zoom.clamp(ZOOM_MIN, ZOOM_MAX);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.zoom_arg0",
             &[(
                 "arg0",
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(
-                    &((self.keys.zoom * 100.0).round()),
+                    &((self.app.keys.zoom * 100.0).round()),
                 )),
             )],
         ));
@@ -304,10 +306,10 @@ impl State {
 
     /// Remember a closed tab so `Mod+Shift+T` can bring it back.
     pub(crate) fn note_tab_closed(&mut self, kind: TabKind) {
-        self.keys.closed_tabs.retain(|tab| *tab != kind);
-        self.keys.closed_tabs.push(kind);
-        if self.keys.closed_tabs.len() > CLOSED_TABS_MAX {
-            self.keys.closed_tabs.remove(0);
+        self.app.keys.closed_tabs.retain(|tab| *tab != kind);
+        self.app.keys.closed_tabs.push(kind);
+        if self.app.keys.closed_tabs.len() > CLOSED_TABS_MAX {
+            self.app.keys.closed_tabs.remove(0);
         }
     }
 
@@ -316,12 +318,14 @@ impl State {
         if self.reopen_closed_buffer() {
             return;
         }
-        while let Some(kind) = self.keys.closed_tabs.pop() {
+        while let Some(kind) = self.app.keys.closed_tabs.pop() {
             let gone = match &kind {
-                TabKind::Session(id) => !self.sessions.iter().any(|session| &session.id == id),
+                TabKind::Session(id) => {
+                    !self.chats.sessions.iter().any(|session| &session.id == id)
+                }
                 _ => false,
             };
-            if gone || self.bench.contains(&kind) {
+            if gone || self.layout.bench.contains(&kind) {
                 continue;
             }
             self.select_tab_kind(kind);
@@ -331,11 +335,12 @@ impl State {
     }
 
     pub fn can_reopen_closed_tab(&self) -> bool {
-        self.keys.closed_tabs.iter().any(|kind| match kind {
+        self.app.keys.closed_tabs.iter().any(|kind| match kind {
             TabKind::Session(id) => {
-                self.sessions.iter().any(|session| &session.id == id) && !self.bench.contains(kind)
+                self.chats.sessions.iter().any(|session| &session.id == id)
+                    && !self.layout.bench.contains(kind)
             }
-            _ => !self.bench.contains(kind),
+            _ => !self.layout.bench.contains(kind),
         })
     }
 
@@ -350,7 +355,7 @@ impl State {
     /// Move the active tab of the focused pane one place left (`-1`) or right (`1`).
     pub fn move_active_tab(&mut self, delta: i32) {
         let group = self.focused_dock_group();
-        let Some(model) = self.bench.group(group) else {
+        let Some(model) = self.layout.bench.group(group) else {
             return;
         };
         let Some(from) = model.tabs.iter().position(|tab| *tab == model.active) else {
@@ -362,7 +367,7 @@ impl State {
         } else {
             (from + 1).min(last)
         };
-        if self.bench.reorder(group, from, to) {
+        if self.layout.bench.reorder(group, from, to) {
             self.save();
         }
     }
@@ -370,12 +375,16 @@ impl State {
     /// Rename the active session tab: the composer takes `/rename <title>` ready to edit.
     pub fn rename_active_tab(&mut self) {
         let group = self.focused_dock_group();
-        let focused = self.bench.group(group).map(|model| model.active.clone());
+        let focused = self
+            .layout
+            .bench
+            .group(group)
+            .map(|model| model.active.clone());
         if let Some(kind) = focused.filter(|kind| !matches!(kind, TabKind::Session(_))) {
             self.rename_tab(group, &kind);
             return;
         }
-        let TabKind::Session(_) = self.bench.center() else {
+        let TabKind::Session(_) = self.layout.bench.center() else {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.only_session_tabs_can_be_renamed",
             ));
@@ -401,7 +410,11 @@ impl State {
             return;
         }
         let group = self.focused_dock_group();
-        let kind = self.bench.group(group).map(|model| model.active.clone());
+        let kind = self
+            .layout
+            .bench
+            .group(group)
+            .map(|model| model.active.clone());
         if let Some(kind) = kind {
             self.toggle_pin_tab(group, &kind);
         }
@@ -420,6 +433,7 @@ impl State {
         }
         let group = self.focused_dock_group();
         let Some(kind) = self
+            .layout
             .bench
             .group(group)
             .and_then(|model| model.tabs.get(number.saturating_sub(1)))
@@ -437,18 +451,18 @@ impl State {
     // ---- sessions ----
 
     fn select_session_number(&mut self, number: usize) {
-        if number >= 1 && number <= self.sessions.len() {
+        if number >= 1 && number <= self.chats.sessions.len() {
             self.select_session(number - 1);
             self.save();
         }
     }
 
     fn step_session(&mut self, delta: i32) {
-        let len = self.sessions.len();
+        let len = self.chats.sessions.len();
         if len < 2 {
             return;
         }
-        let next = (self.active as i64 + i64::from(delta)).rem_euclid(len as i64) as usize;
+        let next = (self.chats.active as i64 + i64::from(delta)).rem_euclid(len as i64) as usize;
         self.select_session(next);
         self.save();
     }
@@ -475,6 +489,7 @@ impl State {
     /// as one kind). SetPanesC43.
     pub(crate) fn cycle_tab_same_type(&mut self, delta: i32) {
         let Some(active) = self
+            .layout
             .bench
             .group(self.focused_dock_group())
             .map(|model| model.active.clone())
@@ -491,7 +506,7 @@ impl State {
 
     fn cycle_tab_filtered(&mut self, delta: i32, keep: impl Fn(&TabKind) -> bool) {
         let group = self.focused_dock_group();
-        let Some(model) = self.bench.group(group).cloned() else {
+        let Some(model) = self.layout.bench.group(group).cloned() else {
             return;
         };
         let matching: Vec<usize> = model
@@ -524,7 +539,7 @@ impl State {
     // ---- recording ----
 
     pub(crate) fn keys_recording(&self) -> bool {
-        self.keys.recording.is_some()
+        self.app.keys.recording.is_some()
     }
 
     /// Wait for a chord to bind to `slot` of `action` (`slot == chord count` adds one).
@@ -532,9 +547,9 @@ impl State {
         if super::action(action).is_none_or(|def| def.kind == super::Kind::Fixed) {
             return;
         }
-        self.keys.recording = Some((action.to_owned(), slot));
-        self.keys.clear_issue();
-        self.picker = PickerKind::None;
+        self.app.keys.recording = Some((action.to_owned(), slot));
+        self.app.keys.clear_issue();
+        self.palette.picker = PickerKind::None;
         self.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.press_the_new_shortcut_or_esc_to_cancel",
         ));
@@ -554,15 +569,15 @@ impl State {
     }
 
     pub fn cancel_shortcut_recording(&mut self) {
-        self.keys.clear_issue();
-        if self.keys.recording.take().is_some() {
+        self.app.keys.clear_issue();
+        if self.app.keys.recording.take().is_some() {
             self.status = StatusMessage::ready();
         }
     }
 
     /// While recording: take the chord. A refused chord keeps the recorder waiting.
     pub(crate) fn record_chord(&mut self, chord: Chord) -> bool {
-        let Some((action, slot)) = self.keys.recording.clone() else {
+        let Some((action, slot)) = self.app.keys.recording.clone() else {
             return false;
         };
         // The hold row records a press-and-release combination, not a chord.
@@ -570,13 +585,13 @@ impl State {
             return true;
         }
         let chord = normalize_chord(chord);
-        self.keys.clear_issue();
-        if let Some(other) = self.keys.map.conflicting_def(&action, chord)
+        self.app.keys.clear_issue();
+        if let Some(other) = self.app.keys.map.conflicting_def(&action, chord)
             && other.kind == super::Kind::Bindable
             && !super::table::is_hold_action(other.id)
             && !super::table::is_hold_action(&action)
         {
-            self.keys.conflict = Some(super::PendingConflict {
+            self.app.keys.conflict = Some(super::PendingConflict {
                 action,
                 slot,
                 chord,
@@ -584,13 +599,13 @@ impl State {
             });
             return true;
         }
-        match self.keys.map.bind(&action, slot, chord) {
+        match self.app.keys.map.bind(&action, slot, chord) {
             Ok(()) => {
-                self.keys.recording = None;
+                self.app.keys.recording = None;
                 self.persist_keymap();
                 self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
             }
-            Err(why) => self.keys.error = Some((action, why)),
+            Err(why) => self.app.keys.error = Some((action, why)),
         }
         true
     }
@@ -598,94 +613,95 @@ impl State {
     /// Settle a pending chord conflict: `swap` hands the old chord to the other action, else the
     /// other action loses the chord.
     pub fn resolve_shortcut_conflict(&mut self, swap: bool) {
-        let Some(pending) = self.keys.conflict.take() else {
+        let Some(pending) = self.app.keys.conflict.take() else {
             return;
         };
         match self
+            .app
             .keys
             .map
             .bind_taking(&pending.action, pending.slot, pending.chord, swap)
         {
             Ok(()) => {
-                self.keys.recording = None;
-                self.keys.clear_issue();
+                self.app.keys.recording = None;
+                self.app.keys.clear_issue();
                 self.persist_keymap();
                 self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
             }
-            Err(why) => self.keys.error = Some((pending.action, why)),
+            Err(why) => self.app.keys.error = Some((pending.action, why)),
         }
     }
 
     /// Drop a pending conflict and keep listening for another chord.
     pub fn dismiss_shortcut_conflict(&mut self) {
-        self.keys.conflict = None;
+        self.app.keys.conflict = None;
     }
 
     /// Ask to reset every shortcut; nothing changes until [`State::reset_all_shortcuts`].
     pub fn ask_reset_all_shortcuts(&mut self) {
-        self.keys.recording = None;
-        self.keys.clear_issue();
-        self.keys.confirm_reset_all = self.keys.map.any_modified();
+        self.app.keys.recording = None;
+        self.app.keys.clear_issue();
+        self.app.keys.confirm_reset_all = self.app.keys.map.any_modified();
     }
 
     pub fn cancel_reset_all_shortcuts(&mut self) {
-        self.keys.confirm_reset_all = false;
+        self.app.keys.confirm_reset_all = false;
     }
 
     /// While recording: take a hold combination for the hold-to-dictate row. Other rows ignore
     /// hold presses (their keys arrive through `record_chord`).
     pub(crate) fn record_hold_chord(&mut self, chord: HoldChord) -> bool {
-        let Some((action, slot)) = self.keys.recording.clone() else {
+        let Some((action, slot)) = self.app.keys.recording.clone() else {
             return false;
         };
         if !super::table::is_hold_action(&action) {
             return false;
         }
-        match self.keys.map.bind_hold(&action, slot, chord) {
+        match self.app.keys.map.bind_hold(&action, slot, chord) {
             Ok(()) => {
-                self.keys.recording = None;
-                self.keys.clear_issue();
+                self.app.keys.recording = None;
+                self.app.keys.clear_issue();
                 self.persist_keymap();
                 self.status = StatusMessage::success(crate::i18n::tr("state.msg.shortcut_saved"));
             }
-            Err(why) => self.keys.error = Some((action, why)),
+            Err(why) => self.app.keys.error = Some((action, why)),
         }
         true
     }
 
     /// Keys that are not chords while recording: Escape cancels, the rest is swallowed.
     pub(crate) fn recording_key(&mut self, key: &KeyInput) -> bool {
-        if self.keys.recording.is_none() {
+        if self.app.keys.recording.is_none() {
             return false;
         }
         if *key == KeyInput::Escape {
             self.cancel_shortcut_recording();
-        } else if let Some((action, _)) = self.keys.recording.clone() {
+        } else if let Some((action, _)) = self.app.keys.recording.clone() {
             // A key with no modifier held is not a shortcut: say so and keep listening.
-            self.keys.clear_issue();
-            self.keys.needs_modifier = Some(action);
+            self.app.keys.clear_issue();
+            self.app.keys.needs_modifier = Some(action);
         }
         true
     }
 
     pub fn remove_shortcut(&mut self, action: &str, slot: usize) {
-        self.keys.recording = None;
-        self.keys.map.unbind(action, slot);
+        self.app.keys.recording = None;
+        self.app.keys.map.unbind(action, slot);
         self.persist_keymap();
     }
 
     pub fn reset_shortcut(&mut self, action: &str) {
-        self.keys.recording = None;
-        self.keys.clear_issue();
-        self.keys.map.reset(action);
+        self.app.keys.recording = None;
+        self.app.keys.clear_issue();
+        self.app.keys.map.reset(action);
         self.persist_keymap();
     }
 
     pub fn reset_all_shortcuts(&mut self) {
-        self.keys.confirm_reset_all = false;
-        self.keys.recording = None;
-        self.keys.clear_issue();
-        self.keys.map.reset_all();
+        self.app.keys.confirm_reset_all = false;
+        self.app.keys.recording = None;
+        self.app.keys.clear_issue();
+        self.app.keys.map.reset_all();
         self.persist_keymap();
         self.status =
             StatusMessage::success(crate::i18n::tr("state.msg.shortcuts_reset_to_defaults"));
@@ -693,17 +709,17 @@ impl State {
 
     /// Re-read `keybindings.json` (after the user edited it by hand).
     pub fn reload_shortcuts(&mut self) {
-        self.keys.map = super::Keymap::load(&self.data_dir);
-        self.keys.recording = None;
-        self.keys.clear_issue();
+        self.app.keys.map = super::Keymap::load(&self.host.data_dir);
+        self.app.keys.recording = None;
+        self.app.keys.clear_issue();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.shortcuts_reloaded"));
     }
 
     /// SetPanesC43: write every effective binding to `keybindings-export.json` in the data
     /// directory and copy its path to the clipboard.
     pub fn export_shortcuts(&mut self) {
-        let path = self.data_dir.join(super::KEYBINDINGS_EXPORT_FILE);
-        let text = self.keys.map.export_text();
+        let path = self.host.data_dir.join(super::KEYBINDINGS_EXPORT_FILE);
+        let text = self.app.keys.map.export_text();
         match lumen_core::fsutil::write_private(&path, text) {
             Ok(()) => {
                 let shown = path.display().to_string();
@@ -729,9 +745,9 @@ impl State {
                 StatusMessage::error(crate::i18n::tr("state.msg.keybindings_import_path_missing"));
             return;
         }
-        self.keys.recording = None;
-        self.keys.clear_issue();
-        match self.keys.map.import_file(std::path::Path::new(trimmed)) {
+        self.app.keys.recording = None;
+        self.app.keys.clear_issue();
+        match self.app.keys.map.import_file(std::path::Path::new(trimmed)) {
             Ok(count) => {
                 self.persist_keymap();
                 self.status = StatusMessage::success(crate::i18n::tr_args(
@@ -758,7 +774,7 @@ impl State {
     }
 
     pub(super) fn persist_keymap(&mut self) {
-        if let Err(why) = self.keys.map.save(&self.data_dir) {
+        if let Err(why) = self.app.keys.map.save(&self.host.data_dir) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_save_shortcuts_why",
                 &[(

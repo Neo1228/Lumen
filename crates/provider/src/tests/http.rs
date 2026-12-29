@@ -42,7 +42,10 @@ fn run(base: &str) -> (Result<(), ProviderError>, Vec<ChatEvent>) {
     let agent = new_agent(|config| config.timeout_global(Some(Duration::from_secs(10))));
     let mut events = Vec::new();
     let result = send_opengateway(&agent, base, "key", &request(), &mut |event| {
-        events.push(event);
+        // Sent before the request; its causes are tested with the prefix watch.
+        if !matches!(event, ChatEvent::CacheBreak { .. }) {
+            events.push(event);
+        }
     });
     (result, events)
 }

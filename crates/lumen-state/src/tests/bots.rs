@@ -222,7 +222,7 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
         format!("{}\n", lumen_bots::webhooks::encode_event(&other)),
     )
     .expect("write");
-    state.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
+    state.automation.bots.bots[0].webhooks[0].events = vec!["pull_request".into()];
     std::thread::sleep(Duration::from_millis(750));
     state.tick();
     assert!(!inbox.exists());

@@ -48,6 +48,7 @@ pub(crate) struct ColdSummary {
     tokens: u64,
     cost: f64,
     errors: usize,
+    usage: crate::cost::UsageSummary,
     /// Role and first line of the last non-empty message.
     last_line: Option<(RoleKind, String)>,
     /// Hashes of the attached images, so pruning keeps their files.
@@ -63,6 +64,7 @@ impl ColdSummary {
             tokens,
             cost,
             errors,
+            usage: crate::cost::UsageSummary::of(messages.iter()),
             last_line: last_line(messages),
             images: image_hashes(messages).map(str::to_owned).collect(),
             matches: RefCell::default(),
@@ -205,6 +207,15 @@ impl State {
         hit
     }
 
+    /// The usage breakdown of a cold session's spilled messages; `None` when it is in memory.
+    pub(crate) fn cold_usage(&self, id: &str) -> Option<crate::cost::UsageSummary> {
+        self.store
+            .sessions_cache
+            .borrow()
+            .spill_of(id)
+            .map(|spill| spill.summary.usage.clone())
+    }
+
     /// Tokens, cost and failed messages of `session`, cold or not.
     pub(crate) fn transcript_totals(&self, session: &Session) -> (u64, f64, usize) {
         let (mut tokens, mut cost, mut errors) = totals_of(&session.messages);
@@ -233,7 +244,7 @@ impl State {
     pub(crate) fn referenced_images(&self) -> HashSet<String> {
         let mut hashes = HashSet::new();
         let cache = self.store.sessions_cache.borrow();
-        for session in self.sessions.iter().chain(self.deleted_transcripts()) {
+        for session in self.chats.sessions.iter().chain(self.deleted_transcripts()) {
             hashes.extend(image_hashes(&session.messages).map(str::to_owned));
             if let Some(spill) = cache.spill_of(&session.id) {
                 hashes.extend(spill.summary.images.iter().cloned());
@@ -248,7 +259,10 @@ impl State {
     }
 
     fn spill_dir(&self) -> PathBuf {
-        self.data_dir.join(SPILL_DIR).join(&self.store.spill_subdir)
+        self.host
+            .data_dir
+            .join(SPILL_DIR)
+            .join(&self.store.spill_subdir)
     }
 
     fn spill_path(&self, id: &str, fingerprint: u64) -> PathBuf {
@@ -313,12 +327,13 @@ impl State {
         let unchanged = written
             && self.quiet_for_eviction()
             && self
+                .chats
                 .sessions
                 .iter()
                 .position(|session| session.id == plan.id)
                 .filter(|index| *index != self.active_index())
                 .is_some_and(|index| {
-                    session_fingerprint(&self.sessions[index]) == plan.fingerprint
+                    session_fingerprint(&self.chats.sessions[index]) == plan.fingerprint
                         && self.drop_messages(index, &plan)
                 });
         if unchanged {
@@ -349,10 +364,10 @@ impl State {
 
     fn quiet_for_eviction(&self) -> bool {
         !self.busy()
-            && self.tasks.is_empty()
+            && self.host.tasks.is_empty()
             && self.active_agents() == 0
-            && self.turn.queue.is_empty()
-            && self.file_jobs.is_empty()
+            && self.chat.turn.queue.is_empty()
+            && self.files.file_jobs.is_empty()
             && self.store.save_requested.is_none()
             && self.store.writer.as_ref().is_none_or(|w| !w.in_flight)
     }
@@ -365,6 +380,7 @@ impl State {
         let now = now_secs();
         let active = self.active_index();
         let mut candidates: Vec<(usize, usize)> = self
+            .chats
             .sessions
             .iter()
             .enumerate()
@@ -385,12 +401,12 @@ impl State {
 
     fn after_eviction(&mut self) {
         self.sweep_stale_spills();
-        self.search_cache.borrow_mut().take();
+        self.chats.search_cache.borrow_mut().take();
     }
 
     /// What to write for session `index`: only a transcript the cache holds exactly as it is now.
     fn spill_plan(&self, index: usize) -> Option<SpillPlan> {
-        let session = self.sessions.get(index)?;
+        let session = self.chats.sessions.get(index)?;
         let fingerprint = session_fingerprint(session);
         let raw = self
             .store
@@ -413,7 +429,7 @@ impl State {
             .borrow()
             .session(&plan.id)
             .is_some_and(|(cached, _)| cached == plan.fingerprint);
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return false;
         };
         if !still_cached {
@@ -448,7 +464,7 @@ impl State {
     fn sweep_stale_spills(&self) {
         let own = self.spill_dir();
         let own_pid = format!("{}-", std::process::id());
-        let Ok(entries) = fs::read_dir(self.data_dir.join(SPILL_DIR)) else {
+        let Ok(entries) = fs::read_dir(self.host.data_dir.join(SPILL_DIR)) else {
             return;
         };
         for entry in entries.flatten() {
@@ -480,7 +496,7 @@ impl State {
         if dir.is_dir() {
             let _ = fs::remove_dir_all(&dir);
             // Leaves the shared folder only when no other process still uses it.
-            let _ = fs::remove_dir(self.data_dir.join(SPILL_DIR));
+            let _ = fs::remove_dir(self.host.data_dir.join(SPILL_DIR));
         }
     }
 
@@ -490,14 +506,19 @@ impl State {
     pub(crate) fn reconcile_cold(&mut self) {
         let ids = self.store.sessions_cache.borrow().spilled_ids();
         for id in ids {
-            let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+            let Some(index) = self
+                .chats
+                .sessions
+                .iter()
+                .position(|session| session.id == id)
+            else {
                 self.drop_cold_entry(&id);
                 continue;
             };
             let sound = {
                 let cache = self.store.sessions_cache.borrow();
                 cache
-                    .untouched_spilled_fingerprint(&self.sessions[index])
+                    .untouched_spilled_fingerprint(&self.chats.sessions[index])
                     .is_some()
                     && cache
                         .spill_of(&id)
@@ -525,11 +546,16 @@ impl State {
         let Some(spill) = self.store.sessions_cache.borrow().spill_of(id).cloned() else {
             return false;
         };
-        let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+        let Some(index) = self
+            .chats
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
+        else {
             self.drop_cold_entry(id);
             return true;
         };
-        let untouched = session_fingerprint(&self.sessions[index]) == spill.stub;
+        let untouched = session_fingerprint(&self.chats.sessions[index]) == spill.stub;
         let from_spill = read_spill(&spill.path, spill.len);
         let (mut loaded, text) = match from_spill {
             Some((messages, text)) => (messages, Some(text)),
@@ -538,13 +564,13 @@ impl State {
                 None => {
                     self.status = StatusMessage::error(crate::i18n::tr_with(
                         "korean.msg.the_transcript_of_could_not_be_read_back",
-                        &[("a1", &(self.sessions[index].title))],
+                        &[("a1", &(self.chats.sessions[index].title))],
                     ));
                     return true;
                 }
             },
         };
-        let session = &mut self.sessions[index];
+        let session = &mut self.chats.sessions[index];
         loaded.append(&mut session.messages);
         session.messages = loaded;
         let mut cache = self.store.sessions_cache.borrow_mut();
@@ -554,7 +580,7 @@ impl State {
         }
         drop(cache);
         let _ = fs::remove_file(&spill.path);
-        self.search_cache.borrow_mut().take();
+        self.chats.search_cache.borrow_mut().take();
         true
     }
 

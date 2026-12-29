@@ -25,14 +25,14 @@ impl State {
     #[must_use]
     pub fn session_state(&self, index: usize) -> Option<crate::workspaces::AgentMarkState> {
         use crate::workspaces::AgentMarkState;
-        let session = self.sessions.get(index)?;
+        let session = self.chats.sessions.get(index)?;
         let asked = self.pending_approvals().iter().any(|item| {
             self.approval_session(item)
                 .is_some_and(|id| id == session.id)
         });
         if asked {
             Some(AgentMarkState::Waiting)
-        } else if self.turn.busy_in(&session.id) {
+        } else if self.chat.turn.busy_in(&session.id) {
             Some(AgentMarkState::Working)
         } else {
             session
@@ -47,14 +47,14 @@ impl State {
         let mut places = Vec::new();
         let mut covered = Vec::new();
         // In the order they asked, whichever chat is on screen.
-        for item in self.approval.gate.pending() {
+        for item in self.chat.approval.gate.pending() {
             if let Some(session) = self.approval_session(&item) {
                 places.push(Waiting::Target(session));
             }
             let cwd = self.approval_cwd(&item);
             covered.push(cwd.to_string_lossy().into_owned());
         }
-        for row in self.agent_status.store.rows() {
+        for row in self.fleet.agent_status.store.rows() {
             if !row
                 .state()
                 .is_some_and(crate::agent_status::AgentStatusState::needs_you)
@@ -62,7 +62,8 @@ impl State {
                 continue;
             }
             let workspace = row.workspace.clone().or_else(|| {
-                self.agent_status
+                self.fleet
+                    .agent_status
                     .pane_workspace(&row.pane_key)
                     .map(str::to_owned)
             });
@@ -104,6 +105,7 @@ impl State {
             })
             .collect();
         let next = self
+            .attention
             .notify
             .last_waiting
             .as_ref()
@@ -113,7 +115,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("chat_agents.nothing_waiting"));
             return;
         };
-        self.notify.last_waiting = keys.get(next).cloned();
+        self.attention.notify.last_waiting = keys.get(next).cloned();
         self.close_nav_overlay();
         match place {
             Waiting::Target(target) => {

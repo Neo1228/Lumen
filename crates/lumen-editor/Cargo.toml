@@ -16,6 +16,7 @@ workspace = true
 
 [dependencies]
 ast-grep-core.workspace = true
+lumen-common.workspace = true
 lumen-core.workspace = true
 regex.workspace = true
 serde.workspace = true
@@ -28,3 +29,7 @@ unicode-segmentation.workspace = true
 
 [dev-dependencies]
 lumen-core = { workspace = true, features = ["test-support"] }
+
+[[bench]]
+name = "hot_paths"
+harness = false

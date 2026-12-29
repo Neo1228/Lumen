@@ -9,7 +9,7 @@ impl State {
     pub(crate) fn seed_repository_projects(&mut self) {
         use lumen_workspace::projects::{Project, RepoMember};
         let base = "/Users/ada/projects";
-        self.projects.projects = vec![
+        self.ws.projects.projects = vec![
             Project {
                 id: "platform".to_owned(),
                 name: "Platform".to_owned(),
@@ -41,23 +41,24 @@ impl State {
     }
 
     pub fn activate_project(&mut self, id: &str) {
-        let next = if self.projects.active.as_deref() == Some(id) {
+        let next = if self.ws.projects.active.as_deref() == Some(id) {
             None
         } else {
             Some(id)
         };
-        match lumen_workspace::projects::set_active(&mut self.projects, next)
-            .and_then(|()| lumen_workspace::projects::save(&self.projects))
+        match lumen_workspace::projects::set_active(&mut self.ws.projects, next)
+            .and_then(|()| lumen_workspace::projects::save(&self.ws.projects))
         {
             Ok(()) => {
-                self.status = StatusMessage::from(if self.projects.active.as_deref() == Some(id) {
-                    crate::i18n::tr_args(
-                        "state.msg.active_project_id",
-                        &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
-                    )
-                } else {
-                    crate::i18n::tr("state.msg.project_cleared")
-                });
+                self.status =
+                    StatusMessage::from(if self.ws.projects.active.as_deref() == Some(id) {
+                        crate::i18n::tr_args(
+                            "state.msg.active_project_id",
+                            &[("id", crate::i18n::Arg::Str(&crate::i18n::display_arg(&id)))],
+                        )
+                    } else {
+                        crate::i18n::tr("state.msg.project_cleared")
+                    });
             }
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -73,17 +74,15 @@ impl State {
 
     /// Settings row: forget project `id`; a second press within the armed state confirms.
     pub fn delete_project(&mut self, id: &str) {
-        if self.project_delete_armed.as_deref() != Some(id) {
-            self.project_delete_armed = Some(id.to_owned());
+        if !self.ws.confirm_project_delete(id) {
             return;
         }
-        self.project_delete_armed = None;
         self.handle_projects_command(&format!("delete {id}"));
     }
 
     #[must_use]
     pub fn project_delete_armed(&self, id: &str) -> bool {
-        self.project_delete_armed.as_deref() == Some(id)
+        self.ws.project_delete_armed(id)
     }
 
     /// Settings row: put the rename command for project `id` in the composer.
@@ -95,7 +94,7 @@ impl State {
     pub(super) fn handle_projects_command(&mut self, rest: &str) {
         let trimmed = rest.trim();
         if trimmed.is_empty() || trimmed == "list" {
-            let summary = lumen_workspace::projects::summary(&self.projects);
+            let summary = lumen_workspace::projects::summary(&self.ws.projects);
             self.push_system(&summary);
             return;
         }
@@ -112,9 +111,9 @@ impl State {
                     .map(String::as_str)
                     .filter(|value| !value.is_empty())
                     .map(str::to_owned)
-                    .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
-                lumen_workspace::projects::create(&mut self.projects, name, &root)
-                    .and_then(|_| lumen_workspace::projects::save(&self.projects))
+                    .unwrap_or_else(|| self.ws.cwd.to_string_lossy().into_owned());
+                lumen_workspace::projects::create(&mut self.ws.projects, name, &root)
+                    .and_then(|_| lumen_workspace::projects::save(&self.ws.projects))
                     .map(|_| ())
             }
             "member" | "add-member" => {
@@ -122,30 +121,36 @@ impl State {
                 let selector = parts.first().map(String::as_str).unwrap_or("");
                 let name = parts.get(1).map(String::as_str).unwrap_or("");
                 let path = parts.get(2).map(String::as_str).unwrap_or("");
-                lumen_workspace::projects::add_member(&mut self.projects, selector, name, path, "")
-                    .and_then(|_| lumen_workspace::projects::save(&self.projects))
-                    .map(|_| ())
+                lumen_workspace::projects::add_member(
+                    &mut self.ws.projects,
+                    selector,
+                    name,
+                    path,
+                    "",
+                )
+                .and_then(|_| lumen_workspace::projects::save(&self.ws.projects))
+                .map(|_| ())
             }
             "rename" | "delete" | "remove-member" => {
                 let parts = split_tokens(args);
                 let selector = parts.first().map(String::as_str).unwrap_or("");
                 let name = parts.get(1).map(String::as_str).unwrap_or("");
-                let store = &mut self.projects;
+                let store = &mut self.ws.projects;
                 match sub {
                     "rename" => lumen_workspace::projects::rename(store, selector, name),
                     "delete" => lumen_workspace::projects::delete(store, selector),
                     _ => lumen_workspace::projects::remove_member(store, selector, name),
                 }
-                .and_then(|()| lumen_workspace::projects::save(&self.projects))
+                .and_then(|()| lumen_workspace::projects::save(&self.ws.projects))
             }
             "open" | "use" | "active" => {
-                lumen_workspace::projects::set_active(&mut self.projects, Some(args))
-                    .and_then(|()| lumen_workspace::projects::save(&self.projects))
+                lumen_workspace::projects::set_active(&mut self.ws.projects, Some(args))
+                    .and_then(|()| lumen_workspace::projects::save(&self.ws.projects))
             }
-            "none" | "clear" => lumen_workspace::projects::set_active(&mut self.projects, None)
-                .and_then(|()| lumen_workspace::projects::save(&self.projects)),
+            "none" | "clear" => lumen_workspace::projects::set_active(&mut self.ws.projects, None)
+                .and_then(|()| lumen_workspace::projects::save(&self.ws.projects)),
             "status" => {
-                let project = lumen_workspace::projects::resolve(&self.projects, args).cloned();
+                let project = lumen_workspace::projects::resolve(&self.ws.projects, args).cloned();
                 if project.is_none() && args.is_empty() {
                     self.status = StatusMessage::error(crate::i18n::tr(
                         "state.msg.no_active_project_projects_open_name",

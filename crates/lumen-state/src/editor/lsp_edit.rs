@@ -71,7 +71,7 @@ impl State {
         then: Option<Command>,
     ) {
         let refuse = |state: &mut Self, why: String| {
-            if let (Some(id), Some(session)) = (reply.as_ref(), state.tools.lsp.as_mut()) {
+            if let (Some(id), Some(session)) = (reply.as_ref(), state.code.tools.lsp.as_mut()) {
                 session.reply_apply_edit(id, false, Some(&why));
             }
             state.status = StatusMessage::error(crate::i18n::tr_args(
@@ -88,7 +88,7 @@ impl State {
                 ],
             ));
         };
-        if self.tools.lsp_x.apply.is_some() {
+        if self.code.tools.lsp_x.apply.is_some() {
             return refuse(
                 self,
                 crate::i18n::tr("state.msg.another_edit_is_still_being_applied"),
@@ -103,7 +103,7 @@ impl State {
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&label)),
                     )],
                 ));
-                if let (Some(id), Some(session)) = (reply.as_ref(), self.tools.lsp.as_mut()) {
+                if let (Some(id), Some(session)) = (reply.as_ref(), self.code.tools.lsp.as_mut()) {
                     session.reply_apply_edit(id, true, None);
                 }
                 return;
@@ -111,10 +111,11 @@ impl State {
             Ok(ops) => ops,
             Err(why) => return refuse(self, why),
         };
-        let root = self.cwd.clone();
-        let encoding = self.tools.lsp_encoding;
+        let root = self.ws.cwd.clone();
+        let encoding = self.code.tools.lsp_encoding;
         let open_path = self.editor_abs_path();
         let snapshot = self
+            .code
             .editor
             .as_ref()
             .zip(open_path.clone())
@@ -129,7 +130,7 @@ impl State {
             let changes = planned.commit()?;
             Ok((planned, changes))
         });
-        self.tools.lsp_x.apply = Some(ApplyJob {
+        self.code.tools.lsp_x.apply = Some(ApplyJob {
             job,
             rev: self.rev_token(),
             label: label.to_owned(),
@@ -137,7 +138,7 @@ impl State {
             reply,
             then,
         });
-        self.tools.lsp_job = Some(crate::lsp::LspJob);
+        self.code.tools.lsp_job = Some(crate::lsp::LspJob);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.label",
             &[(
@@ -149,7 +150,7 @@ impl State {
 
     /// Finish the edit when its worker is done. Returns whether something visible changed.
     pub(crate) fn poll_lsp_apply(&mut self) -> bool {
-        let Some(pending) = self.tools.lsp_x.apply.as_ref() else {
+        let Some(pending) = self.code.tools.lsp_x.apply.as_ref() else {
             return false;
         };
         let outcome = match pending.job.poll() {
@@ -159,7 +160,7 @@ impl State {
                 "state.msg.the_edit_worker_stopped_unexpectedly",
             )),
         };
-        let Some(job) = self.tools.lsp_x.apply.take() else {
+        let Some(job) = self.code.tools.lsp_x.apply.take() else {
             return false;
         };
         let label = job.label.clone();
@@ -167,7 +168,7 @@ impl State {
             Ok(_) => (true, None),
             Err(why) => (false, Some(why.clone())),
         };
-        if let (Some(id), Some(session)) = (job.reply.as_ref(), self.tools.lsp.as_mut()) {
+        if let (Some(id), Some(session)) = (job.reply.as_ref(), self.code.tools.lsp.as_mut()) {
             session.reply_apply_edit(id, reply_ok, failure.as_deref());
         }
         match outcome {
@@ -195,7 +196,7 @@ impl State {
     }
 
     fn finish_applied(&mut self, job: &ApplyJob, planned: &Plan, changes: &[(PathBuf, u8)]) {
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.did_change_watched_files(changes);
         }
         let mut notes: Vec<String> = Vec::new();
@@ -296,7 +297,7 @@ impl State {
 
     /// Put `new_text` in the open buffer with the smallest replacement, the caret kept in place.
     fn apply_buffer_text(&mut self, new_text: &str) {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         if editor.text == new_text {
@@ -326,11 +327,12 @@ impl State {
             }
             if let Some(relative) = self.workspace_relative(&now) {
                 let (line, character) = self
+                    .code
                     .editor
                     .as_ref()
                     .map_or((0, 0), |e| line_col_u32(&e.text, e.cursor));
-                self.tools.reenter_edit = self.edit_mode;
-                self.tools.goto_after_open = Some((line, character));
+                self.code.tools.reenter_edit = self.code.edit_mode;
+                self.code.tools.goto_after_open = Some((line, character));
                 self.open_file(&relative);
                 notes.push(crate::i18n::tr("state.msg.the_open_file_moved_with_it"));
             }
@@ -343,7 +345,7 @@ impl State {
 
     /// `path` as a path under the workspace, for `open_file`.
     pub(crate) fn workspace_relative(&self, path: &Path) -> Option<String> {
-        let root = lumen_common::paths::canonicalize(&self.cwd).ok()?;
+        let root = lumen_common::paths::canonicalize(&self.ws.cwd).ok()?;
         let real = lumen_common::paths::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
         real.strip_prefix(&root)
             .ok()
@@ -356,7 +358,7 @@ impl State {
             return;
         };
         let token = self.rev_token();
-        let allowed = self.tools.lsp_caps.as_ref().is_none_or(|caps| {
+        let allowed = self.code.tools.lsp_caps.as_ref().is_none_or(|caps| {
             caps.commands.is_empty() || caps.commands.contains(&command.command)
         });
         if !allowed {
@@ -369,7 +371,7 @@ impl State {
             ));
             return;
         }
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(
                 Kind::ExecuteCommand,
                 &path,

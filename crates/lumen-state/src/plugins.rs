@@ -64,7 +64,7 @@ impl State {
     /// Read plugins, automations and projects here. Startup only: it runs before the first frame.
     pub(super) fn refresh_runtime_extensions(&mut self) {
         self.load_runtime_extensions();
-        if !self.headless {
+        if !self.host.headless {
             self.start_terminal_restore();
         }
     }
@@ -72,29 +72,29 @@ impl State {
     /// Read plugins, automations and projects on the calling thread, without the terminal restore
     /// job the desktop startup also starts (headless workspace setup).
     pub(super) fn load_runtime_extensions(&mut self) {
-        let loaded = load_extensions(&self.cwd, &self.data_dir);
+        let loaded = load_extensions(&self.ws.cwd, &self.host.data_dir);
         self.extensions_loaded(loaded);
     }
 
     fn extensions_loaded(&mut self, loaded: LoadedExtensions) {
-        self.plugins = loaded.plugins;
-        self.automations = loaded.automations;
-        self.projects = loaded.projects;
+        self.ext.plugins = loaded.plugins;
+        self.automation.automations = loaded.automations;
+        self.ws.projects = loaded.projects;
     }
 
     /// Read the extensions on a worker (workspace switch). Plugins belong to the workspace, so
     /// the old workspace's list is dropped at once instead of staying live (its hooks and MCP
     /// servers must not run in the new folder) until the read lands in [`Self::poll_extensions_load`].
     pub(super) fn refresh_runtime_extensions_async(&mut self) {
-        if self.headless {
+        if self.host.headless {
             self.load_runtime_extensions();
             return;
         }
-        self.plugins.clear();
-        let cwd = self.cwd.clone();
-        let data_dir = self.data_dir.clone();
-        let (work_cwd, epoch) = (cwd.clone(), self.external.extensions_epoch);
-        self.external.extensions = Some(ExtensionsLoad {
+        self.ext.plugins.clear();
+        let cwd = self.ws.cwd.clone();
+        let data_dir = self.host.data_dir.clone();
+        let (work_cwd, epoch) = (cwd.clone(), self.host.external.extensions_epoch);
+        self.host.external.extensions = Some(ExtensionsLoad {
             job: Job::spawn(move || load_extensions(&work_cwd, &data_dir)),
             cwd,
             epoch,
@@ -105,14 +105,14 @@ impl State {
     /// Land a finished extensions read. A result for another workspace, or one a plugin change
     /// overtook, is dropped and the read starts again. True when the lists changed.
     pub(crate) fn poll_extensions_load(&mut self) -> bool {
-        let Some(load) = self.external.extensions.as_ref() else {
+        let Some(load) = self.host.external.extensions.as_ref() else {
             return false;
         };
         let polled = load.job.poll();
         if matches!(polled, JobPoll::Pending) {
             return false;
         }
-        let Some(load) = self.external.extensions.take() else {
+        let Some(load) = self.host.external.extensions.take() else {
             return false;
         };
         match polled {
@@ -124,7 +124,7 @@ impl State {
                 true
             }
             JobPoll::Done(loaded) => {
-                if load.cwd != self.cwd || load.epoch != self.external.extensions_epoch {
+                if load.cwd != self.ws.cwd || load.epoch != self.host.external.extensions_epoch {
                     self.refresh_runtime_extensions_async();
                     return false;
                 }
@@ -135,22 +135,23 @@ impl State {
     }
 
     fn plugin_summary(&self) -> String {
-        lumen_workspace::plugins::summary(&self.plugins)
+        lumen_workspace::plugins::summary(&self.ext.plugins)
     }
 
     /// Read the plugins here and now. Unit tests only: the app goes through
     /// [`Self::change_plugins`], which keeps the disk off the UI thread.
     #[cfg(test)]
     pub(super) fn refresh_plugins(&mut self) {
-        self.external.extensions_epoch = self.external.extensions_epoch.wrapping_add(1);
-        self.plugins = lumen_workspace::plugins::discover(&self.cwd, &self.data_dir);
-        if self.plugins.iter().any(|plugin| plugin.changed) {
+        self.host.external.extensions_epoch = self.host.external.extensions_epoch.wrapping_add(1);
+        self.ext.plugins = lumen_workspace::plugins::discover(&self.ws.cwd, &self.host.data_dir);
+        if self.ext.plugins.iter().any(|plugin| plugin.changed) {
             self.status = StatusMessage::from(lumen_workspace::plugins::PLUGIN_CHANGED_STATUS);
         }
     }
 
     pub(super) fn plugin_manifest_hash(&self, id: &str) -> String {
-        self.plugins
+        self.ext
+            .plugins
             .iter()
             .find(|plugin| plugin.id == id)
             .map(|plugin| plugin.manifest_hash.clone())
@@ -169,7 +170,7 @@ impl State {
         change: impl FnOnce(&Path) -> Result<(), String> + Send + 'static,
         done: impl FnOnce(&[lumen_workspace::plugins::Plugin]) -> String + 'static,
     ) {
-        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let (cwd, data_dir) = (self.ws.cwd.clone(), self.host.data_dir.clone());
         self.spawn_task(
             label,
             move || {
@@ -182,18 +183,18 @@ impl State {
             },
             move |s, result: Result<(u64, Vec<lumen_workspace::plugins::Plugin>), String>| {
                 if let Ok((seq, _)) = &result
-                    && *seq <= s.external.plugin_snapshot_seq
+                    && *seq <= s.host.external.plugin_snapshot_seq
                 {
                     return;
                 }
                 // A read of the extensions that started earlier may hold the old state.
-                s.external.extensions_epoch = s.external.extensions_epoch.wrapping_add(1);
+                s.host.external.extensions_epoch = s.host.external.extensions_epoch.wrapping_add(1);
                 match result {
                     Ok((seq, plugins)) if s.task_workspace_is_current() => {
-                        s.external.plugin_snapshot_seq = seq;
+                        s.host.external.plugin_snapshot_seq = seq;
                         let text = done(&plugins);
                         let changed = plugins.iter().any(|plugin| plugin.changed);
-                        s.plugins = plugins;
+                        s.ext.plugins = plugins;
                         s.status = StatusMessage::info(text);
                         if changed {
                             s.status = StatusMessage::from(
@@ -204,7 +205,7 @@ impl State {
                     // The write landed, but this list belongs to the folder left behind; the
                     // workspace switch already started the read for the new one.
                     Ok((seq, _)) => {
-                        s.external.plugin_snapshot_seq = seq;
+                        s.host.external.plugin_snapshot_seq = seq;
                         s.status =
                             StatusMessage::info(crate::i18n::tr("state.msg.plugin_state_updated"));
                     }
@@ -223,7 +224,7 @@ impl State {
     }
 
     pub fn toggle_plugin_trusted(&mut self, id: &str) {
-        let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id == id) else {
+        let Some(plugin) = self.ext.plugins.iter().find(|plugin| plugin.id == id) else {
             return;
         };
         // A format-2 plugin is allowed through the consent dialog, never by a bare toggle.
@@ -250,7 +251,7 @@ impl State {
     }
 
     pub fn toggle_plugin_enabled(&mut self, id: &str) {
-        let Some(plugin) = self.plugins.iter().find(|plugin| plugin.id == id) else {
+        let Some(plugin) = self.ext.plugins.iter().find(|plugin| plugin.id == id) else {
             return;
         };
         let next = !plugin.enabled;
@@ -332,7 +333,7 @@ impl State {
             }
             _ => {}
         }
-        let known = self.plugins.iter().any(|plugin| plugin.id == id);
+        let known = self.ext.plugins.iter().any(|plugin| plugin.id == id);
         if matches!(sub.as_str(), "trust" | "enable" | "on") && !known {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.plugin_error_no_plugin_id_run_plugins_list",
@@ -342,6 +343,7 @@ impl State {
         }
         if sub == "trust"
             && self
+                .ext
                 .plugins
                 .iter()
                 .any(|plugin| plugin.id == id && plugin.v2.is_some())

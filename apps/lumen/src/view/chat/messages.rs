@@ -20,10 +20,13 @@ use crate::view::theme::{
 use crate::view::theme::{FS_MD, RADIUS_XL};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::feedback::error_box;
 use crate::view::widgets::{
     META_TOGGLE_H, blank, fixed_label, ghost_hover_fill, is_hovered, meta_toggle,
     msg_action_button, msg_action_button_toned, spacer,
 };
+use lumen_core::session::FailedOn;
+use lumen_state::{ErrorAction, split_error_detail};
 
 pub(in crate::view) use lumen_core::session::reply_quote;
 
@@ -615,50 +618,67 @@ pub(in crate::view) fn assistant_actions_item(
             .child(El::text(label, FS_SMALL, dim()).size(Size::Fixed(label_w), Size::Fixed(16.0)));
         buttons_w += 4.0 + label_w;
     }
-    let buttons = buttons.size(Size::Fixed(buttons_w), Size::Fixed(24.0));
+    // The usage line may run to the row's end unless Retry sits beside it.
+    let mut open_usage = false;
+    if shown
+        && !msg.error
+        && let Some((usage, usage_w)) =
+            crate::view::chat::metrics::turn_usage(state, msg, key("usage"))
+    {
+        open_usage = !(latest && state.can_retry_last_turn());
+        buttons = buttons.child(usage);
+        buttons_w += 4.0 + usage_w;
+    }
+    let lane = if open_usage {
+        Size::Grow(1.0)
+    } else {
+        Size::Fixed(buttons_w)
+    };
+    let buttons = buttons.size(lane, Size::Fixed(24.0));
     let mut item = col().size(Size::Grow(1.0), Size::Fixed(ASSISTANT_ACTIONS_H));
     // A failed latest turn also offers Retry (`Button variant="outline" size="xs"`), after the
     // icon actions with `gap-2`.
     let mut x = buttons_w + 8.0;
+    // A failed reply offers what gets past its cause; a stopped one only Retry.
+    let recoveries = if msg.error {
+        state.error_recoveries(msg, latest)
+    } else if latest && state.can_retry_last_turn() {
+        vec![ErrorAction::Retry]
+    } else {
+        Vec::new()
+    };
     let mut setup_shown = false;
-    if latest && state.can_retry_last_turn() {
-        item = item.child(retry_button(state).absolute(x, 6.0));
-        let retry_w = 32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0;
-        x += retry_w + 8.0;
-        if msg.error {
-            let signed_out = msg.text.contains("/login"); // i18n-ignore: matched against provider error text
-            if signed_out {
-                setup_shown = true;
-                let (sign_in, sign_in_w) = recovery_button(
-                    state,
-                    "msg.provider.sign_in",
-                    &tr("nav_flows.provider.sign_in"),
-                    |s: &mut State| {
-                        s.sign_in_selected_provider();
-                    },
-                );
-                item = item.child(sign_in.absolute(x, 6.0));
-                x += sign_in_w + 8.0;
-            } else if provider_needs_setup(&msg.text) {
-                setup_shown = true;
-                let (setup, setup_w) = recovery_button(
-                    state,
-                    "msg.provider.setup",
-                    &tr("nav_flows.provider.setup"),
-                    |s: &mut State| s.show_settings_pane(crate::state::SettingsPane::Accounts),
-                );
-                item = item.child(setup.absolute(x, 6.0));
-                x += setup_w + 8.0;
+    // The buttons act on whoever was answering, whatever the picker says now.
+    let on = state.failed_on(msg);
+    for action in recoveries {
+        let (button, width) = match action {
+            ErrorAction::Retry => (
+                retry_button(state, on.clone()),
+                32.0 + text_width_px(&tr("chat.retry"), FS_SMALL, true).ceil() + 1.0,
+            ),
+            other => {
+                let (key, label) = match other {
+                    ErrorAction::SignIn => ("msg.provider.sign_in", "nav_flows.provider.sign_in"),
+                    ErrorAction::OpenSettings => {
+                        ("msg.provider.setup", "ui_polish.error.open_settings")
+                    }
+                    ErrorAction::SwitchModel => {
+                        ("msg.provider.switch", "nav_flows.provider.switch")
+                    }
+                    ErrorAction::Install => ("msg.provider.install", "ui_polish.error.install"),
+                    ErrorAction::Retry | ErrorAction::Compact => {
+                        ("msg.error.compact", "ui_polish.error.compact")
+                    }
+                };
+                setup_shown |= matches!(other, ErrorAction::SignIn | ErrorAction::OpenSettings);
+                let on = on.clone();
+                recovery_button(state, key, &tr(label), move |s: &mut State| {
+                    s.run_error_recovery(&on, other);
+                })
             }
-            let (switch, switch_w) = recovery_button(
-                state,
-                "msg.provider.switch",
-                &tr("nav_flows.provider.switch"),
-                |s: &mut State| s.execute_palette_command("models"),
-            );
-            item = item.child(switch.absolute(x, 6.0));
-            x += switch_w + 8.0;
-        }
+        };
+        item = item.child(button.absolute(x, 6.0));
+        x += width + 8.0;
     }
     let accounts = Some(crate::state::SettingsPane::Accounts);
     if msg.error
@@ -673,23 +693,6 @@ pub(in crate::view) fn assistant_actions_item(
         item = item.child(open.absolute(x, 6.0));
     }
     (ASSISTANT_ACTIONS_H, item.child(buttons.absolute(0.0, 6.0)))
-}
-
-/// Whether a failed turn's text names a missing key, a refused sign-in or an exhausted quota.
-fn provider_needs_setup(error: &str) -> bool {
-    let lower = error.to_ascii_lowercase();
-    [
-        "missing api key", // i18n-ignore: matched against provider error text
-        "usage_limit",     // i18n-ignore: matched against provider error text
-        "usage limit",     // i18n-ignore: matched against provider error text
-        "rate limit",      // i18n-ignore: matched against provider error text
-        "http 401",        // i18n-ignore: matched against provider error text
-        "http 402",        // i18n-ignore: matched against provider error text
-        "http 403",        // i18n-ignore: matched against provider error text
-        "http 429",        // i18n-ignore: matched against provider error text
-    ]
-    .iter()
-    .any(|cause| lower.contains(cause))
 }
 
 /// A text-only button in the Retry button's style, with its width.
@@ -710,7 +713,7 @@ fn recovery_button(
 }
 
 /// Outline button: `h-6 gap-1 rounded-md border border-input bg-background px-2 text-xs`.
-fn retry_button(state: &State) -> El {
+fn retry_button(state: &State, on: FailedOn) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label = tr("chat.retry");
     let name = tr("chat.retry_failed");
@@ -724,8 +727,8 @@ fn retry_button(state: &State) -> El {
         .width(width)
         .font(FS_SMALL);
     Button::new(spec)
-        .on_press(|s: &mut State| {
-            s.retry_last_turn();
+        .on_press(move |s: &mut State| {
+            s.run_error_recovery(&on, ErrorAction::Retry);
         })
         .build(state)
 }
@@ -750,6 +753,10 @@ pub(in crate::view) fn assistant_items(
 ) -> Items {
     let mut items = Column::new(span);
     let key = format!("{session_id}:{index}");
+    // A failed reply keeps what was said; the failure gets its own card under it.
+    let failure = msg.error.then(|| split_error_detail(&msg.text)).flatten();
+    let said = failure.map(|(partial, _, _)| state.markdown_blocks(partial));
+    let blocks = said.as_deref().map_or(blocks, Vec::as_slice);
     let focus = chat.focus;
     let expanded = state.is_detail_expanded(&key);
     let toggle_key = key.clone();
@@ -947,7 +954,7 @@ pub(in crate::view) fn assistant_items(
         // 8px under the tool group, open or closed, so the answer never sits on the summary.
         items.push(8.0, |_| blank(8.0));
     }
-    for decision in &msg.decisions {
+    for decision in msg.decisions.iter().filter(|d| d.by.is_none()) {
         let key = if decision.allowed {
             "chat.decision.allowed"
         } else {
@@ -955,17 +962,42 @@ pub(in crate::view) fn assistant_items(
         };
         let call = decision_call(&decision.tool, &decision.detail);
         let text = tr_args(key, &[("call", Arg::Str(&call))]);
-        items.push(DECISION_H, |_| {
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(DECISION_H))
-                .align(Align::Center)
-                .child(fixed_label(
-                    &fit_text(&text, FS_SMALL, chat_w - 8.0, false),
-                    FS_SMALL,
-                    muted(),
-                    16.0,
-                ))
+        items.push(DECISION_H, |_| decision_row(&text, chat_w));
+    }
+    let automatic = msg.decisions.iter().filter(|d| d.by.is_some()).count();
+    if automatic > 0 {
+        // One line however many there were; opening it names each and what allowed it.
+        let detail_key = format!("{key}:auto");
+        let open = state.is_detail_expanded(&detail_key);
+        let toggle_key = format!("thread.auto.{key}");
+        let label = tr_args("ui_polish.audit.count", &[("n", Arg::Usize(automatic))]);
+        items.push(META_TOGGLE_H, |_| {
+            meta_toggle(
+                AppIcon::CheckCheck,
+                &label,
+                &toggle_key,
+                detail_key,
+                open,
+                is_hovered(state, &toggle_key),
+                true,
+            )
         });
+        if open {
+            for decision in &msg.decisions {
+                let Some(by) = &decision.by else {
+                    continue;
+                };
+                let reason = tr(match by.as_str() {
+                    "accept_edits" => "ui_polish.audit.accept_edits",
+                    "auto_mode" => "ui_polish.audit.auto_mode",
+                    _ => "ui_polish.audit.saved_rule",
+                });
+                let call = decision_call(&decision.tool, &decision.detail);
+                items.push(DECISION_H, |_| {
+                    decision_row(&[reason, call].join(" · "), chat_w)
+                });
+            }
+        }
     }
     if msg.text.trim().is_empty() && streaming {
         items.push(30.0, |_| {
@@ -981,7 +1013,11 @@ pub(in crate::view) fn assistant_items(
                 )
         });
     } else {
-        let text_color = if msg.error { red() } else { fg_body() };
+        let text_color = if msg.error && failure.is_none() {
+            red()
+        } else {
+            fg_body()
+        };
         let mark = select::mark();
         let built = build_markdown_items_in(
             state,
@@ -1001,6 +1037,16 @@ pub(in crate::view) fn assistant_items(
         );
         select::shift(mark, items.len(), 0);
         items.append(built);
+    }
+    if let Some((_, lead, detail)) = failure {
+        error_items(
+            &mut items,
+            state,
+            lead,
+            detail,
+            format!("{key}:error"),
+            chat_w,
+        );
     }
     if !streaming {
         let claims = state.evidence_claims(session_id, &msg.text);
@@ -1024,6 +1070,59 @@ fn with_failures(mut toggle: El, label: &str, failed: &str) -> El {
         El::text(text, FS_SMALL, red()).size(Size::Fixed(width), Size::Fixed(16.0)),
     );
     toggle.label([label, failed].join(" · "))
+}
+
+/// One line of the approval record under a reply.
+fn decision_row(text: &str, chat_w: f32) -> El {
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(DECISION_H))
+        .align(Align::Center)
+        .child(fixed_label(
+            &fit_text(text, FS_SMALL, chat_w - 8.0, false),
+            FS_SMALL,
+            muted(),
+            16.0,
+        ))
+}
+
+/// What went wrong in one plain sentence, the provider's own words folded behind "Details".
+/// The buttons that get past it are in the action row below.
+fn error_items(
+    items: &mut Column,
+    state: &State,
+    lead: &str,
+    detail: &str,
+    detail_key: String,
+    chat_w: f32,
+) {
+    let (sentence, height) = error_box(&[lead.to_owned()], chat_w);
+    items.push(height, |_| sentence);
+    let open = state.is_detail_expanded(&detail_key);
+    let toggle_key = format!("msg.error.details.{detail_key}");
+    let raw = if open {
+        wrapped_plain(detail, FS_BODY, chat_w - 22.0)
+    } else {
+        Default::default()
+    };
+    items.push(META_TOGGLE_H, |_| {
+        meta_toggle(
+            AppIcon::Info,
+            &tr("ui_polish.error.details"),
+            &toggle_key,
+            detail_key,
+            open,
+            is_hovered(state, &toggle_key),
+            true,
+        )
+    });
+    for line in raw.iter() {
+        items.push(20.0, |_| {
+            row()
+                .size(Size::Grow(1.0), Size::Fixed(20.0))
+                .padding(edges(22.0, 0.0, 0.0, 0.0))
+                .child(fixed_label(line, FS_BODY, dim(), 20.0))
+        });
+    }
 }
 
 /// "tool target" for the decision record; a detail that already starts with the tool's name

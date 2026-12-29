@@ -15,7 +15,7 @@ use glyphon::{Attrs, Buffer, Family, FontSystem, Metrics, Shaping, Style, Weight
 
 use super::scan_cache::{self, ScanInputs};
 use super::{
-    BASE_LOCALE, BUILDS, GEIST_BOLD, GEIST_REGULAR, JETBRAINS_MONO, PRETENDARD, font_system,
+    BASE_LOCALE, BUILDS, GEIST_BOLD, GEIST_REGULAR, JETBRAINS_MONO, LUMEN_SANS_KR, font_system,
 };
 
 /// A fake "system font" directory holding the bundled fonts, one in a subdirectory.
@@ -26,7 +26,7 @@ fn font_dir() -> TestDir {
     std::fs::write(dir.path().join("notes.txt"), b"not a font").unwrap();
     let sub = dir.path().join("variable");
     std::fs::create_dir_all(&sub).unwrap();
-    std::fs::write(sub.join("Pretendard.otf"), PRETENDARD).unwrap();
+    std::fs::write(sub.join("LumenSansKR.otf"), LUMEN_SANS_KR).unwrap();
     std::fs::write(sub.join("Mono.ttf"), JETBRAINS_MONO).unwrap();
     dir
 }
@@ -213,7 +213,7 @@ fn shape(fonts: &mut FontSystem, text: &str, weight: u16, mono: bool, italic: bo
 
 fn with_bundled(mut fonts: FontSystem) -> FontSystem {
     let db = fonts.db_mut();
-    for data in [GEIST_REGULAR, GEIST_BOLD, PRETENDARD, JETBRAINS_MONO] {
+    for data in [GEIST_REGULAR, GEIST_BOLD, LUMEN_SANS_KR, JETBRAINS_MONO] {
         db.load_font_source(Source::Binary(std::sync::Arc::new(data)));
     }
     db.set_sans_serif_family(super::SANS_FAMILY);
@@ -221,10 +221,10 @@ fn with_bundled(mut fonts: FontSystem) -> FontSystem {
     fonts
 }
 
-/// Korean UI text shapes with the embedded Pretendard face even when no system font covers
+/// Korean UI text shapes with the embedded Lumen Sans KR face even when no system font covers
 /// Hangul: the font system here contains only the bundled faces.
 #[test]
-fn hangul_shapes_with_bundled_pretendard() {
+fn hangul_shapes_with_bundled_lumen_sans_kr() {
     let mut fonts = with_bundled(FontSystem::new_with_locale_and_db(
         "en-US".to_owned(),
         Database::new(),
@@ -241,8 +241,8 @@ fn hangul_shapes_with_bundled_pretendard() {
         }
         hangul += 1;
         assert!(
-            face.starts_with("bundled:Pretendard"),
-            "Hangul bytes {start}..{end} ({covered:?}) shaped with {face} instead of the bundled Pretendard"
+            face.starts_with("bundled:LumenSansKR"),
+            "Hangul bytes {start}..{end} ({covered:?}) shaped with {face} instead of the bundled Lumen Sans KR"
         );
     }
     assert!(hangul >= 6, "expected Hangul glyphs, got {hangul}");
@@ -253,7 +253,12 @@ fn hangul_shapes_with_bundled_pretendard() {
 #[test]
 fn bundled_faces_alone_cover_han_ui_text() {
     let mut db = Database::new();
-    for data in [GEIST_REGULAR, PRETENDARD, JETBRAINS_MONO, super::HAN_SUBSET] {
+    for data in [
+        GEIST_REGULAR,
+        LUMEN_SANS_KR,
+        JETBRAINS_MONO,
+        super::HAN_SUBSET,
+    ] {
         db.load_font_source(Source::Binary(std::sync::Arc::new(data)));
     }
     db.set_sans_serif_family(super::SANS_FAMILY);

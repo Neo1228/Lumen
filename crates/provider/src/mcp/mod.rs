@@ -38,9 +38,11 @@ mod launch;
 mod manager;
 mod modern;
 mod names;
+mod pages;
 mod pins;
 mod proxy;
 mod redact;
+mod session;
 mod summary;
 
 #[cfg(test)]

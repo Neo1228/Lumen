@@ -29,12 +29,13 @@ fn switching_workspaces_saves_and_restores_each_tabs_buffers_and_inspector_tab()
     fs::write(beta.join("b.txt"), "beta file\n").unwrap();
 
     let mut state = State::new_with_data_dir(data.clone());
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     state.set_workspace(&alpha);
     state.open_file("a.txt");
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path == "a.txt")
     });
@@ -44,11 +45,12 @@ fn switching_workspaces_saves_and_restores_each_tabs_buffers_and_inspector_tab()
 
     // Beta starts with a fresh session tab: alpha's editor tab does not leak across.
     state.set_workspace(&beta);
-    assert!(state.viewer.is_none());
+    assert!(state.preview.viewer.is_none());
     assert!(!has_editor(&state, "a.txt"));
     state.open_file("b.txt");
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path == "b.txt")
     });
@@ -57,7 +59,8 @@ fn switching_workspaces_saves_and_restores_each_tabs_buffers_and_inspector_tab()
     // Back to alpha: its tab, viewer and inspector tab return.
     state.set_workspace(&alpha);
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path == "a.txt")
     });
@@ -104,19 +107,21 @@ fn workspace_snapshots_survive_a_restart() {
 
     {
         let mut state = State::new_with_data_dir(data.clone());
-        state.provider = "missing-provider".into();
-        state.model = "missing-model".into();
+        state.models.provider = "missing-provider".into();
+        state.models.model = "missing-model".into();
         state.set_workspace(&alpha);
         state.open_file("a.txt");
         wait_for(&mut state, |s| {
-            s.viewer
+            s.preview
+                .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == "a.txt")
         });
         state.set_workspace(&beta);
         state.open_file("b.txt");
         wait_for(&mut state, |s| {
-            s.viewer
+            s.preview
+                .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == "b.txt")
         });
@@ -125,14 +130,15 @@ fn workspace_snapshots_survive_a_restart() {
 
     // Restart in beta (the active workspace): its own tab is restored.
     let mut state = State::new_with_data_dir(data.clone());
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     assert_eq!(
-        lumen_common::paths::canonicalize(&state.cwd).unwrap(),
+        lumen_common::paths::canonicalize(&state.ws.cwd).unwrap(),
         lumen_common::paths::canonicalize(&beta).unwrap()
     );
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path == "b.txt")
     });
@@ -141,7 +147,8 @@ fn workspace_snapshots_survive_a_restart() {
     // Switching to alpha after the restart restores alpha's persisted snapshot.
     state.set_workspace(&alpha);
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path == "a.txt")
     });

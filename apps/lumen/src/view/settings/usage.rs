@@ -4,7 +4,10 @@
 use lumen_agent_history::{ProviderLimits, SessionMeta, Source};
 
 use crate::state::i18n::Arg;
-use crate::state::{RoutedWork, SPEND_LIMIT_CHOICES};
+use crate::state::{RoutedWork, SPEND_LIMIT_CHOICES, UsageParts, UsageSummary};
+use crate::view::chat::metrics::{
+    five_numbers, five_numbers_line, format_usd, miss_cost, miss_reason,
+};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, named_button};
@@ -13,6 +16,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_control_row, settings_group_marker_desc,
     settings_info_row, settings_select_row, settings_switch_row,
 };
+use crate::view::text::format_tokens;
 use crate::view::widgets::switch_control_with;
 
 const LISTED_SESSIONS: usize = 12;
@@ -38,25 +42,7 @@ fn source_row(state: &State, cols: SettingsCols, kp: &str, source: Source, enabl
         enabled,
         move |s: &mut State, on: bool| s.set_agent_history_source(source, on),
     );
-    let _ = kp;
     settings_control_row(cols, title, &description, control, 36.0, 20.0)
-}
-
-fn format_tokens(count: u64) -> String {
-    match count {
-        0..=999 => count.to_string(),
-        1_000..=999_999 => format!("{:.1}K", count as f64 / 1_000.0),
-        1_000_000..=999_999_999 => format!("{:.1}M", count as f64 / 1_000_000.0),
-        _ => format!("{:.2}B", count as f64 / 1_000_000_000.0),
-    }
-}
-
-fn format_usd(cost: f64) -> String {
-    if cost > 0.0 && cost < 0.01 {
-        format!("${cost:.4}")
-    } else {
-        format!("${cost:.2}")
-    }
 }
 
 /// One routed-work setting as a select: off (the chat's model), the composer's model, or the
@@ -201,6 +187,74 @@ fn session_row(
     settings_action_row(cols, &title, &description, vec![resume, import, copy])
 }
 
+/// The five numbers and cache misses of this chat or all of them; nothing when none recorded.
+fn chat_rows(rows: &mut Vec<El>, title: &str, usage: &UsageSummary) {
+    if usage.parts.total() == 0 {
+        return;
+    }
+    let mut lines = vec![format!(
+        "{} · {}",
+        five_numbers_line(usage.parts),
+        format_usd(usage.cost_usd)
+    )];
+    if usage.unsplit_tokens > 0 {
+        lines.push(format!(
+            "{} {}",
+            tr("shake.cost.unsplit"),
+            format_tokens(usage.unsplit_tokens)
+        ));
+    }
+    for miss in &usage.breaks {
+        let reason = tr_args(
+            "shake.cost.miss",
+            &[
+                ("reason", Arg::Str(&miss_reason(&miss.cause))),
+                ("count", Arg::Str(&miss.count.to_string())),
+            ],
+        );
+        lines.push(match miss_cost(miss) {
+            Some(cost) => format!("{reason} · {cost}"),
+            None => reason,
+        });
+    }
+    rows.push(settings_info_row(title, lines.join("\n")));
+}
+
+/// A spending limit as a select over the offered amounts.
+fn limit_select(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    (title, desc): (&str, &str),
+    (id, current): (&'static str, u32),
+    set: fn(&mut State, u32),
+) -> El {
+    let labels: Vec<String> = SPEND_LIMIT_CHOICES
+        .iter()
+        .map(|cents| match cents {
+            0 => tr("sidebar_home.spend.off"),
+            cents => format!("${}", cents / 100),
+        })
+        .collect();
+    let keys: Vec<String> = SPEND_LIMIT_CHOICES
+        .iter()
+        .map(|cents| format!("settings.usage.{id}.{cents}"))
+        .collect();
+    let options: Vec<(&str, &str, bool, u32)> = SPEND_LIMIT_CHOICES
+        .iter()
+        .enumerate()
+        .map(|(index, cents)| {
+            (
+                labels[index].as_str(),
+                keys[index].as_str(),
+                current == *cents,
+                *cents,
+            )
+        })
+        .collect();
+    settings_select_row(state, cols, title, desc, &options, id, kp, set)
+}
+
 /// Usage analytics, session history sources, provider limits and recent sessions.
 pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.agent_history_prefs();
@@ -294,45 +348,45 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
         rows.push(limit_row(limit));
     }
 
-    let limit = state.pane_prefs().session_spend_limit_cents;
-    let labels: Vec<String> = SPEND_LIMIT_CHOICES
-        .iter()
-        .map(|cents| match cents {
-            0 => tr("sidebar_home.spend.off"),
-            cents => format!("${}", cents / 100),
-        })
-        .collect();
-    let keys: Vec<String> = SPEND_LIMIT_CHOICES
-        .iter()
-        .map(|cents| format!("settings.usage.spend.{cents}"))
-        .collect();
-    let options: Vec<(&str, &str, bool, u32)> = SPEND_LIMIT_CHOICES
-        .iter()
-        .enumerate()
-        .map(|(index, cents)| {
-            (
-                labels[index].as_str(),
-                keys[index].as_str(),
-                limit == *cents,
-                *cents,
-            )
-        })
-        .collect();
     rows.push(settings_group_marker_desc("ui_polish.usage.spending", ""));
+    chat_rows(&mut rows, "shake.cost.this_chat", &state.chat_usage());
+    chat_rows(&mut rows, "shake.cost.all_chats", &state.all_chats_usage());
+    let prefs_now = state.pane_prefs();
     rows.push(anchored(
         state,
         kp,
         "usage-spend",
-        settings_select_row(
+        limit_select(
             state,
             cols,
-            "sidebar_home.spend.title",
-            "sidebar_home.spend.desc",
-            &options,
-            "spend_limit",
             kp,
+            ("sidebar_home.spend.title", "sidebar_home.spend.desc"),
+            ("spend_limit", prefs_now.session_spend_limit_cents),
             State::set_session_spend_limit,
         ),
+    ));
+    rows.push(anchored(
+        state,
+        kp,
+        "usage-spend-day",
+        limit_select(
+            state,
+            cols,
+            kp,
+            ("shake.spend.day_title", "shake.spend.day_desc"),
+            ("spend_limit_day", prefs_now.daily_spend_limit_cents),
+            State::set_daily_spend_limit,
+        ),
+    ));
+    let (checked, stale) = state.price_table_date();
+    let note = if stale {
+        "shake.prices.old"
+    } else {
+        "shake.prices.checked"
+    };
+    rows.push(settings_info_row(
+        "shell.popovers.cost",
+        tr_args(note, &[("date", Arg::Str(checked))]),
     ));
     rows.push(settings_group_marker_desc("ui_polish.usage.records", ""));
     rows.push(anchored(
@@ -412,6 +466,23 @@ pub(super) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El>
                 usage.unpriced_models.join(", ")
             ),
         ));
+    }
+    if analytics && usage.totals.total() > 0 {
+        let parts = UsageParts {
+            input: usage.totals.input,
+            cache_read: usage.totals.cache_read,
+            cache_write: usage.totals.cache_write,
+            output: usage.totals.output,
+            aux_calls: 0,
+            cost_usd: usage.cost_usd,
+        };
+        // External agents do not record which calls were auxiliary.
+        let line = five_numbers(parts)[..4]
+            .iter()
+            .map(|(name, value)| format!("{name} {value}"))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        rows.push(settings_info_row("Total usage", line));
     }
     for provider in usage.providers.iter().filter(|_| analytics) {
         rows.push(settings_info_row(

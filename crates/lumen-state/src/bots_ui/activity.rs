@@ -92,7 +92,11 @@ impl State {
         if bot.home_session.is_empty() {
             return None;
         }
-        let session = self.sessions.iter().find(|s| s.id == bot.home_session)?;
+        let session = self
+            .chats
+            .sessions
+            .iter()
+            .find(|s| s.id == bot.home_session)?;
         let last = session.messages.iter().rev().find(|m| !m.text.is_empty())?;
         Some(ConversationSummary {
             title: String::new(),
@@ -103,12 +107,13 @@ impl State {
     }
 
     fn home_turn_running(&self, bot: &Bot) -> bool {
-        !bot.home_session.is_empty() && self.turn.busy_in(&bot.home_session)
+        !bot.home_session.is_empty() && self.chat.turn.busy_in(&bot.home_session)
     }
 
     /// The newest message across a bot's home chat and platform conversations.
     fn latest(&self, bot: &Bot) -> Option<ConversationSummary> {
         let logged = self
+            .automation
             .bots
             .activity
             .logs
@@ -122,14 +127,14 @@ impl State {
     }
 
     pub(super) fn bot_activity(&self, bot: &Bot) -> Activity {
-        let mut working = self.bots.manager.active_conversations(&bot.id);
-        if let Some(seeded) = self.bots.activity.scene_working.get(&bot.id) {
+        let mut working = self.automation.bots.manager.active_conversations(&bot.id);
+        if let Some(seeded) = self.automation.bots.activity.scene_working.get(&bot.id) {
             working.extend(seeded.iter().cloned());
         }
         if self.home_turn_running(bot) {
             working.push(HOME.to_owned());
         }
-        let logs = self.bots.activity.logs.get(&bot.id);
+        let logs = self.automation.bots.activity.logs.get(&bot.id);
         let home_logged = logs
             .and_then(|logs| logs.iter().find(|(key, _)| key == HOME))
             .map_or(0, |(_, summary)| summary.last_at);
@@ -166,7 +171,7 @@ impl State {
                 }),
         );
         let latest = self.latest(bot);
-        let seen = self.bots.prefs.seen.get(&bot.id).copied();
+        let seen = self.automation.bots.prefs.seen.get(&bot.id).copied();
         let viewing = self
             .active_session()
             .is_some_and(|session| session.id == bot.home_session);
@@ -185,6 +190,7 @@ impl State {
     /// Remember that the owner has seen everything a bot said so far.
     pub(crate) fn bots_mark_seen(&mut self, id: &str) {
         let Some(at) = self
+            .automation
             .bots
             .bots
             .iter()
@@ -194,9 +200,9 @@ impl State {
         else {
             return;
         };
-        if self.bots.prefs.seen.get(id) != Some(&at) {
-            self.bots.prefs.seen.insert(id.to_owned(), at);
-            self.bots.save_prefs();
+        if self.automation.bots.prefs.seen.get(id) != Some(&at) {
+            self.automation.bots.prefs.seen.insert(id.to_owned(), at);
+            self.automation.bots.save_prefs();
         }
     }
 
@@ -205,19 +211,20 @@ impl State {
     pub(crate) fn bots_baseline_seen(&mut self) {
         let active = self.active_session().map(|session| session.id.clone());
         let updates: Vec<(String, u64)> = self
+            .automation
             .bots
             .bots
             .iter()
             .filter_map(|bot| {
                 let at = self.latest(bot).map_or(0, |latest| latest.last_at);
-                let seen = self.bots.prefs.seen.get(&bot.id);
+                let seen = self.automation.bots.prefs.seen.get(&bot.id);
                 let viewing = active.as_deref() == Some(bot.home_session.as_str());
                 (seen.is_none() || (viewing && seen != Some(&at))).then(|| (bot.id.clone(), at))
             })
             .collect();
         if !updates.is_empty() {
-            self.bots.prefs.seen.extend(updates);
-            self.bots.save_prefs();
+            self.automation.bots.prefs.seen.extend(updates);
+            self.automation.bots.save_prefs();
         }
     }
 }

@@ -37,8 +37,8 @@ fn idle_tick_does_no_transcript_work_with_a_large_transcript() {
 #[test]
 fn quitting_with_jobs_in_flight_drops_them_cleanly() {
     let (mut state, _dir) = editing_state("quit-jobs", "let a = 1;\n");
-    state.tools.format_runner = gated_upper;
-    state.index_runner = gated_index;
+    state.code.tools.format_runner = gated_upper;
+    state.palette.index_runner = gated_index;
     state.handle_command("/format");
     state.open_quick_picker_query("zzz");
     assert!(state.has_pending_io());
@@ -60,10 +60,10 @@ fn sample_data_seed_requires_explicit_truthy_flag() {
     let dir = fresh_dir("clean-first-run");
     let _ = fs::remove_dir_all(&dir);
     let state = State::new_with_data_dir(dir.to_path_buf());
-    assert!(!state.sample_data);
-    assert_eq!(state.sessions.len(), 1);
-    assert_eq!(state.sessions[0].title, "New session");
-    assert!(state.sessions[0].messages.is_empty());
+    assert!(!state.host.sample_data);
+    assert_eq!(state.chats.sessions.len(), 1);
+    assert_eq!(state.chats.sessions[0].title, "New session");
+    assert!(state.chats.sessions[0].messages.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -79,7 +79,7 @@ fn markdown_cache_is_bounded_by_bytes_not_only_by_entries() {
         text.push_str("\n\n");
         let blocks = state.markdown_blocks(&text);
         assert!(!blocks.is_empty());
-        peak = peak.max(state.markdown_cache.borrow().cached_bytes());
+        peak = peak.max(state.transcript.markdown_cache.borrow().cached_bytes());
     }
     assert!(
         peak <= chat::MARKDOWN_CACHE_BYTES + text.len(),

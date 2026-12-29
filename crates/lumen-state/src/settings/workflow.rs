@@ -343,7 +343,7 @@ impl SettingsUi {
 
 impl State {
     pub(super) fn save_workflow(&mut self) {
-        if let Err(err) = self.settings_ui.workflow.save(&self.data_dir) {
+        if let Err(err) = self.app.settings_ui.workflow.save(&self.host.data_dir) {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_save_workflow_settings",
                 &[("err", crate::i18n::Arg::Str(&err.to_string()))],
@@ -361,7 +361,7 @@ impl State {
     /// Start the Tasks page and pull request page on the saved defaults. Runs before the first
     /// load, so filters the user changed on the page later are left alone.
     pub(crate) fn apply_task_defaults(&mut self) {
-        let prefs = &self.settings_ui.workflow;
+        let prefs = &self.app.settings_ui.workflow;
         let (source, kind, state) = (prefs.task_source(), prefs.task_kind(), prefs.task_state());
         self.forge.tasks.source = source;
         self.forge.tasks.kind = kind;
@@ -382,29 +382,29 @@ impl State {
 
     /// Merge strategy a freshly opened pull request page starts on.
     pub(crate) fn default_merge_method(&self) -> MergeMethod {
-        self.settings_ui.workflow.merge_method()
+        self.app.settings_ui.workflow.merge_method()
     }
 
     pub fn settings_set_tasks_source(&mut self, source: TaskSourceFilter) {
-        self.settings_ui.workflow.tasks_source = source_id(source).to_owned();
+        self.app.settings_ui.workflow.tasks_source = source_id(source).to_owned();
         self.set_tasks_source(source);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_kind(&mut self, kind: TaskKindFilter) {
-        self.settings_ui.workflow.tasks_kind = kind_id(kind).to_owned();
+        self.app.settings_ui.workflow.tasks_kind = kind_id(kind).to_owned();
         self.set_tasks_kind(kind);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_state(&mut self, state: TaskStateFilter) {
-        self.settings_ui.workflow.tasks_state = state_id(state).to_owned();
+        self.app.settings_ui.workflow.tasks_state = state_id(state).to_owned();
         self.set_tasks_state_filter(state);
         self.save_workflow();
     }
 
     pub fn settings_set_merge_method(&mut self, method: MergeMethod) {
-        self.settings_ui.workflow.merge_method = method_id(method).to_owned();
+        self.app.settings_ui.workflow.merge_method = method_id(method).to_owned();
         self.forge.pr.merge_method = method;
         self.save_workflow();
     }
@@ -413,11 +413,11 @@ impl State {
 
     #[must_use]
     pub fn browser_search_engine(&self) -> SearchEngine {
-        self.settings_ui.workflow.search_engine
+        self.app.settings_ui.workflow.search_engine
     }
 
     pub fn settings_set_search_engine(&mut self, engine: SearchEngine) {
-        self.settings_ui.workflow.search_engine = engine;
+        self.app.settings_ui.workflow.search_engine = engine;
         self.save_workflow();
     }
 
@@ -429,19 +429,20 @@ impl State {
     /// The page the browser opens first (empty: a blank page).
     #[must_use]
     pub fn browser_home(&self) -> &str {
-        &self.settings_ui.workflow.browser_home
+        &self.app.settings_ui.workflow.browser_home
     }
 
     /// Save the home page typed in the field. An empty field clears it; anything else must be a
     /// web address.
     pub fn settings_save_browser_home(&mut self) {
         let raw = self
+            .app
             .settings_ui
             .text(SettingsField::BrowserHome)
             .trim()
             .to_owned();
         if raw.is_empty() {
-            self.settings_ui.workflow.browser_home.clear();
+            self.app.settings_ui.workflow.browser_home.clear();
             self.save_workflow();
             self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_cleared"));
             return;
@@ -449,7 +450,7 @@ impl State {
         match crate::browser::normalize_address(&raw) {
             Ok(url) => {
                 self.settings_set_text(SettingsField::BrowserHome, &url);
-                self.settings_ui.workflow.browser_home = url;
+                self.app.settings_ui.workflow.browser_home = url;
                 self.save_workflow();
                 self.settings_note(crate::i18n::tr("korean.msg.browser_home_page_saved"));
             }
@@ -462,13 +463,13 @@ impl State {
     // Artifacts
 
     pub fn settings_set_artifact_preview(&mut self, kib: u32) {
-        self.settings_ui.workflow.artifact_preview_kib = kib;
+        self.app.settings_ui.workflow.artifact_preview_kib = kib;
         self.save_workflow();
         self.artifacts_refresh();
     }
 
     pub fn settings_set_artifact_limit(&mut self, limit: u32) {
-        self.settings_ui.workflow.artifact_limit = limit;
+        self.app.settings_ui.workflow.artifact_limit = limit;
         self.save_workflow();
         self.artifacts_refresh();
     }
@@ -477,8 +478,13 @@ impl State {
 
     /// Add the command typed in the Settings form to the saved list.
     pub fn settings_quick_add(&mut self) {
-        let label = self.settings_ui.text(SettingsField::QuickLabel).to_owned();
+        let label = self
+            .app
+            .settings_ui
+            .text(SettingsField::QuickLabel)
+            .to_owned();
         let command = self
+            .app
             .settings_ui
             .text(SettingsField::QuickCommand)
             .trim()
@@ -487,19 +493,19 @@ impl State {
             self.settings_note(crate::i18n::tr("korean.msg.enter_a_command_to_save"));
             return;
         }
-        if self.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
+        if self.ws.nav.quick.commands.len() >= crate::MAX_QUICK_COMMANDS {
             self.settings_note(crate::i18n::tr("korean.msg.the_quick_command_list_is_full"));
             return;
         }
-        let before = self.nav.quick.commands.len();
-        self.nav.quick.label.set_text(&label);
-        self.nav.quick.command.set_text(&command);
-        self.nav.quick.scope = crate::QuickScope::Global;
-        self.nav.quick.action = crate::QuickAction::Command;
-        self.nav.quick.agent.clear();
-        self.nav.quick.new_tab = false;
+        let before = self.ws.nav.quick.commands.len();
+        self.ws.nav.quick.label.set_text(&label);
+        self.ws.nav.quick.command.set_text(&command);
+        self.ws.nav.quick.scope = crate::QuickScope::Global;
+        self.ws.nav.quick.action = crate::QuickAction::Command;
+        self.ws.nav.quick.agent.clear();
+        self.ws.nav.quick.new_tab = false;
         self.add_quick_command();
-        if self.nav.quick.commands.len() > before {
+        if self.ws.nav.quick.commands.len() > before {
             self.settings_set_text(SettingsField::QuickLabel, "");
             self.settings_set_text(SettingsField::QuickCommand, "");
             self.settings_note(crate::i18n::tr("korean.msg.quick_command_saved"));
@@ -509,7 +515,7 @@ impl State {
     /// Whether a saved command presses Enter after typing, for the next one added.
     #[must_use]
     pub fn settings_quick_enter(&self) -> bool {
-        self.nav.quick.enter
+        self.ws.nav.quick.enter
     }
 
     pub fn settings_quick_toggle_enter(&mut self) {
@@ -526,7 +532,7 @@ impl State {
     // Git
 
     pub fn settings_set_commit_conventional(&mut self, on: bool) {
-        self.settings_ui.workflow.commit_style =
+        self.app.settings_ui.workflow.commit_style =
             if on { "conventional" } else { "plain" }.to_owned();
         self.save_workflow();
     }
@@ -535,7 +541,7 @@ impl State {
         if !matches!(mode, "git-username" | "custom" | "none") {
             return;
         }
-        self.settings_ui.workflow.branch_prefix_mode = mode.to_owned();
+        self.app.settings_ui.workflow.branch_prefix_mode = mode.to_owned();
         self.save_workflow();
     }
 
@@ -545,7 +551,7 @@ impl State {
     }
 
     pub fn settings_set_update_local_base_branch(&mut self, on: bool) {
-        self.settings_ui.workflow.update_local_base_branch = on;
+        self.app.settings_ui.workflow.update_local_base_branch = on;
         self.save_workflow();
     }
 
@@ -553,12 +559,12 @@ impl State {
         if !matches!(order, "changes-first" | "staged-first") {
             return;
         }
-        self.settings_ui.workflow.source_control_group_order = order.to_owned();
+        self.app.settings_ui.workflow.source_control_group_order = order.to_owned();
         self.save_workflow();
     }
 
     pub fn settings_set_compare_against_upstream(&mut self, on: bool) {
-        self.settings_ui.workflow.compare_against_upstream = on;
+        self.app.settings_ui.workflow.compare_against_upstream = on;
         self.save_workflow();
     }
 
@@ -566,7 +572,7 @@ impl State {
         if !matches!(policy, "app-first" | "terminal-first") {
             return;
         }
-        self.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();
+        self.app.settings_ui.workflow.terminal_shortcut_policy = policy.to_owned();
         self.save_workflow();
     }
 
@@ -574,43 +580,43 @@ impl State {
         if !matches!(choice, "indefinite" | "60s" | "5m" | "30m") {
             return;
         }
-        self.settings_ui.workflow.mobile_auto_restore = choice.to_owned();
+        self.app.settings_ui.workflow.mobile_auto_restore = choice.to_owned();
         self.save_workflow();
     }
 
     pub fn settings_set_privacy_details(&mut self, on: bool) {
-        self.settings_ui.workflow.show_privacy_details = on;
+        self.app.settings_ui.workflow.show_privacy_details = on;
         self.save_workflow();
     }
 
     pub fn settings_set_delete_branch_on_remove(&mut self, on: bool) {
-        self.settings_ui.workflow.delete_branch_on_remove = on;
+        self.app.settings_ui.workflow.delete_branch_on_remove = on;
         self.save_workflow();
     }
 
     pub fn settings_set_pr_generate_on_open(&mut self, on: bool) {
-        self.settings_ui.workflow.pr_generate_on_open = on;
+        self.app.settings_ui.workflow.pr_generate_on_open = on;
         self.save_workflow();
     }
 
     pub fn settings_set_source_control_ai_enabled(&mut self, on: bool) {
-        self.settings_ui.workflow.source_control_ai_enabled = on;
+        self.app.settings_ui.workflow.source_control_ai_enabled = on;
         self.save_workflow();
     }
 
     pub fn settings_set_pr_use_template(&mut self, on: bool) {
-        self.settings_ui.workflow.pr_use_template = on;
+        self.app.settings_ui.workflow.pr_use_template = on;
         self.save_workflow();
     }
 
     pub fn settings_set_pr_open_after_create(&mut self, on: bool) {
-        self.settings_ui.workflow.pr_open_after_create = on;
+        self.app.settings_ui.workflow.pr_open_after_create = on;
         self.save_workflow();
     }
 
     /// Toggle archiving workspaces whose pull request ended.
     pub fn settings_set_archive_merged_workspaces(&mut self, on: bool) {
-        self.settings_ui.workflow.archive_merged_workspaces = on;
+        self.app.settings_ui.workflow.archive_merged_workspaces = on;
         self.save_workflow();
     }
 
@@ -618,14 +624,14 @@ impl State {
         if !matches!(cadence, "default" | "reduced" | "off") {
             return;
         }
-        self.settings_ui.workflow.pr_auto_refresh = cadence.to_owned();
+        self.app.settings_ui.workflow.pr_auto_refresh = cadence.to_owned();
         self.save_workflow();
     }
 
     pub fn settings_hidden_repo(&self) -> bool {
         let git_root = self.settings_ui().git().repo_root().to_owned();
         let key = if git_root.is_empty() {
-            self.cwd.to_string_lossy().into_owned()
+            self.ws.cwd.to_string_lossy().into_owned()
         } else {
             git_root
         };
@@ -638,11 +644,11 @@ impl State {
     pub fn settings_set_hidden_repo(&mut self, hidden: bool) {
         let git_root = self.settings_ui().git().repo_root().to_owned();
         let key = if git_root.is_empty() {
-            self.cwd.to_string_lossy().into_owned()
+            self.ws.cwd.to_string_lossy().into_owned()
         } else {
             git_root
         };
-        let list = &mut self.settings_ui.workflow.hidden_repositories;
+        let list = &mut self.app.settings_ui.workflow.hidden_repositories;
         if hidden {
             if !list.contains(&key) {
                 list.push(key);
@@ -656,32 +662,34 @@ impl State {
     /// Save the custom commit message prompt typed in the field.
     pub fn settings_save_commit_prompt(&mut self) {
         let prompt: String = self
+            .app
             .settings_ui
             .text(SettingsField::GitCommitPrompt)
             .trim()
             .chars()
             .take(1000)
             .collect();
-        self.settings_ui.workflow.commit_prompt = prompt;
+        self.app.settings_ui.workflow.commit_prompt = prompt;
         self.save_workflow();
         self.settings_note(crate::i18n::tr("korean.msg.commit_prompt_saved"));
     }
 
     pub fn settings_set_fetch_minutes(&mut self, minutes: u32) {
-        self.settings_ui.workflow.fetch_minutes = minutes;
-        self.settings_ui.workflow.fetch_due = None;
+        self.app.settings_ui.workflow.fetch_minutes = minutes;
+        self.app.settings_ui.workflow.fetch_due = None;
         self.save_workflow();
     }
 
     /// Save the branch prefix typed in the field; it must make a valid branch name.
     pub fn settings_save_branch_prefix(&mut self) {
         let raw = self
+            .app
             .settings_ui
             .text(SettingsField::GitBranchPrefix)
             .trim()
             .to_owned();
         if raw.is_empty() || lumen_core::branch::BranchName::parse(&format!("{raw}x")).is_ok() {
-            self.settings_ui.workflow.branch_prefix = raw;
+            self.app.settings_ui.workflow.branch_prefix = raw;
             self.save_workflow();
             self.settings_note(crate::i18n::tr("korean.msg.branch_prefix_saved"));
         } else {
@@ -693,32 +701,33 @@ impl State {
     /// Save the extra commit message instructions typed in the field.
     pub fn settings_save_commit_hint(&mut self) {
         let hint: String = self
+            .app
             .settings_ui
             .text(SettingsField::GitCommitHint)
             .trim()
             .chars()
             .take(COMMIT_HINT_MAX)
             .collect();
-        self.settings_ui.workflow.commit_hint = hint;
+        self.app.settings_ui.workflow.commit_hint = hint;
         self.save_workflow();
         self.settings_note(crate::i18n::tr("korean.msg.commit_instructions_saved"));
     }
 
     /// Run the background fetch when its interval has passed. True when it started one.
     pub(crate) fn poll_auto_fetch(&mut self) -> bool {
-        let minutes = self.settings_ui.workflow.fetch_minutes;
+        let minutes = self.app.settings_ui.workflow.fetch_minutes;
         if minutes == 0 || self.scm_snapshot().is_none() {
             return false;
         }
         let now = self.store.clock.now();
         let step = std::time::Duration::from_secs(u64::from(minutes) * 60);
-        match self.settings_ui.workflow.fetch_due {
+        match self.app.settings_ui.workflow.fetch_due {
             None => {
-                self.settings_ui.workflow.fetch_due = Some(now + step);
+                self.app.settings_ui.workflow.fetch_due = Some(now + step);
                 false
             }
             Some(due) if now >= due => {
-                self.settings_ui.workflow.fetch_due = Some(now + step);
+                self.app.settings_ui.workflow.fetch_due = Some(now + step);
                 self.scm_fetch();
                 true
             }

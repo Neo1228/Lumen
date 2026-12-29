@@ -55,11 +55,11 @@ fn finished_chat(tag: &str, draft: Option<&'static str>) -> (State, TestDir, Ask
             None => emit(ChatEvent::Error("no".into())),
         }
     }));
-    state.provider = "fake".into();
-    state.model = "main".into();
+    state.models.provider = "fake".into();
+    state.models.model = "main".into();
     state.new_session();
     let home = crate::util::home_dir().expect("home");
-    state.draft = format!(
+    state.composer.draft = format!(
         "Retry uploads with key {SECRET}, notes in {}",
         home.join("notes.txt").display()
     );
@@ -69,7 +69,7 @@ fn finished_chat(tag: &str, draft: Option<&'static str>) -> (State, TestDir, Ask
 }
 
 fn draft_text(state: &State) -> (String, String) {
-    let editor = state.editor.as_ref().expect("a draft is open");
+    let editor = state.code.editor.as_ref().expect("a draft is open");
     (editor.path.clone(), editor.text.clone())
 }
 
@@ -78,7 +78,7 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
     let (mut state, _dir, asked) = finished_chat("save-skill", Some(DRAFT));
     let home = crate::util::home_dir().expect("home").display().to_string();
     state.handle_command("/save-skill Upload retry");
-    wait_for(&mut state, |state| state.editor.is_some());
+    wait_for(&mut state, |state| state.code.editor.is_some());
 
     let (path, text) = draft_text(&state);
     assert_eq!(path, ".lumen/skills/upload-retry/SKILL.md");
@@ -86,9 +86,15 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
         text.starts_with("---\nname: upload-retry\ndescription: Retry uploads\n---\n"),
         "{text}"
     );
-    let file = state.cwd.join(&path);
+    let file = state.ws.cwd.join(&path);
     assert!(!file.exists(), "nothing is saved before the user saves");
-    assert!(state.editor.as_ref().is_some_and(|editor| editor.dirty));
+    assert!(
+        state
+            .code
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.dirty)
+    );
     // Neither auto-save nor the disk watcher touches a draft nobody saved.
     state.set_auto_save(true);
     for _ in 0..3 {
@@ -101,9 +107,10 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
     assert!(!file.exists(), "auto-save wrote an unreviewed draft");
     assert!(
         state
+            .code
             .editor
             .as_ref()
-            .is_some_and(|editor| !editor.changed_on_disk(&state.cwd))
+            .is_some_and(|editor| !editor.changed_on_disk(&state.ws.cwd))
     );
     state.set_auto_save(false);
 
@@ -114,7 +121,7 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
     assert!(!input.contains("kept-from-the-draft"), "{input}");
 
     // What the user edits is what is saved and approved.
-    if let Some(editor) = state.editor.as_mut() {
+    if let Some(editor) = state.code.editor.as_mut() {
         editor.insert_str("");
         editor.cursor = editor.text.len();
         editor.insert_str("\nKeep retries bounded.\n");
@@ -139,6 +146,7 @@ fn a_finished_chat_opens_as_a_redacted_unsaved_draft_and_is_pinned_when_saved() 
     state.handle_command("/save-skill Upload retry");
     wait_for(&mut state, |state| {
         state
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path.contains("upload-retry-2"))
@@ -153,7 +161,7 @@ fn without_a_model_answer_the_draft_comes_from_the_record() {
     let session = state.active_session_id();
     state.open_evidence_of(&session);
     state.save_shown_chat_as_skill();
-    wait_for(&mut state, |state| state.editor.is_some());
+    wait_for(&mut state, |state| state.code.editor.is_some());
     let (_, text) = draft_text(&state);
     for part in [
         "## When to use",
@@ -172,6 +180,6 @@ fn a_chat_without_an_answer_is_not_drafted() {
     state.new_session();
     assert!(!state.can_save_as_skill(&state.active_session_id()));
     state.handle_command("/save-skill");
-    assert!(state.editor.is_none());
-    assert!(!state.cwd.join(".lumen/skills/new-chat").exists());
+    assert!(state.code.editor.is_none());
+    assert!(!state.ws.cwd.join(".lumen/skills/new-chat").exists());
 }

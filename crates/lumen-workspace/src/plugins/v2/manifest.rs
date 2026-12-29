@@ -12,7 +12,7 @@ use super::semver::{Version, parse_floor};
 use serde_json::Value;
 
 pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
-pub const MAX_CAPABILITIES: usize = 32;
+pub(crate) const MAX_CAPABILITIES: usize = 32;
 /// Host API served by this build (`major.minor`).
 pub const HOST_API: (u32, u32) = (1, 10);
 /// Ids no plugin may take.

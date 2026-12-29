@@ -18,6 +18,7 @@ mod settings_a;
 mod settings_b;
 mod sidebar_home;
 mod terminal_browser;
+mod ui_polish;
 
 use super::SceneBuilder;
 

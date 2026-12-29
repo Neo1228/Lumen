@@ -8,6 +8,7 @@ use crate::*;
 
 fn note_texts(state: &State) -> Vec<String> {
     state
+        .chats
         .sessions
         .iter()
         .flat_map(|session| session.messages.iter())
@@ -43,7 +44,9 @@ fn a_workspace_mcp_file_is_announced_once_then_trusted_then_untrusted() {
     // `status` shows it again on demand; `trust` records the exact bytes.
     state.handle_command("/mcp status");
     assert!(note_texts(&state).iter().any(|n| n.contains("fixture-mcp")));
-    assert!(lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd).is_some());
+    assert!(
+        lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd).is_some()
+    );
     state.handle_command("/mcp trust");
     assert!(
         note_texts(&state)
@@ -52,8 +55,10 @@ fn a_workspace_mcp_file_is_announced_once_then_trusted_then_untrusted() {
         "{:?}",
         note_texts(&state)
     );
-    assert!(lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd).is_none());
-    let trusted = lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd);
+    assert!(
+        lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd).is_none()
+    );
+    let trusted = lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd);
     assert!(
         trusted.is_none(),
         "trusted config still pending: {trusted:?}"
@@ -66,8 +71,10 @@ fn a_workspace_mcp_file_is_announced_once_then_trusted_then_untrusted() {
             .last()
             .is_some_and(|n| n.contains("no longer trusted"))
     );
-    assert!(lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd).is_some());
-    let summary = lumen_provider::mcp_config_summary(&state.cwd);
+    assert!(
+        lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd).is_some()
+    );
+    let summary = lumen_provider::mcp_config_summary(&state.ws.cwd);
     assert!(
         summary.contains("fixture") || summary.contains("mcpServers"),
         "{summary}"
@@ -77,16 +84,18 @@ fn a_workspace_mcp_file_is_announced_once_then_trusted_then_untrusted() {
 #[test]
 fn an_edited_mcp_file_is_pending_again_and_bare_mcp_lists_it() {
     let (mut state, _dir) = fresh_state("mcp-change");
-    write_mcp(&state.cwd, SERVERS);
+    write_mcp(&state.ws.cwd, SERVERS);
     state.announce_pending_mcp();
     state.handle_command("/mcp trust");
-    assert!(lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd).is_none());
+    assert!(
+        lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd).is_none()
+    );
 
-    write_mcp(&state.cwd, &SERVERS.replace("fixture-mcp", "other-mcp"));
-    let pending = lumen_provider::pending_workspace_mcp_in(&state.data_dir, &state.cwd)
+    write_mcp(&state.ws.cwd, &SERVERS.replace("fixture-mcp", "other-mcp"));
+    let pending = lumen_provider::pending_workspace_mcp_in(&state.host.data_dir, &state.ws.cwd)
         .expect("changed file is pending");
     assert!(pending.changed);
-    state.mcp_announced = None;
+    state.ext.forget_mcp_announcement();
     state.announce_pending_mcp();
     let notes = note_texts(&state);
     assert!(

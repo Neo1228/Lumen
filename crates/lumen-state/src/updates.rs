@@ -142,15 +142,15 @@ impl State {
         if !env.is_empty() {
             return env.to_owned();
         }
-        self.updates.releases_url.trim().to_owned()
+        self.app.updates.releases_url.trim().to_owned()
     }
 
     /// Configure the releases URL (blank disables update checks) and persist it.
     pub fn set_releases_url(&mut self, url: &str) {
         let trimmed = url.trim().to_owned();
-        self.updates.releases_url.clone_from(&trimmed);
-        self.updates.status = UpdateStatus::Idle;
-        self.updates.persist(&self.data_dir);
+        self.app.updates.releases_url.clone_from(&trimmed);
+        self.app.updates.status = UpdateStatus::Idle;
+        self.app.updates.persist(&self.host.data_dir);
         self.status = StatusMessage::info(if trimmed.is_empty() {
             crate::i18n::tr("state.msg.update_channel_cleared")
         } else {
@@ -167,7 +167,7 @@ impl State {
     /// The state of the last update check.
     #[must_use]
     pub fn update_status(&self) -> &UpdateStatus {
-        &self.updates.status
+        &self.app.updates.status
     }
 
     /// The feed in use: the configured or environment URL, else the project's GitHub releases.
@@ -187,26 +187,28 @@ impl State {
     }
 
     pub(crate) fn check_updates(&mut self, automatic: bool) {
-        if self.updates.status == UpdateStatus::Checking || self.platform.flow.auto_job.is_some() {
+        if self.app.updates.status == UpdateStatus::Checking
+            || self.app.platform.flow.auto_job.is_some()
+        {
             return;
         }
         let url = self.feed_url();
         if lumen_platform::http::check_endpoint(&url).is_err() {
             let message = crate::i18n::tr("state.msg.releases_url_must_start_with_http_or_https");
-            self.updates.status = UpdateStatus::Failed(message.clone());
+            self.app.updates.status = UpdateStatus::Failed(message.clone());
             if !automatic {
                 self.status = StatusMessage::error(message);
             }
             return;
         }
-        let key = match lumen_platform::updater::trust_key(&self.updates.settings.public_key) {
+        let key = match lumen_platform::updater::trust_key(&self.app.updates.settings.public_key) {
             Ok(key) => key,
             Err(err) => {
                 let message = crate::i18n::tr_args(
                     "platform.update.key_invalid",
                     &[("reason", crate::i18n::Arg::Str(&err.to_string()))],
                 );
-                self.updates.status = UpdateStatus::Failed(message.clone());
+                self.app.updates.status = UpdateStatus::Failed(message.clone());
                 if !automatic {
                     self.status = StatusMessage::error(message);
                 }
@@ -220,9 +222,9 @@ impl State {
             lumen_platform::updater::check(&url, channel, &current, key.as_ref())
                 .map_err(|err| err.to_string())
         };
-        self.updates.status = UpdateStatus::Checking;
+        self.app.updates.status = UpdateStatus::Checking;
         if automatic {
-            self.platform.flow.auto_job = Some(lumen_core::jobs::Job::spawn(work));
+            self.app.platform.flow.auto_job = Some(lumen_core::jobs::Job::spawn(work));
         } else {
             self.spawn_task("Check for updates", work, |state, result| {
                 state.apply_check(result, false);
@@ -237,8 +239,8 @@ impl State {
     ) {
         use lumen_platform::updater::CheckOutcome;
         let current = current_version().to_owned();
-        self.updates.settings.last_check = lumen_core::timeutil::now_secs();
-        let channel = self.updates.settings.channel.as_str();
+        self.app.updates.settings.last_check = lumen_core::timeutil::now_secs();
+        let channel = self.app.updates.settings.channel.as_str();
         let outcome = match &result {
             Ok(CheckOutcome::Available(_)) => "available",
             Ok(CheckOutcome::UpToDate { .. }) => "up_to_date",
@@ -251,26 +253,27 @@ impl State {
         );
         match result {
             Ok(CheckOutcome::Available(release)) => {
-                self.updates.settings.note_seen(&release);
-                self.platform.flow.failures = 0;
+                self.app.updates.settings.note_seen(&release);
+                self.app.platform.flow.failures = 0;
                 let now = lumen_core::timeutil::now_secs();
                 if automatic
                     && !lumen_platform::updater::schedule::release_ready(
                         release.published,
-                        self.updates.settings.delay_days,
+                        self.app.updates.settings.delay_days,
                         now,
                     )
                 {
                     // Wake at the exact release-ready time instead of waiting a full interval.
-                    self.updates.delayed_until = release.published.map(|published| {
-                        published
-                            .saturating_add(u64::from(self.updates.settings.delay_days) * 86_400)
+                    self.app.updates.delayed_until = release.published.map(|published| {
+                        published.saturating_add(
+                            u64::from(self.app.updates.settings.delay_days) * 86_400,
+                        )
                     });
-                    self.updates.status = UpdateStatus::Idle;
-                    self.updates.persist(&self.data_dir);
+                    self.app.updates.status = UpdateStatus::Idle;
+                    self.app.updates.persist(&self.host.data_dir);
                     return;
                 }
-                self.updates.delayed_until = None;
+                self.app.updates.delayed_until = None;
                 let latest = release.version.to_string();
                 if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -281,22 +284,22 @@ impl State {
                         )],
                     ));
                 }
-                self.updates.status = UpdateStatus::Available {
+                self.app.updates.status = UpdateStatus::Available {
                     current,
                     latest,
                     url: release.page_url.clone(),
                 };
-                self.platform.flow.offer(*release);
+                self.app.platform.flow.offer(*release);
                 if automatic
-                    && self.updates.settings.mode == lumen_platform::updater::Mode::Download
+                    && self.app.updates.settings.mode == lumen_platform::updater::Mode::Download
                 {
                     self.download_update();
                 }
             }
             Ok(CheckOutcome::UpToDate { latest }) => {
-                self.updates.delayed_until = None;
-                self.platform.flow.failures = 0;
-                self.platform.flow.release = None;
+                self.app.updates.delayed_until = None;
+                self.app.platform.flow.failures = 0;
+                self.app.platform.flow.release = None;
                 if !automatic {
                     self.status = StatusMessage::info(crate::i18n::tr_args(
                         "state.msg.lumen_current_is_up_to_date",
@@ -306,21 +309,22 @@ impl State {
                         )],
                     ));
                 }
-                self.updates.status = UpdateStatus::UpToDate {
+                self.app.updates.status = UpdateStatus::UpToDate {
                     current,
                     latest: latest.to_string(),
                 };
             }
             Err(message) => {
                 if automatic {
-                    self.platform.flow.failures = self.platform.flow.failures.saturating_add(1);
+                    self.app.platform.flow.failures =
+                        self.app.platform.flow.failures.saturating_add(1);
                 } else {
                     self.status = StatusMessage::error(message.clone());
                 }
-                self.updates.status = UpdateStatus::Failed(message);
+                self.app.updates.status = UpdateStatus::Failed(message);
             }
         }
-        self.updates.persist(&self.data_dir);
+        self.app.updates.persist(&self.host.data_dir);
     }
 }
 

@@ -1,10 +1,11 @@
 //! Pairing: exchange the one-time code (POST body only) for a device token.
 
+use lumen_common::secrets::constant_time_eq;
 use serde::Serialize;
 use std::time::{Duration, Instant, SystemTime};
 
 use super::session_cookie;
-use super::token::{constant_time_eq, issue_device};
+use super::token::issue_device;
 use crate::pwa::assets;
 use crate::pwa::http::url::query_param;
 use crate::pwa::http::{Header, Headers, HttpError, Request, Response};

@@ -16,7 +16,7 @@ use crate::*;
 use serde_json::json;
 
 fn write_plugin(state: &State, id: &str, manifest: &serde_json::Value) -> PathBuf {
-    let dir = state.data_dir.join("plugins").join(id);
+    let dir = state.host.data_dir.join("plugins").join(id);
     assert!(fs::create_dir_all(&dir).is_ok());
     assert!(fs::write(dir.join("lumen-plugin.json"), manifest.to_string()).is_ok());
     dir
@@ -69,7 +69,7 @@ fn consent_dialog_gates_everything_a_plugin_adds() {
     );
     // Trusting opens the consent dialog; nothing is granted until Allow.
     state.toggle_plugin_trusted("helper");
-    let confirm = state.overlay_dialogs.confirm.clone();
+    let confirm = state.app.overlay_dialogs.confirm.clone();
     let Some(confirm) = confirm else {
         panic!("no consent dialog")
     };
@@ -78,11 +78,11 @@ fn consent_dialog_gates_everything_a_plugin_adds() {
         confirm.title.contains("Helper") && confirm.body.contains("Declarative"),
         "{confirm:?}"
     );
-    assert!(!state.data_dir.join("plugin-consent.json").exists());
+    assert!(!state.host.data_dir.join("plugin-consent.json").exists());
     state.confirm_accept();
     settle(&mut state);
     assert!(
-        state.plugins.iter().all(|plugin| plugin.trusted),
+        state.ext.plugins.iter().all(|plugin| plugin.trusted),
         "{}",
         state.status
     );
@@ -114,12 +114,18 @@ fn install_from_a_folder_through_the_slash_command() {
     state.handle_command(&format!("/plugins install {}", src.display()));
     settle(&mut state);
     assert!(
-        state.data_dir.join("plugins").join("from-folder").is_dir(),
+        state
+            .host
+            .data_dir
+            .join("plugins")
+            .join("from-folder")
+            .is_dir(),
         "{}",
         state.status
     );
     assert!(
         state
+            .ext
             .plugins
             .iter()
             .any(|plugin| plugin.id == "from-folder" && !plugin.trusted)
@@ -133,7 +139,14 @@ fn install_from_a_folder_through_the_slash_command() {
     );
     state.handle_command("/plugins uninstall from-folder");
     settle(&mut state);
-    assert!(!state.data_dir.join("plugins").join("from-folder").exists());
+    assert!(
+        !state
+            .host
+            .data_dir
+            .join("plugins")
+            .join("from-folder")
+            .exists()
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -166,7 +179,7 @@ fn a_command_plugin_runs_as_a_real_process() {
     }
     state.refresh_plugins();
     state.toggle_plugin_trusted("scripted");
-    let confirm = state.overlay_dialogs.confirm.clone().expect("dialog");
+    let confirm = state.app.overlay_dialogs.confirm.clone().expect("dialog");
     assert!(
         confirm
             .warning
@@ -176,7 +189,7 @@ fn a_command_plugin_runs_as_a_real_process() {
     );
     state.confirm_accept();
     settle(&mut state);
-    assert!(state.plugins.iter().all(|plugin| plugin.trusted));
+    assert!(state.ext.plugins.iter().all(|plugin| plugin.trusted));
     state.plugin_host_tick();
     let mut done = false;
     for _ in 0..100 {

@@ -31,60 +31,60 @@ impl State {
             return changed;
         }
         if self.image_panning() {
-            self.pointer = (x, y);
+            self.frame.pointer = (x, y);
             return self.image_pan_move(x, y);
         }
         let terminal_changed = self.terminal_pointer_move(x, y);
         let file_drag_changed = self.file_pointer_move(x, y);
         if self.terminal_dragging() {
-            self.pointer = (x, y);
+            self.frame.pointer = (x, y);
             return terminal_changed;
         }
         if self.selection_dragging() {
-            self.pointer = (x, y);
+            self.frame.pointer = (x, y);
             return self.selection_pointer_move(x, y);
         }
-        if let Some((y0, scroll0, total_h, view_h)) = self.fields.minimap_drag {
-            self.pointer = (x, y);
+        if let Some((y0, scroll0, total_h, view_h)) = self.composer.fields.minimap_drag {
+            self.frame.pointer = (x, y);
             return self.minimap_drag_to(y0, scroll0, total_h, view_h, y);
         }
-        if let Some(key) = self.fields.drag_field.clone() {
-            self.pointer = (x, y);
+        if let Some(key) = self.composer.fields.drag_field.clone() {
+            self.frame.pointer = (x, y);
             return self.field_pointer_drag(&key, x);
         }
-        if let Some(field) = self.fields.drag_scm {
-            self.pointer = (x, y);
+        if let Some(field) = self.composer.fields.drag_scm {
+            self.frame.pointer = (x, y);
             return self.scm_pointer_drag(field, x, y);
         }
-        match self.fields.drag {
+        match self.composer.fields.drag {
             Some(FieldDrag::Composer) => {
-                self.pointer = (x, y);
+                self.frame.pointer = (x, y);
                 return self.composer_pointer_drag(x, y);
             }
             Some(FieldDrag::Editor) => {
-                self.pointer = (x, y);
+                self.frame.pointer = (x, y);
                 return self.editor_pointer_drag(x);
             }
             None => {}
         }
-        let previous = self.pointer;
-        self.pointer = (x, y);
+        let previous = self.frame.pointer;
+        self.frame.pointer = (x, y);
         let toast_changed = self.toast_pointer_move(x);
         let widths = self.layout_widths();
         let mut changed = toast_changed;
-        match self.drag.clone() {
+        match self.layout.drag.clone() {
             Drag::Resize(Resize::LeftSidebar) => {
-                let before = self.sidebar_width;
-                self.sidebar_width = (x - widths.rail).clamp(
+                let before = self.layout.sidebar_width;
+                self.layout.sidebar_width = (x - widths.rail).clamp(
                     lumen_core::layout::LEFT_SIDEBAR_MIN,
                     lumen_core::layout::LEFT_SIDEBAR_MAX,
                 );
-                changed = differs(before, self.sidebar_width);
+                changed = differs(before, self.layout.sidebar_width);
             }
             Drag::Resize(Resize::RightSidebar) => {
-                let before = self.inspector_width;
-                self.inspector_width = (self.viewport.0 - x).clamp(220.0, 480.0);
-                changed = differs(before, self.inspector_width);
+                let before = self.layout.inspector_width;
+                self.layout.inspector_width = (self.layout.viewport.0 - x).clamp(220.0, 480.0);
+                changed = differs(before, self.layout.inspector_width);
             }
             Drag::Resize(Resize::Split(seam_id)) => {
                 let gap = lumen_core::layout::PANE_CARD_GAP;
@@ -108,14 +108,14 @@ impl State {
                         raw
                     };
                     let before = self.dock().split_ratio(seam.id);
-                    self.bench.set_split_ratio(seam.id, ratio);
+                    self.layout.bench.set_split_ratio(seam.id, ratio);
                     changed = before != self.dock().split_ratio(seam.id);
                 }
             }
             Drag::Tab(TabDrag::Pressed { tab, group, start }) => {
                 // A press that never leaves the slop stays a click.
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
-                    self.drag = Drag::Tab(TabDrag::Moving {
+                    self.layout.drag = Drag::Tab(TabDrag::Moving {
                         tab,
                         group,
                         over: None,
@@ -131,7 +131,7 @@ impl State {
             }
             Drag::Workspace(WorkspaceDrag::Pressed { path, start }) => {
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
-                    self.drag = Drag::Workspace(WorkspaceDrag::Moving {
+                    self.layout.drag = Drag::Workspace(WorkspaceDrag::Moving {
                         path,
                         over: None,
                         zone: WorkspaceDropZone::Before,
@@ -145,7 +145,8 @@ impl State {
             }
             Drag::Workspace(WorkspaceDrag::ProjectPressed { root, start }) => {
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
-                    self.drag = Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: None });
+                    self.layout.drag =
+                        Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: None });
                     self.update_project_drag_preview();
                     changed = true;
                 }
@@ -160,7 +161,7 @@ impl State {
                 start,
             }) => {
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
-                    self.drag = Drag::Card(CardDrag::Moving {
+                    self.layout.drag = Drag::Card(CardDrag::Moving {
                         board,
                         card,
                         lane,
@@ -184,7 +185,7 @@ impl State {
                     edge,
                     x - start.0,
                     y - start.1,
-                    (self.viewport.0, self.viewport.1),
+                    (self.layout.viewport.0, self.layout.viewport.1),
                 );
                 let before = self.floating_terminal_bounds();
                 self.set_floating_live_bounds(next);
@@ -196,13 +197,15 @@ impl State {
         changed
             || terminal_changed
             || file_drag_changed
-            || (self.pointer != previous && self.context_menu.is_none() && self.tooltip_ready())
+            || (self.frame.pointer != previous
+                && self.frame.context_menu.is_none()
+                && self.tooltip_ready())
     }
 
     /// Recompute the drop preview of a moving tab drag for the pointer at `(x, y)`. True when the
     /// preview changed.
     fn update_tab_drag_preview(&mut self, x: f32, y: f32) -> bool {
-        let Drag::Tab(TabDrag::Moving { group, .. }) = &self.drag else {
+        let Drag::Tab(TabDrag::Moving { group, .. }) = &self.layout.drag else {
             return false;
         };
         let source = *group;
@@ -217,20 +220,24 @@ impl State {
             zone = Some(DockDropZone::Center(target));
         }
 
-        let over = self.hovered.as_deref().and_then(parse_dock_tab_key).filter(
-            |(target_group, target)| {
+        let over = self
+            .frame
+            .hovered
+            .as_deref()
+            .and_then(parse_dock_tab_key)
+            .filter(|(target_group, target)| {
                 *target_group == source
                     && self
+                        .layout
                         .drag
                         .tab()
                         .is_some_and(|dragged| dragged.tab() != target)
-            },
-        );
+            });
         let Drag::Tab(TabDrag::Moving {
             over: shown_over,
             zone: shown_zone,
             ..
-        }) = &mut self.drag
+        }) = &mut self.layout.drag
         else {
             return false;
         };
@@ -244,7 +251,7 @@ impl State {
     fn update_workspace_drag_preview(&mut self) -> bool {
         // The card draws three hit zones while a card is carried; the pointer on the card body
         // nests, on the top or bottom gutter reorders.
-        let hovered = self.hovered.as_deref().and_then(|key| {
+        let hovered = self.frame.hovered.as_deref().and_then(|key| {
             [
                 ("ws.zone.before.", WorkspaceDropZone::Before),
                 ("ws.zone.nest.", WorkspaceDropZone::Nest),
@@ -264,7 +271,7 @@ impl State {
             path,
             over: shown,
             zone: shown_zone,
-        }) = &mut self.drag
+        }) = &mut self.layout.drag
         else {
             return false;
         };
@@ -278,12 +285,14 @@ impl State {
     /// Recompute the drop target of a moving project-header drag. True when it changed.
     fn update_project_drag_preview(&mut self) -> bool {
         let target = self
+            .frame
             .hovered
             .as_deref()
             .and_then(|key| key.strip_prefix("workspaces.repo."))
             .and_then(|index| index.parse::<usize>().ok());
         let groups = self.workspace_list_view().groups;
-        let Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: shown }) = &mut self.drag
+        let Drag::Workspace(WorkspaceDrag::ProjectMoving { root, over: shown }) =
+            &mut self.layout.drag
         else {
             return false;
         };
@@ -312,9 +321,9 @@ impl State {
             return;
         }
         let clicks = down.clicks.clamp(1, 3);
-        self.tools.cmd_click = down.mods.cmd;
-        self.tools.alt_click = down.mods.alt;
-        self.tools.shift_click = down.mods.shift;
+        self.code.tools.cmd_click = down.mods.cmd;
+        self.code.tools.alt_click = down.mods.alt;
+        self.code.tools.shift_click = down.mods.shift;
         self.terminal_pointer_down(down.x, down.y, down.mods, clicks);
         self.pointer_down(
             down.x,
@@ -340,6 +349,7 @@ impl State {
         clicks: Option<u8>,
     ) {
         if self
+            .frame
             .context_menu
             .as_ref()
             .is_some_and(|_| !key.as_deref().is_some_and(|k| k.starts_with("context.")))
@@ -347,9 +357,9 @@ impl State {
             self.close_context_menu();
         }
         self.dismiss_tab_switcher();
-        self.tools.shift_click = shift;
+        self.code.tools.shift_click = shift;
         self.plugin_pointer_down(key.as_deref());
-        self.pointer = (x, y);
+        self.frame.pointer = (x, y);
         self.scm_note_modifiers(shift, cmd);
         if key
             .as_deref()
@@ -357,7 +367,7 @@ impl State {
         {
             self.note_workspace_press(shift, cmd);
         }
-        self.focused_seam = None;
+        self.layout.focused_seam = None;
         self.toast_pointer_down(key.as_deref(), x);
         self.editor_tab_drag_start(key.as_deref(), x);
         let on_menu = key
@@ -370,7 +380,7 @@ impl State {
         {
             // Count only presses that land on transcript text, so the composer keeps its own count.
             let count = if shift || self.selectable_text_at(x, y) {
-                clicks.unwrap_or_else(|| self.fields.register_click(x, y))
+                clicks.unwrap_or_else(|| self.composer.fields.register_click(x, y))
             } else {
                 1
             };
@@ -379,7 +389,7 @@ impl State {
         match key.as_deref() {
             Some(row) if row.starts_with("file.") || row.starts_with("dir.") => {
                 if let Some((path, is_dir)) = self.file_key_target(row) {
-                    self.tree.open_preview_click = !is_dir && clicks.unwrap_or(1) == 1;
+                    self.files.tree.open_preview_click = !is_dir && clicks.unwrap_or(1) == 1;
                     self.file_row_pointer_down(&path, is_dir, cmd, shift, (x, y));
                 }
             }
@@ -423,26 +433,26 @@ impl State {
                 if let Some((_, field)) =
                     crate::ScmField::KEYS.iter().find(|(name, _)| *name == row)
                 {
-                    let count = clicks.unwrap_or_else(|| self.fields.register_click(x, y));
+                    let count = clicks.unwrap_or_else(|| self.composer.fields.register_click(x, y));
                     self.scm_pointer_down(*field, shift, count);
                 }
             }
             Some(row) if self.field_box(row).is_some() => {
-                let count = clicks.unwrap_or_else(|| self.fields.register_click(x, y));
+                let count = clicks.unwrap_or_else(|| self.composer.fields.register_click(x, y));
                 self.dialog_field_pointer_down(row, x, shift, count);
             }
             _ => {}
         }
-        self.drag = Drag::None;
-        if self.floating.open
+        self.layout.drag = Drag::None;
+        if self.terms.floating.open
             && let Some(edge) = key.as_deref().and_then(FloatingEdge::from_key)
-            && !(self.floating.maximized && edge.is_resize())
+            && !(self.terms.floating.maximized && edge.is_resize())
         {
-            if edge.is_resize() && self.floating.maximized {
+            if edge.is_resize() && self.terms.floating.maximized {
                 return;
             }
             let origin = self.floating_terminal_bounds();
-            self.drag = Drag::Floating {
+            self.layout.drag = Drag::Floating {
                 edge,
                 start: (x, y),
                 origin,
@@ -453,14 +463,15 @@ impl State {
             self.focus_resize_seam(key_text);
         }
         let widths = self.layout_widths();
-        if self.sidebar_open && (x - (widths.rail + widths.sidebar)).abs() <= 7.0 {
-            self.drag = Drag::Resize(Resize::LeftSidebar);
-            self.focused_seam = Some(FocusedSeam::Sidebar);
+        if self.layout.sidebar_open && (x - (widths.rail + widths.sidebar)).abs() <= 7.0 {
+            self.layout.drag = Drag::Resize(Resize::LeftSidebar);
+            self.layout.focused_seam = Some(FocusedSeam::Sidebar);
             return;
         }
-        if widths.inspector > 0.0 && (x - (self.viewport.0 - widths.inspector)).abs() <= 7.0 {
-            self.drag = Drag::Resize(Resize::RightSidebar);
-            self.focused_seam = Some(FocusedSeam::Inspector);
+        if widths.inspector > 0.0 && (x - (self.layout.viewport.0 - widths.inspector)).abs() <= 7.0
+        {
+            self.layout.drag = Drag::Resize(Resize::RightSidebar);
+            self.layout.focused_seam = Some(FocusedSeam::Inspector);
             return;
         }
         let geometry = self.dock_geometry_abs();
@@ -472,8 +483,8 @@ impl State {
                 && y >= rect.y - reach
                 && y <= rect.y + rect.h + reach
             {
-                self.drag = Drag::Resize(Resize::Split(seam.id));
-                self.focused_seam = Some(FocusedSeam::Split(seam.id));
+                self.layout.drag = Drag::Resize(Resize::Split(seam.id));
+                self.layout.focused_seam = Some(FocusedSeam::Split(seam.id));
                 return;
             }
         }
@@ -519,7 +530,7 @@ impl State {
             if shift || cmd {
                 return;
             }
-            self.drag = Drag::Workspace(WorkspaceDrag::Pressed {
+            self.layout.drag = Drag::Workspace(WorkspaceDrag::Pressed {
                 path: row.path,
                 start: (x, y),
             });
@@ -531,16 +542,16 @@ impl State {
             .and_then(|index| index.parse::<usize>().ok())
             && let Some(group) = self.workspace_list_view().groups.into_iter().nth(index)
         {
-            self.drag = Drag::Workspace(WorkspaceDrag::ProjectPressed {
+            self.layout.drag = Drag::Workspace(WorkspaceDrag::ProjectPressed {
                 root: group.root,
                 start: (x, y),
             });
             return;
         }
         if let Some((group, tab)) = key.as_deref().and_then(parse_dock_tab_key)
-            && self.bench.group_of(&tab) == Some(group)
+            && self.layout.bench.group_of(&tab) == Some(group)
         {
-            self.drag = Drag::Tab(TabDrag::Pressed {
+            self.layout.drag = Drag::Tab(TabDrag::Pressed {
                 tab,
                 group,
                 start: (x, y),
@@ -559,8 +570,8 @@ impl State {
         self.file_pointer_up(key.as_deref());
         self.selection_pointer_up();
         self.field_pointer_up();
-        self.fields.minimap_drag = None;
-        match std::mem::take(&mut self.drag) {
+        self.composer.fields.minimap_drag = None;
+        match std::mem::take(&mut self.layout.drag) {
             Drag::Resize(_) => self.save(),
             Drag::Floating { .. } => self.commit_floating_bounds(),
             Drag::Tab(TabDrag::Moving {
@@ -611,14 +622,14 @@ impl State {
             if target == dragged {
                 return false;
             }
-            let positions = this.bench.group(source_group).map(|model| {
+            let positions = this.layout.bench.group(source_group).map(|model| {
                 (
                     model.tabs.iter().position(|tab| tab == dragged),
                     model.tabs.iter().position(|tab| tab == target),
                 )
             });
             match positions {
-                Some((Some(from), Some(to))) => this.bench.reorder(source_group, from, to),
+                Some((Some(from), Some(to))) => this.layout.bench.reorder(source_group, from, to),
                 _ => false,
             }
         };
@@ -633,7 +644,7 @@ impl State {
                             .is_some_and(|target| reorder_in(self, &target));
                         if reordered {
                             changed = true;
-                        } else if self.bench.move_to(dragged, target_group) {
+                        } else if self.layout.bench.move_to(dragged, target_group) {
                             changed = true;
                             touched_primary |= target_group == PRIMARY_GROUP;
                         }
@@ -644,7 +655,7 @@ impl State {
                         self.status = StatusMessage::error(crate::i18n::tr(
                             "state.msg.cannot_move_the_only_primary_tab_into_a_split_pane",
                         ));
-                    } else if self.bench.move_to(dragged, target_group) {
+                    } else if self.layout.bench.move_to(dragged, target_group) {
                         changed = true;
                         touched_primary |= target_group == PRIMARY_GROUP;
                     }
@@ -664,6 +675,7 @@ impl State {
                     } else if let Err(reason) = self.split_target_fits(target_group, edge.axis()) {
                         self.status = StatusMessage::from(reason);
                     } else if self
+                        .layout
                         .bench
                         .split(dragged.clone(), target_group, edge)
                         .is_some()
@@ -701,6 +713,7 @@ impl State {
             return;
         }
         if let Some(id) = self
+            .frame
             .hovered
             .as_deref()
             .and_then(|key| key.strip_prefix("agent.question."))
@@ -714,9 +727,10 @@ impl State {
         if self.browser_wheel(x, y, delta) {
             return;
         }
-        if self.worker_sheet.is_some() {
+        if self.fleet.worker_sheet.is_some() {
             let max = self.max_worker_sheet_scroll();
-            self.worker_sheet_scroll = (self.worker_sheet_scroll - delta).clamp(0.0, max);
+            self.fleet.worker_sheet_scroll =
+                (self.fleet.worker_sheet_scroll - delta).clamp(0.0, max);
             return;
         }
         if self.bots_templates_wheel(delta) {
@@ -733,14 +747,16 @@ impl State {
         }
         let widths = self.layout_widths();
         let left_total = widths.rail + widths.sidebar;
-        if x <= left_total && x > widths.rail && self.sidebar_open {
+        if x <= left_total && x > widths.rail && self.layout.sidebar_open {
             if self
+                .frame
                 .hovered
                 .as_deref()
                 .is_some_and(|key| key.starts_with("ws.") || key.starts_with("workspaces."))
             {
                 self.scroll_workspaces(delta);
             } else if self
+                .frame
                 .hovered
                 .as_deref()
                 .is_some_and(|key| key.starts_with("sidebar.bot"))
@@ -753,12 +769,12 @@ impl State {
         }
         if self.page_hosted()
             && x > left_total
-            && (widths.inspector <= 0.0 || x < self.viewport.0 - widths.inspector)
+            && (widths.inspector <= 0.0 || x < self.layout.viewport.0 - widths.inspector)
         {
             self.scroll_page(delta);
             return;
         }
-        if x >= self.viewport.0 - widths.inspector && widths.inspector > 0.0 {
+        if x >= self.layout.viewport.0 - widths.inspector && widths.inspector > 0.0 {
             if self.search_wheel(delta) || self.agent_session_wheel(delta) {
                 return;
             }
@@ -768,7 +784,7 @@ impl State {
             if self.scm_wheel(delta) {
                 return;
             }
-            if self.viewer.is_some() {
+            if self.preview.viewer.is_some() {
                 if self.image_wheel_at(x, y, delta) {
                     return;
                 }
@@ -777,11 +793,11 @@ impl State {
                 let steps = (delta.abs() / self.files_row_h()).ceil() as usize;
                 let max = self.max_files_scroll();
                 if delta >= 0.0 {
-                    self.files_scroll =
-                        self.clamp_scroll_offset(self.files_scroll.saturating_sub(steps), max);
+                    self.layout.files_scroll = self
+                        .clamp_scroll_offset(self.layout.files_scroll.saturating_sub(steps), max);
                 } else {
-                    self.files_scroll =
-                        self.clamp_scroll_offset(self.files_scroll.saturating_add(steps), max);
+                    self.layout.files_scroll = self
+                        .clamp_scroll_offset(self.layout.files_scroll.saturating_add(steps), max);
                 }
             }
             return;
@@ -873,6 +889,7 @@ impl State {
     /// scrolls its own text.
     fn wheel_file_pane(&mut self, path: &str, x: f32, y: f32, delta: f32, left: f32) {
         if self
+            .preview
             .viewer
             .as_ref()
             .is_none_or(|viewer| viewer.path != path)
@@ -896,7 +913,7 @@ impl State {
 
     pub fn handle_resize(&mut self, width: f32, height: f32) {
         if width > 0.0 && height > 0.0 {
-            self.viewport = (width, height);
+            self.layout.viewport = (width, height);
         }
     }
 }

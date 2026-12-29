@@ -176,3 +176,28 @@ fn unlisted_mcp_servers_are_neither_started_nor_handed_to_agent_clis() {
         manager.warnings()
     );
 }
+
+/// Screening installs a hook, which moves an agent CLI from its one-shot call to its
+/// interactive protocol: a call that only reads and has nobody to ask keeps the one-shot.
+#[test]
+fn a_deny_rule_leaves_side_calls_and_unattended_plan_turns_without_a_hook() {
+    let _policy = scoped(policy(r#"{"version":1,"deniedCommands":["curl"]}"#));
+    let hooked = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&hooked);
+    let responder: crate::FakeResponder = Arc::new(move |request: &ChatRequest, _| {
+        seen.lock().unwrap().push(request.approval.is_some());
+    });
+    let (_dir, registry) = fake("codex-cli", responder);
+    let side = ChatRequest {
+        side: true,
+        ..turn("codex-cli", HarnessMode::Plan)
+    };
+    for request in [
+        side,
+        turn("codex-cli", HarnessMode::Plan),
+        turn("codex-cli", HarnessMode::Full),
+    ] {
+        let _ = registry.send_recorded(&request, &Default::default(), &mut |_| {});
+    }
+    assert_eq!(*hooked.lock().unwrap(), [false, false, true]);
+}

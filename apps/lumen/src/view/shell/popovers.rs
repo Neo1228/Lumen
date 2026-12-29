@@ -5,6 +5,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
 use crate::state::i18n::Arg;
 use crate::theme_tokens::fg_u8;
+use crate::view::chat::metrics::{five_numbers, miss_cost, miss_reason};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -665,7 +666,28 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
                 format_tokens(summary.session_tokens),
                 "usage.session.tokens",
             ));
-            if summary.session_cached_tokens > 0 {
+            let chat = state.chat_usage();
+            if chat.parts.total() > 0 {
+                let keys = [
+                    "usage.session.input",
+                    "usage.session.cached",
+                    "usage.session.written",
+                    "usage.session.output",
+                    "usage.session.aux",
+                ];
+                for ((name, value), key) in five_numbers(chat.parts).into_iter().zip(keys) {
+                    if value != "0" {
+                        lines.push(UsageLine::Row(name, value, key));
+                    }
+                }
+                if chat.unsplit_tokens > 0 {
+                    lines.push(UsageLine::Row(
+                        tr("shake.cost.unsplit"),
+                        format_tokens(chat.unsplit_tokens),
+                        "usage.session.unsplit",
+                    ));
+                }
+            } else if summary.session_cached_tokens > 0 {
                 lines.push(UsageLine::Row(
                     tr("shell.popovers.cached_tokens"),
                     format_tokens(summary.session_cached_tokens),
@@ -677,6 +699,23 @@ fn usage_panel(state: &State, width: f32, height: f32) -> El {
                 format!("${:.2}", summary.session_cost),
                 "usage.session.cost",
             ));
+            if !chat.breaks.is_empty() {
+                lines.push(UsageLine::Section(tr("shake.cost.misses")));
+                for miss in &chat.breaks {
+                    let reason = tr_args(
+                        "shake.cost.miss",
+                        &[
+                            ("reason", Arg::Str(&miss_reason(&miss.cause))),
+                            ("count", Arg::Str(&miss.count.to_string())),
+                        ],
+                    );
+                    lines.push(UsageLine::Row(
+                        reason,
+                        miss_cost(miss).unwrap_or_default(),
+                        "usage.session.miss",
+                    ));
+                }
+            }
         }
         if has_app {
             lines.push(UsageLine::Section(tr("shell.popovers.usage_app")));

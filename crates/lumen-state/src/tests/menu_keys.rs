@@ -51,11 +51,13 @@ fn state_with_chat(tag: &str) -> (State, TestDir, String) {
     let (mut state, dir) = fresh_state(tag);
     state.new_session();
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::user("question"));
-    state.sessions[index]
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::user("question"));
+    state.chats.sessions[index]
         .messages
         .push(Msg::assistant("answer"));
-    let id = state.sessions[index].id.clone();
+    let id = state.chats.sessions[index].id.clone();
     (state, dir, id)
 }
 
@@ -64,9 +66,9 @@ fn breakpoints_move_with_the_lines_typed_above_them() {
     let (mut state, dir) = fresh_state("breakpoint-follow");
     std::fs::write(dir.join("pay.py"), "a = 1\nb = 2\ncharge(card)\n").expect("write");
     state.set_workspace(&dir);
-    state.editor = lumen_editor::editor::load(&state.cwd, "pay.py", 1 << 20).ok();
+    state.code.editor = lumen_editor::editor::load(&state.ws.cwd, "pay.py", 1 << 20).ok();
     state.toggle_breakpoint(2);
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.text.insert(0, '\n');
     state.tick();
     assert_eq!(state.editor_breakpoints(), [3]);
@@ -78,13 +80,19 @@ fn an_open_session_menu_stays_on_its_chat_when_another_arrives_on_top() {
     let index = state.active_index();
     open(&mut state, &format!("session.{index}"));
     let added = state.new_background_session();
-    let added = state.sessions[added].id.clone();
+    let added = state.chats.sessions[added].id.clone();
     // Delete is the last row.
     state.handle_key(KeyInput::Up);
     state.handle_key(KeyInput::Enter);
     state.confirm_accept();
-    assert!(state.sessions.iter().all(|session| session.id != id));
-    assert!(state.sessions.iter().any(|session| session.id == added));
+    assert!(state.chats.sessions.iter().all(|session| session.id != id));
+    assert!(
+        state
+            .chats
+            .sessions
+            .iter()
+            .any(|session| session.id == added)
+    );
 }
 
 #[test]
@@ -167,7 +175,7 @@ fn disabled_rows_are_skipped_and_never_run() {
     assert!(state.input().context_menu.is_none());
     let index = state.active_index();
     assert_eq!(
-        state.sessions[index].messages.len(),
+        state.chats.sessions[index].messages.len(),
         0,
         "Rewind to here ran"
     );
@@ -330,14 +338,14 @@ fn every_menu_kind_lists_its_rows_and_runs_from_the_keyboard() {
     }
     // A primary tab menu: Down + Enter closes the tab.
     state.new_session();
-    let before = state.sessions.len();
+    let before = state.chats.sessions.len();
     open(&mut state, "tab.settings");
     state.show_settings();
     state.handle_key(KeyInput::Down);
     state.handle_key(KeyInput::Enter);
     assert!(state.input().context_menu.is_none());
     assert_eq!(
-        state.sessions.len(),
+        state.chats.sessions.len(),
         before,
         "closing the Settings tab keeps sessions"
     );
@@ -353,7 +361,7 @@ fn choosing_from_a_choice_picker_restores_the_invokers_focus() {
     state.set_picker(PickerKind::Modes);
     assert_eq!(state.focus(), FocusArea::Chat, "the picker takes focus");
     state.picker_pick(0);
-    assert_eq!(state.picker, PickerKind::None);
+    assert_eq!(state.palette.picker, PickerKind::None);
     assert_eq!(
         state.focus(),
         FocusArea::Viewer,
@@ -374,7 +382,7 @@ fn an_unavailable_clipboard_reports_failure_in_every_copy_path() {
     assert_eq!(state.status, "Clipboard unavailable");
     state.terminal_copy();
     assert_eq!(state.status, "Copy failed: clipboard unavailable");
-    state.viewer = Some(ViewerState {
+    state.preview.viewer = Some(ViewerState {
         rev: 0,
         path: "a.txt".into(),
         is_binary: false,

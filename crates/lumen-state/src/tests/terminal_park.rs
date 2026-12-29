@@ -10,6 +10,7 @@ use super::support::fresh_state;
 
 fn active_pid(state: &crate::State) -> Option<u32> {
     state
+        .terms
         .term
         .session
         .as_ref()
@@ -48,5 +49,5 @@ fn launching_a_program_keeps_the_running_shell_in_its_tab() {
     assert_ne!(active_pid(&state), pid);
     state.terminal_select_tab(0);
     assert_eq!(active_pid(&state), pid);
-    assert!(!state.term.session.as_ref().is_none_or(|s| s.exited));
+    assert!(!state.terms.term.session.as_ref().is_none_or(|s| s.exited));
 }

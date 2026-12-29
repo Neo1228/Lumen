@@ -98,7 +98,8 @@ impl State {
     /// The sign-in state of server `name`.
     #[must_use]
     pub fn mcp_auth(&self, name: &str) -> McpAuth {
-        self.settings_ui
+        self.app
+            .settings_ui
             .mcp
             .auth
             .status
@@ -111,18 +112,18 @@ impl State {
     pub(crate) fn mcp_auth_refresh(&mut self) {
         // Test builds must not call whatever address a test typed.
         // Scenes are fixed pictures: they ask no server.
-        if cfg!(not(any(test, feature = "test-support"))) && !self.scene_fixed {
+        if cfg!(not(any(test, feature = "test-support"))) && !self.host.scene_fixed {
             self.mcp_auth_probe();
         }
     }
 
     pub(crate) fn mcp_auth_probe(&mut self) {
-        let records = tool_oauth::load_records(&self.data_dir);
+        let records = tool_oauth::load_records(&self.host.data_dir);
         let mut ask = Vec::new();
-        let auth = &mut self.settings_ui.mcp.auth;
+        let auth = &mut self.app.settings_ui.mcp.auth;
         let signing = auth.sign_in.as_ref().map(|sign_in| sign_in.name.clone());
         for (name, url, has_key) in self.mcp_http_servers() {
-            let status = &mut self.settings_ui.mcp.auth.status;
+            let status = &mut self.app.settings_ui.mcp.auth.status;
             if signing.as_deref() == Some(name.as_str()) {
                 continue;
             }
@@ -134,8 +135,8 @@ impl State {
                 ask.push((name, url));
             }
         }
-        if !ask.is_empty() && self.settings_ui.mcp.auth.probe.is_none() {
-            self.settings_ui.mcp.auth.probe = Some(Job::spawn(move || {
+        if !ask.is_empty() && self.app.settings_ui.mcp.auth.probe.is_none() {
+            self.app.settings_ui.mcp.auth.probe = Some(Job::spawn(move || {
                 ask.into_iter()
                     .map(|(name, url)| {
                         let status = probe(&url);
@@ -163,7 +164,7 @@ impl State {
         let cancel = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::clone(&cancel);
         let (send, events) = std::sync::mpsc::channel();
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         std::thread::spawn(move || {
             let redirect = listener.redirect_uri();
             let token = Pkce::generate().challenge;
@@ -180,7 +181,7 @@ impl State {
             });
             let _ = send.send(Event::Done(result));
         });
-        let auth = &mut self.settings_ui.mcp.auth;
+        let auth = &mut self.app.settings_ui.mcp.auth;
         auth.status.insert(name.to_owned(), McpAuth::SigningIn);
         auth.sign_in = Some(McpSignIn {
             name: name.to_owned(),
@@ -191,9 +192,10 @@ impl State {
 
     /// Stop waiting for the browser.
     pub fn mcp_sign_in_cancel(&mut self) {
-        if let Some(sign_in) = self.settings_ui.mcp.auth.sign_in.take() {
+        if let Some(sign_in) = self.app.settings_ui.mcp.auth.sign_in.take() {
             sign_in.cancel.store(true, Ordering::SeqCst);
-            self.settings_ui
+            self.app
+                .settings_ui
                 .mcp
                 .auth
                 .status
@@ -210,9 +212,10 @@ impl State {
         else {
             return;
         };
-        match tool_oauth::forget(&self.data_dir, &url) {
+        match tool_oauth::forget(&self.host.data_dir, &url) {
             Ok(()) => {
-                self.settings_ui
+                self.app
+                    .settings_ui
                     .mcp
                     .auth
                     .status
@@ -228,7 +231,8 @@ impl State {
             "chat_agents.mcp.sign_in_failed",
             &[("name", Arg::Str(name)), ("reason", Arg::Str(&reason))],
         ));
-        self.settings_ui
+        self.app
+            .settings_ui
             .mcp
             .auth
             .status
@@ -236,18 +240,18 @@ impl State {
     }
 
     pub(crate) fn mcp_auth_pending(&self) -> bool {
-        let auth = &self.settings_ui.mcp.auth;
+        let auth = &self.app.settings_ui.mcp.auth;
         auth.probe.is_some() || auth.sign_in.is_some()
     }
 
     /// Collect probe answers and the browser round trip. `true` when the screen changed.
     pub(crate) fn poll_mcp_auth(&mut self) -> bool {
         let mut changed = false;
-        if let Some(job) = &self.settings_ui.mcp.auth.probe {
+        if let Some(job) = &self.app.settings_ui.mcp.auth.probe {
             match job.poll() {
                 JobPoll::Pending => {}
                 JobPoll::Done(answers) => {
-                    let auth = &mut self.settings_ui.mcp.auth;
+                    let auth = &mut self.app.settings_ui.mcp.auth;
                     auth.probe = None;
                     for (name, status) in answers {
                         if auth.sign_in.as_ref().is_none_or(|s| s.name != name) {
@@ -256,21 +260,21 @@ impl State {
                     }
                     changed = true;
                 }
-                JobPoll::Lost => self.settings_ui.mcp.auth.probe = None,
+                JobPoll::Lost => self.app.settings_ui.mcp.auth.probe = None,
             }
         }
-        while let Some(sign_in) = &self.settings_ui.mcp.auth.sign_in {
+        while let Some(sign_in) = &self.app.settings_ui.mcp.auth.sign_in {
             let name = sign_in.name.clone();
             match sign_in.events.try_recv() {
                 Ok(Event::Open(url)) => {
-                    self.settings_ui.mcp.auth.opened.push(url.clone());
+                    self.app.settings_ui.mcp.auth.opened.push(url.clone());
                     if cfg!(not(any(test, feature = "test-support"))) {
                         let _ = crate::os::open_in_browser(&url);
                     }
                     changed = true;
                 }
                 Ok(Event::Done(Ok(()))) => {
-                    let auth = &mut self.settings_ui.mcp.auth;
+                    let auth = &mut self.app.settings_ui.mcp.auth;
                     auth.sign_in = None;
                     auth.status.insert(name.clone(), McpAuth::SignedIn);
                     self.status = StatusMessage::success(crate::i18n::tr_args(
@@ -280,13 +284,13 @@ impl State {
                     changed = true;
                 }
                 Ok(Event::Done(Err(reason))) => {
-                    self.settings_ui.mcp.auth.sign_in = None;
+                    self.app.settings_ui.mcp.auth.sign_in = None;
                     self.mcp_auth_failed(&name, &reason);
                     changed = true;
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
-                    self.settings_ui.mcp.auth.sign_in = None;
+                    self.app.settings_ui.mcp.auth.sign_in = None;
                     changed = true;
                 }
             }
@@ -303,6 +307,7 @@ impl State {
             McpAuth::SigningIn,
         ];
         let names: Vec<String> = self
+            .app
             .settings_ui
             .mcp
             .entries
@@ -311,13 +316,13 @@ impl State {
             .map(|entry| entry.name.clone())
             .collect();
         for (name, state) in names.into_iter().zip(states) {
-            self.settings_ui.mcp.auth.status.insert(name, state);
+            self.app.settings_ui.mcp.auth.status.insert(name, state);
         }
     }
 
     /// Authorization pages opened so far.
     #[cfg(any(test, feature = "test-support"))]
     pub fn mcp_opened_pages(&self) -> &[String] {
-        &self.settings_ui.mcp.auth.opened
+        &self.app.settings_ui.mcp.auth.opened
     }
 }

@@ -20,7 +20,7 @@ fn tabs_open_switch_reorder_close_reopen_and_recent_list() {
     fs::write(workspace.join("b.rs"), "fn b() {}\n").expect("write b");
 
     open_in(&mut state, "a.rs", |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
     });
     open_in(&mut state, "b.rs", |s| s.editor_tabs().len() == 2);
     let tabs = state.editor_tabs();
@@ -37,22 +37,25 @@ fn tabs_open_switch_reorder_close_reopen_and_recent_list() {
 
     // Opening an already open file switches to its tab instead of adding another.
     open_in(&mut state, "a.rs", |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
     });
     assert_eq!(state.editor_tabs().len(), 2);
 
     // Editing marks the buffer dirty in its tab, and switching keeps the edits.
     state.enter_edit_mode();
     type_text(&mut state, "// x\n");
-    assert!(state.editor.as_ref().is_some_and(|e| e.dirty));
+    assert!(state.code.editor.as_ref().is_some_and(|e| e.dirty));
     state.switch_editor_tab(1);
     let tabs = state.editor_tabs();
     assert!(tabs[0].dirty && !tabs[1].dirty);
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("b.rs"));
-    state.switch_editor_tab(0);
-    assert!(state.edit_mode);
     assert_eq!(
-        state.editor.as_ref().map(|e| e.text.as_str()),
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("b.rs")
+    );
+    state.switch_editor_tab(0);
+    assert!(state.code.edit_mode);
+    assert_eq!(
+        state.code.editor.as_ref().map(|e| e.text.as_str()),
         Some("// x\nfn a() {}\n")
     );
 
@@ -94,12 +97,18 @@ fn tabs_open_switch_reorder_close_reopen_and_recent_list() {
     ));
     state.resolve_edit_prompt(PromptChoice::Discard);
     wait_for(&mut state, |s| s.editor_tabs().len() == 1);
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("b.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("b.rs")
+    );
 
     // Reopen brings the closed buffer back.
     assert!(state.reopen_closed_buffer());
     wait_for(&mut state, |s| s.editor_tabs().len() == 2);
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("a.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("a.rs")
+    );
 
     // Middle-click closes the tab under the pointer.
     let index = state
@@ -110,7 +119,10 @@ fn tabs_open_switch_reorder_close_reopen_and_recent_list() {
         .expect("b tab");
     assert!(state.handle_middle_click(Some(&format!("editor.tab.{index}"))));
     wait_for(&mut state, |s| s.editor_tabs().len() == 1);
-    assert_eq!(state.viewer.as_ref().map(|v| v.path.as_str()), Some("a.rs"));
+    assert_eq!(
+        state.preview.viewer.as_ref().map(|v| v.path.as_str()),
+        Some("a.rs")
+    );
     assert!(!state.handle_middle_click(Some("editor.tab.99")));
 }
 
@@ -122,17 +134,17 @@ fn session_restores_open_buffers_scroll_and_cursor() {
     fs::write(workspace.join("a.rs"), &long).expect("write a");
     fs::write(workspace.join("b.rs"), &long).expect("write b");
     state.handle_resize(1200.0, 640.0);
-    open_in(&mut state, "a.rs", |s| s.viewer.is_some());
+    open_in(&mut state, "a.rs", |s| s.preview.viewer.is_some());
     open_in(&mut state, "b.rs", |s| s.editor_tabs().len() == 2);
     state.switch_editor_tab(0);
     state.enter_edit_mode();
     state.edit_buffer_for_test(|field| field.move_to(72, false));
-    state.viewer_scroll = 160.0;
+    state.preview.viewer_scroll = 160.0;
     state.save();
 
     let mut restored = State::new_with_data_dir(dir.join("data"));
     wait_for(&mut restored, |s| {
-        s.editor_tabs().len() == 2 && s.viewer.is_some()
+        s.editor_tabs().len() == 2 && s.preview.viewer.is_some()
     });
     let tabs = restored.editor_tabs();
     assert_eq!(
@@ -141,12 +153,12 @@ fn session_restores_open_buffers_scroll_and_cursor() {
     );
     let active = tabs.iter().find(|t| t.active).expect("active tab");
     assert_eq!(active.path, "a.rs");
-    assert!(restored.edit_mode, "editing buffer restored");
-    assert_eq!(restored.editor.as_ref().map(|e| e.cursor), Some(72));
+    assert!(restored.code.edit_mode, "editing buffer restored");
+    assert_eq!(restored.code.editor.as_ref().map(|e| e.cursor), Some(72));
     assert!(
-        (restored.viewer_scroll - 160.0).abs() < 0.01,
+        (restored.preview.viewer_scroll - 160.0).abs() < 0.01,
         "{}",
-        restored.viewer_scroll
+        restored.preview.viewer_scroll
     );
 }
 
@@ -159,7 +171,7 @@ fn preview_tab_is_reused_until_edited_moved_pinned_or_disabled() {
     }
     state.open_file_preview("a.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "a.rs")
     });
     let tabs = state.editor_tabs();
     assert_eq!(tabs.len(), 1);
@@ -168,7 +180,7 @@ fn preview_tab_is_reused_until_edited_moved_pinned_or_disabled() {
     // A second single click reuses the same preview tab in place.
     state.open_file_preview("b.rs");
     wait_for(&mut state, |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == "b.rs")
     });
     let tabs = state.editor_tabs();
     assert_eq!(tabs.len(), 1, "preview tab reused: {tabs:?}");
@@ -217,7 +229,7 @@ fn pinned_and_preview_state_persist_across_session_restore() {
     let workspace = dir.join("workspace");
     fs::write(workspace.join("a.rs"), "fn a() {}\n").expect("write a");
     fs::write(workspace.join("b.rs"), "fn b() {}\n").expect("write b");
-    open_in(&mut state, "a.rs", |s| s.viewer.is_some());
+    open_in(&mut state, "a.rs", |s| s.preview.viewer.is_some());
     state.pin_editor_tab(0);
     state.open_file_preview("b.rs");
     wait_for(&mut state, |s| s.editor_tabs().len() == 2);
@@ -227,7 +239,7 @@ fn pinned_and_preview_state_persist_across_session_restore() {
 
     let mut restored = State::new_with_data_dir(dir.join("data"));
     wait_for(&mut restored, |s| {
-        s.editor_tabs().len() == 2 && s.viewer.is_some()
+        s.editor_tabs().len() == 2 && s.preview.viewer.is_some()
     });
     let tabs = restored.editor_tabs();
     assert_eq!(tabs[0].path, "a.rs");

@@ -61,13 +61,13 @@ impl Runner for SystemRunner {
 
 /// The `shell\open\command` value: the executable and the link as one argument.
 #[must_use]
-pub fn open_command(exe: &Path) -> String {
+pub(crate) fn open_command(exe: &Path) -> String {
     format!("\"{}\" \"%1\"", exe.display())
 }
 
 /// `reg query` arguments that read the registered open command.
 #[must_use]
-pub fn query_args() -> Vec<String> {
+pub(crate) fn query_args() -> Vec<String> {
     vec![
         "query".to_owned(),
         format!(r"{ROOT_KEY}\shell\open\command"),
@@ -77,7 +77,7 @@ pub fn query_args() -> Vec<String> {
 
 /// The `reg add` argument lists that register `exe` as the `lumen://` handler for the user.
 #[must_use]
-pub fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
+pub(crate) fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
     let add = |key: String, value: Option<&str>, data: String| {
         let mut args = vec!["add".to_owned(), key];
         match value {
@@ -108,7 +108,7 @@ pub fn registration_commands(exe: &Path) -> Vec<Vec<String>> {
 
 /// Whether `exe` looks like an installed build rather than one run from a cargo target folder.
 #[must_use]
-pub fn is_packaged_exe(exe: &Path) -> bool {
+pub(crate) fn is_packaged_exe(exe: &Path) -> bool {
     !exe.components().any(|part| {
         let part = part.as_os_str().to_string_lossy();
         part == "target" || part == "deps"

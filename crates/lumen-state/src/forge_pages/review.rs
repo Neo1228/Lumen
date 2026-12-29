@@ -72,7 +72,7 @@ impl State {
         };
         let generation = self.forge.pr.generation;
         self.forge.pr.threads_load = PrLoad::Loading;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge threads",
             move || -> Result<PrThreads, String> { forge_for_cwd(&cwd)?.pr_threads(&cwd, number) },
@@ -118,8 +118,8 @@ impl State {
         };
         let generation = self.forge.pr.generation;
         self.forge.pr.files.load = PrLoad::Loading;
-        let cwd = self.cwd.clone();
-        let data_dir = self.data_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let data_dir = self.host.data_dir.clone();
         self.spawn_task(
             "forge files",
             move || -> Result<(Vec<PrFile>, String, BTreeSet<String>), String> {
@@ -229,7 +229,7 @@ impl State {
         }
         let key = files.key.clone();
         let viewed = files.viewed.clone();
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         if key.is_empty() {
             return;
         }
@@ -349,7 +349,7 @@ impl State {
         };
         let resolved = !thread.resolved;
         let id = id.to_owned();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_id = id.clone();
         self.spawn_task(
             "forge thread",
@@ -412,7 +412,7 @@ impl State {
         let generation = self.forge.pr.generation;
         self.forge.pr.action = Some(crate::i18n::tr("forge.pr.posting"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge review comment",
             move || -> Result<(), String> {
@@ -458,7 +458,7 @@ impl State {
         let method = self.forge.pr.merge_method;
         self.forge.pr.action = Some(crate::i18n::tr("forge.pr.auto_merge_working"));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let selector = self.forge.pr.selector.clone();
         self.spawn_task(
             "forge auto-merge",

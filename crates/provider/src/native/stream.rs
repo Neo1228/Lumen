@@ -193,7 +193,7 @@ pub(super) fn post_chat_stream<B: serde::Serialize + ?Sized>(
         if payload.trim() == "[DONE]" {
             break;
         }
-        let chunk: Value = serde_json::from_str(&payload).map_err(ProviderError::Json)?;
+        let chunk: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
         let shown = assembler.push(&chunk)?;
         if let Some(thought) = shown.thought {
             on_thought(&thought);

@@ -60,7 +60,7 @@ impl LiveUi {
     }
 
     /// `page` false is a sidebar panel, true a full page.
-    pub fn set_tree(&self, page: bool, id: &str, tree: UiNode) {
+    pub(crate) fn set_tree(&self, page: bool, id: &str, tree: UiNode) {
         self.with(|inner| {
             inner.trees.insert((page, id.to_owned()), tree);
             inner.revision += 1;

@@ -174,9 +174,11 @@ fn without_link_targets(text: &str) -> std::borrow::Cow<'_, str> {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
     let mut index = 0usize;
+    // One shared search position keeps many unclosed `[a](` linear.
+    let mut stop = 0usize;
     while index < chars.len() {
         if chars[index] == '['
-            && let Some((close, end, _)) = crate::markdown::link_at(&chars, index)
+            && let Some((close, end, _)) = crate::markdown::link_from(&chars, index, &mut stop)
         {
             out.extend(&chars[index + 1..close]);
             index = end + 1;
@@ -1152,6 +1154,17 @@ mod tests {
             assert!((glyph(ch, 2.0).0 - measured * 2.0).abs() < 0.12, "{ch:?}");
             assert_eq!(glyph_wide, wide, "{ch:?}");
         }
+    }
+
+    #[test]
+    fn many_unclosed_links_are_scanned_once() {
+        assert_eq!(
+            without_link_targets("see [a](x) and [b]( and [c](y)"),
+            "see a and [b]( and c"
+        );
+        // Quadratic scanning would take minutes over this line.
+        let line = "[a](".repeat(200_000);
+        assert_eq!(without_link_targets(&line), line);
     }
 
     fn prose(words: usize) -> Msg {

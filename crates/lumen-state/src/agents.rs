@@ -1,6 +1,5 @@
 //! Subagent runs: spawning, polling, cancelling and the worker sheet.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -170,6 +169,8 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
         | ChatEvent::CacheWrite { .. }
         | ChatEvent::Compacted { .. }
         | ChatEvent::ResponseHeaders(_) => false,
+        // A spawned agent's cache misses are not part of a chat's usage.
+        ChatEvent::CacheBreak { .. } => false,
         ChatEvent::Usage {
             input_tokens,
             output_tokens,
@@ -239,7 +240,8 @@ pub(super) fn parse_agent_command(rest: &str) -> (AgentRole, String) {
 
 impl State {
     pub fn active_agents(&self) -> usize {
-        self.agents
+        self.fleet
+            .agents
             .iter()
             .filter(|run| run.status.is_active())
             .count()
@@ -250,8 +252,8 @@ impl State {
     }
 
     pub fn selected_run(&self) -> Option<&AgentRun> {
-        let id = self.selected_agent?;
-        self.agents.iter().find(|run| run.id == id)
+        let id = self.fleet.selected_agent?;
+        self.fleet.agents.iter().find(|run| run.id == id)
     }
 
     #[allow(
@@ -274,7 +276,11 @@ impl State {
             ));
             return None;
         }
-        let Some(spec) = self.providers.find(&self.provider, &self.model) else {
+        let Some(spec) = self
+            .models
+            .providers
+            .find(&self.models.provider, &self.models.model)
+        else {
             self.status =
                 StatusMessage::error(crate::i18n::tr("state.msg.no_model_selected_for_agent"));
             return None;
@@ -297,13 +303,13 @@ impl State {
         }
         let provider = spec.provider.clone();
         let model = spec.id.clone();
-        let effort = self.effort;
+        let effort = self.models.effort;
         let mode = if role.read_only() {
             HarnessMode::Plan
         } else {
-            self.mode
+            self.models.mode
         };
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let chat = self.active_session_id();
         let writes_in = (mode != HarnessMode::Plan)
             .then(|| lumen_common::paths::canonicalize(&cwd).unwrap_or_else(|_| cwd.clone()));
@@ -311,7 +317,7 @@ impl State {
             .as_deref()
             .and_then(|folder| self.folder_writer(folder, &chat))
         {
-            let title = shorten(self.chat_title(&other).unwrap_or_default(), 42);
+            let title = shorten(self.chats.chat_title(&other).unwrap_or_default(), 42);
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.agent_folder_busy",
                 &[("title", crate::i18n::Arg::Str(&title))],
@@ -339,10 +345,9 @@ impl State {
             pins: self.content_pins(),
             compaction: None,
         };
-        self.agent_counter = self.agent_counter.saturating_add(1);
-        let id = self.agent_counter;
+        let id = self.fleet.next_run_id();
         let cancel = Arc::new(AtomicBool::new(false));
-        let providers = Arc::clone(&self.providers);
+        let providers = Arc::clone(&self.models.providers);
         let approval = self.approval_hook(crate::approvals::Owner::Agent(id));
         let approval = self.with_saved_rules(approval, &provider, &cwd);
         let request = ChatRequest {
@@ -356,19 +361,20 @@ impl State {
             messages: Vec::new(),
             cancel: Arc::clone(&cancel),
             approval,
-            mcp_servers: plugin_mcp_servers(&self.plugins),
+            mcp_servers: plugin_mcp_servers(&self.ext.plugins),
             budget: self.agent_run_token_budget(),
             agent_session: None,
             side: false,
         };
         self.evidence_agent_started(id, &request.model);
+        self.note_agent_model(id, &request.provider, &request.model);
         let rx = spawn_chat_turn(providers, request, prep);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);
         let session_id = self
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        self.agents.push(AgentRun {
+        self.fleet.agents.push(AgentRun {
             id,
             role,
             title,
@@ -385,10 +391,10 @@ impl State {
             finished_secs: None,
             writes_in,
         });
-        self.agent_sessions.insert(id, session_id);
-        self.agent_workspaces.insert(id, self.cwd.clone());
+        self.fleet.bind_chat(id, session_id);
+        self.fleet.bind_folder(id, self.ws.cwd.clone());
         self.prune_finished_agents();
-        self.selected_agent = Some(id);
+        self.fleet.selected_agent = Some(id);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.arg0_arg1_running_arg2",
             &[
@@ -412,6 +418,7 @@ impl State {
     /// Keep the run history bounded: drop the oldest finished runs past the cap.
     pub(super) fn prune_finished_agents(&mut self) {
         let finished = self
+            .fleet
             .agents
             .iter()
             .filter(|run| !run.status.is_active())
@@ -420,7 +427,7 @@ impl State {
         if excess == 0 {
             return;
         }
-        self.agents.retain(|run| {
+        self.fleet.agents.retain(|run| {
             if excess > 0 && !run.status.is_active() {
                 excess -= 1;
                 false
@@ -429,34 +436,34 @@ impl State {
             }
         });
         if self
+            .fleet
             .selected_agent
-            .is_some_and(|id| !self.agents.iter().any(|run| run.id == id))
+            .is_some_and(|id| !self.fleet.agents.iter().any(|run| run.id == id))
         {
-            self.selected_agent = None;
+            self.fleet.selected_agent = None;
         }
     }
 
     pub fn cancel_agent(&mut self, id: u32) -> bool {
-        let Some(index) = self.agents.iter().position(|run| run.id == id) else {
+        let Some(index) = self.fleet.agents.iter().position(|run| run.id == id) else {
             return false;
         };
-        let run = &mut self.agents[index];
+        let run = &mut self.fleet.agents[index];
         if !run.status.is_active() {
             return false;
         }
         run.cancel.store(true, Ordering::SeqCst);
-        self.approval
+        self.chat
+            .approval
             .gate
             .deny_owner(crate::approvals::Owner::Agent(id));
-        self.approval.last_pending = self.approval.gate.pending_count();
+        self.chat.approval.last_pending = self.chat.approval.gate.pending_count();
         run.status = RunState::Cancelled;
         run.detail = "Stopped".into();
         run.rx = None;
         let elapsed = run.started.elapsed().as_secs() as u32;
         run.elapsed_secs = elapsed;
         run.finished_secs = Some(elapsed);
-        self.agent_sessions.remove(&id);
-        self.agent_workspaces.remove(&id);
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.arg0_arg1_stopped",
             &[
@@ -470,19 +477,21 @@ impl State {
                 ),
             ],
         ));
+        self.fleet.unbind_run(id);
         true
     }
 
     /// Stop the running subagents of chat `session`; those of a chat that is gone go too.
     pub(super) fn cancel_chat_agents(&mut self, session: &str) {
         let active: Vec<u32> = self
+            .fleet
             .agents
             .iter()
             .filter(|run| run.status.is_active())
             .filter(|run| {
-                self.agent_sessions
-                    .get(&run.id)
-                    .is_none_or(|chat| chat == session || self.session_position(chat).is_none())
+                self.fleet.chat_of(run.id).is_none_or(|chat| {
+                    chat == session || self.chats.session_position(chat).is_none()
+                })
             })
             .map(|run| run.id)
             .collect();
@@ -492,22 +501,20 @@ impl State {
     }
 
     fn clear_finished_agents(&mut self) {
-        self.agents.retain(|run| run.status.is_active());
-        let active: HashSet<u32> = self.agents.iter().map(|run| run.id).collect();
-        self.agent_sessions.retain(|id, _| active.contains(id));
-        self.agent_workspaces.retain(|id, _| active.contains(id));
-        if let Some(id) = self.selected_agent
-            && !self.agents.iter().any(|run| run.id == id)
+        self.fleet.drop_finished_runs();
+        if let Some(id) = self.fleet.selected_agent
+            && !self.fleet.agents.iter().any(|run| run.id == id)
         {
-            self.selected_agent = self.agents.last().map(|run| run.id);
+            self.fleet.selected_agent = self.fleet.agents.last().map(|run| run.id);
         }
     }
 
     fn agent_summary(&self) -> String {
-        if self.agents.is_empty() {
+        if self.fleet.agents.is_empty() {
             return crate::i18n::tr("korean.msg.no_agents_running_use_spawn_scout_review");
         }
-        self.agents
+        self.fleet
+            .agents
             .iter()
             .map(|run| {
                 format!(
@@ -528,8 +535,8 @@ impl State {
     }
 
     fn commit_finished_agent_checkpoints(&mut self) {
-        let agents = &self.agents;
-        self.checkpoints.commit_agents(|id| {
+        let agents = &self.fleet.agents;
+        self.chat.checkpoints.commit_agents(|id| {
             !agents
                 .iter()
                 .any(|run| run.id == id && run.status.is_active())
@@ -538,24 +545,24 @@ impl State {
 
     pub(super) fn poll_agents(&mut self) -> bool {
         self.commit_finished_agent_checkpoints();
-        if self.agents.is_empty() {
+        if self.fleet.agents.is_empty() {
             return false;
         }
         let mut changed = false;
         // A run that reached a terminal state this poll: `(id, title, body, final state)`.
         let mut completed: Vec<(u32, String, String, RunState)> = Vec::new();
-        for index in 0..self.agents.len() {
-            let Some(rx) = self.agents[index].rx.take() else {
+        for index in 0..self.fleet.agents.len() {
+            let Some(rx) = self.fleet.agents[index].rx.take() else {
                 continue;
             };
             let mut finished = false;
             loop {
                 match rx.try_recv() {
                     Ok(event) => {
-                        self.evidence_agent_event(self.agents[index].id, &event);
+                        self.evidence_agent_event(self.fleet.agents[index].id, &event);
                         if let ChatEvent::FileChange(change) = &event {
                             let change = change.clone();
-                            self.record_agent_change(self.agents[index].id, change);
+                            self.record_agent_change(self.fleet.agents[index].id, change);
                             changed = true;
                             continue;
                         }
@@ -569,12 +576,13 @@ impl State {
                             && tool.status == ToolStatus::Done
                             && tool.kind() == lumen_provider::ToolKind::Edit
                         {
-                            self.diag.auto_pending = true;
+                            self.code.diag.auto_pending = true;
                         }
-                        let terminal = apply_agent_event(&mut self.agents[index], event);
+                        let event = self.count_agent_spend(self.fleet.agents[index].id, event);
+                        let terminal = apply_agent_event(&mut self.fleet.agents[index], event);
                         changed = true;
                         if terminal {
-                            let run = &self.agents[index];
+                            let run = &self.fleet.agents[index];
                             let title =
                                 format!("{} #{} {}", run.role.label(), run.id, run.status.label());
                             let body = shorten(&run.output, 120);
@@ -585,8 +593,8 @@ impl State {
                     }
                     Err(TryRecvError::Empty) => break,
                     Err(TryRecvError::Disconnected) => {
-                        if self.agents[index].status.is_active() {
-                            let run = &mut self.agents[index];
+                        if self.fleet.agents[index].status.is_active() {
+                            let run = &mut self.fleet.agents[index];
                             run.status = RunState::Failed;
                             run.detail = crate::i18n::tr("korean.msg.provider_disconnected");
                             if run.output.trim().is_empty() {
@@ -605,7 +613,7 @@ impl State {
                     }
                 }
             }
-            let run = &mut self.agents[index];
+            let run = &mut self.fleet.agents[index];
             if !finished && run.status.is_active() {
                 let elapsed = run.elapsed();
                 if elapsed != run.elapsed_secs {
@@ -624,16 +632,20 @@ impl State {
                 .map(|session| session.id.clone())
                 .unwrap_or_default();
             for (agent_id, title, body, status) in completed {
-                let origin = self.agent_sessions.remove(&agent_id).unwrap_or_default();
+                let origin = self.fleet.take_chat(agent_id).unwrap_or_default();
                 let origin_cwd = self
-                    .agent_workspaces
-                    .remove(&agent_id)
-                    .unwrap_or_else(|| self.cwd.clone());
+                    .fleet
+                    .take_folder(agent_id)
+                    .unwrap_or_else(|| self.ws.cwd.clone());
                 if status == RunState::Cancelled {
                     continue;
                 }
                 let session_id = if !origin.is_empty()
-                    && self.sessions.iter().any(|session| session.id == origin)
+                    && self
+                        .chats
+                        .sessions
+                        .iter()
+                        .any(|session| session.id == origin)
                 {
                     origin
                 } else {
@@ -683,7 +695,7 @@ impl State {
                     self.push_system(crate::i18n::tr("korean.msg.usage_agents_show_id"));
                     return;
                 };
-                if let Some(run) = self.agents.iter().find(|run| run.id == id) {
+                if let Some(run) = self.fleet.agents.iter().find(|run| run.id == id) {
                     self.push_system(format!(
                         "#{} {} [{}] {} · {} tok · ${:.3}\nPrompt: {}\n{}",
                         run.id,
@@ -710,13 +722,13 @@ impl State {
     }
 
     pub(super) fn max_worker_sheet_scroll(&self) -> f32 {
-        let Some(id) = self.worker_sheet else {
+        let Some(id) = self.fleet.worker_sheet else {
             return 0.0;
         };
-        let Some(run) = self.agents.iter().find(|run| run.id == id) else {
+        let Some(run) = self.fleet.agents.iter().find(|run| run.id == id) else {
             return 0.0;
         };
-        let (content, view) = self.worker_sheet_metrics.get();
+        let (content, view) = self.fleet.worker_sheet_metrics.get();
         if content > 0.0 {
             return (content - view).max(0.0);
         }
@@ -732,21 +744,22 @@ impl State {
     /// from the view); wheel scrolling then clamps to `content_h - view_h` instead of an estimate.
     pub fn set_worker_sheet_content_height(&self, content_h: f32, view_h: f32) {
         if content_h.is_finite() && view_h.is_finite() {
-            self.worker_sheet_metrics
+            self.fleet
+                .worker_sheet_metrics
                 .set((content_h.max(0.0), view_h.max(0.0)));
         }
     }
 
     pub fn open_worker_sheet(&mut self, id: u32) {
-        self.worker_sheet = Some(id);
-        self.worker_sheet_metrics.set((0.0, 0.0));
-        self.worker_sheet_scroll = 0.0;
-        self.selected_agent = Some(id);
+        self.fleet.worker_sheet = Some(id);
+        self.fleet.worker_sheet_metrics.set((0.0, 0.0));
+        self.fleet.worker_sheet_scroll = 0.0;
+        self.fleet.selected_agent = Some(id);
     }
 
     pub fn close_worker_sheet(&mut self) {
-        self.worker_sheet = None;
-        self.worker_sheet_metrics.set((0.0, 0.0));
-        self.worker_sheet_scroll = 0.0;
+        self.fleet.worker_sheet = None;
+        self.fleet.worker_sheet_metrics.set((0.0, 0.0));
+        self.fleet.worker_sheet_scroll = 0.0;
     }
 }

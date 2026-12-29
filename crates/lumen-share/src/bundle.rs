@@ -18,9 +18,9 @@ use serde::{Deserialize, Serialize};
 use crate::error::ShareError;
 use crate::redact::{RedactionReport, redact_bytes};
 
-pub const EXT: &str = "lumenshare";
-pub const MANIFEST_PATH: &str = "manifest.json";
-pub const SCHEMA_VERSION: u32 = 1;
+pub(crate) const EXT: &str = "lumenshare";
+pub(crate) const MANIFEST_PATH: &str = "manifest.json";
+pub(crate) const SCHEMA_VERSION: u32 = 1;
 pub const MAX_ENTRIES: usize = 512;
 pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;

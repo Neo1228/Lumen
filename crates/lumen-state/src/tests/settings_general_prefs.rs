@@ -17,12 +17,18 @@ fn auto_save_writes_after_the_buffer_rests() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.open_file("note.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
     state.set_auto_save(true);
     state.store.clock.freeze();
     state.handle_key(KeyInput::Text("A".into()));
-    assert!(state.editor.as_ref().is_some_and(|editor| editor.dirty));
+    assert!(
+        state
+            .code
+            .editor
+            .as_ref()
+            .is_some_and(|editor| editor.dirty)
+    );
     // First look records the buffer; a pause shorter than the delay saves nothing.
     assert!(!state.autosave_tick());
     state.store.clock.advance(Duration::from_millis(400));
@@ -127,7 +133,7 @@ fn line_ending_preference_rewrites_tidy_text_on_save() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.open_file("note.txt");
-    wait_for(&mut state, |s| s.viewer.is_some());
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
     state.enter_edit_mode();
     state.set_editor_end_of_line(EditorEndOfLine::Crlf);
     state.handle_key(KeyInput::Text("x".into()));

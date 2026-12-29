@@ -10,9 +10,9 @@ pub const MAX_TEXT_CHARS: usize = 8_000;
 /// Most tasks one run may hold.
 pub const MAX_TASKS: usize = 128;
 /// Most attempts one task may make (1 initial + retries).
-pub const MAX_RETRIES: u32 = 8;
+pub(crate) const MAX_RETRIES: u32 = 8;
 /// Most acceptance criteria one spec gate may carry.
-pub const MAX_CRITERIA: usize = 32;
+pub(crate) const MAX_CRITERIA: usize = 32;
 
 /// Truncate `text` to `max` characters, marking the cut.
 pub fn truncate(text: &str, max: usize) -> String {
@@ -488,7 +488,7 @@ impl Task {
     }
 
     /// Latest running dispatch, if any.
-    pub fn active_dispatch(&self) -> Option<&Dispatch> {
+    pub(crate) fn active_dispatch(&self) -> Option<&Dispatch> {
         self.dispatches
             .iter()
             .rev()
@@ -496,7 +496,7 @@ impl Task {
     }
 
     /// Mutable latest running dispatch, if any.
-    pub fn active_dispatch_mut(&mut self) -> Option<&mut Dispatch> {
+    pub(crate) fn active_dispatch_mut(&mut self) -> Option<&mut Dispatch> {
         self.dispatches
             .iter_mut()
             .rev()
@@ -856,7 +856,7 @@ impl Run {
     }
 
     /// Next message id for this run.
-    pub fn next_message_id(&self) -> String {
+    pub(crate) fn next_message_id(&self) -> String {
         format!("m{}", self.messages.len() + 1)
     }
 }

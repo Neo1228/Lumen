@@ -21,7 +21,7 @@ fn option(label: &str, description: &str) -> QuestionOption {
 impl State {
     fn scene_agent_request(&mut self, tool: &str, detail: &str, extra: ApprovalExtra) {
         self.scene_multi_agent();
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         if let Ok(mut inner) = gate.inner.lock() {
             // Request ids start from a per-process random base; pin them so scene keys (which
             // embed the id) render the same every time.
@@ -42,7 +42,7 @@ impl State {
 
     /// An edit one of several running subagents asks about.
     pub(crate) fn scene_subagent_approval(&mut self) {
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         if let Ok(mut inner) = gate.inner.lock() {
             gate.next_id.store(0, Ordering::Relaxed);
             let id = gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
@@ -108,6 +108,7 @@ impl State {
             },
         );
         let id = self
+            .chat
             .approval
             .gate
             .pending()
@@ -173,7 +174,14 @@ impl State {
     /// A tool approval with words typed on its reply line.
     pub(crate) fn scene_agent_reply_typed(&mut self) {
         self.scene_agent_always();
-        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+        if let Some(id) = self
+            .chat
+            .approval
+            .gate
+            .pending()
+            .first()
+            .map(|item| item.id)
+        {
             self.set_approval_reply(id, "keep the file, just print its size");
         }
     }
@@ -181,7 +189,14 @@ impl State {
     /// A plan review with words typed on its reply line.
     pub(crate) fn scene_agent_plan_typed(&mut self) {
         self.scene_agent_plan();
-        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+        if let Some(id) = self
+            .chat
+            .approval
+            .gate
+            .pending()
+            .first()
+            .map(|item| item.id)
+        {
             self.set_approval_reply(id, "make the new line say \"goodbye\"");
         }
     }
@@ -203,7 +218,14 @@ impl State {
                 context: Default::default(),
             },
         );
-        if let Some(id) = self.approval.gate.pending().first().map(|item| item.id) {
+        if let Some(id) = self
+            .chat
+            .approval
+            .gate
+            .pending()
+            .first()
+            .map(|item| item.id)
+        {
             self.secret_field_edit(id, "not-a-real-token-0000");
         }
     }

@@ -106,10 +106,10 @@ impl State {
             return;
         };
         let (offset, token) = (
-            self.editor.as_ref().map_or(0, |e| e.cursor),
+            self.code.editor.as_ref().map_or(0, |e| e.cursor),
             self.rev_token(),
         );
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(kind, &path, offset, Value::Null, token);
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -142,7 +142,7 @@ impl State {
             return;
         };
         let token = self.rev_token();
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::DocumentSymbol, &path, 0, Value::Null, token);
         }
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.reading_the_outline"));
@@ -178,20 +178,20 @@ impl State {
             return;
         };
         if query.trim().is_empty() {
-            if let Some(menu) = self.tools.lsp_x.menu.as_mut() {
+            if let Some(menu) = self.code.tools.lsp_x.menu.as_mut() {
                 menu.set_items(Vec::new());
                 menu.note = Some(crate::i18n::tr("korean.msg.type_to_search"));
             }
-            if let Some(session) = self.tools.lsp.as_mut() {
+            if let Some(session) = self.code.tools.lsp.as_mut() {
                 session.cancel_kind(Kind::WorkspaceSymbol);
             }
             return;
         }
         let token = self.rev_token();
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::WorkspaceSymbol, &path, 0, json!(query), token);
         }
-        if let Some(menu) = self.tools.lsp_x.menu.as_mut() {
+        if let Some(menu) = self.code.tools.lsp_x.menu.as_mut() {
             menu.note = Some("Searching…".into());
         }
     }
@@ -204,7 +204,7 @@ impl State {
         }) else {
             return;
         };
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let (start, end) = match editor.anchor {
@@ -213,7 +213,7 @@ impl State {
         };
         let diagnostics = self.diagnostics_overlapping(start, end);
         let token = self.rev_token();
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(
                 Kind::CodeAction,
                 &path,
@@ -227,10 +227,10 @@ impl State {
 
     /// The open file's diagnostics that touch `start..end`, in the wire form a server expects.
     fn diagnostics_overlapping(&self, start: usize, end: usize) -> Vec<Value> {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return Vec::new();
         };
-        let encoding = self.tools.lsp_encoding;
+        let encoding = self.code.tools.lsp_encoding;
         self.editor_diagnostics()
             .filter(|diag| {
                 let from = position_to_offset(&editor.text, diag.line, diag.character, encoding);
@@ -291,6 +291,7 @@ impl State {
     /// Run the code action behind row `index` of the open menu.
     pub(crate) fn lsp_run_action(&mut self, index: usize) {
         let Some(action) = self
+            .code
             .tools
             .lsp_x
             .menu
@@ -324,10 +325,10 @@ impl State {
             let (Some(path), token) = (self.editor_abs_path(), self.rev_token()) else {
                 return;
             };
-            if let Some(session) = self.tools.lsp.as_mut() {
+            if let Some(session) = self.code.tools.lsp.as_mut() {
                 session.request(Kind::CodeActionResolve, &path, 0, action.raw.clone(), token);
             }
-            self.tools.lsp_x.resolving = Some(index);
+            self.code.tools.lsp_x.resolving = Some(index);
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.arg0",
                 &[(
@@ -375,7 +376,7 @@ impl State {
         let Some(caps) = self.lsp_caps().and_then(|c| c.signature_help.clone()) else {
             return;
         };
-        let open = self.tools.lsp_x.signature.is_some();
+        let open = self.code.tools.lsp_x.signature.is_some();
         let trigger = ch.filter(|c| caps.triggers.contains(c));
         let retrigger = open
             && (ch.is_none()
@@ -387,7 +388,7 @@ impl State {
             return;
         };
         let (offset, token) = (
-            self.editor.as_ref().map_or(0, |e| e.cursor),
+            self.code.editor.as_ref().map_or(0, |e| e.cursor),
             self.rev_token(),
         );
         let context = match trigger {
@@ -396,7 +397,7 @@ impl State {
             }
             None => json!({"triggerKind": 3, "isRetrigger": open}),
         };
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(Kind::SignatureHelp, &path, offset, context, token);
         }
     }
@@ -409,10 +410,10 @@ impl State {
             return;
         };
         let (offset, token) = (
-            self.editor.as_ref().map_or(0, |e| e.cursor),
+            self.code.editor.as_ref().map_or(0, |e| e.cursor),
             self.rev_token(),
         );
-        if let Some(session) = self.tools.lsp.as_mut() {
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             session.request(
                 Kind::SignatureHelp,
                 &path,
@@ -471,7 +472,7 @@ impl State {
                 self.show_code_actions(parse_code_actions(&value));
             }
             (Kind::CodeActionResolve, Ok(value)) => {
-                if self.tools.lsp_x.resolving.take().is_none() {
+                if self.code.tools.lsp_x.resolving.take().is_none() {
                     return;
                 }
                 let resolved = parse_code_actions(&json!([value]));
@@ -481,7 +482,7 @@ impl State {
                     ));
                     return;
                 };
-                if self.tools.lsp_x.menu.is_some() && current {
+                if self.code.tools.lsp_x.menu.is_some() && current {
                     self.close_lsp_menu();
                     self.run_resolved_action(&action);
                 } else {
@@ -493,8 +494,8 @@ impl State {
             (Kind::SignatureHelp, Ok(value)) if current => {
                 let popup = parse_signature_help(&value)
                     .map(|help| SignaturePopup::from_help(&help, self.caret_line_col()));
-                if popup.is_some() || self.tools.lsp_x.signature.is_some() {
-                    self.tools.lsp_x.signature = popup;
+                if popup.is_some() || self.code.tools.lsp_x.signature.is_some() {
+                    self.code.tools.lsp_x.signature = popup;
                 }
             }
             (Kind::ExecuteCommand, Ok(_)) => {
@@ -608,6 +609,7 @@ impl State {
             })
             .collect();
         let Some(menu) = self
+            .code
             .tools
             .lsp_x
             .menu
@@ -674,6 +676,7 @@ impl State {
             let lines = files.entry(target.path.clone()).or_insert_with(|| {
                 if here.as_ref().is_some_and(|h| same_file(h, &target.path)) {
                     return self
+                        .code
                         .editor
                         .as_ref()
                         .map(|e| e.text.lines().map(str::to_owned).collect());
@@ -733,15 +736,15 @@ impl State {
     /// `None` outside edit mode or when nothing is being composed.
     #[must_use]
     pub fn editor_preedit(&self) -> Option<(usize, usize, &str)> {
-        if !self.edit_mode || self.tools.preedit.is_empty() {
+        if !self.code.edit_mode || self.code.tools.preedit.is_empty() {
             return None;
         }
         let (line, col) = self.caret_line_col();
-        Some((line, col, self.tools.preedit.as_str()))
+        Some((line, col, self.code.tools.preedit.as_str()))
     }
 
     pub fn editor_inlay_hints(&self, line: usize) -> &[InlayHintSpan] {
-        let hints = &self.tools.lsp_x.decor.hints;
+        let hints = &self.code.tools.lsp_x.decor.hints;
         let start = hints.partition_point(|h| h.line < line);
         let end = start + hints[start..].partition_point(|h| h.line == line);
         &hints[start..end]
@@ -749,7 +752,7 @@ impl State {
 
     /// Cached semantic tokens of one line (sorted by start column).
     pub fn editor_semantic_tokens(&self, line: usize) -> &[SemanticSpan] {
-        let spans = &self.tools.lsp_x.decor.semantic;
+        let spans = &self.code.tools.lsp_x.decor.semantic;
         let start = spans.partition_point(|s| s.line < line);
         let end = start + spans[start..].partition_point(|s| s.line == line);
         &spans[start..end]
@@ -757,7 +760,7 @@ impl State {
 
     /// Drop cached decor (file closed, server stopped or restarted).
     pub(crate) fn lsp_clear_decor(&mut self) {
-        let decor = &mut self.tools.lsp_x.decor;
+        let decor = &mut self.code.tools.lsp_x.decor;
         decor.hints.clear();
         decor.semantic.clear();
         decor.due = None;
@@ -767,12 +770,12 @@ impl State {
 
     /// The buffer or file changed: ask for decor once typing settles (or now).
     pub(crate) fn lsp_schedule_decor(&mut self, immediate: bool) {
-        if self.tools.lsp.is_none() {
+        if self.code.tools.lsp.is_none() {
             return;
         }
         let now = self.store.clock.now();
         let due = if immediate { now } else { now + DECOR_DEBOUNCE };
-        let decor = &mut self.tools.lsp_x.decor;
+        let decor = &mut self.code.tools.lsp_x.decor;
         decor.retries = 0;
         decor.due = Some(if immediate {
             match decor.due {
@@ -786,7 +789,7 @@ impl State {
 
     fn lsp_retry_decor(&mut self) {
         let due = self.store.clock.now() + DECOR_RETRY;
-        let decor = &mut self.tools.lsp_x.decor;
+        let decor = &mut self.code.tools.lsp_x.decor;
         decor.due = Some(match decor.due {
             Some(old) if old <= due => old,
             _ => due,
@@ -795,13 +798,13 @@ impl State {
 
     /// Whether a decor request is scheduled and still waiting for its debounce.
     pub(crate) fn lsp_decor_pending(&self) -> bool {
-        self.tools.lsp_x.decor.due.is_some()
+        self.code.tools.lsp_x.decor.due.is_some()
     }
 
     /// Send the inlay-hint and semantic-token requests once their timer is due. Returns whether
     /// anything visible changed.
     pub(crate) fn poll_lsp_decor(&mut self) -> bool {
-        let Some(due) = self.tools.lsp_x.decor.due else {
+        let Some(due) = self.code.tools.lsp_x.decor.due else {
             return false;
         };
         if self.store.clock.now() < due {
@@ -813,9 +816,9 @@ impl State {
         else {
             return false;
         };
-        self.tools.lsp_x.decor.due = None;
+        self.code.tools.lsp_x.decor.due = None;
         if !want_hints && !want_semantic {
-            let decor = &mut self.tools.lsp_x.decor;
+            let decor = &mut self.code.tools.lsp_x.decor;
             if !decor.hints.is_empty() || !decor.semantic.is_empty() {
                 decor.hints.clear();
                 decor.semantic.clear();
@@ -828,6 +831,7 @@ impl State {
         };
         let token = self.rev_token();
         let changed_path = self
+            .code
             .tools
             .lsp_x
             .decor
@@ -835,11 +839,11 @@ impl State {
             .as_ref()
             .is_some_and(|cached| cached != &path);
         if changed_path {
-            self.tools.lsp_x.decor.hints.clear();
-            self.tools.lsp_x.decor.semantic.clear();
+            self.code.tools.lsp_x.decor.hints.clear();
+            self.code.tools.lsp_x.decor.semantic.clear();
         }
-        self.tools.lsp_x.decor.path = Some(path.clone());
-        if let Some(session) = self.tools.lsp.as_mut() {
+        self.code.tools.lsp_x.decor.path = Some(path.clone());
+        if let Some(session) = self.code.tools.lsp.as_mut() {
             if want_hints {
                 session.request(Kind::InlayHint, &path, 0, Value::Null, token);
             }
@@ -859,12 +863,12 @@ impl State {
         if !(abs == path || same_file(&abs, path)) {
             return false;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
-        let hints = parse_inlay_hints(result, &editor.text, self.tools.lsp_encoding);
+        let hints = parse_inlay_hints(result, &editor.text, self.code.tools.lsp_encoding);
         let nonempty = !hints.is_empty();
-        self.tools.lsp_x.decor.hints = hints
+        self.code.tools.lsp_x.decor.hints = hints
             .into_iter()
             .map(|hint| InlayHintSpan {
                 line: hint.line,
@@ -874,7 +878,7 @@ impl State {
                 padding_right: hint.padding_right,
             })
             .collect();
-        self.tools.lsp_x.decor.path = Some(path.to_path_buf());
+        self.code.tools.lsp_x.decor.path = Some(path.to_path_buf());
         nonempty
     }
 
@@ -888,17 +892,19 @@ impl State {
             return false;
         }
         let types = self
+            .code
             .tools
             .lsp_caps
             .as_ref()
             .map(|caps| caps.semantic_token_types.clone())
             .unwrap_or_default();
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
-        let spans = parse_semantic_tokens(result, &editor.text, self.tools.lsp_encoding, &types);
+        let spans =
+            parse_semantic_tokens(result, &editor.text, self.code.tools.lsp_encoding, &types);
         let nonempty = !spans.is_empty();
-        self.tools.lsp_x.decor.semantic = spans
+        self.code.tools.lsp_x.decor.semantic = spans
             .into_iter()
             .map(|span| SemanticSpan {
                 line: span.line,
@@ -907,7 +913,7 @@ impl State {
                 class: span.class.into(),
             })
             .collect();
-        self.tools.lsp_x.decor.path = Some(path.to_path_buf());
+        self.code.tools.lsp_x.decor.path = Some(path.to_path_buf());
         nonempty
     }
 
@@ -919,10 +925,10 @@ impl State {
     /// A server that is still indexing often answers with an empty list first: ask again a few
     /// times until it has hints/tokens (bounded so a file without any does not poll forever).
     pub(super) fn retry_decor_after_empty(&mut self) {
-        if self.tools.lsp_x.decor.retries >= MAX_EMPTY_RETRIES {
+        if self.code.tools.lsp_x.decor.retries >= MAX_EMPTY_RETRIES {
             return;
         }
-        self.tools.lsp_x.decor.retries += 1;
+        self.code.tools.lsp_x.decor.retries += 1;
         self.lsp_retry_decor();
     }
 }

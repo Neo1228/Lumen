@@ -8,6 +8,7 @@
 //! are snowflakes: they grow with time and hold the creation time
 //! (<https://discord.com/developers/docs/reference#snowflakes>). All accessed 2026-12-29.
 
+use super::resume;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -116,13 +117,8 @@ impl Positions {
     }
 
     fn save(&mut self, channels: Channels) {
-        if let Some(path) = &self.path {
-            if let Some(parent) = path.parent() {
-                let _ = std::fs::create_dir_all(parent);
-            }
-            if let Ok(text) = serde_json::to_string(&channels) {
-                let _ = lumen_core::fsutil::write_atomic(path, text);
-            }
+        if let Ok(text) = serde_json::to_string(&channels) {
+            resume::save(self.path.clone(), &text);
         }
         self.memory = channels;
     }

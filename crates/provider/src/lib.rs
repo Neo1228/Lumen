@@ -18,7 +18,6 @@
 /// not ask about them a second time.
 pub const CHAT_GATED_ENV: &str = "LUMEN_CHAT_GATED";
 
-mod admin;
 #[cfg(test)]
 mod admin_tests;
 mod agentproto;
@@ -29,6 +28,7 @@ mod chunk;
 mod claude;
 mod codex;
 mod config;
+mod decide;
 mod direct;
 mod discovery;
 mod emit;
@@ -47,6 +47,7 @@ mod native;
 mod ollama;
 mod openai;
 mod openai_compat;
+mod prefix;
 mod process;
 pub mod record;
 mod registry;
@@ -94,8 +95,8 @@ pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
 pub const SUBAGENT_PARALLEL_MAX: usize = 8;
 pub use model_table::{
     DEFAULT_CONTEXT_WINDOW, LOCAL_DEFAULT_CONTEXT_WINDOW, MAX_OUTPUT_RESERVE, MIN_OUTPUT_RESERVE,
-    ModelFamily, ModelInfo, ModelPricing, context_window, family_for, input_budget, model_info,
-    output_reserve,
+    ModelFamily, ModelInfo, ModelPricing, PRICES_CHECKED, context_window, family_for, input_budget,
+    model_info, output_reserve,
 };
 pub use native::routing::{self, Purpose, Routing};
 pub use native::{
@@ -103,6 +104,7 @@ pub use native::{
     serve_agent_tools, text_diff_preview,
 };
 pub use openai_compat::{EndpointError, endpoint_error};
+pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,

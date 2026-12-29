@@ -72,12 +72,13 @@ fn draws_viewer(tab: &TabKind) -> bool {
 impl State {
     /// The pane whose selected tab is `tab`.
     pub fn group_showing(&self, tab: &TabKind) -> Option<u32> {
-        self.bench.group_showing(tab)
+        self.layout.bench.group_showing(tab)
     }
 
     /// The pane that draws the live file buffer.
     pub(crate) fn live_editor_group(&self) -> u32 {
-        self.viewer
+        self.preview
+            .viewer
             .as_ref()
             .and_then(|viewer| self.group_showing(&TabKind::Editor(viewer.path.clone())))
             .unwrap_or(PRIMARY_GROUP)
@@ -87,7 +88,8 @@ impl State {
     /// else a split pane that does, else the primary pane.
     pub(crate) fn viewer_host_group(&self) -> u32 {
         let shows = |group: u32| {
-            self.bench
+            self.layout
+                .bench
                 .group(group)
                 .is_some_and(|model| draws_viewer(&model.active))
         };
@@ -107,14 +109,14 @@ impl State {
     pub(crate) fn viewer_pane_focused(&self) -> bool {
         let group = self.focused_group();
         group != PRIMARY_GROUP
-            && self.bench.group(group).is_some_and(|model| {
+            && self.layout.bench.group(group).is_some_and(|model| {
                 draws_viewer(&model.active) || model.active == TabKind::Browser
             })
     }
 
     /// Typing goes to the file editor. With panes split, only while its own pane is focused.
     pub(crate) fn editor_has_keys(&self) -> bool {
-        if !self.edit_mode || self.editor.is_none() {
+        if !self.code.edit_mode || self.code.editor.is_none() {
             return false;
         }
         if !self.dock().is_split() || !self.editor_in_centre() {
@@ -125,7 +127,7 @@ impl State {
 
     /// The browser page is on screen and its pane is the focused one.
     pub(crate) fn browser_has_focus(&self) -> bool {
-        self.browser_ui.open
+        self.preview.browser_ui.open
             && (!self.dock().is_split()
                 || self.group_showing(&TabKind::Browser) == Some(self.focused_group()))
     }
@@ -133,7 +135,12 @@ impl State {
     /// What the focused pane shows.
     pub(crate) fn focused_view(&self) -> CenterTab {
         let group = self.focused_group();
-        match self.bench.group(group).filter(|_| group != PRIMARY_GROUP) {
+        match self
+            .layout
+            .bench
+            .group(group)
+            .filter(|_| group != PRIMARY_GROUP)
+        {
             Some(model) => match model.active {
                 TabKind::Terminal => CenterTab::Terminal,
                 TabKind::PullRequest => CenterTab::PullRequest,
@@ -155,10 +162,15 @@ impl State {
 
     /// Give a pane the keyboard: keys follow what it shows.
     pub fn focus_pane(&mut self, group: u32) {
-        if !self.bench.focus_group(group) || !self.dock().is_split() {
+        if !self.layout.bench.focus_group(group) || !self.dock().is_split() {
             return;
         }
-        let Some(active) = self.bench.group(group).map(|model| model.active.clone()) else {
+        let Some(active) = self
+            .layout
+            .bench
+            .group(group)
+            .map(|model| model.active.clone())
+        else {
             return;
         };
         match active {
@@ -176,12 +188,14 @@ impl State {
     /// Show `tab` in the pane that has it, or in the primary pane when it is closed, leaving
     /// any page that covers the workbench.
     pub(crate) fn reveal_tab(&mut self, tab: TabKind) {
-        if !self.bench.contains(&tab) || self.bench.group_of(&tab) == Some(PRIMARY_GROUP) {
+        if !self.layout.bench.contains(&tab)
+            || self.layout.bench.group_of(&tab) == Some(PRIMARY_GROUP)
+        {
             self.show_tab(tab);
             return;
         }
         self.drop_page();
-        self.bench.reveal(tab);
+        self.layout.bench.reveal(tab);
     }
 
     /// Scroll the diff or conflict view drawn in a workbench pane.
@@ -202,11 +216,12 @@ impl State {
     pub(crate) fn settle_panes(&mut self) {
         if self.editor_in_centre() {
             let path_of = |group: u32| {
-                self.bench
+                self.layout
+                    .bench
                     .group(group)
                     .and_then(|model| model.active.editor_path().map(str::to_owned))
             };
-            let live_shown = self.viewer.as_ref().is_some_and(|viewer| {
+            let live_shown = self.preview.viewer.as_ref().is_some_and(|viewer| {
                 self.group_showing(&TabKind::Editor(viewer.path.clone()))
                     .is_some()
             });
@@ -229,12 +244,14 @@ impl State {
         let shown = self.group_showing(&TabKind::Browser);
         match shown {
             Some(group) if group != PRIMARY_GROUP => {
-                if !self.browser_ui.open && self.page().is_none() {
-                    self.browser_ui.open = true;
+                if !self.preview.browser_ui.open && self.page().is_none() {
+                    self.preview.browser_ui.open = true;
                 }
             }
             Some(_) => {}
-            None if self.browser_ui.open && self.bench.contains(&TabKind::Browser) => {
+            None if self.preview.browser_ui.open
+                && self.layout.bench.contains(&TabKind::Browser) =>
+            {
                 self.browser_hide_panel();
             }
             None => {}
@@ -248,7 +265,7 @@ impl State {
             .dock()
             .leaf_groups()
             .into_iter()
-            .filter_map(|group| self.bench.group(group))
+            .filter_map(|group| self.layout.bench.group(group))
             .filter_map(|model| model.active.editor_path().map(str::to_owned))
             .collect();
         for path in shown {
@@ -258,7 +275,7 @@ impl State {
 
     /// The diff pane a split layout holds, for persisting.
     pub(crate) fn split_diff_record(&self) -> Option<SplitDiff> {
-        if self.bench.group_of(&TabKind::Diff)? == PRIMARY_GROUP {
+        if self.layout.bench.group_of(&TabKind::Diff)? == PRIMARY_GROUP {
             return None;
         }
         let diff = self.scm.diff.as_ref()?;
@@ -271,7 +288,7 @@ impl State {
 
     /// Read the diff of a restored split pane again; without a record the pane's diff tab goes.
     pub(crate) fn restore_split_diff(&mut self, record: Option<SplitDiff>) {
-        if self.bench.group_of(&TabKind::Diff).is_none() {
+        if self.layout.bench.group_of(&TabKind::Diff).is_none() {
             return;
         }
         let view = record
@@ -291,7 +308,7 @@ impl State {
                 self.reload_diff();
             }
             None => {
-                self.bench.close(&TabKind::Diff);
+                self.layout.bench.close(&TabKind::Diff);
             }
         }
     }

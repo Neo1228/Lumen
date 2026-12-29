@@ -130,13 +130,19 @@ fn system_login_dir(kind: CliKind, home: &Path, moved: Option<PathBuf>) -> PathB
 impl State {
     /// Scenes and seeded data never look at the machine.
     pub(crate) fn connections_are_fixed(&self) -> bool {
-        self.scene_fixed || self.sample_data
+        self.host.scene_fixed || self.host.sample_data
     }
 
     /// True when at least one CLI or provider can take a message.
     #[must_use]
     pub fn has_connection(&self) -> bool {
-        self.connections_are_fixed() || self.providers.models().iter().any(|spec| spec.available)
+        self.connections_are_fixed()
+            || self
+                .models
+                .providers
+                .models()
+                .iter()
+                .any(|spec| spec.available)
     }
 
     /// Claude Code, Codex and OpenGateway first, then every other usable provider, then the API
@@ -147,7 +153,7 @@ impl State {
             provider: provider.to_owned(),
             label: label.to_owned(),
             status,
-            selected: provider == self.provider,
+            selected: provider == self.models.provider,
         };
         if self.connections_are_fixed() {
             return vec![
@@ -156,7 +162,7 @@ impl State {
                 row(FIXTURE_PROVIDER, "OpenGateway", ConnectionStatus::Ready),
             ];
         }
-        let models = self.providers.models();
+        let models = self.models.providers.models();
         let mut out: Vec<Connection> = CLIS
             .iter()
             .map(|&(_, provider, label)| (provider, label))
@@ -184,11 +190,12 @@ impl State {
 
     fn provider_status(&self, provider: &str) -> Option<ConnectionStatus> {
         let usable = self
+            .models
             .providers
             .models()
             .iter()
             .any(|spec| spec.provider == provider && spec.available);
-        let signed_in = cli_kind(provider).and_then(|kind| self.onboarding.cli_signed_in(kind));
+        let signed_in = cli_kind(provider).and_then(|kind| self.app.onboarding.cli_signed_in(kind));
         status_of(provider, usable, signed_in)
     }
 
@@ -219,7 +226,7 @@ impl State {
     /// Carry out `fix` for `provider`. The first-run card steps aside so the terminal or the
     /// form it opens can be used.
     pub fn apply_provider_fix(&mut self, provider: &str, fix: ProviderFix) {
-        if self.picker == crate::types::PickerKind::Models {
+        if self.palette.picker == crate::types::PickerKind::Models {
             self.set_picker(crate::types::PickerKind::None);
         }
         match fix {
@@ -264,7 +271,7 @@ impl State {
 
     /// "Sign in" on a turn that failed for want of a login.
     pub fn sign_in_selected_provider(&mut self) {
-        if let Some(kind) = cli_kind(&self.provider) {
+        if let Some(kind) = cli_kind(&self.models.provider) {
             self.provider_sign_in(kind);
         }
     }
@@ -290,6 +297,7 @@ impl State {
     /// Use `provider`, starting with its first usable model.
     pub fn connect_provider(&mut self, provider: &str) {
         let model = self
+            .models
             .providers
             .models()
             .iter()
@@ -302,7 +310,7 @@ impl State {
 
     /// Look for CLIs, keys and logins again (after the user installed or signed in).
     pub fn connections_check_again(&mut self) {
-        self.providers = Arc::new(ProviderRegistry::discover());
+        self.models.providers = Arc::new(ProviderRegistry::discover());
         self.ensure_valid_model();
         self.connections_probe();
     }
@@ -337,19 +345,20 @@ impl State {
                 || (kind == CliKind::Claude && signed_in_at(kind, &dir.join(".claude")))
                 || lumen_common::proc::login_env::var_os(env_key)
                     .is_some_and(|value| !value.is_empty());
-            self.onboarding.set_cli_signed_in(kind, signed_in);
+            self.app.onboarding.set_cli_signed_in(kind, signed_in);
         }
         self.leave_signed_out_default();
     }
 
     /// A default nobody picked moves off a CLI that has no login onto something that can answer.
     pub(crate) fn leave_signed_out_default(&mut self) {
-        if !self.model_auto
-            || self.provider_status(&self.provider) != Some(ConnectionStatus::NotSignedIn)
+        if !self.models.model_auto
+            || self.provider_status(&self.models.provider) != Some(ConnectionStatus::NotSignedIn)
         {
             return;
         }
         let better = self
+            .models
             .providers
             .models()
             .iter()
@@ -360,8 +369,8 @@ impl State {
             .max_by_key(|spec| (cli_kind(&spec.provider).is_some(), spec.agentic))
             .map(|spec| (spec.provider.clone(), spec.id.clone()));
         if let Some((provider, model)) = better {
-            self.provider = provider;
-            self.model = model;
+            self.models.provider = provider;
+            self.models.model = model;
         }
     }
 }
@@ -379,13 +388,13 @@ mod tests {
     #[test]
     fn saved_choice_survives_a_restart_while_its_provider_is_away() {
         let (dir, mut first) = state("saved");
-        first.provider = "away-provider".into();
-        first.model = "local-model".into();
+        first.models.provider = "away-provider".into();
+        first.models.model = "local-model".into();
         first.save();
         first.flush_saves();
         let again = State::new_with_data_dir(dir.join("data"));
         assert_eq!(
-            (again.provider.as_str(), again.model.as_str()),
+            (again.models.provider.as_str(), again.models.model.as_str()),
             ("away-provider", "local-model")
         );
     }
@@ -396,7 +405,7 @@ mod tests {
         state.forget_connections();
         state.ensure_valid_model();
         assert!(!state.has_connection());
-        assert!(state.provider.is_empty() && state.filtered_models().is_empty());
+        assert!(state.models.provider.is_empty() && state.filtered_models().is_empty());
         assert!(
             state
                 .connections()
@@ -463,7 +472,7 @@ mod tests {
         .expect("script");
         std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("chmod");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-        while state.agent_launch.detecting && std::time::Instant::now() < deadline {
+        while state.fleet.agent_launch.detecting && std::time::Instant::now() < deadline {
             state.tick();
             std::thread::yield_now();
         }

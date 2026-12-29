@@ -28,3 +28,7 @@ serde_json.workspace = true
 # Exposes inspection helpers (`SplitDock::layout/groups/secondary/root_axis`)
 # to other crates' tests. Additive; never enable in release builds.
 test-support = ["lumen-common/test-support"]
+
+[[bench]]
+name = "hot_paths"
+harness = false

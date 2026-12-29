@@ -60,20 +60,20 @@ pub struct ClaudePricing {
 
 /// Codex per-token rates.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CodexRates {
+pub(crate) struct CodexRates {
     pub input: f64,
     pub cached_input: f64,
     pub output: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CodexPricing {
+pub(crate) struct CodexPricing {
     pub rates: CodexRates,
     pub long_context: Option<CodexRates>,
 }
 
 /// Long-context threshold for Codex models that define long-context rates.
-pub const CODEX_LONG_CONTEXT_THRESHOLD: u64 = 272_000;
+pub(crate) const CODEX_LONG_CONTEXT_THRESHOLD: u64 = 272_000;
 
 /// Cost estimate for one model/token tuple.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -455,7 +455,7 @@ const fn codex(input: f64, cached_input: f64, output: f64) -> CodexRates {
 }
 
 /// Look up Codex pricing for a model name, if priced.
-pub fn codex_pricing(model: &str) -> Option<CodexPricing> {
+pub(crate) fn codex_pricing(model: &str) -> Option<CodexPricing> {
     let key = normalize_codex_model(model)?;
     let (rates, long_context) = match key.as_str() {
         "gpt-5" | "gpt-5.1" | "gpt-5.1-codex" | "gpt-5.1-codex-max" => {

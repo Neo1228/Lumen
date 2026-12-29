@@ -123,7 +123,7 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
             return;
         }
-        if self.context.compacting {
+        if self.chat.context.compacting {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.compaction_already_running"));
             return;
@@ -140,8 +140,9 @@ impl State {
             return;
         };
         let spec = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .filter(|spec| spec.available)
             .cloned();
         let Some(spec) = spec else {
@@ -165,29 +166,28 @@ impl State {
         let old = plan.old;
         // Mark where the summary takes over at once; the worker fills it in when it lands. The
         // earlier rows stay readable.
-        if let Some(index) = self.sessions.iter().position(|s| s.id == session_id) {
-            let session = &mut self.sessions[index];
+        if let Some(index) = self.chats.sessions.iter().position(|s| s.id == session_id) {
+            let session = &mut self.chats.sessions[index];
             let replaced = removed - crate::chat_context::live_start(&session.messages);
             session.messages.insert(
                 removed,
                 crate::model::Msg::system(crate::chat_compact::pending_summary(replaced)),
             );
             session.updated = now_secs();
-            self.checkpoints.move_rows(&session_id, removed, true);
+            self.chat.checkpoints.move_rows(&session_id, removed, true);
         }
-        self.context.invalidate();
-        self.scroll_up = 0.0;
-        self.chat_scroll_extra.set(0.0);
+        self.chat.context.invalidate();
+        self.transcript.jump_to_end();
         let provider = spec.provider.clone();
         let model = spec.id.clone();
-        let effort = self.effort;
-        let cwd = self.cwd.clone();
-        let providers = std::sync::Arc::clone(&self.providers);
+        let effort = self.models.effort;
+        let cwd = self.ws.cwd.clone();
+        let providers = std::sync::Arc::clone(&self.models.providers);
         let cancel = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let side = self.routed_on(crate::RoutedWork::Side, &provider);
         let old_worker = old.clone();
         let focus_worker = focus.clone();
-        self.context.compacting = true;
+        self.chat.context.compacting = true;
         self.status = StatusMessage::working(&crate::i18n::tr("state.msg.compacting_context_2"));
         self.spawn_task(
             "Compacting context",
@@ -258,13 +258,13 @@ impl State {
             .strip_prefix("unread ")
             .and_then(|value| value.trim().parse::<usize>().ok())
         {
-            if index >= 1 && index <= self.inbox.len() {
+            if index >= 1 && index <= self.attention.inbox.len() {
                 self.toggle_inbox_unread(index - 1);
             } else {
                 self.push_system(crate::i18n::tr("korean.msg.inbox_index_out_of_range"));
             }
         } else if let Ok(index) = arg.parse::<usize>() {
-            if index >= 1 && index <= self.inbox.len() {
+            if index >= 1 && index <= self.attention.inbox.len() {
                 self.select_inbox_entry(index - 1);
             } else {
                 self.push_system(crate::i18n::tr("korean.msg.inbox_index_out_of_range"));
@@ -288,7 +288,7 @@ impl State {
     pub(super) fn slash_mcp(&mut self, rest: &str) {
         match rest.trim() {
             "" => {
-                let cwd = self.cwd.clone();
+                let cwd = self.ws.cwd.clone();
                 let summary = lumen_provider::mcp_config_summary(&cwd);
                 self.push_system(crate::i18n::tr_with(
                     "korean.msg.mcp_servers",
@@ -357,7 +357,7 @@ fn apply_compaction_result(
         crate::chat_compact::SummaryOutcome,
     ),
 ) {
-    state.context.compacting = false;
+    state.chat.context.compacting = false;
     // What the models asked for the summary is owed however the compaction ends.
     let cost = if billed.cost_usd > 0.0 {
         billed.cost_usd
@@ -371,17 +371,17 @@ fn apply_compaction_result(
         })
     };
     let tokens = billed.input_tokens.saturating_add(billed.output_tokens);
-    state.total_tokens = state.total_tokens.saturating_add(tokens);
-    state.total_cost += cost;
+    state.chats.total_tokens = state.chats.total_tokens.saturating_add(tokens);
+    state.chats.total_cost += cost;
     state.record_side_spend(session_id, "compaction", &billed);
-    let Some(index) = state.sessions.iter().position(|s| s.id == session_id) else {
+    let Some(index) = state.chats.sessions.iter().position(|s| s.id == session_id) else {
         state.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.compaction_stopped_session_no_longer_exists",
         ));
         state.save();
         return;
     };
-    let Some(at) = crate::chat_compact::pending_at(&state.sessions[index].messages) else {
+    let Some(at) = crate::chat_compact::pending_at(&state.chats.sessions[index].messages) else {
         state.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.session_changed_while_compacting_compaction_skipped",
         ));
@@ -392,7 +392,7 @@ fn apply_compaction_result(
         Ok(outcome) => (crate::chat_compact::pinned_summary(&outcome.text), false),
         Err(_) => (crate::chat_compact::local_summary(old, focus), true),
     };
-    let session = &mut state.sessions[index];
+    let session = &mut state.chats.sessions[index];
     let mut pinned = crate::model::Msg::system(text);
     pinned.tokens = tokens;
     pinned.cached_tokens = billed.cached_input_tokens;
@@ -400,7 +400,7 @@ fn apply_compaction_result(
     session.messages[at] = pinned;
     session.updated = now_secs();
     let after = session.messages.len();
-    state.context.invalidate();
+    state.chat.context.invalidate();
     state.status = StatusMessage::success(if local {
         crate::i18n::tr_args(
             "a11y_i18n.plural.state.msg.compacted_session_context_locally_before_after_messages",

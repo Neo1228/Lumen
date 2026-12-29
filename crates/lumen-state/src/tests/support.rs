@@ -87,9 +87,9 @@ pub(super) fn fresh_dir(tag: &str) -> TestDir {
 
 /// Approve the hook file in `workspace` the way the user does (the commands were read).
 pub(super) fn trust_workspace_hooks(state: &State, workspace: &Path) {
-    let pending = lumen_workspace::hooks::pending_trust(&state.data_dir, workspace)
+    let pending = lumen_workspace::hooks::pending_trust(&state.host.data_dir, workspace)
         .expect("a hook file waiting for approval");
-    lumen_workspace::hooks::trust(&state.data_dir, &pending).expect("grant trust");
+    lumen_workspace::hooks::trust(&state.host.data_dir, &pending).expect("grant trust");
 }
 
 pub(super) fn fresh_state(tag: &str) -> (State, TestDir) {
@@ -98,8 +98,8 @@ pub(super) fn fresh_state(tag: &str) -> (State, TestDir) {
     let workspace = dir.join("workspace");
     let _ = fs::create_dir_all(&workspace);
     state.set_workspace(&workspace);
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     (state, dir)
 }
 
@@ -144,7 +144,7 @@ pub(super) fn big_state(
 ) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
     let body = "lorem ipsum dolor sit amet ".repeat(bytes / 27 + 1);
-    state.sessions.clear();
+    state.chats.sessions.clear();
     for index in 0..sessions {
         let mut session = session(&format!("Session {index}"), "A", 0, Vec::new());
         session.id = format!("s{index}-1");
@@ -155,9 +155,9 @@ pub(super) fn big_state(
                 Msg::assistant(body.clone())
             });
         }
-        state.sessions.push(session);
+        state.chats.sessions.push(session);
     }
-    state.active = 0;
+    state.chats.active = 0;
     (state, dir)
 }
 
@@ -168,12 +168,13 @@ pub(super) fn exited_terminal(state: &mut State) -> Option<bool> {
         .into_iter()
         .find(|path| Path::new(path).exists());
     let program = program?;
-    let session = TerminalSession::spawn_program(&state.cwd, program, 20, 80).ok()?;
-    state.term.session = Some(session);
+    let session = TerminalSession::spawn_program(&state.ws.cwd, program, 20, 80).ok()?;
+    state.terms.term.session = Some(session);
     state.show_center(CenterTab::Terminal);
     Some(wait_until(|| {
         state.tick();
         state
+            .terms
             .term
             .session
             .as_ref()
@@ -190,10 +191,10 @@ pub(super) fn exited_terminal(_state: &mut State) -> Option<bool> {
 pub(super) fn push_session_with(state: &mut State, text: &str) -> String {
     state.new_session();
     let index = state.active_index();
-    let id = state.sessions[index].id.clone();
-    state.sessions[index].title = text.into();
-    state.sessions[index].messages.push(Msg::user(text));
-    state.sessions[index].updated = now_secs();
+    let id = state.chats.sessions[index].id.clone();
+    state.chats.sessions[index].title = text.into();
+    state.chats.sessions[index].messages.push(Msg::user(text));
+    state.chats.sessions[index].updated = now_secs();
     id
 }
 
@@ -241,10 +242,10 @@ pub(super) fn editing_state(tag: &str, contents: &str) -> (State, TestDir) {
     state.open_file("note.rs");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
-    assert!(state.edit_mode, "status: {}", state.status);
+    assert!(state.code.edit_mode, "status: {}", state.status);
     (state, dir)
 }
 
@@ -315,7 +316,7 @@ impl State {
     /// Test hook: make the next tick poll the external queue files immediately.
     #[cfg(test)]
     pub(super) fn force_queue_poll(&mut self) {
-        self.external.last_queue_poll = None;
+        self.host.external.last_queue_poll = None;
     }
 
     #[cfg(test)]
@@ -361,6 +362,7 @@ pub(super) fn gated_store_read(path: &Path) -> Option<Persisted> {
 /// The open editor buffer's text (empty when no editor is open).
 pub(super) fn text(state: &State) -> String {
     state
+        .code
         .editor
         .as_ref()
         .map(|e| e.text.clone())
@@ -379,21 +381,21 @@ pub(super) fn open_in(state: &mut State, path: &str) {
     state.open_file(path);
     let want = path.to_owned();
     wait_for(state, move |s| {
-        s.viewer.as_ref().is_some_and(|v| v.path == want)
+        s.preview.viewer.as_ref().is_some_and(|v| v.path == want)
     });
 }
 
 /// A state with a turn streaming into a new session; the sender feeds its events.
 pub(super) fn streaming_state(tag: &str) -> (State, TestDir, mpsc::Sender<ChatEvent>) {
     let (mut state, dir) = fresh_state(tag);
-    state.diag.check = Some(|_, _| Vec::new());
+    state.code.diag.check = Some(|_, _| Vec::new());
     state.new_session();
     let index = state.active_index();
-    if let Some(session) = state.sessions.get_mut(index) {
+    if let Some(session) = state.chats.sessions.get_mut(index) {
         session.messages.push(Msg::user("hello"));
         session.messages.push(Msg::assistant(""));
     }
-    let msg_index = state.sessions[index].messages.len() - 1;
+    let msg_index = state.chats.sessions[index].messages.len() - 1;
     let (tx, rx) = mpsc::channel::<ChatEvent>();
     state.script_turn((index, msg_index), rx);
     (state, dir, tx)

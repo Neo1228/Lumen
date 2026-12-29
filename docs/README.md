@@ -10,6 +10,7 @@ Requirements, first run, and configuration.
 | --- | --- |
 | [Install and build](getting-started/install.md) | Requirements, source builds, optional tools, release packaging, and build checks |
 | [First run and onboarding](getting-started/first-run.md) | Onboarding steps, provider readiness, approval policy, and first workspace |
+| [Tutorial: your first agent task](guide/first-agent-task.md) | From first launch to approving a change and undoing it |
 | [Configuration and data directories](getting-started/configuration.md) | Data directory precedence, per-workspace files, provider config order, and settings persistence |
 
 ## User guide
@@ -22,6 +23,7 @@ Task-oriented guides for each area of the app.
 | [Agent CLIs](guide/agent-clis.md) | The 47-agent catalog, detection, prompt delivery, permissions, folder trust, failure cards, and hibernation |
 | [Voice dictation](guide/dictation.md) | Microphone capture tools, local Whisper and endpoint transcription, privacy, and permissions |
 | [Composer and command history](guide/command-history.md) | Sent-prompt recall, draft undo, session history, and search entry points |
+| [Backup, recovery and removal](guide/backup-and-recovery.md) | Safe mode, settings export and import, VS Code import, uninstall |
 | [Sessions and history](guide/sessions.md) | Session management, history commands, session history, artifacts, persistence, and recovery |
 | [Evidence, cheaper models and cost per task](guide/evidence-and-costs.md) | The per-chat record, claim checks, model routing and the cost benchmark |
 | [Notifications and inbox](guide/notifications.md) | Toasts, inbox filters, native banners, quiet hours, do not disturb, and workspace mute |
@@ -83,10 +85,13 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | [Overview](architecture/README.md) | Layers, rules and reading order |
 | [Crate layout](architecture/crates.md) | Every crate, dependency graph, features |
 | [Data flow](architecture/data-flow.md) | Input to pixels, chat turns, approvals |
+| [State layout](architecture/state.md) | How `State` is split into groups, and why |
 | [UI framework](architecture/framework.md) | Elements, layout, renderer, text input |
 | [Threading and jobs](architecture/threading.md) | Workers, job registry, processes |
 | [Persistence](architecture/persistence.md) | Session store, settings files, recovery |
 | [Security model](architecture/security.md) | Trust gates, approvals, open risks |
+| [Extending Lumen](architecture/extending.md) | Adding a provider, agent CLI, bot connector, forge or MCP transport |
+| [Tool-call policy](architecture/policy.md) | Which code decides a tool call, and the consolidation plan |
 | [Companion TLS](architecture/companion-tls.md) | Phone web app over HTTPS |
 
 ### Development
@@ -94,7 +99,10 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and the [architecture overview]
 | Page | Contents |
 | --- | --- |
 | [Testing](development/testing.md) | Test layers and how to run them |
+| [Benchmarks](development/benchmarks.md) | Hot-path benches, binary size budget |
 | [Platform support](development/platforms.md) | Support matrix |
 | [Packaging](development/packaging.md) | Release archives |
 | [Design tokens](development/design-tokens.md) | Colour, type, spacing and motion |
 | [Retrospective](development/retrospective.md) | Recurring failures and their guards |
+| [Internationalization](development/i18n.md) | Adding messages, pseudo-localization and right-to-left status |
+| [Translation coverage](development/i18n-coverage.md) | Translated messages per language |

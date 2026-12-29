@@ -16,6 +16,7 @@
 //! - `POST /runs/<id>/cancel` `{task?}`
 //! - `POST /runs` `{goal,repo?,base?,plan?}` — start a run from a plan object
 
+use lumen_common::secrets::constant_time_eq;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::Path;
@@ -352,17 +353,6 @@ fn authorize(request: &Request, token: &str) -> Result<(), Response> {
     } else {
         Err(Response::err(401, "missing or invalid bearer token"))
     }
-}
-
-fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut diff = 0_u8;
-    for (x, y) in a.iter().zip(b.iter()) {
-        diff |= x ^ y;
-    }
-    diff == 0
 }
 
 /// The HTTP status that goes with an engine error.

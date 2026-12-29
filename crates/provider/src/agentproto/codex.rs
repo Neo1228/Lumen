@@ -22,6 +22,7 @@ use super::rpc::{self, Builder, METHOD_NOT_FOUND, Rpc, RpcError};
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
 use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::decide::{Decision, decide};
 use crate::emit::{cancelled, fail};
 use crate::native::Side;
 use crate::native::gate::{self, ExternalCall, Gates};
@@ -78,10 +79,26 @@ fn asks_about_every_command(initialized: &Value) -> bool {
     )
 }
 
+/// Whether an error of `thread/start` is about the approval policy.
+fn names_approval_policy(error: &str) -> bool {
+    [
+        "untrusted",
+        "UnlessTrusted",
+        "approval_policy",
+        "approvalPolicy",
+    ]
+    .iter()
+    .any(|name| error.contains(name))
+}
+
 pub(crate) fn policy_for(mode: HarnessMode) -> (&'static str, &'static str) {
     match mode {
         HarnessMode::Plan => ("on-request", "read-only"),
-        HarnessMode::Build | HarnessMode::AcceptEdits => ("on-request", "workspace-write"),
+        // `on-request` runs commands and edits inside the workspace without asking, which would
+        // skip the approval choice ("Ask before tools run", or blocked). `untrusted` asks
+        // about each, and the hook answers as that choice says. The app server still accepts
+        // it, although Codex 0.149 retired it in config files.
+        HarnessMode::Build | HarnessMode::AcceptEdits => ("untrusted", "workspace-write"),
         HarnessMode::Full => ("never", "danger-full-access"),
     }
 }
@@ -209,8 +226,11 @@ struct Turn<'a> {
     /// Set while a subagent's item is handled: the spawning call and the row's id.
     under: Option<(String, String)>,
     pipeline: Pipeline,
-    /// The gate hooks screen calls: Codex is kept asking about every one.
+    /// Gate hooks or the administrator's rules screen calls: Codex is kept asking about every
+    /// one.
     screens: bool,
+    /// Gate hooks are among them: a call they cannot check goes to a person.
+    gated: bool,
 }
 
 /// Run one turn over `wire`.
@@ -222,7 +242,9 @@ pub(crate) fn run(
     let gates = Gates::for_turn(request);
     let mut turn = Turn {
         pipeline: gates.pipeline(request, &request.provider),
-        screens: request.mode != HarnessMode::Plan && gates.screens_calls(),
+        gated: request.mode != HarnessMode::Plan && gates.screens_calls(),
+        screens: request.mode != HarnessMode::Plan
+            && (gates.screens_calls() || lumen_common::admin_policy::current().restricts_tools()),
         wire,
         emit,
         request,
@@ -269,13 +291,17 @@ impl Turn<'_> {
             "initialize",
             json!({"clientInfo": {"name": "lumen", "title": "Lumen", "version": env!("CARGO_PKG_VERSION")}}),
         )?;
-        if self.screens && !asks_about_every_command(&server) {
-            self.emit(ChatEvent::Status(
+        let asks = self.screens || policy_for(self.request.mode).0 == "untrusted";
+        if asks && !asks_about_every_command(&server) {
+            let unseen = if self.screens {
+                ", so gate hooks and administrator rules do not see them"
+            } else {
+                ""
+            };
+            self.emit(ChatEvent::Status(format!(
                 "This Codex version runs commands it considers safe (such as cat, rg or ls) \
-                 without asking, so the workspace's gate hooks do not see them. Update Codex to \
-                 0.149 or later."
-                    .to_string(),
-            ));
+                 without asking{unseen}. Update Codex to 0.149 or later."
+            )));
         }
         let note = self.builder.notification("initialized", json!({}));
         self.send(&note)?;
@@ -507,6 +533,31 @@ impl Turn<'_> {
         params
     }
 
+    /// Why a turn that needs `untrusted` cannot start: managed Codex requirements may not
+    /// allow it.
+    fn policy_refused(&self, why: &str) -> ProviderError {
+        let needed_by = if self.screens {
+            "the gate hooks and administrator rules need"
+        } else {
+            "Lumen needs to ask before tools run"
+        };
+        ProviderError::Other(format!(
+            "Codex refused the approval policy `untrusted`, which {needed_by}, so the turn did \
+             not start. Check the approval policies your Codex requirements allow: {why}"
+        ))
+    }
+
+    /// Codex may answer with another policy instead of failing.
+    fn check_policy_kept(&self, opened: &Value) -> Result<(), ProviderError> {
+        let asked = self.thread_params()["approvalPolicy"].clone();
+        match opened.get("approvalPolicy") {
+            Some(used) if asked == "untrusted" && *used != asked => {
+                Err(self.policy_refused(&format!("it would use {used}")))
+            }
+            _ => Ok(()),
+        }
+    }
+
     fn open_thread(&mut self) -> Result<(String, bool), ProviderError> {
         let stored = self
             .request
@@ -548,14 +599,12 @@ impl Turn<'_> {
             .call_fatal("thread/start", params)
             .map_err(|err| match err {
                 ProviderError::Cancelled => err,
-                other if self.screens && other.to_string().contains("untrusted") => {
-                    ProviderError::Other(format!(
-                        "Codex refused the approval policy the workspace's gate hooks need, so the \
-                     turn did not start: {other}"
-                    ))
+                other if names_approval_policy(&other.to_string()) => {
+                    self.policy_refused(&other.to_string())
                 }
                 other => other,
             })?;
+        self.check_policy_kept(&result)?;
         let id = result
             .pointer("/thread/id")
             .and_then(Value::as_str)
@@ -1485,20 +1534,22 @@ impl Turn<'_> {
                         return Ok(());
                     }
                 };
-                if self.unattended() && required.is_none() {
-                    return self.reply(id, json!({"decision": "accept"}));
-                }
                 let always_label = params
                     .get("proposedExecpolicyAmendment")
                     .filter(|v| !v.is_null())
                     .map(|_| "Always allow similar commands this session".to_string());
-                let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan || required.is_some() {
-                        "decline"
-                    } else {
-                        "accept"
-                    };
-                    return self.reply(id, json!({"decision": decision}));
+                let hook = match decide(
+                    self.request.mode,
+                    required.is_some(),
+                    self.unattended(),
+                    auto.is_some(),
+                ) {
+                    Decision::Ask => auto,
+                    Decision::Run => return self.reply(id, json!({"decision": "accept"})),
+                    Decision::Refuse => None,
+                };
+                let Some(hook) = hook else {
+                    return self.reply(id, json!({"decision": "decline"}));
                 };
                 let token = self.token();
                 self.asks.insert(
@@ -1554,23 +1605,25 @@ impl Turn<'_> {
                     }
                 };
                 // Rules on paths saw nothing: a person decides.
-                if self.screens && !call.names_files() && required.is_none() {
+                if self.gated && !call.names_files() && required.is_none() {
                     required = Some(
                         "Codex did not say which files this changes, so the gate hooks could \
                          not check them."
                             .to_string(),
                     );
                 }
-                if self.unattended() && required.is_none() {
-                    return self.reply(id, json!({"decision": "accept"}));
-                }
-                let Some(hook) = auto else {
-                    let decision = if self.request.mode == HarnessMode::Plan || required.is_some() {
-                        "decline"
-                    } else {
-                        "accept"
-                    };
-                    return self.reply(id, json!({"decision": decision}));
+                let hook = match decide(
+                    self.request.mode,
+                    required.is_some(),
+                    self.unattended(),
+                    auto.is_some(),
+                ) {
+                    Decision::Ask => auto,
+                    Decision::Run => return self.reply(id, json!({"decision": "accept"})),
+                    Decision::Refuse => None,
+                };
+                let Some(hook) = hook else {
+                    return self.reply(id, json!({"decision": "decline"}));
                 };
                 let token = self.token();
                 let (plans, preview) = self.file_plans(item_id);
@@ -1647,13 +1700,16 @@ impl Turn<'_> {
                     .get("permissions")
                     .cloned()
                     .unwrap_or_else(|| json!({}));
-                let Some(hook) = auto else {
-                    let granted = if self.request.mode == HarnessMode::Plan {
-                        json!({})
-                    } else {
-                        requested
-                    };
-                    return self.reply(id, json!({"permissions": granted, "scope": "turn"}));
+                let hook = match decide(self.request.mode, false, false, auto.is_some()) {
+                    Decision::Ask => auto,
+                    Decision::Run => {
+                        let reply = json!({"permissions": requested, "scope": "turn"});
+                        return self.reply(id, reply);
+                    }
+                    Decision::Refuse => None,
+                };
+                let Some(hook) = hook else {
+                    return self.reply(id, json!({"permissions": {}, "scope": "turn"}));
                 };
                 let token = self.token();
                 self.asks.insert(

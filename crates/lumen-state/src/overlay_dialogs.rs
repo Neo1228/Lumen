@@ -461,7 +461,7 @@ impl State {
 
     /// Every product dialog's state, for the view.
     pub fn overlay_dialogs_state(&self) -> &OverlayDialogs {
-        &self.overlay_dialogs
+        &self.app.overlay_dialogs
     }
 
     /// Handle Cmd+/ before any other chord; returns true when consumed.
@@ -472,10 +472,10 @@ impl State {
             && chord.key == ChordKey::Char('/')
         {
             // The editor keeps Mod+/ for Toggle line comment while editing.
-            if self.edit_mode && !self.overlay_dialogs.shortcuts.open {
+            if self.code.edit_mode && !self.app.overlay_dialogs.shortcuts.open {
                 return false;
             }
-            if self.overlay_dialogs.shortcuts.open {
+            if self.app.overlay_dialogs.shortcuts.open {
                 self.close_shortcuts_sheet();
             } else if !self.modal_open() {
                 self.open_shortcuts_sheet();
@@ -487,28 +487,28 @@ impl State {
 
     /// Keys of the topmost product dialog. True when consumed.
     pub fn overlay_modal_key(&mut self, key: &KeyInput) -> bool {
-        if self.overlay_dialogs.shortcuts.open {
+        if self.app.overlay_dialogs.shortcuts.open {
             return self.shortcuts_sheet_key(key);
         }
-        if self.overlay_dialogs.whats_new {
+        if self.app.overlay_dialogs.whats_new {
             return self.whats_new_key(key);
         }
-        if self.overlay_dialogs.update.open {
+        if self.app.overlay_dialogs.update.open {
             return self.update_dialog_key(key);
         }
-        if self.overlay_dialogs.trust.open {
+        if self.app.overlay_dialogs.trust.open {
             return self.trust_key(key);
         }
-        if self.overlay_dialogs.confirm.is_some() {
+        if self.app.overlay_dialogs.confirm.is_some() {
             return self.confirm_key(key);
         }
-        if self.overlay_dialogs.export.open {
+        if self.app.overlay_dialogs.export.open {
             return self.export_key(key);
         }
-        if self.overlay_dialogs.notifications.open {
+        if self.app.overlay_dialogs.notifications.open {
             return self.notifications_key(key);
         }
-        if self.overlay_dialogs.large_paste.open {
+        if self.app.overlay_dialogs.large_paste.open {
             return self.large_paste_key(key);
         }
         false
@@ -524,12 +524,12 @@ impl State {
         else {
             return;
         };
-        self.overlay_dialogs.toast_swipe = Some((id, x, x));
+        self.app.overlay_dialogs.toast_swipe = Some((id, x, x));
     }
 
     /// Track a swipe in progress; true when the offset changed.
     pub(crate) fn toast_pointer_move(&mut self, x: f32) -> bool {
-        let Some((_, _, current)) = self.overlay_dialogs.toast_swipe.as_mut() else {
+        let Some((_, _, current)) = self.app.overlay_dialogs.toast_swipe.as_mut() else {
             return false;
         };
         if (*current - x).abs() < 0.01 {
@@ -541,7 +541,7 @@ impl State {
 
     /// Finish a swipe: past the 72px threshold the card is dismissed.
     pub(crate) fn toast_pointer_up(&mut self) -> bool {
-        let Some((id, start_x, current_x)) = self.overlay_dialogs.toast_swipe.take() else {
+        let Some((id, start_x, current_x)) = self.app.overlay_dialogs.toast_swipe.take() else {
             return false;
         };
         if (current_x - start_x).abs() >= 72.0 {
@@ -552,7 +552,7 @@ impl State {
 
     /// Toast whose card the pointer is over, from the hovered key (`toast.*.<id>`).
     pub fn hovered_toast(&self) -> Option<u64> {
-        let key = self.hovered.as_deref()?;
+        let key = self.frame.hovered.as_deref()?;
         let rest = key.strip_prefix("toast.")?;
         let (_, id) = rest.split_once('.')?;
         id.parse::<u64>().ok()
@@ -562,19 +562,19 @@ impl State {
 
     pub fn open_shortcuts_sheet(&mut self) {
         self.close_other_modals();
-        self.overlay_dialogs.shortcuts.open = true;
-        self.overlay_dialogs.shortcuts.query.clear();
-        self.overlay_dialogs.shortcuts.category = 0;
-        self.overlay_dialogs.shortcuts.scroll = 0;
+        self.app.overlay_dialogs.shortcuts.open = true;
+        self.app.overlay_dialogs.shortcuts.query.clear();
+        self.app.overlay_dialogs.shortcuts.category = 0;
+        self.app.overlay_dialogs.shortcuts.scroll = 0;
     }
 
     pub fn close_shortcuts_sheet(&mut self) {
-        self.overlay_dialogs.shortcuts.open = false;
+        self.app.overlay_dialogs.shortcuts.open = false;
     }
 
     /// The shortcut groups after the category chip and query filter, for the cheat sheet view.
     pub fn shortcuts_sheet_groups(&self) -> Vec<ShortcutGroup> {
-        let sheet = &self.overlay_dialogs.shortcuts;
+        let sheet = &self.app.overlay_dialogs.shortcuts;
         let query = sheet.query.trim().to_lowercase();
         self.shortcut_groups()
             .into_iter()
@@ -610,8 +610,8 @@ impl State {
 
     pub fn set_shortcuts_sheet_category(&mut self, category: usize) {
         let count = self.shortcut_groups().len();
-        self.overlay_dialogs.shortcuts.category = category.min(count);
-        self.overlay_dialogs.shortcuts.scroll = 0;
+        self.app.overlay_dialogs.shortcuts.category = category.min(count);
+        self.app.overlay_dialogs.shortcuts.scroll = 0;
     }
 
     /// Number of visible entries (category headings plus rows) in the shortcut sheet.
@@ -627,19 +627,20 @@ impl State {
         match key {
             KeyInput::Escape => self.close_shortcuts_sheet(),
             KeyInput::Tab => {
-                let sheet = &mut self.overlay_dialogs.shortcuts;
+                let sheet = &mut self.app.overlay_dialogs.shortcuts;
                 sheet.category = (sheet.category + 1) % (count + 1);
                 sheet.scroll = 0;
             }
             KeyInput::BackTab => {
-                let sheet = &mut self.overlay_dialogs.shortcuts;
+                let sheet = &mut self.app.overlay_dialogs.shortcuts;
                 sheet.category = (sheet.category + count) % (count + 1);
                 sheet.scroll = 0;
             }
             KeyInput::Down => {
                 let rows = self.shortcuts_row_count();
                 let max = rows.saturating_sub(1);
-                self.overlay_dialogs.shortcuts.scroll = self
+                self.app.overlay_dialogs.shortcuts.scroll = self
+                    .app
                     .overlay_dialogs
                     .shortcuts
                     .scroll
@@ -647,13 +648,14 @@ impl State {
                     .min(max);
             }
             KeyInput::Up => {
-                self.overlay_dialogs.shortcuts.scroll =
-                    self.overlay_dialogs.shortcuts.scroll.saturating_sub(1);
+                self.app.overlay_dialogs.shortcuts.scroll =
+                    self.app.overlay_dialogs.shortcuts.scroll.saturating_sub(1);
             }
             KeyInput::PageDown => {
                 let rows = self.shortcuts_row_count();
                 let max = rows.saturating_sub(1);
-                self.overlay_dialogs.shortcuts.scroll = self
+                self.app.overlay_dialogs.shortcuts.scroll = self
+                    .app
                     .overlay_dialogs
                     .shortcuts
                     .scroll
@@ -661,21 +663,21 @@ impl State {
                     .min(max);
             }
             KeyInput::PageUp => {
-                self.overlay_dialogs.shortcuts.scroll =
-                    self.overlay_dialogs.shortcuts.scroll.saturating_sub(8);
+                self.app.overlay_dialogs.shortcuts.scroll =
+                    self.app.overlay_dialogs.shortcuts.scroll.saturating_sub(8);
             }
-            KeyInput::Home => self.overlay_dialogs.shortcuts.scroll = 0,
+            KeyInput::Home => self.app.overlay_dialogs.shortcuts.scroll = 0,
             KeyInput::End => {
                 let rows = self.shortcuts_row_count();
-                self.overlay_dialogs.shortcuts.scroll = rows.saturating_sub(1);
+                self.app.overlay_dialogs.shortcuts.scroll = rows.saturating_sub(1);
             }
             KeyInput::Backspace => {
-                self.overlay_dialogs.shortcuts.query.pop();
-                self.overlay_dialogs.shortcuts.scroll = 0;
+                self.app.overlay_dialogs.shortcuts.query.pop();
+                self.app.overlay_dialogs.shortcuts.scroll = 0;
             }
             KeyInput::Text(text) if !text.chars().any(char::is_control) => {
-                self.overlay_dialogs.shortcuts.query.push_str(text);
-                self.overlay_dialogs.shortcuts.scroll = 0;
+                self.app.overlay_dialogs.shortcuts.query.push_str(text);
+                self.app.overlay_dialogs.shortcuts.scroll = 0;
             }
             _ => {}
         }
@@ -686,20 +688,20 @@ impl State {
 
     pub fn open_whats_new(&mut self) {
         self.close_other_modals();
-        self.overlay_dialogs.whats_new = true;
+        self.app.overlay_dialogs.whats_new = true;
     }
 
     pub fn close_whats_new(&mut self) {
-        self.overlay_dialogs.whats_new = false;
+        self.app.overlay_dialogs.whats_new = false;
         let version = crate::updates::current_version().to_owned();
-        if self.overlay_dialogs.persisted.whats_new_seen != version {
-            self.overlay_dialogs.persisted.whats_new_seen = version;
-            self.overlay_dialogs.save();
+        if self.app.overlay_dialogs.persisted.whats_new_seen != version {
+            self.app.overlay_dialogs.persisted.whats_new_seen = version;
+            self.app.overlay_dialogs.save();
         }
     }
 
     pub fn whats_new_open(&self) -> bool {
-        self.overlay_dialogs.whats_new
+        self.app.overlay_dialogs.whats_new
     }
 
     fn whats_new_key(&mut self, key: &KeyInput) -> bool {
@@ -713,47 +715,47 @@ impl State {
 
     pub fn open_update_dialog(&mut self) {
         self.close_other_modals();
-        self.overlay_dialogs.update.open = true;
-        self.overlay_dialogs.update.popover = false;
+        self.app.overlay_dialogs.update.open = true;
+        self.app.overlay_dialogs.update.popover = false;
     }
 
     /// Open the 320px top/start update popover from the sidebar pill.
     pub fn open_update_popover(&mut self) {
         self.close_other_modals();
-        self.overlay_dialogs.update.open = true;
-        self.overlay_dialogs.update.popover = true;
+        self.app.overlay_dialogs.update.open = true;
+        self.app.overlay_dialogs.update.popover = true;
     }
 
     /// True while the sidebar update popover (not the full card) is showing.
     pub fn update_dialog_popover(&self) -> bool {
-        self.overlay_dialogs.update.open && self.overlay_dialogs.update.popover
+        self.app.overlay_dialogs.update.open && self.app.overlay_dialogs.update.popover
     }
 
     /// Close the popover without dismissing the version (outside press / Escape).
     pub fn close_update_popover(&mut self) {
-        self.overlay_dialogs.update.open = false;
-        self.overlay_dialogs.update.popover = false;
+        self.app.overlay_dialogs.update.open = false;
+        self.app.overlay_dialogs.update.popover = false;
     }
 
     /// Close the update dialog; an available release that was dismissed is remembered.
     pub fn close_update_dialog(&mut self) {
-        self.overlay_dialogs.update.open = false;
-        self.overlay_dialogs.update.popover = false;
+        self.app.overlay_dialogs.update.open = false;
+        self.app.overlay_dialogs.update.popover = false;
         if let crate::UpdateStatus::Available { latest, .. } = self.update_status().clone()
-            && self.overlay_dialogs.persisted.update_dismissed != latest
+            && self.app.overlay_dialogs.persisted.update_dismissed != latest
         {
-            self.overlay_dialogs.persisted.update_dismissed = latest.clone();
-            self.overlay_dialogs.update.dismissed = latest;
-            self.overlay_dialogs.save();
+            self.app.overlay_dialogs.persisted.update_dismissed = latest.clone();
+            self.app.overlay_dialogs.update.dismissed = latest;
+            self.app.overlay_dialogs.save();
         }
     }
 
     pub fn update_dialog_open(&self) -> bool {
-        self.overlay_dialogs.update.open
+        self.app.overlay_dialogs.update.open
     }
 
     pub fn update_dismissed_version(&self) -> &str {
-        &self.overlay_dialogs.persisted.update_dismissed
+        &self.app.overlay_dialogs.persisted.update_dismissed
     }
 
     /// Open the release URL in the system browser from the update dialog.
@@ -791,12 +793,12 @@ impl State {
     /// and what waits for trust.
     pub fn open_trust_workspace_dialog(&mut self) {
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let held = TrustHeld {
-            hooks: lumen_workspace::hooks::pending_trust(&self.data_dir, &self.cwd),
-            mcp: lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd),
-            repo: repo_config::pending_trust(&self.data_dir, &repo_config::main_root(&root)),
-            entries: folder_review::review(&self.data_dir, &self.cwd),
+            hooks: lumen_workspace::hooks::pending_trust(&self.host.data_dir, &self.ws.cwd),
+            mcp: lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd),
+            repo: repo_config::pending_trust(&self.host.data_dir, &repo_config::main_root(&root)),
+            entries: folder_review::review(&self.host.data_dir, &self.ws.cwd),
         };
         let items = trust_items(&root, &held);
         if items.is_empty() {
@@ -804,62 +806,63 @@ impl State {
             return;
         }
         self.close_other_modals();
-        self.overlay_dialogs.trust = TrustState {
+        self.app.overlay_dialogs.trust = TrustState {
             open: true,
-            workspace: self.cwd.display().to_string(),
+            workspace: self.ws.cwd.display().to_string(),
             items,
             focus: 0,
         };
-        self.overlay_dialogs.trust_held = held;
+        self.app.overlay_dialogs.trust_held = held;
     }
 
     /// Show or hide the contents of row `index`.
     pub fn trust_toggle_item(&mut self, index: usize) {
-        if let Some(item) = self.overlay_dialogs.trust.items.get_mut(index) {
+        if let Some(item) = self.app.overlay_dialogs.trust.items.get_mut(index) {
             item.open = !item.open;
         }
     }
 
     pub fn trust_dialog_open(&self) -> bool {
-        self.overlay_dialogs.trust.open
+        self.app.overlay_dialogs.trust.open
     }
 
     pub fn trust_state(&self) -> Option<&TrustState> {
-        self.overlay_dialogs
+        self.app
+            .overlay_dialogs
             .trust
             .open
-            .then_some(&self.overlay_dialogs.trust)
+            .then_some(&self.app.overlay_dialogs.trust)
     }
 
     /// Trust what waits for trust, exactly as shown, and remember the rest as reviewed.
     pub fn trust_accept(&mut self) {
-        if !self.overlay_dialogs.trust.open {
+        if !self.app.overlay_dialogs.trust.open {
             return;
         }
-        let held = std::mem::take(&mut self.overlay_dialogs.trust_held);
-        let granting = self.overlay_dialogs.trust.needs_grant();
+        let held = std::mem::take(&mut self.app.overlay_dialogs.trust_held);
+        let granting = self.app.overlay_dialogs.trust.needs_grant();
         let mut failure = None;
         if let Some(pending) = held.hooks.as_ref() {
-            match lumen_workspace::hooks::trust(&self.data_dir, pending) {
-                Ok(()) => self.hooks_announced = None,
+            match lumen_workspace::hooks::trust(&self.host.data_dir, pending) {
+                Ok(()) => self.ext.forget_hooks_announcement(),
                 Err(err) => failure = Some(err.to_string()),
             }
         }
         if failure.is_none()
             && let Some(pending) = held.mcp.as_ref()
         {
-            match lumen_provider::trust_workspace_mcp_in(&self.data_dir, pending) {
-                Ok(()) => self.mcp_announced = None,
+            match lumen_provider::trust_workspace_mcp_in(&self.host.data_dir, pending) {
+                Ok(()) => self.ext.forget_mcp_announcement(),
                 Err(err) => failure = Some(err.to_string()),
             }
         }
         if failure.is_none()
             && let Some(pending) = held.repo.as_ref()
         {
-            failure = repo_config::trust(&self.data_dir, pending).err();
+            failure = repo_config::trust(&self.host.data_dir, pending).err();
         }
         if failure.is_none() {
-            failure = folder_review::record(&self.data_dir, &self.cwd, &held.entries).err();
+            failure = folder_review::record(&self.host.data_dir, &self.ws.cwd, &held.entries).err();
         }
         self.trust_cancel();
         if let Some(err) = failure {
@@ -875,23 +878,24 @@ impl State {
     }
 
     pub fn trust_cancel(&mut self) {
-        self.overlay_dialogs.trust.open = false;
-        self.overlay_dialogs.trust.items.clear();
-        self.overlay_dialogs.trust_held = TrustHeld::default();
+        self.app.overlay_dialogs.trust.open = false;
+        self.app.overlay_dialogs.trust.items.clear();
+        self.app.overlay_dialogs.trust_held = TrustHeld::default();
     }
 
     fn trust_key(&mut self, key: &KeyInput) -> bool {
         match key {
             KeyInput::Escape => self.trust_cancel(),
             KeyInput::Enter => {
-                if self.overlay_dialogs.trust.focus == 1 {
+                if self.app.overlay_dialogs.trust.focus == 1 {
                     self.trust_accept();
                 } else {
                     self.trust_cancel();
                 }
             }
             KeyInput::Tab | KeyInput::BackTab | KeyInput::Left | KeyInput::Right => {
-                self.overlay_dialogs.trust.focus = 1 - self.overlay_dialogs.trust.focus.min(1);
+                self.app.overlay_dialogs.trust.focus =
+                    1 - self.app.overlay_dialogs.trust.focus.min(1);
             }
             _ => {}
         }
@@ -902,7 +906,7 @@ impl State {
 
     /// Ask before deleting a session.
     pub fn open_confirm_delete_session(&mut self, index: usize) {
-        let Some(session) = self.sessions.get(index) else {
+        let Some(session) = self.chats.sessions.get(index) else {
             return;
         };
         let title = session.title.clone();
@@ -933,7 +937,7 @@ impl State {
 
     /// Ask for the new title of a session.
     pub fn open_confirm_rename_session(&mut self, index: usize) {
-        let Some(session) = self.sessions.get(index) else {
+        let Some(session) = self.chats.sessions.get(index) else {
             return;
         };
         let (input, input_cursor) = fresh_field(&session.title);
@@ -959,6 +963,7 @@ impl State {
     /// Ask for the name of a tab that is not a session.
     pub fn open_confirm_rename_tab(&mut self, group: u32, kind: &lumen_core::tabs::TabKind) {
         let current = self
+            .layout
             .bench
             .group(group)
             .and_then(|model| model.title_of(kind))
@@ -987,7 +992,7 @@ impl State {
 
     /// Ask before removing a workspace from the list.
     pub fn open_confirm_delete_workspace(&mut self, path: &str) {
-        if self.overlay_dialogs.persisted.skip_remove_workspace {
+        if self.app.overlay_dialogs.persisted.skip_remove_workspace {
             self.remove_workspace_row(path);
             return;
         }
@@ -1087,13 +1092,13 @@ impl State {
     }
 
     pub(crate) fn workspace_removal_skips_confirm(&self) -> bool {
-        self.overlay_dialogs.persisted.skip_remove_workspace
+        self.app.overlay_dialogs.persisted.skip_remove_workspace
     }
 
     pub(crate) fn set_workspace_removal_skips_confirm(&mut self, skip: bool) {
-        if self.overlay_dialogs.persisted.skip_remove_workspace != skip {
-            self.overlay_dialogs.persisted.skip_remove_workspace = skip;
-            self.overlay_dialogs.save();
+        if self.app.overlay_dialogs.persisted.skip_remove_workspace != skip {
+            self.app.overlay_dialogs.persisted.skip_remove_workspace = skip;
+            self.app.overlay_dialogs.save();
         }
     }
 
@@ -1145,6 +1150,7 @@ impl State {
     /// Pick the accent colour of the open Edit Details dialog (`""` clears it).
     pub fn confirm_set_color(&mut self, color: &str) {
         if let Some(details) = self
+            .app
             .overlay_dialogs
             .confirm
             .as_mut()
@@ -1157,6 +1163,7 @@ impl State {
     /// Add the typed reference to the open Edit Details dialog.
     pub fn confirm_link_add(&mut self) {
         let Some(details) = self
+            .app
             .overlay_dialogs
             .confirm
             .as_mut()
@@ -1182,6 +1189,7 @@ impl State {
     /// Unlink the reference at `index` in the open Edit Details dialog.
     pub fn confirm_link_remove(&mut self, index: usize) {
         if let Some(details) = self
+            .app
             .overlay_dialogs
             .confirm
             .as_mut()
@@ -1195,6 +1203,7 @@ impl State {
     /// Pick the source tab above the reference field.
     pub fn confirm_set_link_tab(&mut self, tab: LinkTab) {
         if let Some(details) = self
+            .app
             .overlay_dialogs
             .confirm
             .as_mut()
@@ -1208,6 +1217,7 @@ impl State {
     /// Open or close the emoji and colour popover of the display name.
     pub fn confirm_toggle_emoji(&mut self) {
         if let Some(details) = self
+            .app
             .overlay_dialogs
             .confirm
             .as_mut()
@@ -1219,7 +1229,7 @@ impl State {
 
     /// Insert `emoji` at the end of the display name and close the popover.
     pub fn confirm_insert_emoji(&mut self, emoji: &str) {
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut() {
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut() {
             if let Some(input) = confirm.input.as_mut() {
                 input.push_str(emoji);
                 confirm.input_cursor = input.len();
@@ -1232,7 +1242,7 @@ impl State {
 
     /// Ask before dropping the editor's unsaved edits.
     pub fn open_confirm_discard_changes(&mut self) {
-        let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) else {
+        let Some(editor) = self.code.editor.as_ref().filter(|editor| editor.dirty) else {
             self.status = StatusMessage::info(tr("overlay.discard.nothing_to_discard"));
             return;
         };
@@ -1279,33 +1289,33 @@ impl State {
 
     pub(crate) fn set_confirm(&mut self, confirm: ConfirmState) {
         self.close_other_modals();
-        self.overlay_dialogs.confirm = Some(confirm);
+        self.app.overlay_dialogs.confirm = Some(confirm);
     }
 
     pub fn confirm_state(&self) -> Option<&ConfirmState> {
-        self.overlay_dialogs.confirm.as_ref()
+        self.app.overlay_dialogs.confirm.as_ref()
     }
 
     pub fn confirm_cancel(&mut self) {
-        self.overlay_dialogs.confirm = None;
+        self.app.overlay_dialogs.confirm = None;
     }
 
     /// Test hook: the open confirmation reports `error`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_confirm_error(&mut self, error: &str) {
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut() {
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut() {
             confirm.error = Some(error.to_owned());
         }
     }
 
     fn set_confirm_close_pinned_after_prompt(&mut self, on: bool) {
-        self.settings_ui.prefs.confirm_close_pinned = on;
+        self.app.settings_ui.prefs.confirm_close_pinned = on;
         self.save_prefs();
     }
 
     /// Point the confirmation focus at a control (used by pointer and keyboard).
     pub fn confirm_set_focus(&mut self, focus: ConfirmFocus) {
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut()
             && (focus != ConfirmFocus::Input || confirm.input.is_some())
             && (!matches!(focus, ConfirmFocus::Notes | ConfirmFocus::Link)
                 || confirm.details.is_some())
@@ -1317,7 +1327,7 @@ impl State {
 
     /// Flip the "Don't ask again" checkbox of the open confirmation.
     pub fn confirm_toggle_dont_ask(&mut self) {
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut()
             && confirm.show_dont_ask
         {
             confirm.dont_ask = !confirm.dont_ask;
@@ -1326,7 +1336,7 @@ impl State {
 
     /// Run the confirmation's action.
     pub fn confirm_accept(&mut self) {
-        let Some(confirm) = self.overlay_dialogs.confirm.take() else {
+        let Some(confirm) = self.app.overlay_dialogs.confirm.take() else {
             return;
         };
         match confirm.kind {
@@ -1337,7 +1347,7 @@ impl State {
                 self.close_pinned_tab_key(&key);
             }
             ConfirmKind::DeleteSession { id } => {
-                if let Some(index) = self.session_position(&id) {
+                if let Some(index) = self.chats.session_position(&id) {
                     self.delete_session_now(index, false);
                 }
             }
@@ -1352,16 +1362,16 @@ impl State {
                 self.cli_account_forget(kind, &id);
             }
             ConfirmKind::RenameSession { ref id } => {
-                let index = self.session_position(id);
+                let index = self.chats.session_position(id);
                 let title = confirm.input.as_deref().unwrap_or("").trim().to_owned();
                 if title.is_empty() {
-                    self.overlay_dialogs.confirm = Some(ConfirmState {
+                    self.app.overlay_dialogs.confirm = Some(ConfirmState {
                         error: Some(tr("overlay.confirm.rename_empty")),
                         ..confirm
                     });
                     return;
                 }
-                if let Some(session) = index.and_then(|index| self.sessions.get_mut(index)) {
+                if let Some(session) = index.and_then(|index| self.chats.sessions.get_mut(index)) {
                     session.title = title.clone();
                     session.updated = lumen_core::timeutil::now_secs();
                 }
@@ -1376,9 +1386,9 @@ impl State {
                 self.set_tab_title(group, &kind, &title);
             }
             ConfirmKind::DeleteWorkspace { path } => {
-                if confirm.dont_ask && !self.overlay_dialogs.persisted.skip_remove_workspace {
-                    self.overlay_dialogs.persisted.skip_remove_workspace = true;
-                    self.overlay_dialogs.save();
+                if confirm.dont_ask && !self.app.overlay_dialogs.persisted.skip_remove_workspace {
+                    self.app.overlay_dialogs.persisted.skip_remove_workspace = true;
+                    self.app.overlay_dialogs.save();
                 }
                 self.remove_workspace_row(&path);
             }
@@ -1414,7 +1424,7 @@ impl State {
     }
 
     fn confirm_key(&mut self, key: &KeyInput) -> bool {
-        let Some(confirm) = self.overlay_dialogs.confirm.as_mut() else {
+        let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut() else {
             return false;
         };
         match key {
@@ -1436,7 +1446,7 @@ impl State {
                         .as_ref()
                         .is_some_and(|details| !details.link_query.is_empty()) => {}
             KeyInput::Escape => {
-                self.overlay_dialogs.confirm = None;
+                self.app.overlay_dialogs.confirm = None;
                 return true;
             }
             KeyInput::Tab | KeyInput::BackTab => {
@@ -1515,7 +1525,7 @@ impl State {
             } else if confirm.focus == ConfirmFocus::Confirm {
                 self.confirm_accept();
             } else {
-                self.overlay_dialogs.confirm = None;
+                self.app.overlay_dialogs.confirm = None;
             }
             return true;
         }
@@ -1545,13 +1555,14 @@ impl State {
             .map(|msg| msg.text.chars().count())
             .sum();
         let path = self
+            .host
             .data_dir
             .join("exports")
             .join(format!("{}-transcript.md", export_slug(&title)))
             .display()
             .to_string();
         self.close_other_modals();
-        self.overlay_dialogs.export = ExportDialog {
+        self.app.overlay_dialogs.export = ExportDialog {
             open: true,
             title,
             messages,
@@ -1562,17 +1573,17 @@ impl State {
     }
 
     pub fn export_toggle_redact(&mut self) {
-        self.overlay_dialogs.export.redact = !self.overlay_dialogs.export.redact;
+        self.app.overlay_dialogs.export.redact = !self.app.overlay_dialogs.export.redact;
     }
 
     pub fn export_cancel(&mut self) {
-        self.overlay_dialogs.export.open = false;
+        self.app.overlay_dialogs.export.open = false;
     }
 
     /// Write the transcript where the dialog says it will go.
     pub fn export_accept(&mut self) {
-        self.overlay_dialogs.export.open = false;
-        self.export_transcript("", self.overlay_dialogs.export.redact);
+        self.app.overlay_dialogs.export.open = false;
+        self.export_transcript("", self.app.overlay_dialogs.export.redact);
     }
 
     fn export_key(&mut self, key: &KeyInput) -> bool {
@@ -1589,28 +1600,28 @@ impl State {
 
     pub fn open_notification_setup(&mut self) {
         self.close_other_modals();
-        self.overlay_dialogs.notifications.open = true;
-        self.overlay_dialogs.notifications.result = None;
+        self.app.overlay_dialogs.notifications.open = true;
+        self.app.overlay_dialogs.notifications.result = None;
     }
 
     pub fn close_notification_setup(&mut self) {
-        self.overlay_dialogs.notifications.open = false;
+        self.app.overlay_dialogs.notifications.open = false;
     }
 
     pub fn notification_toggle(&mut self) {
-        let next = !self.notifications;
+        let next = !self.attention.notifications;
         self.set_notifications(next);
         // The card's heading already says whether notifications are on.
-        self.overlay_dialogs.notifications.result = None;
+        self.app.overlay_dialogs.notifications.result = None;
     }
 
     pub fn notification_send_test(&mut self) {
         self.send_test_notification();
-        self.overlay_dialogs.notifications.result = Some(self.status.text().to_owned());
+        self.app.overlay_dialogs.notifications.result = Some(self.status.text().to_owned());
     }
 
     pub fn notification_open_settings(&mut self) {
-        self.overlay_dialogs.notifications.open = false;
+        self.app.overlay_dialogs.notifications.open = false;
         self.show_settings_pane(SettingsPane::Notifications);
     }
 
@@ -1629,7 +1640,7 @@ impl State {
             return false;
         }
         self.close_other_modals();
-        self.overlay_dialogs.large_paste = LargePaste {
+        self.app.overlay_dialogs.large_paste = LargePaste {
             open: true,
             text: text.to_owned(),
             focus: 0,
@@ -1639,7 +1650,7 @@ impl State {
 
     /// Visible preview of the pending large paste (newlines kept, tail elided).
     pub fn large_paste_preview(&self) -> String {
-        let text = &self.overlay_dialogs.large_paste.text;
+        let text = &self.app.overlay_dialogs.large_paste.text;
         let mut preview: String = text.chars().take(LARGE_PASTE_PREVIEW_CHARS).collect();
         if text.chars().count() > LARGE_PASTE_PREVIEW_CHARS {
             preview.push('…');
@@ -1648,26 +1659,26 @@ impl State {
     }
 
     pub fn large_paste_info(&self) -> (usize, usize) {
-        let text = &self.overlay_dialogs.large_paste.text;
+        let text = &self.app.overlay_dialogs.large_paste.text;
         (text.chars().count(), text.lines().count().max(1))
     }
 
     pub fn large_paste_cancel(&mut self) {
-        self.overlay_dialogs.large_paste = LargePaste::default();
+        self.app.overlay_dialogs.large_paste = LargePaste::default();
     }
 
     /// Insert the whole text into the composer.
     pub fn large_paste_insert(&mut self) {
-        let text = std::mem::take(&mut self.overlay_dialogs.large_paste.text);
-        self.overlay_dialogs.large_paste = LargePaste::default();
+        let text = std::mem::take(&mut self.app.overlay_dialogs.large_paste.text);
+        self.app.overlay_dialogs.large_paste = LargePaste::default();
         self.insert_draft(&text);
     }
 
     /// Save the paste as a file in the data directory and put its path in the draft.
     pub fn large_paste_save_file(&mut self) {
-        let text = std::mem::take(&mut self.overlay_dialogs.large_paste.text);
-        self.overlay_dialogs.large_paste = LargePaste::default();
-        let dir = self.data_dir.join("pastes");
+        let text = std::mem::take(&mut self.app.overlay_dialogs.large_paste.text);
+        self.app.overlay_dialogs.large_paste = LargePaste::default();
+        let dir = self.host.data_dir.join("pastes");
         let name = format!(
             "paste-{}.txt",
             std::time::SystemTime::now()
@@ -1700,19 +1711,20 @@ impl State {
         match key {
             KeyInput::Escape => self.large_paste_cancel(),
             KeyInput::Tab | KeyInput::Right => {
-                let paste = &mut self.overlay_dialogs.large_paste;
+                let paste = &mut self.app.overlay_dialogs.large_paste;
                 paste.focus = (paste.focus + 1) % choices;
             }
             KeyInput::BackTab | KeyInput::Left => {
-                let paste = &mut self.overlay_dialogs.large_paste;
+                let paste = &mut self.app.overlay_dialogs.large_paste;
                 paste.focus = (paste.focus + choices - 1) % choices;
             }
-            KeyInput::Enter => match self.overlay_dialogs.large_paste.focus {
+            KeyInput::Enter => match self.app.overlay_dialogs.large_paste.focus {
                 0 => self.large_paste_insert(),
                 1 => self.large_paste_save_file(),
                 _ => self.large_paste_cancel(),
             },
-            KeyInput::Text(text) if text == " " => match self.overlay_dialogs.large_paste.focus {
+            KeyInput::Text(text) if text == " " => match self.app.overlay_dialogs.large_paste.focus
+            {
                 0 => self.large_paste_insert(),
                 1 => self.large_paste_save_file(),
                 _ => self.large_paste_cancel(),
@@ -1724,23 +1736,22 @@ impl State {
 
     /// Close every other dialog before opening a new modal.
     pub(crate) fn close_other_modals(&mut self) {
-        self.context_menu = None;
-        self.picker = crate::types::PickerKind::None;
-        self.picker_query.clear();
+        self.frame.context_menu = None;
+        self.palette.close();
         if self.about_dialog_open() {
             self.close_about_dialog();
         }
         if self.app_menu_open().is_some() {
             self.close_app_menu();
         }
-        self.overlay_dialogs.shortcuts.open = false;
-        self.overlay_dialogs.whats_new = false;
-        self.overlay_dialogs.update.open = false;
-        self.overlay_dialogs.trust.open = false;
-        self.overlay_dialogs.confirm = None;
-        self.overlay_dialogs.export.open = false;
-        self.overlay_dialogs.notifications.open = false;
-        self.overlay_dialogs.large_paste = LargePaste::default();
+        self.app.overlay_dialogs.shortcuts.open = false;
+        self.app.overlay_dialogs.whats_new = false;
+        self.app.overlay_dialogs.update.open = false;
+        self.app.overlay_dialogs.trust.open = false;
+        self.app.overlay_dialogs.confirm = None;
+        self.app.overlay_dialogs.export.open = false;
+        self.app.overlay_dialogs.notifications.open = false;
+        self.app.overlay_dialogs.large_paste = LargePaste::default();
     }
 }
 
@@ -1875,7 +1886,7 @@ impl State {
     }
 
     pub(crate) fn scene_update_dialog(&mut self) {
-        self.updates.status = crate::UpdateStatus::Available {
+        self.app.updates.status = crate::UpdateStatus::Available {
             current: env!("CARGO_PKG_VERSION").to_owned(),
             latest: "0.2.0".to_owned(),
             url: "https://releases.lumen.dev/0.2.0".to_owned(),
@@ -1893,8 +1904,8 @@ impl State {
             pending,
             open,
         };
-        self.overlay_dialogs.trust_held = TrustHeld::default();
-        self.overlay_dialogs.trust = TrustState {
+        self.app.overlay_dialogs.trust_held = TrustHeld::default();
+        self.app.overlay_dialogs.trust = TrustState {
             open: true,
             workspace: "/workspace/lumen".to_owned(),
             items: vec![
@@ -1944,11 +1955,11 @@ impl State {
     }
 
     pub(crate) fn scene_confirm_delete(&mut self) {
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
-        if let Some(session) = self.sessions.get_mut(index) {
+        if let Some(session) = self.chats.sessions.get_mut(index) {
             session.title = "Stream reconnect fix".to_owned();
         }
         self.open_confirm_delete_session(index);
@@ -1962,7 +1973,7 @@ impl State {
     /// Edit Details with attached work, a typed reference and notes.
     pub(crate) fn scene_edit_details_links(&mut self) {
         self.open_confirm_rename_workspace("/Users/ada/work/fix-login-redirect");
-        if let Some(confirm) = self.overlay_dialogs.confirm.as_mut()
+        if let Some(confirm) = self.app.overlay_dialogs.confirm.as_mut()
             && let Some(details) = confirm.details.as_mut()
         {
             for text in ["#128", "!7", "LUM-42"] {
@@ -1980,27 +1991,27 @@ impl State {
 
     /// Removing a workspace: the warning row and the `Don't ask again` checkbox.
     pub(crate) fn scene_confirm_delete_workspace(&mut self) {
-        self.overlay_dialogs.persisted.skip_remove_workspace = false;
+        self.app.overlay_dialogs.persisted.skip_remove_workspace = false;
         self.open_confirm_delete_workspace("/Users/ada/work/fix-login-redirect");
     }
 
     pub(crate) fn scene_confirm_rename(&mut self) {
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
-        if let Some(session) = self.sessions.get_mut(index) {
+        if let Some(session) = self.chats.sessions.get_mut(index) {
             session.title = "Stream reconnect fix".to_owned();
         }
         self.open_confirm_rename_session(index);
     }
 
     pub(crate) fn scene_export_dialog(&mut self) {
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let index = self.active_index();
-        if let Some(session) = self.sessions.get_mut(index) {
+        if let Some(session) = self.chats.sessions.get_mut(index) {
             session.title = "Stream reconnect fix".to_owned();
             session.messages.push(crate::model::Msg::user(
                 "Make the stream reconnect after silence and show a status line.",
@@ -2013,7 +2024,7 @@ impl State {
     }
 
     pub(crate) fn scene_notification_setup(&mut self) {
-        self.notifications = true;
+        self.attention.notifications = true;
         self.open_notification_setup();
     }
 
@@ -2073,14 +2084,14 @@ mod tests {
         let dir = temp_dir("overlay-confirm-delete");
         let mut state = State::new_with_data_dir(dir.to_path_buf());
         state.new_session();
-        let count = state.sessions.len();
+        let count = state.chats.sessions.len();
         state.open_confirm_delete_session(0);
         let confirm = state.confirm_state().expect("confirm open");
         assert!(confirm.destructive);
         assert_eq!(confirm.focus, ConfirmFocus::Cancel);
         state.handle_key(KeyInput::Enter);
         assert!(state.confirm_state().is_none());
-        assert_eq!(state.sessions.len(), count, "Cancel kept the session");
+        assert_eq!(state.chats.sessions.len(), count, "Cancel kept the session");
         state.open_confirm_delete_session(0);
         state.handle_key(KeyInput::Tab);
         assert_eq!(

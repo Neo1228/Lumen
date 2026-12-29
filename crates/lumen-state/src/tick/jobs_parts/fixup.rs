@@ -20,7 +20,7 @@ fn agent_status_tick(state: &mut crate::State) -> bool {
 pub(super) const SLOTS: &[JobSlot] = &[
     slot(
         "quick_symbol",
-        &["QuickSymbolJob.job", "State.quick_symbol_job"],
+        &["QuickSymbolJob.job", "Palette.quick_symbol_job"],
         &["poll_quick_job"],
         None,
         poll_quick_symbol,

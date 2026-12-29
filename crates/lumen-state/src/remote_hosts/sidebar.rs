@@ -55,7 +55,7 @@ impl State {
                 .and_then(|session| session.workspace.as_deref())
                 .map(super::short_path);
             let files_open =
-                folder.is_some() && self.settings_ui.remote.files_open.contains(&index);
+                folder.is_some() && self.app.settings_ui.remote.files_open.contains(&index);
             rows.push(RemoteSidebarRow::Host {
                 index,
                 label: host.label.clone(),
@@ -69,6 +69,7 @@ impl State {
             };
             let shown = SIDEBAR_FILES
                 + self
+                    .app
                     .settings_ui
                     .remote
                     .files_more
@@ -97,14 +98,20 @@ impl State {
 
     /// Show the next batch of a host's files.
     pub fn remote_show_more_files(&mut self, index: usize) {
-        *self.settings_ui.remote.files_more.entry(index).or_default() += SIDEBAR_FILES;
+        *self
+            .app
+            .settings_ui
+            .remote
+            .files_more
+            .entry(index)
+            .or_default() += SIDEBAR_FILES;
         self.mark_dirty();
     }
 
     /// Show or hide the files of a connected host in the sidebar.
     pub fn remote_toggle_files(&mut self, index: usize) {
-        if !self.settings_ui.remote.files_open.remove(&index) {
-            self.settings_ui.remote.files_open.insert(index);
+        if !self.app.settings_ui.remote.files_open.remove(&index) {
+            self.app.settings_ui.remote.files_open.insert(index);
             if self
                 .remote_session(index)
                 .is_some_and(|session| session.tree.is_empty())

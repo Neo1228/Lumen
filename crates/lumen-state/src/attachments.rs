@@ -200,7 +200,7 @@ impl State {
     /// on the user message. Images past the store cap or with invalid data are sent now but not
     /// persisted.
     pub(crate) fn persist_turn_images(&self, images: &[ImageAttachment]) -> Vec<MsgImage> {
-        let dir = attachments_dir(&self.data_dir);
+        let dir = attachments_dir(&self.host.data_dir);
         let mut decoded: Vec<(usize, Vec<u8>)> = Vec::new();
         for (index, image) in images.iter().take(MAX_IMAGES_PER_MESSAGE).enumerate() {
             let Some(bytes) = decode_base64(&image.data) else {
@@ -220,11 +220,11 @@ impl State {
         }
         // Another open window holds chats this process cannot see, so nothing is removed then.
         let current = self.current_window_id();
-        let alone = crate::window_registry::live_windows(&self.data_dir)
+        let alone = crate::window_registry::live_windows(&self.host.data_dir)
             .iter()
             .all(|window| Some(window.id.as_str()) == current.as_deref());
         if alone {
-            prune_store(&self.data_dir, &referenced);
+            prune_store(&self.host.data_dir, &referenced);
         }
         let mut refs = Vec::new();
         for (index, bytes) in decoded {
@@ -244,12 +244,12 @@ impl State {
 
     /// Images staged for the next turn.
     pub fn pending_images(&self) -> &[ImageAttachment] {
-        &self.pending_images
+        &self.composer.pending_images
     }
 
     /// Height the composer reserves for image chips.
     pub(crate) fn composer_chips_h(&self) -> f32 {
-        if self.pending_images.is_empty() {
+        if self.composer.pending_images.is_empty() {
             0.0
         } else {
             COMPOSER_CHIPS_H
@@ -259,7 +259,7 @@ impl State {
     /// Attach an image file (PNG, JPEG, GIF or WebP, at most 4 MiB each and 4 per message).
     /// Returns false and shows why on failure.
     pub fn attach_image_path(&mut self, path: &Path) -> bool {
-        if self.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
+        if self.composer.pending_images.len() >= MAX_IMAGES_PER_MESSAGE {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.at_most_max_images_per_message_images_per_message",
                 &[(
@@ -272,7 +272,7 @@ impl State {
         match attachment_from_path(path) {
             Ok(image) => {
                 let name = image.name.clone();
-                self.pending_images.push(image);
+                self.composer.pending_images.push(image);
                 self.set_focus(FocusArea::Chat);
                 self.status = StatusMessage::success(crate::i18n::tr_args(
                     "state.msg.attached_image_name",
@@ -299,8 +299,8 @@ impl State {
 
     /// Remove one staged image chip.
     pub fn remove_pending_image(&mut self, index: usize) {
-        if index < self.pending_images.len() {
-            self.pending_images.remove(index);
+        if index < self.composer.pending_images.len() {
+            self.composer.pending_images.remove(index);
             self.mark_dirty();
         }
     }
@@ -349,7 +349,7 @@ mod tests {
         let path = png_path(&dir, "dropped.png");
         state.attach_dropped_path(&path);
         assert_eq!(state.pending_images().len(), 1);
-        assert!(state.draft.is_empty());
+        assert!(state.composer.draft.is_empty());
 
         let not_image = dir.join("workspace").join("notes.txt");
         fs::write(&not_image, "text").expect("write text");
@@ -383,18 +383,19 @@ mod tests {
         assert_eq!(r.media_type, "image/png");
         assert_eq!(r.bytes, 13);
         assert_eq!(r.sha256.len(), 64);
-        let stored = state.data_dir.join(ATTACHMENTS_DIR).join(&r.sha256);
+        let stored = state.host.data_dir.join(ATTACHMENTS_DIR).join(&r.sha256);
         let bytes = fs::read(&stored).expect("stored image");
         assert_eq!(bytes, b"\x89PNG\r\n\x1a\nframe");
 
-        if state.sessions.is_empty() {
+        if state.chats.sessions.is_empty() {
             state.new_session();
         }
         let mut msg = Msg::user("");
         msg.images.push(r.clone());
-        state.sessions[0].messages.push(msg);
+        state.chats.sessions[0].messages.push(msg);
         state.save();
-        let saved = fs::read_to_string(state.data_dir.join("sessions.json")).unwrap_or_default();
+        let saved =
+            fs::read_to_string(state.host.data_dir.join("sessions.json")).unwrap_or_default();
         assert!(
             saved.contains(&r.sha256),
             "sessions.json references the stored image"
@@ -404,20 +405,21 @@ mod tests {
             "the base64 image body is not duplicated in sessions.json"
         );
 
-        let loaded = load_message_images(&state.data_dir, &state.sessions[0].messages[0]);
+        let loaded =
+            load_message_images(&state.host.data_dir, &state.chats.sessions[0].messages[0]);
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].name, "frame.png");
         assert_eq!(loaded[0].media_type, "image/png");
         assert_eq!(loaded[0].data, image.data);
 
         // A fresh state reading the same data dir replays the stored image on later turns.
-        let reloaded = State::new_with_data_dir(state.data_dir.clone());
+        let reloaded = State::new_with_data_dir(state.host.data_dir.clone());
         let context = crate::chat_context::build_context_for_model_with_images(
-            &reloaded.sessions[0].messages,
+            &reloaded.chats.sessions[0].messages,
             100_000,
             "opengateway",
             "deepseek/deepseek-v4.1-flash-eco",
-            &|msg| load_message_images(&reloaded.data_dir, msg),
+            &|msg| load_message_images(&reloaded.host.data_dir, msg),
         );
         assert_eq!(context.history.len(), 1);
         assert_eq!(context.history[0].images.len(), 1);
@@ -434,10 +436,10 @@ mod tests {
         ];
         let refs = state.persist_turn_images(&images);
         assert_eq!(refs.len(), 2);
-        let store = state.data_dir.join(ATTACHMENTS_DIR);
+        let store = state.host.data_dir.join(ATTACHMENTS_DIR);
         let stale = store.join("0".repeat(64));
         fs::write(&stale, b"orphan").expect("orphan");
-        if state.sessions.is_empty() {
+        if state.chats.sessions.is_empty() {
             state.new_session();
         }
         let mut msg = Msg::user("");
@@ -449,16 +451,18 @@ mod tests {
             bytes: 10,
         };
         msg.images.push(missing_ref);
-        state.sessions[0].messages.push(msg);
+        state.chats.sessions[0].messages.push(msg);
         // Persisting again prunes the orphan file and keeps referenced ones.
         let again = state.persist_turn_images(&[images[1].clone()]);
         assert_eq!(again.len(), 1);
         assert!(!stale.exists(), "unreferenced attachment file was pruned");
-        let loaded = load_message_images(&state.data_dir, &state.sessions[0].messages[0]);
+        let loaded =
+            load_message_images(&state.host.data_dir, &state.chats.sessions[0].messages[0]);
         assert_eq!(loaded.len(), 1, "missing reference is skipped");
         // Corrupting the referenced file makes replay skip it too.
         fs::write(store.join(&refs[0].sha256), b"\x89PNG\r\n\x1a\ntampered").unwrap();
-        let loaded = load_message_images(&state.data_dir, &state.sessions[0].messages[0]);
+        let loaded =
+            load_message_images(&state.host.data_dir, &state.chats.sessions[0].messages[0]);
         assert!(loaded.is_empty());
     }
 
@@ -486,15 +490,17 @@ mod tests {
         let second = lumen_provider::attachment_from_bytes("b.png", b"\x89PNG\r\n\x1a\nsecond")
             .expect("png");
         let kept = state.persist_turn_images(std::slice::from_ref(&first))[0].clone();
-        let file = state.data_dir.join(ATTACHMENTS_DIR).join(&kept.sha256);
+        let file = state.host.data_dir.join(ATTACHMENTS_DIR).join(&kept.sha256);
 
-        let other = crate::window_registry::WindowHandle::register(&state.data_dir, Some(&*dir))
-            .expect("other window");
+        let other =
+            crate::window_registry::WindowHandle::register(&state.host.data_dir, Some(&*dir))
+                .expect("other window");
         state.persist_turn_images(std::slice::from_ref(&second));
         assert!(file.is_file(), "another window may refer to it");
         drop(other);
 
         let spill = state
+            .host
             .data_dir
             .join(crate::persist::cold::SPILL_DIR)
             .join("w");

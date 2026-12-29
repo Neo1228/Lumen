@@ -20,7 +20,7 @@ fn cold_session(state: &mut State) -> String {
             message
         })
         .collect();
-    state.sessions.push(Session {
+    state.chats.sessions.push(Session {
         id: "cold-1".into(),
         parent_id: None,
         title: "Long session".into(),
@@ -37,6 +37,7 @@ fn cold_session(state: &mut State) -> String {
 
 fn index_of(state: &State, id: &str) -> usize {
     state
+        .chats
         .sessions
         .iter()
         .position(|session| session.id == id)
@@ -51,7 +52,10 @@ fn undoing_the_delete_of_a_cold_session_brings_the_transcript_back() {
     state.delete_session_now(index, false);
     assert!(state.undo_session_delete());
     state.save();
-    assert_eq!(state.sessions[index_of(&state, &id)].messages.len(), 60);
+    assert_eq!(
+        state.chats.sessions[index_of(&state, &id)].messages.len(),
+        60
+    );
     let stored = read_persisted(&dir.join("data/sessions.json"))
         .and_then(|store| store.sessions.into_iter().find(|session| session.id == id))
         .map(|session| session.messages.len());
@@ -63,9 +67,9 @@ fn search_history_fork_export_and_ipc_read_a_cold_session() {
     let (mut state, dir) = fresh_state("cold-read");
     let id = cold_session(&mut state);
 
-    state.search = "needle".into();
+    state.chats.search = "needle".into();
     assert_eq!(state.filtered_sessions(), vec![index_of(&state, &id)]);
-    state.search.clear();
+    state.chats.search.clear();
 
     state.history_set_query("needle");
     let rows = state.history_rows();
@@ -95,7 +99,7 @@ fn search_history_fork_export_and_ipc_read_a_cold_session() {
     assert!(state.is_cold(&id), "reading does not load it back");
 
     assert!(state.history_fork(&id).is_some());
-    assert_eq!(state.sessions[0].messages.len(), 60);
+    assert_eq!(state.chats.sessions[0].messages.len(), 60);
 }
 
 #[test]
@@ -111,7 +115,7 @@ fn images_of_cold_and_undoable_sessions_stay_referenced() {
     let id = cold_session(&mut state);
     let index = index_of(&state, &id);
     state.hydrate_session(&id);
-    state.sessions[index].messages.push(message);
+    state.chats.sessions[index].messages.push(message);
     state.save();
     assert_eq!(state.evict_cold_transcripts(50, 60), 1);
     assert!(state.referenced_images().contains("abc123"));
@@ -123,7 +127,7 @@ fn images_of_cold_and_undoable_sessions_stay_referenced() {
 fn bulk_delete_leaves_selected_rows_the_filter_hides() {
     let (mut state, _dir) = fresh_state("history-hidden");
     let id = cold_session(&mut state);
-    let other = state.sessions[0].id.clone();
+    let other = state.chats.sessions[0].id.clone();
     state.history_toggle_select(&id);
     state.history_toggle_select(&other);
     state.history_set_query("needle");

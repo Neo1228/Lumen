@@ -71,7 +71,8 @@ pub struct CardDragView {
 impl State {
     /// Forget the keys registered for `board` (call before registering the frame's lanes).
     pub fn kanban_reset(&self, board: Board) {
-        self.board_spots
+        self.layout
+            .board_spots
             .spots
             .borrow_mut()
             .retain(|_, spot| spot.board != board);
@@ -79,7 +80,7 @@ impl State {
 
     /// Mark `key` as the lane `lane` of `board`.
     pub fn kanban_lane(&self, key: &str, board: Board, lane: &str) {
-        self.board_spots.spots.borrow_mut().insert(
+        self.layout.board_spots.spots.borrow_mut().insert(
             key.to_owned(),
             Spot {
                 board,
@@ -91,7 +92,7 @@ impl State {
 
     /// Mark `key` as the card `card`, which sits in `lane` of `board`.
     pub fn kanban_card(&self, key: &str, board: Board, lane: &str, card: &str) {
-        self.board_spots.spots.borrow_mut().insert(
+        self.layout.board_spots.spots.borrow_mut().insert(
             key.to_owned(),
             Spot {
                 board,
@@ -102,13 +103,13 @@ impl State {
     }
 
     fn board_spot(&self, key: &str) -> Option<Spot> {
-        self.board_spots.spots.borrow().get(key).cloned()
+        self.layout.board_spots.spots.borrow().get(key).cloned()
     }
 
     /// The card drag that has moved past the slop, if any.
     #[must_use]
     pub fn kanban_drag(&self) -> Option<CardDragView> {
-        match &self.drag {
+        match &self.layout.drag {
             crate::drag::Drag::Card(CardDrag::Moving {
                 board,
                 card,
@@ -135,7 +136,7 @@ impl State {
         else {
             return false;
         };
-        self.drag = crate::drag::Drag::Card(CardDrag::Pressed {
+        self.layout.drag = crate::drag::Drag::Card(CardDrag::Pressed {
             board,
             card,
             lane,
@@ -146,7 +147,12 @@ impl State {
 
     /// The lane and card under the pointer for a card drag of `board` (`card` is the one carried).
     fn kanban_target_under(&self, board: Board, card: &str) -> (Option<String>, Option<String>) {
-        let Some(spot) = self.hovered.as_deref().and_then(|key| self.board_spot(key)) else {
+        let Some(spot) = self
+            .frame
+            .hovered
+            .as_deref()
+            .and_then(|key| self.board_spot(key))
+        else {
             return (None, None);
         };
         if spot.board != board {
@@ -158,14 +164,15 @@ impl State {
 
     /// Recompute the lane and card a moving card drag would drop onto. True when either changed.
     pub(crate) fn update_card_drag(&mut self) -> bool {
-        let crate::drag::Drag::Card(CardDrag::Moving { board, card, .. }) = &self.drag else {
+        let crate::drag::Drag::Card(CardDrag::Moving { board, card, .. }) = &self.layout.drag
+        else {
             return false;
         };
         let (board, card) = (*board, card.clone());
         let (next_lane, next_card) = self.kanban_target_under(board, &card);
         let crate::drag::Drag::Card(CardDrag::Moving {
             over, over_card, ..
-        }) = &mut self.drag
+        }) = &mut self.layout.drag
         else {
             return false;
         };

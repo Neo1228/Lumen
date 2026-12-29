@@ -14,9 +14,9 @@ fn closing_idle_terminal_tab_stops_the_pty_and_its_children() {
     let (mut state, dir) = fresh_state("term-close-idle");
     state.open_terminal();
     assert!(
-        state.term.session.is_some(),
+        state.terms.term.session.is_some(),
         "no pty: {:?}, status: {}",
-        state.terminal_error,
+        state.terms.terminal_error,
         state.status
     );
     // Start a background job so a leaked child would be visible.
@@ -48,6 +48,7 @@ fn closing_idle_terminal_tab_stops_the_pty_and_its_children() {
     // once no foreground job owns the PTY again.
     wait_for(&mut state, |state| {
         state
+            .terms
             .term
             .session
             .as_ref()
@@ -55,10 +56,11 @@ fn closing_idle_terminal_tab_stops_the_pty_and_its_children() {
     });
     state.close_tab(TERMINAL_TAB);
     assert!(
-        state.term.session.is_none(),
+        state.terms.term.session.is_none(),
         "closing the tab must drop the PTY (status: {}, busy: {})",
         state.status,
         state
+            .terms
             .term
             .session
             .as_ref()
@@ -77,14 +79,15 @@ fn closing_busy_terminal_tab_needs_a_second_close() {
     let (mut state, dir) = fresh_state("term-close-busy");
     state.open_terminal();
     assert!(
-        state.term.session.is_some(),
+        state.terms.term.session.is_some(),
         "no pty: {:?}",
-        state.terminal_error
+        state.terms.terminal_error
     );
     state.terminal_send(b"sleep 997\n");
     assert!(
         wait_until(|| {
             state
+                .terms
                 .term
                 .session
                 .as_ref()
@@ -94,13 +97,13 @@ fn closing_busy_terminal_tab_needs_a_second_close() {
     );
     state.close_tab(TERMINAL_TAB);
     assert!(
-        state.term.session.is_some(),
+        state.terms.term.session.is_some(),
         "busy terminal must survive the first close"
     );
     assert!(state.status.contains("running command"), "{}", state.status);
     state.close_tab(TERMINAL_TAB);
     assert!(
-        state.term.session.is_none(),
+        state.terms.term.session.is_none(),
         "second close stops the process"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -110,7 +113,7 @@ fn closing_busy_terminal_tab_needs_a_second_close() {
 fn dropping_state_stops_the_terminal() {
     let (mut state, dir) = fresh_state("term-drop");
     state.open_terminal();
-    assert!(state.term.session.is_some());
+    assert!(state.terms.term.session.is_some());
     drop(state);
     let _ = fs::remove_dir_all(&dir);
 }

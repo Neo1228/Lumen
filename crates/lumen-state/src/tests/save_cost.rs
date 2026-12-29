@@ -33,7 +33,7 @@ fn turn_saves_do_not_rewrite_the_whole_log() {
     let mut slowest = Duration::ZERO;
     let started = Instant::now();
     for turn in 0..TURNS {
-        state.sessions[0]
+        state.chats.sessions[0]
             .messages
             .push(Msg::assistant(format!("reply {turn} {}", "x".repeat(600))));
         // Pretend the 10 s log rate limit elapsed: sustained use appends on every save.
@@ -71,7 +71,7 @@ fn debounced_saves_coalesce_into_one_write() {
     state.store.save_debounce = Duration::from_millis(60);
     state.store.clock.freeze();
     for turn in 0..20 {
-        state.sessions[0]
+        state.chats.sessions[0]
             .messages
             .push(Msg::user(format!("burst {turn}")));
         state.save();
@@ -102,8 +102,8 @@ fn debounced_saves_coalesce_into_one_write() {
     );
     let reloaded = reload(&dir);
     assert_eq!(
-        reloaded.sessions[0].messages.len(),
-        state.sessions[0].messages.len()
+        reloaded.chats.sessions[0].messages.len(),
+        state.chats.sessions[0].messages.len()
     );
     let _ = fs::remove_dir_all(&dir);
 }
@@ -112,13 +112,15 @@ fn debounced_saves_coalesce_into_one_write() {
 fn pending_save_is_written_when_the_state_is_dropped() {
     let (mut state, dir) = fresh_state("save-drop");
     state.store.save_debounce = Duration::from_secs(60);
-    state.sessions[0].messages.push(Msg::user("only on drop"));
+    state.chats.sessions[0]
+        .messages
+        .push(Msg::user("only on drop"));
     state.save();
     assert!(state.save_pending());
     drop(state);
     let reloaded = reload(&dir);
     assert!(
-        reloaded.sessions[0]
+        reloaded.chats.sessions[0]
             .messages
             .iter()
             .any(|m| m.text == "only on drop"),
@@ -131,12 +133,14 @@ fn pending_save_is_written_when_the_state_is_dropped() {
 #[test]
 fn log_deltas_rebuild_the_latest_transcripts_after_store_corruption() {
     let (mut state, dir) = fresh_state("log-delta-recovery");
-    state.sessions[0].messages.push(Msg::user("first"));
+    state.chats.sessions[0].messages.push(Msg::user("first"));
     state.save();
     state.new_session();
-    state.sessions[0].messages.push(Msg::assistant("second"));
+    state.chats.sessions[0]
+        .messages
+        .push(Msg::assistant("second"));
     state.save();
-    let titles: Vec<String> = state.sessions.iter().map(|s| s.id.clone()).collect();
+    let titles: Vec<String> = state.chats.sessions.iter().map(|s| s.id.clone()).collect();
     let log = fs::read_to_string(dir.join("data").join("sessions.log.jsonl")).unwrap_or_default();
     assert!(
         log.contains("\"delta\""),
@@ -144,9 +148,15 @@ fn log_deltas_rebuild_the_latest_transcripts_after_store_corruption() {
     );
     fs::write(dir.join("data").join("sessions.json"), "{broken").ok();
     let recovered = reload(&dir);
-    let ids: Vec<String> = recovered.sessions.iter().map(|s| s.id.clone()).collect();
+    let ids: Vec<String> = recovered
+        .chats
+        .sessions
+        .iter()
+        .map(|s| s.id.clone())
+        .collect();
     assert_eq!(ids, titles);
     let texts: Vec<&str> = recovered
+        .chats
         .sessions
         .iter()
         .flat_map(|s| s.messages.iter().map(|m| m.text.as_str()))

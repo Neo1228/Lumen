@@ -40,7 +40,7 @@ pub fn new_hook_id() -> String {
 
 /// The inbox file for a bots directory.
 #[must_use]
-pub fn inbox_path(bots_root: &Path) -> PathBuf {
+pub(crate) fn inbox_path(bots_root: &Path) -> PathBuf {
     bots_root.join(INBOX_FILE)
 }
 

@@ -20,12 +20,12 @@ fn goal_rides_on_the_system_prompt_until_it_is_exited() {
     let (mut state, _dir) = fresh_state("goal");
     state.handle_command("/goal Ship the retry fix");
     assert_eq!(state.goal(), Some("Ship the retry fix"));
-    let prompt = base_system_prompt(&state.cwd, state.mode, state.goal());
+    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode, state.goal());
     assert!(prompt.contains("Standing goal"));
     assert!(prompt.contains("Ship the retry fix"));
     state.exit_goal_mode();
     assert_eq!(state.goal(), None);
-    let prompt = base_system_prompt(&state.cwd, state.mode, state.goal());
+    let prompt = base_system_prompt(&state.ws.cwd, state.models.mode, state.goal());
     assert!(!prompt.contains("Standing goal"));
     state.handle_command("/goal clear");
     assert_eq!(state.goal(), None);
@@ -44,6 +44,6 @@ fn enter_queues_and_cmd_enter_steers_a_running_turn() {
     // The steering prompt jumped the line and the run was told to stop.
     assert_eq!(state.chat_queued_count(), 2);
     assert_eq!(state.chat_queued_preview().as_deref(), Some("steer me"));
-    assert!(state.draft.is_empty());
+    assert!(state.composer.draft.is_empty());
     state.end_simulated_turn();
 }

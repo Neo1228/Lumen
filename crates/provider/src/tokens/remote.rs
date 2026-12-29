@@ -9,6 +9,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use super::TokenError;
+use crate::registry::table::lookup;
 use crate::types::Role;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
@@ -21,7 +22,7 @@ const ANTHROPIC_VERSION: &str = "2023-06-01";
 
 /// True when `provider` has a count endpoint and a configured API key.
 pub fn provider_count_available(provider: &str) -> bool {
-    matches!(provider, "anthropic" | "gemini")
+    lookup(provider).is_some_and(|row| row.count_tokens.is_some())
         && !crate::config::direct_api_keys(provider).is_empty()
 }
 
@@ -47,13 +48,12 @@ pub fn count_remote_provider(
             .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_global(Some(REQUEST_TIMEOUT))
     });
-    match provider {
-        "anthropic" => count_anthropic_at(&agent, &base, key.expose(), model, system, messages),
-        "gemini" => count_gemini_at(&agent, &base, key.expose(), model, system, messages),
-        _ => Err(TokenError::new(format!(
+    let Some(count) = lookup(provider).and_then(|row| row.count_tokens) else {
+        return Err(TokenError::new(format!(
             "provider {provider} has no token count endpoint"
-        ))),
-    }
+        )));
+    };
+    count(&agent, &base, key.expose(), model, system, messages)
 }
 
 fn check_input_size(system: &str, messages: &[(Role, String)]) -> Result<(), TokenError> {

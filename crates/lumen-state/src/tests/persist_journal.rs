@@ -63,6 +63,7 @@ fn stored_message_count(dir: &Path, id: &str) -> usize {
 
 fn reloaded_messages(state: &State, id: &str) -> Vec<Msg> {
     state
+        .chats
         .sessions
         .iter()
         .find(|session| session.id == id)
@@ -83,10 +84,10 @@ fn legacy_v4_snapshot_loads_and_migrates_to_the_journal() {
     fs::write(data.join("sessions.json"), &fixture).unwrap();
     let mut state = State::new_with_data_dir(data.clone());
     state.store.save_debounce = Duration::ZERO;
-    assert_eq!(state.sessions.len(), 2);
-    assert_eq!(state.sessions[0].title, "First");
+    assert_eq!(state.chats.sessions.len(), 2);
+    assert_eq!(state.chats.sessions[0].title, "First");
     assert_eq!(
-        state.sessions[1].parent_id.as_deref(),
+        state.chats.sessions[1].parent_id.as_deref(),
         Some("s1-100-aaaaaa")
     );
     // The migrated state round-trips through the journal to the same snapshot bytes.
@@ -94,15 +95,15 @@ fn legacy_v4_snapshot_loads_and_migrates_to_the_journal() {
     let journal = fs::read_to_string(journal_path(&dir)).unwrap_or_default();
     assert!(journal.starts_with("{\"journal\":1,\"base\":"), "{journal}");
     let reloaded = State::new_with_data_dir(data.clone());
-    assert_eq!(reloaded.sessions.len(), 2);
-    assert_eq!(reloaded.sessions[1].title, "Second");
-    assert_eq!(reloaded.sessions[0].messages[1].cached_tokens, 7);
-    assert_eq!(reloaded.model, state.model);
-    assert_eq!(reloaded.counter, 7);
+    assert_eq!(reloaded.chats.sessions.len(), 2);
+    assert_eq!(reloaded.chats.sessions[1].title, "Second");
+    assert_eq!(reloaded.chats.sessions[0].messages[1].cached_tokens, 7);
+    assert_eq!(reloaded.models.model, state.models.model);
+    assert_eq!(reloaded.chats.serial(), 7);
     assert_eq!(reloaded.tabs().tabs, state.tabs().tabs);
     let saved = fs::read_to_string(data.join("sessions.json")).unwrap_or_default();
     let saved_json: serde_json::Value = serde_json::from_str(&saved).unwrap();
-    let expected = serde_json::to_value(state.store_view(state.sessions.as_slice())).unwrap();
+    let expected = serde_json::to_value(state.store_view(state.chats.sessions.as_slice())).unwrap();
     assert_eq!(
         saved_json, expected,
         "the migrated snapshot lost or changed a field from the legacy fixture"
@@ -115,15 +116,15 @@ fn legacy_v4_snapshot_loads_and_migrates_to_the_journal() {
 #[test]
 fn one_message_on_a_large_store_appends_only_a_delta() {
     let (mut state, dir) = fresh_state("journal-large");
-    state.sessions = vec![big_session("big", 10_000, 110)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 10_000, 110)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
     let main_before = stored_len(&dir);
     let writes_before = state.store.save_stats.main_writes.get();
     let log_before = state.store.save_stats.log_bytes.get();
     assert!(main_before > 1_000_000, "snapshot is {main_before} bytes");
-    state.sessions[0]
+    state.chats.sessions[0]
         .messages
         .push(Msg::assistant("one more message"));
     state.save();
@@ -156,43 +157,43 @@ fn one_message_on_a_large_store_appends_only_a_delta() {
 #[test]
 fn journal_patches_cover_append_edit_rewind_add_and_delete() {
     let (mut state, dir) = fresh_state("journal-patches");
-    state.sessions = vec![big_session("big", 3_000, 120)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 3_000, 120)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
     let main_before = stored_len(&dir);
     // Append.
-    state.sessions[0].messages.push(Msg::user("appended"));
+    state.chats.sessions[0].messages.push(Msg::user("appended"));
     state.save();
     // Edit the last message in place.
-    if let Some(last) = state.sessions[0].messages.last_mut() {
+    if let Some(last) = state.chats.sessions[0].messages.last_mut() {
         last.text.push_str(" and edited");
     }
-    state.sessions[0].title = "Renamed".into();
+    state.chats.sessions[0].title = "Renamed".into();
     state.save();
     // Rewind to a prefix.
-    state.sessions[0].messages.truncate(1_500);
+    state.chats.sessions[0].messages.truncate(1_500);
     state.save();
     let reloaded = reload(&dir);
     let messages = reloaded_messages(&reloaded, "big");
     assert_eq!(messages.len(), 1_500);
-    assert_eq!(reloaded.sessions[0].title, "Renamed");
+    assert_eq!(reloaded.chats.sessions[0].title, "Renamed");
     assert_eq!(stored_len(&dir), main_before, "snapshot rewritten");
     // Add and delete sessions in the journal.
     state.new_session();
-    let new_id = state.sessions[state.active_index()].id.clone();
+    let new_id = state.chats.sessions[state.active_index()].id.clone();
     let active = state.active_index();
-    state.sessions[active].title = "Added".into();
-    state.sessions[active].messages.push(Msg::user("new"));
+    state.chats.sessions[active].title = "Added".into();
+    state.chats.sessions[active].messages.push(Msg::user("new"));
     state.save();
     let reloaded = reload(&dir);
-    assert!(reloaded.sessions.iter().any(|s| s.id == new_id));
-    state.sessions.retain(|s| s.id != new_id);
-    state.active = 0;
+    assert!(reloaded.chats.sessions.iter().any(|s| s.id == new_id));
+    state.chats.sessions.retain(|s| s.id != new_id);
+    state.chats.active = 0;
     state.save();
     let reloaded = reload(&dir);
-    assert!(!reloaded.sessions.iter().any(|s| s.id == new_id));
-    assert_eq!(reloaded.sessions.len(), 1);
+    assert!(!reloaded.chats.sessions.iter().any(|s| s.id == new_id));
+    assert_eq!(reloaded.chats.sessions.len(), 1);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -200,11 +201,13 @@ fn journal_patches_cover_append_edit_rewind_add_and_delete() {
 #[test]
 fn a_torn_journal_tail_keeps_the_last_good_state() {
     let (mut state, dir) = fresh_state("journal-torn");
-    state.sessions = vec![big_session("big", 4_000, 110)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 4_000, 110)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
-    state.sessions[0].messages.push(Msg::user("kept delta"));
+    state.chats.sessions[0]
+        .messages
+        .push(Msg::user("kept delta"));
     state.save();
     let path = journal_path(&dir);
     let mut log = fs::read(&path).unwrap();
@@ -222,12 +225,14 @@ fn a_torn_journal_tail_keeps_the_last_good_state() {
 #[test]
 fn a_journal_for_another_snapshot_recovers_from_its_checkpoint() {
     let (mut state, dir) = fresh_state("journal-mismatch");
-    state.sessions = vec![big_session("big", 4_000, 110)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 4_000, 110)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
     let old_snapshot = fs::read(dir.join("data/sessions.json")).unwrap();
-    state.sessions[0].messages.push(Msg::user("newer than old"));
+    state.chats.sessions[0]
+        .messages
+        .push(Msg::user("newer than old"));
     state.save();
     fs::write(dir.join("data/sessions.json"), old_snapshot).unwrap();
     let reloaded = reload(&dir);
@@ -245,11 +250,13 @@ fn a_journal_for_another_snapshot_recovers_from_its_checkpoint() {
 #[test]
 fn a_damaged_snapshot_recovers_large_deltas_from_the_journal() {
     let (mut state, dir) = fresh_state("journal-damaged");
-    state.sessions = vec![big_session("big", 4_000, 110)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 4_000, 110)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
-    state.sessions[0].messages.push(Msg::user("after snapshot"));
+    state.chats.sessions[0]
+        .messages
+        .push(Msg::user("after snapshot"));
     state.save();
     fs::write(dir.join("data/sessions.json"), "{broken").unwrap();
     let reloaded = reload(&dir);
@@ -276,15 +283,15 @@ fn a_damaged_snapshot_recovers_large_deltas_from_the_journal() {
 #[test]
 fn large_delta_volume_compacts_the_journal() {
     let (mut state, dir) = fresh_state("journal-compact");
-    state.sessions = vec![big_session("big", 10_000, 110)];
-    state.active = 0;
+    state.chats.sessions = vec![big_session("big", 10_000, 110)];
+    state.chats.active = 0;
     state.store.save_debounce = Duration::ZERO;
     state.save();
     let writes_before = state.store.save_stats.main_writes.get();
     let mut compacted = false;
     for turn in 0..40 {
         let text = "x".repeat(200_000);
-        state.sessions[0]
+        state.chats.sessions[0]
             .messages
             .push(Msg::user(format!("{turn} {text}")));
         state.save();

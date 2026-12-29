@@ -17,7 +17,7 @@ use crate::model::{Bot, BotMode, BotScope};
 use crate::store::BotStore;
 
 /// Turns of history sent with a prompt.
-pub const HISTORY_TURNS: usize = 20;
+pub(crate) const HISTORY_TURNS: usize = 20;
 
 /// One earlier message of a conversation.
 #[derive(Clone, Debug, PartialEq, Eq)]

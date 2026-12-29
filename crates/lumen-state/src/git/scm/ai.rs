@@ -237,8 +237,9 @@ impl State {
     /// added to the transcript. `false` when no model can be asked.
     pub(crate) fn start_commit_draft(&mut self, prompt: String) -> bool {
         let Some(spec) = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .filter(|spec| spec.available)
             .cloned()
         else {
@@ -247,9 +248,9 @@ impl State {
         let request = ChatRequest {
             provider: spec.provider,
             model: spec.id,
-            effort: self.effort,
+            effort: self.models.effort,
             mode: HarnessMode::Plan,
-            cwd: self.cwd.clone(),
+            cwd: self.ws.cwd.clone(),
             extra_roots: Vec::new(),
             system: COMMIT_SYSTEM_PROMPT.to_owned(),
             messages: vec![ChatMessage {
@@ -265,7 +266,7 @@ impl State {
             side: true,
         };
         let side = self.routed_on(crate::RoutedWork::Side, &request.provider);
-        let providers = Arc::clone(&self.providers);
+        let providers = Arc::clone(&self.models.providers);
         self.scm.ai_commit = true;
         self.spawn_task(
             crate::i18n::tr("scm.drafting"),
@@ -302,10 +303,10 @@ impl State {
                 return;
             }
         };
-        self.total_tokens = self
-            .total_tokens
-            .saturating_add(outcome.input_tokens.saturating_add(outcome.output_tokens));
-        self.total_cost += outcome.cost_usd;
+        self.chats.add_usage(
+            outcome.input_tokens.saturating_add(outcome.output_tokens),
+            outcome.cost_usd,
+        );
         let chat = self.active_session_id();
         self.record_side_spend(&chat, "commit_message", &outcome);
         let clean = commit_message_from_reply(&outcome.text);

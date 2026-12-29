@@ -112,7 +112,7 @@ pub fn copy_includes(root: &Path, dest: &Path) {
 /// Copy repository files matched by the include globs of `.lumen/repo.json` into `dest`.
 /// Symlinks, `.git`, `target` and `node_modules` are skipped, existing files are never
 /// overwritten, and at most 500 files are copied.
-pub fn copy_globs(root: &Path, dest: &Path, patterns: &[String]) {
+pub(crate) fn copy_globs(root: &Path, dest: &Path, patterns: &[String]) {
     if patterns.is_empty() || !root.is_dir() || !dest.is_dir() {
         return;
     }

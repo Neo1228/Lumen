@@ -1231,6 +1231,17 @@ lumen crash [--json] [list|show <id>|delete [id]|endpoint <url>]
 | --- | --- | --- |
 | `--json` | `-` | Machine-readable output on stdout |
 
+### `uninstall`
+
+```text
+lumen uninstall [--yes] [--json]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--yes` | `-` | Remove what the list shows (default: dry run) |
+| `--json` | `-` | Machine-readable output on stdout |
+
 ### `completions`
 
 ```text
@@ -2603,6 +2614,7 @@ When no subcommand is present, the application host adds its own flags.
 | `--scale N` | number | Snapshot scale (default 1) |
 | `--at SECONDS` | number | Advance animation clock before snapshot (maximum 86,400) |
 | `--window` | — | Open a native window (default) |
+| `--safe-mode` | — | Start with plugins, MCP servers, workspace hooks, automations and bots off |
 | `--new-window [PATH]` | optional path or URL | Start another desktop window process; skips the single-window lock and joins the shared window registry |
 | `-h`, `--help` | — | Print subcommands, then framework flags |
 | `<path>` / `lumen://open?...` | positional | Launch target opened by the running or new desktop window; see [Opening paths and URLs](#opening-paths-and-urls) |

@@ -14,7 +14,6 @@ use super::model::{
 use super::tasks::fetch_tasks;
 use crate::State;
 use crate::status::StatusMessage;
-use crate::types::PickerKind;
 use crate::workspaces::NavOverlay;
 
 /// Detail, checks and host capabilities of one page load.
@@ -36,9 +35,8 @@ impl State {
     pub(crate) fn open_forge_page(&mut self, tab: TabKind) {
         self.note_feature("forge");
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         if tab == TabKind::Tasks {
             self.close_context_menu();
             self.route_to_page(crate::PageKind::Tasks);
@@ -216,7 +214,7 @@ impl State {
         let (title, url) = (detail.pr.title.clone(), detail.pr.url.clone());
         let name = super::task_page::seed_name(&title);
         self.open_new_workspace();
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return;
         }
         self.seed_tracker_workspace(&source, &key, &name, &url, prompt, false);
@@ -350,10 +348,10 @@ impl State {
             detail.pr.url.clone()
         };
         self.open_new_workspace();
-        if self.nav.overlay != NavOverlay::NewWorkspace {
+        if self.ws.nav.overlay != NavOverlay::NewWorkspace {
             return;
         }
-        self.nav.create.link.set_text(&selector);
+        self.ws.nav.create.link.set_text(&selector);
         self.new_workspace_lookup_link();
     }
 
@@ -400,7 +398,7 @@ impl State {
             );
             return;
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let kind = self.forge.pr.kind;
         self.spawn_task(
             "forge pr",
@@ -479,7 +477,7 @@ impl State {
         let number = detail.pr.number;
         self.forge.pr.action = Some(format!("Merging #{}…", number));
         self.forge.pr.action_error = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_selector = selector.clone();
         self.spawn_task(
             "forge merge",
@@ -561,7 +559,7 @@ impl State {
         self.forge.pr.action = Some("Posting comment…".to_owned());
         self.forge.pr.action_error = None;
         let body = body.to_owned();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let task_selector = selector.clone();
         let is_issue = self.forge.pr.kind == TaskKind::Issue;
         let tracker = Some(self.forge.pr.source.clone()).filter(|s| is_tracker(s));
@@ -638,7 +636,7 @@ impl State {
         self.forge.checks.loading = true;
         self.forge.checks.error = None;
         self.forge.checks.log = None;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge checks",
             move || -> Result<(Vec<CheckItem>, bool), String> {

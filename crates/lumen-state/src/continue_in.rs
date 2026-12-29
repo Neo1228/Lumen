@@ -29,18 +29,24 @@ fn fenced(lang: &str, text: &str) -> String {
 impl State {
     /// Resume the agent conversation behind chat `index` in a new terminal tab.
     pub fn continue_chat_in_terminal(&mut self, index: usize) {
-        let Some(id) = self.sessions.get(index).map(|session| session.id.clone()) else {
+        let Some(id) = self
+            .chats
+            .sessions
+            .get(index)
+            .map(|session| session.id.clone())
+        else {
             return;
         };
-        if self.turn.busy_in(&id) {
+        if self.chat.turn.busy_in(&id) {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
             return;
         }
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         let found = SHARED_AGENTS
             .iter()
             .filter_map(|(agent, provider)| {
                 let (session, updated) = self
+                    .chat
                     .approval
                     .agent_sessions
                     .remembered(&dir, &id, provider)?;
@@ -59,7 +65,7 @@ impl State {
     /// same session id: the chat shows its transcript and the next turn resumes it.
     pub(crate) fn continue_terminal_in_chat(&mut self) {
         self.sync_terminal_pane();
-        let Some(running) = self.term.agent.as_ref() else {
+        let Some(running) = self.terms.term.agent.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr("automation_dash.fork.no_agent"));
             return;
         };
@@ -80,9 +86,9 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.continue.busy"));
             return;
         }
-        let history_home = self.agent_history.home.clone();
+        let history_home = self.fleet.agent_history.home.clone();
         let Some(home) = history_home
-            .or_else(|| self.agent_launch.sessions_home())
+            .or_else(|| self.fleet.agent_launch.sessions_home())
             .or_else(home_dir)
         else {
             return;
@@ -137,7 +143,7 @@ impl State {
         let chat = session.id.clone();
         self.bind_chat_to_agent(&chat, provider, id, history_len);
         // The chat must run on that agent to resume it: an unavailable one says why on send.
-        let models = self.providers.models();
+        let models = self.models.providers.models();
         let model = models
             .iter()
             .find(|model| model.provider == provider && model.available)
@@ -162,8 +168,8 @@ impl State {
         id: &str,
         history_len: usize,
     ) {
-        let dir = self.data_dir.clone();
-        self.approval.agent_sessions.bind(
+        let dir = self.host.data_dir.clone();
+        self.chat.approval.agent_sessions.bind(
             &dir,
             chat,
             provider,
@@ -176,12 +182,12 @@ impl State {
     /// Quote the editor selection (the caret line without one), or the picked line of the
     /// viewer, into the composer with its place.
     pub fn editor_add_selection_to_chat(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_selected"));
             return;
         };
         let path = viewer.path.clone();
-        let picked = match self.editor.as_ref().filter(|_| self.edit_mode) {
+        let picked = match self.code.editor.as_ref().filter(|_| self.code.edit_mode) {
             Some(editor) => {
                 let anchor = editor.anchor.unwrap_or(editor.cursor);
                 let (mut from, mut to) = (anchor.min(editor.cursor), anchor.max(editor.cursor));

@@ -12,6 +12,7 @@ pub(super) mod messages;
 pub(super) mod metrics;
 pub(super) mod rollup;
 pub(super) mod select;
+mod starters;
 pub(super) mod subagents;
 pub(super) mod table;
 pub(super) mod tool_card;
@@ -559,7 +560,10 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
     if landing {
         items.push(crate::view::sidebar_home_parts::landing::no_project_landing(state, chat_w));
     }
-    if empty && !landing {
+    let first_steps = state.starter_tasks();
+    if empty && !landing && !first_steps.is_empty() {
+        items.push(starters::item(state, chat_w, first_steps));
+    } else if empty && !landing {
         // `native-chat-empty-state.ts:10-17`, `NativeChatEmptyState.tsx:66-92`: a 48px icon disc,
         // a 14px medium title and a 12px muted line.
         let heading = tr("chat.empty.heading");

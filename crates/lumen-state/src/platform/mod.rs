@@ -94,10 +94,11 @@ impl State {
     /// Start the services only the desktop app runs: the IPC endpoint, the crash report check,
     /// the previous install's outcome and, on a first run, the telemetry consent dialog.
     pub(crate) fn start_platform_services(&mut self, with_ipc: bool) {
-        lumen_platform::logging::init(&self.data_dir);
+        lumen_platform::logging::init(&self.host.data_dir);
         lumen_platform::logging::startup_mark("platform_services");
-        if with_ipc && self.platform.session_guard.is_none() {
-            self.platform.session_guard = Some(crash::signal::begin_session(&self.data_dir));
+        if with_ipc && self.app.platform.session_guard.is_none() {
+            self.app.platform.session_guard =
+                Some(crash::signal::begin_session(&self.host.data_dir));
         }
         lumen_platform::logging::event(
             "info",
@@ -107,14 +108,15 @@ impl State {
         self.report_install_outcome();
         self.load_crash_dialog();
         if with_ipc && lumen_common::proc::login_env::var_os("LUMEN_NO_IPC").is_none() {
-            self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
+            self.app.platform.ipc =
+                Server::start(&self.host.data_dir, env!("CARGO_PKG_VERSION")).ok();
             lumen_platform::logging::startup_mark("ipc_started");
         }
-        let env_blocked =
-            !self.platform.telemetry.effective().enabled() && self.platform.telemetry.asked();
-        self.platform.consent_open = !self.platform.telemetry.asked()
+        let env_blocked = !self.app.platform.telemetry.effective().enabled()
+            && self.app.platform.telemetry.asked();
+        self.app.platform.consent_open = !self.app.platform.telemetry.asked()
             && !env_blocked
-            && self.platform.telemetry.view().effective
+            && self.app.platform.telemetry.view().effective
                 == lumen_platform::telemetry::Effective::Disabled(
                     lumen_platform::telemetry::Disabled::NotAsked,
                 );
@@ -133,10 +135,11 @@ impl State {
     /// terminal mirror and CLI can drive the same state. Desktop-only services (crash guard,
     /// install record, consent dialog) are not started here.
     pub fn start_headless_control_endpoint(&mut self) {
-        if self.platform.ipc.is_none()
+        if self.app.platform.ipc.is_none()
             && lumen_common::proc::login_env::var_os("LUMEN_NO_IPC").is_none()
         {
-            self.platform.ipc = Server::start(&self.data_dir, env!("CARGO_PKG_VERSION")).ok();
+            self.app.platform.ipc =
+                Server::start(&self.host.data_dir, env!("CARGO_PKG_VERSION")).ok();
         }
     }
 
@@ -145,18 +148,19 @@ impl State {
     pub(crate) fn platform_tick(&mut self) -> bool {
         let now = Instant::now();
         if self
+            .app
             .platform
             .last_tick
             .is_some_and(|last| now.duration_since(last) < TICK_EVERY)
         {
             return false;
         }
-        self.platform.last_tick = Some(now);
+        self.app.platform.last_tick = Some(now);
         let mut changed = self.poll_update_jobs();
         changed |= self.serve_ipc_calls();
         changed |= self.schedule_update_check();
         self.flush_telemetry_in_background();
-        if changed && let Some(server) = &self.platform.ipc {
+        if changed && let Some(server) = &self.app.platform.ipc {
             server.publish("status", self.status_json());
         }
         changed
@@ -167,32 +171,34 @@ impl State {
     fn flush_telemetry_in_background(&mut self) {
         const FLUSH_EVERY: Duration = Duration::from_secs(60);
         let due = self
+            .app
             .platform
             .last_telemetry_flush
             .is_none_or(|last| last.elapsed() >= FLUSH_EVERY);
         if !due
             || self
+                .app
                 .platform
                 .telemetry_flush_running
                 .load(Ordering::Relaxed)
         {
             return;
         }
-        let view = self.platform.telemetry.view();
+        let view = self.app.platform.telemetry.view();
         if !view.effective.enabled() || view.endpoint.is_empty() || view.queued == 0 {
             // Nothing to send: avoid waking the worker every tick for an empty outbox.
-            self.platform.last_telemetry_flush = Some(Instant::now());
+            self.app.platform.last_telemetry_flush = Some(Instant::now());
             return;
         }
-        self.platform.last_telemetry_flush = Some(Instant::now());
-        let running = Arc::clone(&self.platform.telemetry_flush_running);
+        self.app.platform.last_telemetry_flush = Some(Instant::now());
+        let running = Arc::clone(&self.app.platform.telemetry_flush_running);
         if running
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .is_err()
         {
             return;
         }
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         std::thread::spawn(crate::i18n::inherit(move || {
             let _ = lumen_platform::telemetry::flush_dir(&data_dir);
             running.store(false, Ordering::SeqCst);
@@ -239,7 +245,7 @@ impl State {
     #[must_use]
     pub fn ipc_endpoint_label(&self) -> Option<String> {
         use lumen_platform::ipc::endpoint::Transport;
-        let server = self.platform.ipc.as_ref()?;
+        let server = self.app.platform.ipc.as_ref()?;
         Some(match &server.endpoint().transport {
             #[cfg(unix)]
             Transport::Unix(path) => path.display().to_string(),
@@ -250,6 +256,7 @@ impl State {
     /// Replace the master IPC token (clients holding the old one are locked out).
     pub fn rotate_ipc_token(&mut self) {
         let ok = self
+            .app
             .platform
             .ipc
             .as_ref()
@@ -268,7 +275,7 @@ mod tests;
 impl State {
     /// True while a platform dialog (the telemetry consent card or the event viewer) is up.
     pub(crate) fn platform_modal_open(&self) -> bool {
-        self.consent_dialog_open() || self.platform.telemetry_viewer_open
+        self.consent_dialog_open() || self.app.platform.telemetry_viewer_open
     }
 
     /// Keys while a platform dialog is open. Enter and Escape on the consent card mean "No
@@ -281,7 +288,8 @@ impl State {
             }
             return true;
         }
-        if self.platform.telemetry_viewer_open && matches!(key, KeyInput::Escape | KeyInput::Enter)
+        if self.app.platform.telemetry_viewer_open
+            && matches!(key, KeyInput::Escape | KeyInput::Enter)
         {
             self.set_telemetry_viewer(false);
         }
@@ -292,13 +300,13 @@ impl State {
 
     pub(crate) fn scene_telemetry_consent(&mut self) {
         self.close_other_modals();
-        self.platform.consent_open = true;
+        self.app.platform.consent_open = true;
         self.onboarding_skip();
     }
 
     pub(crate) fn scene_telemetry_log(&mut self) {
         self.close_other_modals();
-        let dir = self.data_dir.join("telemetry-scene");
+        let dir = self.host.data_dir.join("telemetry-scene");
         let mut telemetry =
             Telemetry::open_with_env(&dir, lumen_platform::telemetry::Env::default());
         let _ = telemetry.set_choice(lumen_platform::telemetry::Choice::OptedIn, 1_800_000_000);
@@ -323,8 +331,8 @@ impl State {
                 1_800_000_000,
             );
         }
-        self.platform.telemetry = telemetry;
-        self.platform.telemetry_viewer_open = true;
+        self.app.platform.telemetry = telemetry;
+        self.app.platform.telemetry_viewer_open = true;
     }
 
     pub(crate) fn scene_update_ready(&mut self) {
@@ -333,7 +341,7 @@ impl State {
 
     pub(crate) fn scene_update_downloading(&mut self) {
         self.scene_update_release("0.2.0", UpdateStage::Downloading);
-        if let Ok(mut progress) = self.platform.flow.progress_slot().lock() {
+        if let Ok(mut progress) = self.app.platform.flow.progress_slot().lock() {
             *progress = lumen_platform::updater::Progress {
                 received: 42,
                 total: Some(100),
@@ -347,12 +355,12 @@ impl State {
 
     fn scene_update_release(&mut self, version: &str, stage: UpdateStage) {
         use lumen_platform::updater::{Assurance, Release};
-        self.updates.status = crate::UpdateStatus::Available {
+        self.app.updates.status = crate::UpdateStatus::Available {
             current: env!("CARGO_PKG_VERSION").to_owned(),
             latest: version.to_owned(),
             url: "https://github.com/Neo1228/Lumen/releases/tag/v0.2.0".to_owned(),
         };
-        self.platform.flow.release = Some(Release {
+        self.app.platform.flow.release = Some(Release {
             version: lumen_platform::version::Version::parse(version).unwrap_or_else(|_| lumen_platform::version::Version { major: 0, minor: 2, patch: 0, pre: Vec::new() }),
             prerelease: false,
             notes: "- Faster workspace switching\n- Signed in-app updates with rollback\n- Fixes a crash when closing the last window".to_owned(),
@@ -362,7 +370,7 @@ impl State {
             artifacts: Vec::new(),
             assurance: Assurance::Signed,
         });
-        self.platform.flow.stage = stage;
+        self.app.platform.flow.stage = stage;
         self.open_update_dialog();
     }
 
@@ -380,14 +388,14 @@ impl State {
             }],
             1_800_000_000,
         );
-        self.crash_report = Some(crate::crash::CrashReport {
+        self.app.crash_report = Some(crate::crash::CrashReport {
             message: report.message.clone(),
             location: report.location.clone(),
             thread: report.thread.clone(),
             version: report.version.clone(),
             time: report.time,
         });
-        self.platform.crash_dialog = Some(CrashDialog {
+        self.app.platform.crash_dialog = Some(CrashDialog {
             report,
             note: String::new(),
             last_error: None,

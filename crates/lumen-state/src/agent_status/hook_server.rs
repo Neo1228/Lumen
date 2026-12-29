@@ -6,6 +6,7 @@
 //! `accept` feeds a shared queue drained on the UI thread; it wakes only for a connection, and
 //! stopping the server makes one.
 
+use lumen_common::secrets::constant_time_eq;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -189,16 +190,7 @@ fn generate_token() -> String {
 
 /// Constant-time byte comparison for the token.
 pub fn tokens_match(expected: &str, provided: &str) -> bool {
-    let expected = expected.as_bytes();
-    let provided = provided.as_bytes();
-    let mut diff = expected.len() ^ provided.len();
-    let max = expected.len().max(provided.len());
-    for index in 0..max {
-        let a = expected.get(index).copied().unwrap_or(0);
-        let b = provided.get(index).copied().unwrap_or(0);
-        diff |= usize::from(a ^ b);
-    }
-    diff == 0
+    constant_time_eq(expected.as_bytes(), provided.as_bytes())
 }
 
 fn accept_loop(
@@ -516,6 +508,17 @@ mod tests {
             started.elapsed()
         );
         drop(slow);
+    }
+
+    #[test]
+    fn a_wrong_token_of_the_same_length_does_not_match() {
+        let token = generate_token();
+        let mut wrong = token.clone();
+        let last = wrong.pop().expect("token is not empty");
+        wrong.push(if last == '0' { '1' } else { '0' });
+        assert_eq!(wrong.len(), token.len());
+        assert!(tokens_match(&token, &token));
+        assert!(!tokens_match(&token, &wrong));
     }
 
     #[test]

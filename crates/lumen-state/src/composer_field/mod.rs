@@ -2,7 +2,7 @@
 //! and the key handling that sits on top of [`lumen_core::textfield::TextField`]. The caret blinks
 //! in the runtime (`El::blink`), not here: a flip never reaches the state.
 //!
-//! `State::draft`/`State::cursor` stay the text and caret of record (chat, palette and session code
+//! `State::composer.draft`/`State::composer.cursor` stay the text and caret of record (chat, palette and session code
 //! read and write them directly); the field is lent them for each edit (`edit_draft`) and carries
 //! the selection anchor, undo stack and sticky column between edits.
 //!
@@ -255,7 +255,8 @@ impl FieldAux {
 
 impl State {
     pub(crate) fn terminal_exited(&self) -> bool {
-        self.term
+        self.terms
+            .term
             .session
             .as_ref()
             .is_some_and(|terminal| terminal.exited)
@@ -266,15 +267,15 @@ impl State {
     pub(crate) fn composer_has_arrows(&self) -> bool {
         self.focus() == FocusArea::Chat
             && self.center_tab() == CenterTab::Chat
-            && !self.searching
+            && !self.chats.searching
             && !self.chat_find_is_open()
             && !self.viewer_pane_focused()
     }
 
     /// A picker query changed: restart the highlight and refilter file/jump lists.
     pub(crate) fn picker_query_changed(&mut self) {
-        self.picker_index = 0;
-        if matches!(self.picker, PickerKind::Quick | PickerKind::Jump) {
+        self.palette.picker_index = 0;
+        if matches!(self.palette.picker, PickerKind::Quick | PickerKind::Jump) {
             self.refresh_picker_results();
         }
     }
@@ -283,12 +284,12 @@ impl State {
 
     pub(crate) fn text_target(&self) -> TextTarget {
         // An open context menu reads keys like a list popup, over any picker beneath it.
-        if self.context_menu.is_some() || self.nav_overlay_open() {
+        if self.frame.context_menu.is_some() || self.nav_overlay_open() {
             return TextTarget::PickerList;
         }
-        if self.picker != PickerKind::None {
+        if self.palette.picker != PickerKind::None {
             return if matches!(
-                self.picker,
+                self.palette.picker,
                 PickerKind::Quick | PickerKind::Jump | PickerKind::Models | PickerKind::Commands
             ) {
                 TextTarget::Picker
@@ -312,7 +313,7 @@ impl State {
     /// text/keys instead of activating a focused button.
     pub fn wants_text_input(&self) -> bool {
         // An open menu reads Enter and Space itself: they must not press what it covers.
-        if self.context_menu.is_some() || self.browser_page_focused() {
+        if self.frame.context_menu.is_some() || self.browser_page_focused() {
             return true;
         }
         // Confirmations have no text field: Enter and Space press their focused button.
@@ -322,11 +323,13 @@ impl State {
         if self.scm_input_active() || self.search_input_active() || self.approval_field_focused() {
             return true;
         }
-        if self.onboarding.active() && self.onboarding.step() == crate::OnboardingStep::Folder {
+        if self.app.onboarding.active()
+            && self.app.onboarding.step() == crate::OnboardingStep::Folder
+        {
             return true;
         }
         if self.nav_overlay_open() {
-            let key = self.fields.kb_focus.as_deref();
+            let key = self.composer.fields.kb_focus.as_deref();
             return match self.nav_overlay() {
                 crate::NavOverlay::QuickMenu | crate::NavOverlay::NewTab => true,
                 crate::NavOverlay::NewWorkspace => !key.is_some_and(|key| {
@@ -335,7 +338,7 @@ impl State {
                 crate::NavOverlay::QuickManage => key.is_some_and(|key| {
                     key.ends_with("quick.label") || key.ends_with("quick.command")
                 }),
-                crate::NavOverlay::Board => !self.nav.board.rows_focus,
+                crate::NavOverlay::Board => !self.ws.nav.board.rows_focus,
                 crate::NavOverlay::TaskGroup => key.is_none_or(|key| key.ends_with("task.message")),
                 crate::NavOverlay::AddRepo => self.add_repo_focused_key().is_some(),
                 // Search takes typed text while it is focused; the rest of the dialog is buttons.
@@ -359,10 +362,11 @@ impl State {
             | TextTarget::SettingsField
             | TextTarget::Terminal => true,
             TextTarget::Composer => {
-                !self.searching
-                    && self.worker_sheet.is_none()
+                !self.chats.searching
+                    && self.fleet.worker_sheet.is_none()
                     && matches!(self.center_tab(), CenterTab::Chat)
                     && self
+                        .composer
                         .fields
                         .kb_focus
                         .as_deref()
@@ -378,18 +382,21 @@ impl State {
     /// Run `edit` on the composer field with the draft lent to it. Marks the draft dirty and
     /// scrolls the caret into view when the text or caret changed.
     pub(crate) fn edit_draft<R>(&mut self, edit: impl FnOnce(&mut TextField) -> R) -> R {
-        let mut field = std::mem::take(&mut self.fields.draft);
-        field.swap_in(std::mem::take(&mut self.draft), self.cursor);
+        let mut field = std::mem::take(&mut self.composer.fields.draft);
+        field.swap_in(
+            std::mem::take(&mut self.composer.draft),
+            self.composer.cursor,
+        );
         let rev = field.revision();
         let caret = field.caret();
-        self.fields.goal_x = None;
+        self.composer.fields.goal_x = None;
         let out = edit(&mut field);
         let changed = field.revision() != rev;
         let moved = field.caret() != caret;
         let (text, caret) = field.swap_out();
-        self.draft = text;
-        self.cursor = caret;
-        self.fields.draft = field;
+        self.composer.draft = text;
+        self.composer.cursor = caret;
+        self.composer.fields.draft = field;
         if changed {
             self.mark_dirty();
         }
@@ -401,15 +408,15 @@ impl State {
 
     /// Same as [`Self::edit_draft`] for the picker query.
     pub(crate) fn edit_picker_query<R>(&mut self, edit: impl FnOnce(&mut TextField) -> R) -> R {
-        let mut field = std::mem::take(&mut self.fields.picker);
-        let caret = self.picker_query.len();
-        field.swap_in(std::mem::take(&mut self.picker_query), caret);
+        let mut field = std::mem::take(&mut self.composer.fields.picker);
+        let caret = self.palette.picker_query.len();
+        field.swap_in(std::mem::take(&mut self.palette.picker_query), caret);
         let out = edit(&mut field);
         // The query is drawn with its caret at the end: keep it there.
         field.move_doc_end(false);
         let (text, _) = field.swap_out();
-        self.picker_query = text;
-        self.fields.picker = field;
+        self.palette.picker_query = text;
+        self.composer.fields.picker = field;
         out
     }
 

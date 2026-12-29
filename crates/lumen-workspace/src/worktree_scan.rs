@@ -189,7 +189,7 @@ fn failure_reason(stderr: &str) -> &str {
 
 /// Parse `git worktree list --porcelain`.
 #[must_use]
-pub fn parse_porcelain(text: &str) -> Vec<WorktreeEntry> {
+pub(crate) fn parse_porcelain(text: &str) -> Vec<WorktreeEntry> {
     let mut out = Vec::new();
     let mut current: Option<WorktreeEntry> = None;
     for line in text.lines() {
@@ -893,7 +893,7 @@ pub fn head_file_bytes(root: &Path, file: &str) -> Option<Vec<u8>> {
 
 /// Parse `git blame --porcelain` for one line.
 #[must_use]
-pub fn parse_blame(text: &str) -> Option<Blame> {
+pub(crate) fn parse_blame(text: &str) -> Option<Blame> {
     let first = text.lines().next()?;
     let sha = first.split_whitespace().next()?;
     let mut blame = Blame {

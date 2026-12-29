@@ -35,7 +35,7 @@ impl State {
     /// Use the model selected in the composer for `work`, or turn routing off.
     pub fn set_routed_model(&mut self, work: RoutedWork, use_selected: bool) {
         let pick = if use_selected {
-            format!("{}/{}", self.provider, self.model)
+            format!("{}/{}", self.models.provider, self.models.model)
         } else {
             String::new()
         };
@@ -80,7 +80,8 @@ impl State {
         let explore = self
             .routed_on(RoutedWork::Explore, provider)
             .filter(|model| {
-                self.providers
+                self.models
+                    .providers
                     .find(provider, model)
                     .is_some_and(|spec| spec.available)
             });

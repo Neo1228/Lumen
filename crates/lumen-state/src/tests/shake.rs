@@ -36,15 +36,15 @@ fn state_on(provider: &str, tag: &str) -> (State, TestDir, Seen) {
             emit(ChatEvent::Done { text });
         })
     );
-    state.provider = provider.into();
-    state.model = "fake-shake".into();
+    state.models.provider = provider.into();
+    state.models.model = "fake-shake".into();
     state.new_session();
     (state, dir, seen)
 }
 
 fn send(state: &mut State, seen: &Seen, text: &str) -> ChatRequest {
     let before = seen.lock().map_or(0, |seen| seen.len());
-    state.draft = text.into();
+    state.composer.draft = text.into();
     state.submit();
     lumen_core::testutil::wait_for("the turn to end", || {
         state.tick();
@@ -280,7 +280,7 @@ fn shake_and_compact_go_to_an_agent_that_runs_them_and_cost_nothing_otherwise() 
     std::fs::write(commands.join("shake.md"), "Shake your context.").expect("write");
     std::fs::write(commands.join("compact.md"), "Compact your context.").expect("write");
     for command in ["/shake", "/compact keep the plan"] {
-        state.draft = command.into();
+        state.composer.draft = command.into();
         let before = seen.lock().map_or(0, |seen| seen.len());
         state.submit();
         lumen_core::testutil::wait_for("the command to reach the agent", || {
@@ -454,7 +454,7 @@ fn the_automatic_policy_leaves_a_warm_cache_and_the_newest_turns_alone() {
 fn a_turn_says_when_it_trimmed_older_context() {
     let (mut state, _dir, seen) = state_on("openai", "status");
     set_messages(&mut state, fixture(5));
-    state.draft = "next".into();
+    state.composer.draft = "next".into();
     state.submit();
     assert!(
         state
@@ -566,7 +566,7 @@ fn a_shaken_attachment_leaves_the_session_and_undo_puts_it_back() {
 fn undo_after_the_stored_attachment_is_gone_keeps_the_prompt_and_says_so() {
     let (mut state, _dir, _seen, _) = attached_chat("expired", "notes.txt", &numbered(3_000));
     shake_now(&mut state, "blocks");
-    std::fs::remove_dir_all(state.data_dir.join("shake")).expect("collected");
+    std::fs::remove_dir_all(state.host.data_dir.join("shake")).expect("collected");
     state.shake_command("undo", ShakeMode::Auto);
     let prompt = &messages(&state)[0];
     assert_eq!(prompt.text, "read @notes.txt please");
@@ -601,15 +601,16 @@ fn an_over_cap_attachment_leaves_the_chat_without_a_shake() {
 #[test]
 fn deleting_a_chat_removes_its_stored_attachment_unless_another_chat_refers_to_it() {
     let (mut state, _dir, _seen, _) = attached_chat("purge", "big.txt", &numbered(40_000));
-    let spill_dir = state.data_dir.join("shake");
+    let spill_dir = state.host.data_dir.join("shake");
     let stored = || std::fs::read_dir(&spill_dir).map_or(0, Iterator::count);
     assert!(stored() > 0);
     let original = state.active_session().expect("session").clone();
     let mut copy = original.clone();
     copy.id = "copy-of-it".into();
-    state.sessions.push(copy);
+    state.chats.sessions.push(copy);
     let delete = |state: &mut State, id: &str| {
         let at = state
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == id)
@@ -626,7 +627,7 @@ fn deleting_a_chat_removes_its_stored_attachment_unless_another_chat_refers_to_i
 #[test]
 fn a_stalled_write_keeps_the_text_inline_and_never_blocks_the_ui() {
     let (mut state, _dir, _seen, _) = attached_chat("stalled", "notes.txt", &numbered(6_000));
-    let gate = Arc::clone(&state.context.detach_gate);
+    let gate = Arc::clone(&state.chat.context.detach_gate);
     let held = gate.lock().expect("gate");
     // Returns although the worker cannot write.
     state.shake_command("blocks", ShakeMode::Auto);
@@ -650,7 +651,7 @@ fn a_stalled_write_keeps_the_text_inline_and_never_blocks_the_ui() {
 fn a_failed_write_keeps_the_text_inline() {
     let (mut state, _dir, _seen, _) = attached_chat("failed", "notes.txt", &numbered(6_000));
     // A file where the store folder belongs.
-    let store = state.data_dir.join("shake");
+    let store = state.host.data_dir.join("shake");
     let _ = std::fs::remove_dir_all(&store);
     std::fs::write(&store, "in the way").expect("blocker");
     shake_now(&mut state, "blocks");
@@ -663,7 +664,7 @@ fn a_failed_write_keeps_the_text_inline() {
 fn a_write_that_lands_after_an_undo_changes_nothing() {
     let (mut state, _dir, _seen, _) = attached_chat("late", "notes.txt", &numbered(6_000));
     let before = bytes(messages(&state));
-    let gate = Arc::clone(&state.context.detach_gate);
+    let gate = Arc::clone(&state.chat.context.detach_gate);
     let held = gate.lock().expect("gate");
     state.shake_command("blocks", ShakeMode::Auto);
     state.shake_command("undo", ShakeMode::Auto);

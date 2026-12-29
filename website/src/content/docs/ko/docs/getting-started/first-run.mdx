@@ -3,7 +3,7 @@ title: 첫 실행과 온보딩
 description: 첫 실행 설정, 모델 제공자 연결, 워크스페이스 선택, 승인 정책, 첫 프롬프트
 editUrl: https://github.com/Neo1228/Lumen/edit/main/website/src/content/docs/ko/docs/getting-started/first-run.mdx
 translationOf: docs/getting-started/first-run.md
-sourceSha256: 06c6d5e7f43f
+sourceSha256: 86f9af26e428
 sidebar:
   order: 2
 ---
@@ -14,9 +14,9 @@ Lumen은 처음 실행하면 데이터 디렉터리를 준비하고 3단계 온�
 
 | 단계 | 내용 |
 | --- | --- |
-| Provider | 이 컴퓨터에서 찾은 Claude Code, Codex CLI와 제공자 중에서 고릅니다 |
-| Folder | 프로젝트 폴더를 고릅니다 |
-| Approval | 도구 승인 정책을 고릅니다: `ask`, `auto`, `deny` |
+| 제공자 | 이 컴퓨터에서 찾은 Claude Code, Codex CLI와 제공자 중에서 고릅니다 |
+| 폴더 | 프로젝트 폴더를 고릅니다 |
+| 승인 | 도구 승인 정책을 고릅니다: `ask`, `auto`, `deny` |
 
 선택 항목(언어와 테마, 채팅이나 터미널, GitHub와 Linear, 알림과 연동)은 사이드바의 **시작하기** 체크리스트 단계입니다. 온보딩 화면은 이 둘뿐이며 제품 투어는 없습니다.
 
@@ -84,12 +84,12 @@ export LUMEN_PROVIDER_CONFIG="$HOME/.config/lumen/provider.json"
 
 1. 입력창에 요청을 씁니다.
 2. `Enter` 또는 `Cmd/Ctrl+Enter`로 보냅니다.
-3. 도구 호출이 승인을 요청하면 승인 카드에서 **거부** 또는 **승인**을 고릅니다.
+3. 도구 호출이 승인을 요청하면 승인 카드에서 **거부** 또는 **허용**을 고릅니다.
 4. `Cmd/Ctrl+.` 또는 `/stop`으로 턴을 중단합니다.
 
 ## 다음 단계
 
 - [에이전트 채팅](../../guide/agent-chat/) (영문)
-- [설정과 데이터 디렉터리](../configuration/) (영문)
+- [설정과 데이터 디렉터리](../configuration/)
 - [설정 키](../../reference/settings/) (영문)
 - [문서 개요](../../) (영문)

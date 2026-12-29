@@ -243,7 +243,7 @@ fn compact_before_turn(
                 cost_usd,
             } => ChatEvent::RoutedUsage {
                 model: model.clone(),
-                purpose: lumen_provider::Purpose::Side,
+                purpose: lumen_provider::Purpose::Compaction,
                 input_tokens,
                 output_tokens,
                 cached_input_tokens,
@@ -291,6 +291,8 @@ fn compact_before_turn(
 /// What a chat turn prepared on the UI thread for its worker.
 #[derive(Default)]
 struct TurnExtras {
+    /// The chat's id, so a turn after compaction is still recognised as the same conversation.
+    conversation: String,
     /// The prompt with its attachments already read, as the transcript remembers it.
     content: Option<String>,
     /// Messages sent shaken: what they name by `shake:` id is stored before the request goes.
@@ -342,8 +344,9 @@ fn spawn_chat_turn_with(
                 .unwrap_or_else(|| expand_mentions(&prep.prompt, &prep.cwd)),
             images: prep.images,
         });
-        let _ =
-            lumen_provider::routing::scope(prep.models.routing, || providers.send(&request, emit));
+        let _ = lumen_provider::in_conversation(&extras.conversation, || {
+            lumen_provider::routing::scope(prep.models.routing, || providers.send(&request, emit))
+        });
     })
 }
 
@@ -445,10 +448,10 @@ fn title_from_prompt(raw: &str) -> String {
 impl State {
     pub fn markdown_blocks(&self, text: &str) -> Arc<Vec<Block>> {
         let key = text_key(text);
-        if let Some(blocks) = self.markdown_cache.borrow().get(&key, text) {
+        if let Some(blocks) = self.transcript.markdown_cache.borrow().get(&key, text) {
             return blocks;
         }
-        let mut cache = self.markdown_cache.borrow_mut();
+        let mut cache = self.transcript.markdown_cache.borrow_mut();
         let blocks = Arc::new(cache.parse(text));
         cache.insert(key, text, Arc::clone(&blocks));
         blocks
@@ -456,8 +459,9 @@ impl State {
 
     /// Provider name for failure sentences (crate::i18n::tr("korean.msg.the_agent") when none is known).
     pub(super) fn provider_agent_label(&self) -> String {
-        self.providers
-            .find(&self.provider, &self.model)
+        self.models
+            .providers
+            .find(&self.models.provider, &self.models.model)
             .map(|spec| spec.provider_label.clone())
             .unwrap_or_else(|| "The agent".to_owned())
     }
@@ -481,7 +485,7 @@ impl State {
     pub fn open_details_of(&self, session_id: &str) -> HashMap<usize, u64> {
         let prefix = format!("{session_id}:");
         let mut open: HashMap<usize, u64> = HashMap::new();
-        for key in &self.expanded_details {
+        for key in &self.transcript.expanded_details {
             let Some((_, rest)) = key.split_once(prefix.as_str()) else {
                 continue;
             };
@@ -506,7 +510,7 @@ impl State {
             return false;
         }
         let index = self.active_index();
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return false;
         };
         let Some(prompt_at) = session
@@ -520,7 +524,7 @@ impl State {
         let removed = session.messages.split_off(prompt_at);
         self.transcript_cut(prompt_at);
         if !self.start_chat(index, raw) {
-            if let Some(session) = self.sessions.get_mut(index) {
+            if let Some(session) = self.chats.sessions.get_mut(index) {
                 // Nothing was sent: put the turn back as it was, plus the new error row.
                 let fresh = session
                     .messages
@@ -543,9 +547,11 @@ impl State {
     }
 
     pub(crate) fn push_assistant_error(&mut self, text: impl Into<String>) {
+        let failed_on = Box::new(self.picked_provider());
         if let Some(session) = self.active_session_mut() {
             let mut msg = Msg::assistant(text).at(now_secs());
             msg.error = true;
+            msg.failed_on = Some(failed_on);
             session.messages.push(msg);
             session.updated = now_secs();
         }
@@ -553,8 +559,8 @@ impl State {
     }
 
     pub fn submit(&mut self) {
-        let raw = self.draft.trim().to_owned();
-        let has_images = !self.pending_images.is_empty();
+        let raw = self.composer.draft.trim().to_owned();
+        let has_images = !self.composer.pending_images.is_empty();
         if raw.is_empty() && !has_images {
             return;
         }
@@ -564,9 +570,9 @@ impl State {
         }
         // In a remote chat these act on the host, not on this computer.
         if self.remote_intercept_line(&raw) {
-            self.draft.clear();
-            self.cursor = 0;
-            self.preedit.clear();
+            self.composer.draft.clear();
+            self.composer.cursor = 0;
+            self.composer.preedit.clear();
             self.clear_draft_history();
             return;
         }
@@ -576,9 +582,9 @@ impl State {
                     StatusMessage::info(crate::i18n::tr("state.msg.busy_stop_or_wait_first"));
                 return;
             }
-            self.draft.clear();
-            self.cursor = 0;
-            self.preedit.clear();
+            self.composer.draft.clear();
+            self.composer.cursor = 0;
+            self.composer.preedit.clear();
             self.clear_draft_history();
             let command = command.trim();
             if command.is_empty() {
@@ -589,16 +595,16 @@ impl State {
             return;
         }
         if is_slash_command(&raw) {
-            let draft_before = std::mem::take(&mut self.draft);
-            let cursor_before = self.cursor;
-            self.cursor = 0;
-            self.preedit.clear();
+            let draft_before = std::mem::take(&mut self.composer.draft);
+            let cursor_before = self.composer.cursor;
+            self.composer.cursor = 0;
+            self.composer.preedit.clear();
             self.clear_draft_history();
-            if !self.handle_command_depth(&raw, 0) && self.draft.is_empty() {
+            if !self.handle_command_depth(&raw, 0) && self.composer.draft.is_empty() {
                 // A mistyped command must not cost the user the message.
-                self.draft = draft_before;
-                self.cursor = clamp_boundary(&self.draft, cursor_before);
-                self.draft_dirty = true;
+                self.composer.draft = draft_before;
+                self.composer.cursor = clamp_boundary(&self.composer.draft, cursor_before);
+                self.composer.draft_dirty = true;
                 self.status = StatusMessage::info(crate::i18n::tr("fixup.depth.slash.kept_draft"));
             }
             return;
@@ -610,23 +616,23 @@ impl State {
         if self.refuse_new_turn(&id, None) {
             return;
         }
-        let draft_before = std::mem::take(&mut self.draft);
-        let cursor_before = self.cursor;
-        let images_before = std::mem::take(&mut self.pending_images);
-        self.cursor = 0;
-        self.preedit.clear();
+        let draft_before = std::mem::take(&mut self.composer.draft);
+        let cursor_before = self.composer.cursor;
+        let images_before = std::mem::take(&mut self.composer.pending_images);
+        self.composer.cursor = 0;
+        self.composer.preedit.clear();
         self.clear_draft_history();
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let session_index = self.active_index();
         self.spend_confirm(session_index);
         if !self.start_chat_with_images(session_index, raw, images_before.clone()) {
             // Nothing was sent: keep the text and images so the user can retry.
-            self.draft = draft_before;
-            self.cursor = clamp_boundary(&self.draft, cursor_before);
-            self.pending_images = images_before;
-            self.draft_dirty = true;
+            self.composer.draft = draft_before;
+            self.composer.cursor = clamp_boundary(&self.composer.draft, cursor_before);
+            self.composer.pending_images = images_before;
+            self.composer.draft_dirty = true;
         }
     }
 
@@ -637,10 +643,10 @@ impl State {
             return false;
         };
         // A queued prompt carries no images and compaction refuses for itself.
-        if !self.pending_images.is_empty() || self.context.compacting {
+        if !self.composer.pending_images.is_empty() || self.chat.context.compacting {
             return false;
         }
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         if self.queue_composer_draft()
@@ -663,7 +669,7 @@ impl State {
         if self.refuse_new_turn(&id, None) {
             return false;
         }
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             self.new_session();
         }
         let session_index = self.active_index();
@@ -678,15 +684,15 @@ impl State {
         session: Option<String>,
         notes: Vec<u64>,
     ) -> bool {
-        if self.turn.queue.len() >= MAX_PENDING_PROMPTS {
+        if self.chat.turn.queue.len() >= MAX_PENDING_PROMPTS {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.queue_full"));
             return false;
         }
         let folder = session
             .as_deref()
             .and_then(|id| self.session_home(id).map(str::to_owned))
-            .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
-        self.turn.queue.push_back(PendingPrompt {
+            .unwrap_or_else(|| self.ws.cwd.to_string_lossy().into_owned());
+        self.chat.turn.queue.push_back(PendingPrompt {
             text,
             workspace: Some(folder),
             session,
@@ -694,17 +700,17 @@ impl State {
             notes,
             held: false,
             terminal: None,
-            model: Some((self.provider.clone(), self.model.clone())),
+            model: Some((self.models.provider.clone(), self.models.model.clone())),
         });
         true
     }
 
     /// Start a turn; returns false when nothing was sent (error already shown).
     pub(super) fn start_chat(&mut self, session_index: usize, raw: String) -> bool {
-        let images = std::mem::take(&mut self.pending_images);
+        let images = std::mem::take(&mut self.composer.pending_images);
         let sent = self.start_chat_with_images(session_index, raw, images.clone());
         if !sent {
-            self.pending_images = images;
+            self.composer.pending_images = images;
         }
         sent
     }
@@ -736,6 +742,36 @@ impl State {
         self.start_turn(session_index, raw, Vec::new(), Some(folder), true)
     }
 
+    /// The picked model as (provider, id, context window), or `None` after telling the user why
+    /// no turn can use it.
+    fn sendable_model(&mut self) -> Option<(String, String, usize)> {
+        let Some(spec) = self
+            .models
+            .providers
+            .find(&self.models.provider, &self.models.model)
+        else {
+            self.push_assistant_error(crate::i18n::tr(
+                "korean.msg.no_model_selected_pick_a_model_from_the",
+            ));
+            return None;
+        };
+        if !spec.available {
+            self.push_assistant_error(crate::i18n::tr_with(
+                "korean.msg.provider_unavailable",
+                &[
+                    ("a1", &spec.provider_label),
+                    ("a2", &crate::error_text::localize(&spec.note)),
+                ],
+            ));
+            return None;
+        }
+        Some((
+            spec.provider.clone(),
+            spec.id.clone(),
+            spec.context_window(),
+        ))
+    }
+
     fn start_turn(
         &mut self,
         session_index: usize,
@@ -745,6 +781,7 @@ impl State {
         phone: bool,
     ) -> bool {
         let id = self
+            .chats
             .sessions
             .get(session_index)
             .map(|session| session.id.clone())
@@ -756,29 +793,14 @@ impl State {
             self.push_assistant_error(crate::i18n::tr("sidebar_home.connect.send_blocked"));
             return false;
         }
-        let Some(spec) = self.providers.find(&self.provider, &self.model) else {
-            self.push_assistant_error(crate::i18n::tr(
-                "korean.msg.no_model_selected_pick_a_model_from_the",
-            ));
+        let Some((provider, model, window)) = self.sendable_model() else {
             return false;
         };
-        if !spec.available {
-            self.push_assistant_error(crate::i18n::tr_with(
-                "korean.msg.provider_unavailable",
-                &[
-                    ("a1", &spec.provider_label),
-                    ("a2", &crate::error_text::localize(&spec.note)),
-                ],
-            ));
-            return false;
-        }
-        let (provider, model) = (spec.provider.clone(), spec.id.clone());
-        let window = spec.context_window();
         if self.refuse_retired(&provider, &model) {
             return false;
         }
-        let (effort, mode) = (self.effort, self.mode);
-        let bot_binding = self.bots.chat_binding_for(&id);
+        let (effort, mode) = (self.models.effort, self.models.mode);
+        let bot_binding = self.automation.bots.chat_binding_for(&id);
         let cwd = match &bot_binding {
             Some((bot_cwd, _)) => bot_cwd.clone(),
             None => folder.unwrap_or_else(|| self.turn_folder(&id)),
@@ -810,7 +832,7 @@ impl State {
             self.push_assistant_error(crate::i18n::tr("korean.msg.session_no_longer_exists"));
             return false;
         };
-        self.selection.current = None;
+        self.transcript.selection.current = None;
         let placeholder_index = if bot_binding.is_none() {
             self.note_folder_gone(session_index, &session_id, &cwd, placeholder_index)
         } else {
@@ -819,7 +841,7 @@ impl State {
         let placeholder_index = self.note_held_content(session_index, &cwd, placeholder_index);
         self.note_session_home(&session_id, &cwd);
         self.checkpoint_begin_turn(&session_id, placeholder_index, &cwd);
-        let (cancel, turn_id) = (Arc::new(AtomicBool::new(false)), self.turn.next_id());
+        let (cancel, turn_id) = (Arc::new(AtomicBool::new(false)), self.chat.turn.next_id());
         let hook = self.approval_hook_for(Owner::Turn(turn_id), &provider);
         let approval = self.with_saved_rules(hook, &provider, &cwd);
         // Resume the external agent's session when the transcript still matches it.
@@ -840,7 +862,7 @@ impl State {
             messages: history,
             cancel: Arc::clone(&cancel),
             approval,
-            mcp_servers: plugin_mcp_servers(&self.plugins),
+            mcp_servers: plugin_mcp_servers(&self.ext.plugins),
             budget: self.turn_token_budget(),
             agent_session,
             side: false,
@@ -857,7 +879,7 @@ impl State {
             pins: self.content_pins(),
             compaction,
         };
-        let rx = spawn_chat_turn_with(Arc::clone(&self.providers), request, prep, extras);
+        let rx = spawn_chat_turn_with(Arc::clone(&self.models.providers), request, prep, extras);
         self.begin_chat_turn(
             &session_id,
             Run::new(Some(rx), cancel, cwd, placeholder_index),
@@ -914,19 +936,26 @@ impl State {
         provider: &str,
         model: &str,
     ) -> Option<usize> {
-        lumen_provider::spill::set_root(&self.data_dir.join(SPILL_DIR));
+        lumen_provider::spill::set_root(&self.host.data_dir.join(SPILL_DIR));
         let mode = ShakeMode::current();
         self.auto_shake(session_index, history_budget, provider, model, mode)
     }
 
     fn turn_extras(&self, session_index: usize, provider: &str, content: String) -> TurnExtras {
         let spills = self
+            .chats
             .sessions
             .get(session_index)
             .filter(|_| applies_shake(provider))
             .map(|session| shaken_rows(&session.messages))
             .unwrap_or_default();
         TurnExtras {
+            conversation: self
+                .chats
+                .sessions
+                .get(session_index)
+                .map(|session| session.id.clone())
+                .unwrap_or_default(),
             content: Some(content),
             spills,
         }
@@ -942,7 +971,7 @@ impl State {
             "shake.trimmed",
             &[("tokens", &tokens)],
         ));
-        self.turn.status_line = Some((session_id, self.status.clone()));
+        self.chat.turn.status_line = Some((session_id, self.status.clone()));
     }
 
     /// Estimated tokens of what the request carries besides the history: the tool definitions,
@@ -966,7 +995,7 @@ impl State {
             return builtin.saturating_add(skills);
         }
         let files: Vec<PathBuf> = [
-            self.data_dir.join(lumen_core::paths::MCP_FILE),
+            self.host.data_dir.join(lumen_core::paths::MCP_FILE),
             cwd.join(lumen_core::paths::LUMEN_DIR)
                 .join(lumen_core::paths::MCP_FILE),
             cwd.join(lumen_core::paths::MCP_FILE),
@@ -974,14 +1003,14 @@ impl State {
         .into_iter()
         .filter(|path| path.is_file())
         .collect();
-        let mut servers = plugin_mcp_servers(&self.plugins);
+        let mut servers = plugin_mcp_servers(&self.ext.plugins);
         if !files.is_empty() {
             servers.extend(lumen_provider::load_mcp_config_from_paths(&files).servers);
         }
         // What each server's definitions cost when they were last listed.
         let mcp: usize = servers
             .iter()
-            .filter_map(|config| lumen_provider::mcp_server_stats(&self.data_dir, cwd, config))
+            .filter_map(|config| lumen_provider::mcp_server_stats(&self.host.data_dir, cwd, config))
             .map(|stats| stats.tokens)
             .sum();
         builtin.saturating_add(skills).saturating_add(mcp)
@@ -989,7 +1018,7 @@ impl State {
 
     /// The memory files of a turn in `cwd`; the open workspace's are already loaded.
     fn memory_files_in(&self, cwd: &Path) -> Vec<crate::chat_context::MemoryFile> {
-        if cwd == self.cwd {
+        if cwd == self.ws.cwd {
             self.memory_files()
         } else {
             crate::chat_context::pinned_memory_files(cwd, &self.content_pins())
@@ -999,7 +1028,9 @@ impl State {
     /// The system prompt of a turn in `cwd`.
     fn folder_system_prompt(&self, cwd: &Path, mode: HarnessMode, phone: bool) -> String {
         // The standing goal belongs to the folder on screen.
-        let goal = self.goal_for_prompt().filter(|_| !phone && cwd == self.cwd);
+        let goal = self
+            .goal_for_prompt()
+            .filter(|_| !phone && cwd == self.ws.cwd);
         let mut prompt = base_system_prompt(cwd, mode, goal);
         prompt.push_str(&self.task_prompt_section(cwd));
         prompt
@@ -1028,7 +1059,7 @@ impl State {
                 ("new", crate::i18n::Arg::Str(&cwd.display().to_string())),
             ],
         );
-        let Some(session) = self.sessions.get_mut(session_index) else {
+        let Some(session) = self.chats.sessions.get_mut(session_index) else {
             return reply;
         };
         // Before this turn's prompt and reply.
@@ -1043,20 +1074,19 @@ impl State {
         run.id = turn_id;
         run.folder = self.writer_folder(session_id, Some(&run.cwd));
         run.writes = self.turn_writes();
-        run.provider = self.provider.clone();
-        run.model = self.model.clone();
+        run.provider = self.models.provider.clone();
+        run.model = self.models.model.clone();
         self.drop_usage_notice(session_id);
-        self.provider_headers.by_chat.remove(session_id);
+        self.models.provider_headers.by_chat.remove(session_id);
         if run.writes {
-            self.checkpoints.drop_rewind_in(&run.folder);
+            self.chat.checkpoints.drop_rewind_in(&run.folder);
         }
         // Admitted a moment ago and nothing ran in between.
-        let _ = self.turn.begin(session_id, run);
+        let _ = self.chat.turn.begin(session_id, run);
         if self.session_on_screen(session_id) {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.thinking"));
-            self.turn.status_line = Some((session_id.to_owned(), self.status.clone()));
-            self.scroll_up = 0.0;
-            self.chat_scroll_extra.set(0.0);
+            self.chat.turn.status_line = Some((session_id.to_owned(), self.status.clone()));
+            self.transcript.jump_to_end();
         }
         self.note_feature("agents");
         self.save();
@@ -1072,10 +1102,10 @@ impl State {
         provider: &str,
         model: &str,
     ) -> Option<(Vec<ChatMessage>, usize, String, Option<CompactionPlan>)> {
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         let images_of = |msg: &Msg| crate::attachments::load_message_images(&data_dir, msg);
-        let checkpoints = &mut self.checkpoints;
-        let prepared = self.sessions.get_mut(session_index).map(|session| {
+        let checkpoints = &mut self.chat.checkpoints;
+        let prepared = self.chats.sessions.get_mut(session_index).map(|session| {
             if session.title == NEW_SESSION_TITLE {
                 session.title = title_from_prompt(raw);
             }
@@ -1146,17 +1176,17 @@ impl State {
     /// The provider error that ended the on-screen chat's last turn, until its next turn starts
     /// or [`State::stop`] dismisses it (for callers that report a failure, such as `lumen ask`).
     pub fn turn_failure(&self) -> Option<&str> {
-        self.turn.chat(&self.active_session_id())?.failure()
+        self.chat.turn.chat(&self.active_session_id())?.failure()
     }
 
     /// Stop the turn of the chat on screen and its subagents. Other chats keep running.
     pub fn stop(&mut self) {
         let id = self.active_session_id();
-        self.approval.gate.deny_unowned_turns();
+        self.chat.approval.gate.deny_unowned_turns();
         self.stop_chat_turn(&id);
         // A provider that already ended settles at once; a slow one is waited for in `tick`.
         self.cancel_chat_agents(&id);
-        let held = self.turn.queue.iter().any(|pending| pending.held);
+        let held = self.chat.turn.queue.iter().any(|pending| pending.held);
         self.status = StatusMessage::success(crate::i18n::tr(if held {
             "state.msg.stopped_queue_held"
         } else {
@@ -1174,7 +1204,7 @@ impl State {
         let worked = self.elapsed_secs(id);
         // A prompt for no chat in particular belongs to the one on screen.
         let on_screen = self.session_on_screen(id);
-        for pending in &mut self.turn.queue {
+        for pending in &mut self.chat.turn.queue {
             if pending.terminal.is_none()
                 && pending
                     .session
@@ -1184,20 +1214,20 @@ impl State {
                 pending.held = true;
             }
         }
-        let position = self.session_position(id);
+        let position = self.chats.session_position(id);
         let now = self.store.clock.now();
         let mut stopped_message = None;
-        if let Some(machine) = self.turn.chat_mut(id) {
+        if let Some(machine) = self.chat.turn.chat_mut(id) {
             machine.acknowledge();
             if let Some(run) = machine.current() {
-                self.approval.gate.deny_owner(Owner::Turn(run.id));
+                self.chat.approval.gate.deny_owner(Owner::Turn(run.id));
             }
             stopped_message = machine.request_stop(now).map(|stopped| stopped.message);
         }
-        self.approval.last_pending = self.approval.gate.pending_count();
+        self.chat.approval.last_pending = self.chat.approval.gate.pending_count();
         if let Some(message) = stopped_message
             && let Some(msg) = position
-                .and_then(|index| self.sessions.get_mut(index))
+                .and_then(|index| self.chats.sessions.get_mut(index))
                 .and_then(|session| session.messages.get_mut(message))
         {
             msg.worked_secs = Some(worked);
@@ -1210,8 +1240,9 @@ impl State {
         // A provider that already ended settles here; a slow one settles in `tick`, and its
         // checkpoint stays open until then.
         self.wind_down_turn(id, now);
-        self.turn.prune();
+        self.chat.turn.prune();
         let winding_down = self
+            .chat
             .turn
             .chat(id)
             .is_some_and(|machine| machine.kind() == PhaseKind::Stopping);
@@ -1227,9 +1258,10 @@ impl State {
     /// agent the daemon holds is left running instead, for the next launch to join.
     pub(super) fn interrupt_turn_for_exit(&mut self) {
         let mut marked = false;
-        for id in self.turn.sessions() {
+        for id in self.chat.turn.sessions() {
             // A stopped turn's reply is already marked; only what it wrote is still owed.
             let stopping = self
+                .chat
                 .turn
                 .chat(&id)
                 .is_some_and(|machine| machine.kind() == PhaseKind::Stopping);
@@ -1240,7 +1272,7 @@ impl State {
             {
                 slot.leave();
             }
-            let Some(run) = self.turn.abort(&id) else {
+            let Some(run) = self.chat.turn.abort(&id) else {
                 continue;
             };
             let mut partial = String::new();
@@ -1272,8 +1304,9 @@ impl State {
             }
             if !stopping
                 && let Some(msg) = self
+                    .chats
                     .session_position(&id)
-                    .and_then(|index| self.sessions.get_mut(index))
+                    .and_then(|index| self.chats.sessions.get_mut(index))
                     .and_then(|session| session.messages.get_mut(run.message))
             {
                 msg.text.push_str(&partial);
@@ -1285,7 +1318,7 @@ impl State {
             marked |= self.retire_pending_summaries(&id);
             self.checkpoint_commit_turn(&id);
         }
-        self.checkpoints.commit_agents(|_| true);
+        self.chat.checkpoints.commit_agents(|_| true);
         // No delete can be taken back once the app is gone.
         self.purge_deleted_chats(false);
         if marked {
@@ -1297,7 +1330,7 @@ impl State {
     /// (crash, kill). Mark it so the transcript does not show a prompt with no reply.
     pub(super) fn repair_interrupted_turns(&mut self, running: &BTreeSet<String>) -> bool {
         let mut changed = false;
-        for session in &mut self.sessions {
+        for session in &mut self.chats.sessions {
             // No compaction outlives the process that ran it, a held turn's included: it is
             // done before the agent gets the prompt. Not a change to save by itself, so a
             // second window that only looks does not overwrite a compaction still running.
@@ -1322,29 +1355,29 @@ impl State {
         pin: Option<&(String, String)>,
         start: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        let Some((provider, model)) =
-            pin.filter(|(provider, model)| *provider != self.provider || *model != self.model)
-        else {
+        let Some((provider, model)) = pin.filter(|(provider, model)| {
+            *provider != self.models.provider || *model != self.models.model
+        }) else {
             return start(self);
         };
         let selected = (
-            std::mem::replace(&mut self.provider, provider.clone()),
-            std::mem::replace(&mut self.model, model.clone()),
+            std::mem::replace(&mut self.models.provider, provider.clone()),
+            std::mem::replace(&mut self.models.model, model.clone()),
         );
         let result = start(self);
-        (self.provider, self.model) = selected;
+        (self.models.provider, self.models.model) = selected;
         self.save();
         result
     }
 
     /// Start the oldest queued prompt whose chat may run now. A chat's prompts stay in order.
     pub(super) fn drain_pending_prompt(&mut self) -> bool {
-        if self.context.compacting {
+        if self.chat.context.compacting {
             return false;
         }
         let mut blocked: Vec<String> = Vec::new();
-        for next in 0..self.turn.queue.len() {
-            let Some(pending) = self.turn.queue.get(next) else {
+        for next in 0..self.chat.turn.queue.len() {
+            let Some(pending) = self.chat.turn.queue.get(next) else {
                 break;
             };
             // Queued follow-ups stay queued while their chat's spending pause holds them.
@@ -1360,11 +1393,12 @@ impl State {
             let position = pending
                 .session
                 .as_deref()
-                .and_then(|id| self.session_position(id));
+                .and_then(|id| self.chats.session_position(id));
             // A prompt whose chat is gone goes through at once, to report that.
             let gone = pending.session.is_some() && position.is_none();
             let target = position.unwrap_or_else(|| self.active_index());
             let id = self
+                .chats
                 .sessions
                 .get(target)
                 .map(|session| session.id.clone())
@@ -1382,7 +1416,7 @@ impl State {
                     continue;
                 }
             }
-            let Some(pending) = self.turn.queue.remove(next) else {
+            let Some(pending) = self.chat.turn.queue.remove(next) else {
                 return false;
             };
             if let Some(request) = &pending.remote {
@@ -1404,7 +1438,12 @@ impl State {
         }
         let index = match &pending.session {
             Some(id) => {
-                let Some(index) = self.sessions.iter().position(|session| &session.id == id) else {
+                let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| &session.id == id)
+                else {
                     let notice =
                         crate::i18n::tr("state.msg.queued_prompt_not_sent_session_deleted");
                     self.status = StatusMessage::error(notice.clone());
@@ -1414,7 +1453,7 @@ impl State {
                 index
             }
             None => {
-                if self.sessions.is_empty() {
+                if self.chats.sessions.is_empty() {
                     self.new_session();
                 }
                 self.active_index()
@@ -1425,9 +1464,9 @@ impl State {
             && let Some(workspace) = &pending.workspace
             && Path::new(workspace).is_dir()
         {
-            if self.editor.as_ref().is_some_and(|editor| editor.dirty)
+            if self.code.editor.as_ref().is_some_and(|editor| editor.dirty)
                 && lumen_common::paths::canonicalize(Path::new(workspace)).ok()
-                    != lumen_common::paths::canonicalize(&self.cwd).ok()
+                    != lumen_common::paths::canonicalize(&self.ws.cwd).ok()
             {
                 let notice = crate::i18n::tr(
                     "state.msg.queued_prompt_not_sent_save_or_discard_the_editor_buffer_first",
@@ -1445,7 +1484,7 @@ impl State {
         let folder = pending
             .workspace
             .as_ref()
-            .map_or_else(|| self.cwd.clone(), PathBuf::from);
+            .map_or_else(|| self.ws.cwd.clone(), PathBuf::from);
         if !folder.is_dir() {
             let notice = crate::i18n::tr_args(
                 "state.msg.queued_prompt_not_sent_workspace_not_found_workspace",
@@ -1458,7 +1497,12 @@ impl State {
             self.push_system(notice);
             return;
         }
-        if let Some(id) = self.sessions.get(index).map(|session| session.id.clone()) {
+        if let Some(id) = self
+            .chats
+            .sessions
+            .get(index)
+            .map(|session| session.id.clone())
+        {
             self.hydrate_session(&id);
         }
         // Queued text came from another process (the CLI, a phone) or was typed for the model:
@@ -1475,6 +1519,7 @@ impl State {
     pub(super) fn with_stream_msg(&mut self, id: &str, update: impl FnOnce(&mut Msg)) {
         if let Some((session_index, msg_index)) = self.turn_slot(id)
             && let Some(msg) = self
+                .chats
                 .sessions
                 .get_mut(session_index)
                 .and_then(|session| session.messages.get_mut(msg_index))
@@ -1484,7 +1529,8 @@ impl State {
     }
 
     pub(super) fn elapsed_secs(&self, id: &str) -> u32 {
-        self.turn
+        self.chat
+            .turn
             .chat(id)
             .and_then(|machine| machine.current())
             .map(|run| Instant::now().duration_since(run.started).as_secs() as u32)

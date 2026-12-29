@@ -227,7 +227,7 @@ impl State {
     /// Enter / Send from the composer: slash and `!` commands run as usual; while a turn runs, a
     /// plain prompt queues behind it (the queued chip shows it above the composer).
     pub fn submit_from_composer(&mut self) {
-        let raw = self.draft.trim();
+        let raw = self.composer.draft.trim();
         if raw.is_empty() {
             return;
         }
@@ -242,7 +242,7 @@ impl State {
     /// True while the find bar has the keyboard.
     #[must_use]
     pub fn chat_find_is_open(&self) -> bool {
-        self.chat_extras.find.open
+        self.transcript.chat_extras.find.open
     }
 
     // ---- find in chat ----------------------------------------------------------------
@@ -258,7 +258,7 @@ impl State {
         if self.center_tab() != CenterTab::Chat {
             return;
         }
-        let find = &mut self.chat_extras.find;
+        let find = &mut self.transcript.chat_extras.find;
         find.open = true;
         find.focused = true;
         find.field.set_preedit("");
@@ -268,14 +268,14 @@ impl State {
 
     /// Close the find bar and forget its hits (the query stays for the next open).
     pub fn close_chat_find(&mut self) {
-        let was_open = self.chat_extras.find.open;
-        let find = &mut self.chat_extras.find;
+        let was_open = self.transcript.chat_extras.find.open;
+        let find = &mut self.transcript.chat_extras.find;
         find.open = false;
         find.focused = false;
         find.field.set_preedit("");
         find.matches.clear();
         find.current = None;
-        *self.chat_extras.reveal.borrow_mut() = None;
+        *self.transcript.chat_extras.reveal.borrow_mut() = None;
         if was_open {
             self.status = StatusMessage::info(crate::i18n::tr("shell.panes.chat"));
         }
@@ -283,37 +283,38 @@ impl State {
 
     /// Close the find bar without a status line (focus moved to the composer).
     pub fn dismiss_chat_find(&mut self) {
-        let find = &mut self.chat_extras.find;
+        let find = &mut self.transcript.chat_extras.find;
         if find.open {
             find.open = false;
             find.focused = false;
             find.field.set_preedit("");
             find.matches.clear();
             find.current = None;
-            *self.chat_extras.reveal.borrow_mut() = None;
+            *self.transcript.chat_extras.reveal.borrow_mut() = None;
         }
     }
 
     /// Click on the find field: put the keyboard back in the bar.
     pub fn chat_find_focus(&mut self) {
-        if self.chat_extras.find.open {
-            self.chat_extras.find.focused = true;
+        if self.transcript.chat_extras.find.open {
+            self.transcript.chat_extras.find.focused = true;
         }
     }
 
     /// Query while the bar is open.
     #[must_use]
     pub fn chat_find_query(&self) -> Option<&str> {
-        self.chat_extras
+        self.transcript
+            .chat_extras
             .find
             .open
-            .then(|| self.chat_extras.find.field.text())
+            .then(|| self.transcript.chat_extras.find.field.text())
     }
 
     /// What the chat find bar paints.
     #[must_use]
     pub fn chat_find_bar(&self) -> Option<ChatFindBarView> {
-        let find = &self.chat_extras.find;
+        let find = &self.transcript.chat_extras.find;
         if !find.open {
             return None;
         }
@@ -341,7 +342,7 @@ impl State {
 
     /// Matches of the active query in message `msg`, with `true` for the active match.
     pub fn chat_find_spans(&self, msg: usize) -> Vec<(usize, usize, bool)> {
-        let find = &self.chat_extras.find;
+        let find = &self.transcript.chat_extras.find;
         if !find.open || find.matches.is_empty() {
             return Vec::new();
         }
@@ -362,7 +363,7 @@ impl State {
     /// `(message index, char offset)` of the active find match while the bar is open.
     #[must_use]
     pub fn chat_find_active(&self) -> Option<(usize, usize)> {
-        let find = &self.chat_extras.find;
+        let find = &self.transcript.chat_extras.find;
         if !find.open || find.session_id != self.chat_find_session_id() {
             return None;
         }
@@ -383,10 +384,17 @@ impl State {
 
     /// Recompute the hits for the active session. `jump` selects and reveals the first hit.
     pub(super) fn refresh_chat_find(&mut self, jump: bool) {
-        if !self.chat_extras.find.open {
+        if !self.transcript.chat_extras.find.open {
             return;
         }
-        let query: Vec<char> = self.chat_extras.find.field.text().chars().collect();
+        let query: Vec<char> = self
+            .transcript
+            .chat_extras
+            .find
+            .field
+            .text()
+            .chars()
+            .collect();
         let mut lowered: Vec<char> = Vec::with_capacity(query.len());
         for ch in &query {
             fold_into(*ch, &mut lowered);
@@ -394,8 +402,8 @@ impl State {
         let session_id = self.chat_find_session_id();
         let mut matches = Vec::new();
         let mut incomplete = false;
-        let previous = if self.chat_extras.find.session_id == session_id {
-            std::mem::take(&mut self.chat_extras.find.plain)
+        let previous = if self.transcript.chat_extras.find.session_id == session_id {
+            std::mem::take(&mut self.transcript.chat_extras.find.plain)
         } else {
             Vec::new()
         };
@@ -441,7 +449,7 @@ impl State {
                 }
             }
         }
-        let find = &mut self.chat_extras.find;
+        let find = &mut self.transcript.chat_extras.find;
         find.session_id = session_id;
         find.plain = plain;
         find.matches = matches;
@@ -460,18 +468,18 @@ impl State {
 
     /// Step to the next (`forward`) or previous hit, wrapping, and reveal it.
     pub fn chat_find_step(&mut self, forward: bool) {
-        if !self.chat_extras.find.open {
+        if !self.transcript.chat_extras.find.open {
             return;
         }
-        if self.chat_extras.find.session_id != self.chat_find_session_id() {
+        if self.transcript.chat_extras.find.session_id != self.chat_find_session_id() {
             self.refresh_chat_find(true);
             return;
         }
-        let count = self.chat_extras.find.matches.len();
+        let count = self.transcript.chat_extras.find.matches.len();
         if count == 0 {
             return;
         }
-        let next = match (self.chat_extras.find.current, forward) {
+        let next = match (self.transcript.chat_extras.find.current, forward) {
             (None, true) => 0,
             (None, false) => count - 1,
             (Some(index), true) => (index + 1) % count,
@@ -482,24 +490,24 @@ impl State {
 
     /// Make hit `index` the active one and bring it into view.
     pub fn select_chat_find_match(&mut self, index: usize) {
-        let Some(hit) = self.chat_extras.find.matches.get(index).copied() else {
+        let Some(hit) = self.transcript.chat_extras.find.matches.get(index).copied() else {
             return;
         };
-        self.chat_extras.find.current = Some(index);
+        self.transcript.chat_extras.find.current = Some(index);
         self.request_chat_reveal(hit.msg, hit.start);
     }
 
     /// Keys while the find bar is open; `true` when consumed.
     pub(crate) fn chat_find_key(&mut self, key: &KeyInput) -> bool {
-        if !self.chat_extras.find.open {
+        if !self.transcript.chat_extras.find.open {
             return false;
         }
-        let focused = self.chat_extras.find.focused;
-        let composing = !self.chat_extras.find.field.preedit().is_empty();
+        let focused = self.transcript.chat_extras.find.focused;
+        let composing = !self.transcript.chat_extras.find.field.preedit().is_empty();
         match key {
             KeyInput::Escape => {
                 if focused && composing {
-                    self.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.set_preedit("");
                     return true;
                 }
                 self.close_chat_find();
@@ -507,7 +515,11 @@ impl State {
             }
             KeyInput::Preedit(text) if focused => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                self.chat_extras.find.field.set_preedit(&single_line);
+                self.transcript
+                    .chat_extras
+                    .find
+                    .field
+                    .set_preedit(&single_line);
                 return true;
             }
             KeyInput::Enter | KeyInput::Down if focused && composing => return true,
@@ -522,56 +534,60 @@ impl State {
             }
             KeyInput::Left => {
                 if focused {
-                    self.chat_extras.find.field.set_preedit("");
-                    self.chat_extras.find.field.move_left(false);
+                    self.transcript.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.move_left(false);
                 }
                 return true;
             }
             KeyInput::Right => {
                 if focused {
-                    self.chat_extras.find.field.set_preedit("");
-                    self.chat_extras.find.field.move_right(false);
+                    self.transcript.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.move_right(false);
                 }
                 return true;
             }
             KeyInput::Home => {
                 if focused {
-                    self.chat_extras.find.field.set_preedit("");
-                    self.chat_extras.find.field.move_line_start(false);
+                    self.transcript.chat_extras.find.field.set_preedit("");
+                    self.transcript
+                        .chat_extras
+                        .find
+                        .field
+                        .move_line_start(false);
                 }
                 return true;
             }
             KeyInput::End => {
                 if focused {
-                    self.chat_extras.find.field.set_preedit("");
-                    self.chat_extras.find.field.move_line_end(false);
+                    self.transcript.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.move_line_end(false);
                 }
                 return true;
             }
             KeyInput::SelectAll => {
                 if focused {
-                    self.chat_extras.find.field.set_preedit("");
-                    self.chat_extras.find.field.select_all();
+                    self.transcript.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.select_all();
                 }
                 return true;
             }
             KeyInput::Backspace if focused => {
                 if composing {
-                    self.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.set_preedit("");
                 } else {
-                    self.chat_extras.find.field.backspace();
+                    self.transcript.chat_extras.find.field.backspace();
                 }
             }
             KeyInput::Delete if focused => {
                 if composing {
-                    self.chat_extras.find.field.set_preedit("");
+                    self.transcript.chat_extras.find.field.set_preedit("");
                 } else {
-                    self.chat_extras.find.field.delete_forward();
+                    self.transcript.chat_extras.find.field.delete_forward();
                 }
             }
             KeyInput::Text(text) if focused => {
                 let single_line: String = text.chars().filter(|ch| !ch.is_control()).collect();
-                self.chat_extras.find.field.insert(&single_line);
+                self.transcript.chat_extras.find.field.insert(&single_line);
             }
             // Other keys (chords, shortcuts) keep their own meaning.
             _ => return true,
@@ -582,9 +598,9 @@ impl State {
 
     /// Refresh the hits after a session switch.
     pub(super) fn chat_find_session_changed(&mut self) {
-        *self.chat_extras.reveal.borrow_mut() = None;
-        self.chat_extras.nav_index = None;
-        if self.chat_extras.find.open {
+        *self.transcript.chat_extras.reveal.borrow_mut() = None;
+        self.transcript.chat_extras.nav_index = None;
+        if self.transcript.chat_extras.find.open {
             self.refresh_chat_find(true);
         }
     }
@@ -593,7 +609,7 @@ impl State {
 
     pub(super) fn request_chat_reveal(&mut self, msg: usize, offset: usize) {
         let session_id = self.chat_find_session_id();
-        *self.chat_extras.reveal.borrow_mut() = Some(ChatReveal {
+        *self.transcript.chat_extras.reveal.borrow_mut() = Some(ChatReveal {
             session_id,
             msg,
             offset,
@@ -602,7 +618,7 @@ impl State {
 
     /// The view consumes a pending reveal for `session_id`: `(message index, char offset)`.
     pub fn take_chat_reveal(&self, session_id: &str) -> Option<(usize, usize)> {
-        let mut slot = self.chat_extras.reveal.borrow_mut();
+        let mut slot = self.transcript.chat_extras.reveal.borrow_mut();
         match slot.as_ref() {
             Some(reveal) if reveal.session_id == session_id => {
                 let out = (reveal.msg, reveal.offset);
@@ -626,13 +642,16 @@ impl State {
     ) {
         let max_scroll = (total - view_h).max(0.0);
         let scroll = scroll_up.clamp(0.0, max_scroll);
-        self.chat_scroll_extra.set(scroll - self.scroll_up);
-        self.transcript_last_total.set(total);
-        self.transcript_last_view.set(view_h);
-        session_id.clone_into(&mut self.transcript_last_session.borrow_mut());
+        self.transcript
+            .chat_scroll_extra
+            .set(scroll - self.transcript.scroll_up);
+        self.transcript.transcript_last_total.set(total);
+        self.transcript.transcript_last_view.set(view_h);
+        session_id.clone_into(&mut self.transcript.transcript_last_session.borrow_mut());
         if scroll <= 0.5 {
             if let Some(session) = self.active_session() {
-                *self.chat_extras.seen.borrow_mut() = (session.id.clone(), session.messages.len());
+                *self.transcript.chat_extras.seen.borrow_mut() =
+                    (session.id.clone(), session.messages.len());
             }
         } else {
             self.mark_chat_scrolled_away();
@@ -641,7 +660,7 @@ impl State {
 
     /// Message keyboard navigation last moved to (highlighted in the transcript).
     pub fn chat_focused_message(&self) -> Option<usize> {
-        self.chat_extras.nav_index
+        self.transcript.chat_extras.nav_index
     }
 
     /// Keyboard navigation between messages: move to the previous (`-1`) or next (`1`) message
@@ -660,7 +679,7 @@ impl State {
         if eligible.is_empty() {
             return;
         }
-        let position = self.chat_extras.nav_index.and_then(|current| {
+        let position = self.transcript.chat_extras.nav_index.and_then(|current| {
             let at = eligible.iter().position(|&index| index == current)?;
             Some(at as i32)
         });
@@ -671,7 +690,7 @@ impl State {
             None => 0,
         } as usize;
         let msg = eligible[next_pos];
-        self.chat_extras.nav_index = Some(msg);
+        self.transcript.chat_extras.nav_index = Some(msg);
         self.request_chat_reveal(msg, 0);
         if self.center_tab() == CenterTab::Chat {
             self.set_focus(FocusArea::Chat);
@@ -706,14 +725,15 @@ impl State {
     /// Now in Unix seconds: the wall clock unless a scene pinned it.
     #[must_use]
     pub fn chat_now_secs(&self) -> i64 {
-        self.chat_extras
+        self.transcript
+            .chat_extras
             .clock_pin
             .unwrap_or_else(|| i64::try_from(lumen_core::timeutil::now_secs()).unwrap_or(i64::MAX))
     }
 
     /// Pin the state's clock to `now` (Unix seconds) so every time label a scene draws is fixed.
     pub(crate) fn pin_scene_clock(&mut self, now: u64) {
-        self.chat_extras.clock_pin = Some(i64::try_from(now).unwrap_or(i64::MAX));
+        self.transcript.chat_extras.clock_pin = Some(i64::try_from(now).unwrap_or(i64::MAX));
     }
 
     /// The pinned scene clock, or the wall clock when no scene pinned it.
@@ -731,7 +751,7 @@ impl State {
             return None;
         }
         // A pinned clock reads in UTC so a scene is the same on every machine.
-        let pinned = self.chat_extras.clock_pin.is_some();
+        let pinned = self.transcript.chat_extras.clock_pin.is_some();
         Some(local_message_time(
             self.lang(),
             i64::try_from(stamp).unwrap_or(i64::MAX),
@@ -753,14 +773,15 @@ impl State {
     pub fn copy_with_feedback(&mut self, text: &str, what: &str, key: &str) {
         self.copy_text(text, what);
         if self.status.kind() != crate::StatusKind::Error {
-            self.chat_extras.copied = Some((key.to_owned(), Instant::now()));
+            self.transcript.chat_extras.copied = Some((key.to_owned(), Instant::now()));
         }
     }
 
     /// True while the button keyed `key` should show its copied check.
     #[must_use]
     pub fn copy_feedback(&self, key: &str) -> bool {
-        self.chat_extras
+        self.transcript
+            .chat_extras
             .copied
             .as_ref()
             .is_some_and(|(at_key, at)| at_key == key && at.elapsed() < COPY_FEEDBACK_TTL)
@@ -798,7 +819,7 @@ impl State {
             return false;
         }
         let index = self.active_index();
-        let Some(session) = self.sessions.get_mut(index) else {
+        let Some(session) = self.chats.sessions.get_mut(index) else {
             return false;
         };
         let Some(prompt) = session.messages.get(prompt_at) else {
@@ -806,11 +827,11 @@ impl State {
         };
         let raw = prompt.text.clone();
         // The prompt's own images go again; what is staged in the composer stays there.
-        let images = crate::attachments::load_message_images(&self.data_dir, prompt);
+        let images = crate::attachments::load_message_images(&self.host.data_dir, prompt);
         let removed = session.messages.split_off(prompt_at);
         self.transcript_cut(prompt_at);
         if !self.start_chat_with_images(index, raw, images) {
-            if let Some(session) = self.sessions.get_mut(index) {
+            if let Some(session) = self.chats.sessions.get_mut(index) {
                 session.messages.truncate(prompt_at);
                 session.messages.extend(removed);
             }
@@ -870,8 +891,8 @@ impl State {
             // In a remote chat `localhost` is the host the agent runs on.
             let origin = self.active_remote_chat().map(|chat| chat.host.clone());
             self.set_remote_link_origin(origin);
-            let opened = self.open_web_link(target, self.chat_extras.link_opener, false);
-            if self.browser_ui.link_ask.is_some() {
+            let opened = self.open_web_link(target, self.transcript.chat_extras.link_opener, false);
+            if self.preview.browser_ui.link_ask.is_some() {
                 // The "Ask each time" dialog is open; its answer reports the result.
                 return;
             }
@@ -936,7 +957,7 @@ impl State {
         if base.is_empty() {
             return false;
         }
-        let candidate = self.cwd.join(base);
+        let candidate = self.ws.cwd.join(base);
         candidate.exists()
             || base.contains('/')
             || base.rsplit_once('.').is_some_and(|(_, ext)| {
@@ -948,12 +969,12 @@ impl State {
 
     /// Prompts waiting behind the running turn (from this composer or the CLI queue).
     pub fn chat_queued_count(&self) -> usize {
-        self.turn.queue.len()
+        self.chat.turn.queue.len()
     }
 
     /// First queued prompt's text, shortened for the indicator chip.
     pub fn chat_queued_preview(&self) -> Option<String> {
-        let first = self.turn.queue.front()?;
+        let first = self.chat.turn.queue.front()?;
         let line = first.text.lines().next().unwrap_or("").trim();
         if line.is_empty() {
             return Some(crate::i18n::tr("korean.msg.queued_message"));
@@ -967,7 +988,7 @@ impl State {
 
     /// A typed draft that is waiting while a turn runs (Enter will queue it).
     pub fn chat_draft_pending(&self) -> bool {
-        self.enter_would_queue() && !self.draft.trim().is_empty()
+        self.enter_would_queue() && !self.composer.draft.trim().is_empty()
     }
 
     /// Whether the chat on screen cannot start a turn now, so a plain send waits in line.
@@ -980,23 +1001,23 @@ impl State {
     /// Queue the composer's draft behind the running turn. The composer clears and the status
     /// says where it went. Returns false when nothing was queued.
     pub(super) fn queue_composer_draft(&mut self) -> bool {
-        let raw = self.draft.trim().to_owned();
+        let raw = self.composer.draft.trim().to_owned();
         if raw.is_empty() {
             return false;
         }
-        if self.sessions.is_empty() {
+        if self.chats.sessions.is_empty() {
             return false;
         }
         let session = self.active_session().map(|s| s.id.clone());
         if !self.queue_prompt(raw, session, Vec::new()) {
             return false;
         }
-        self.draft.clear();
-        self.cursor = 0;
-        self.preedit.clear();
+        self.composer.draft.clear();
+        self.composer.cursor = 0;
+        self.composer.preedit.clear();
         self.clear_draft_history();
-        self.draft_dirty = true;
-        let count = self.turn.queue.len();
+        self.composer.draft_dirty = true;
+        let count = self.chat.turn.queue.len();
         self.status = StatusMessage::info(if count == 1 {
             crate::i18n::tr("state.msg.message_queued_sends_when_this_turn_ends")
         } else {
@@ -1020,12 +1041,12 @@ impl State {
             return 0;
         };
         let len = session.messages.len();
-        if self.scroll_up + self.chat_scroll_extra.get() <= 0.5 {
-            let mut seen = self.chat_extras.seen.borrow_mut();
+        if self.transcript.scroll_up + self.transcript.chat_scroll_extra.get() <= 0.5 {
+            let mut seen = self.transcript.chat_extras.seen.borrow_mut();
             *seen = (session.id.clone(), len);
             return 0;
         }
-        let mut seen = self.chat_extras.seen.borrow_mut();
+        let mut seen = self.transcript.chat_extras.seen.borrow_mut();
         if seen.0 != session.id {
             *seen = (session.id.clone(), len);
             return 0;
@@ -1035,10 +1056,11 @@ impl State {
 
     /// Record that the transcript is at the bottom (scroll actions call this).
     pub(super) fn mark_chat_at_bottom(&self) {
-        if self.scroll_up + self.chat_scroll_extra.get() <= 0.5
+        if self.transcript.scroll_up + self.transcript.chat_scroll_extra.get() <= 0.5
             && let Some(session) = self.active_session()
         {
-            *self.chat_extras.seen.borrow_mut() = (session.id.clone(), session.messages.len());
+            *self.transcript.chat_extras.seen.borrow_mut() =
+                (session.id.clone(), session.messages.len());
         }
     }
 
@@ -1047,7 +1069,7 @@ impl State {
         let Some(session) = self.active_session() else {
             return;
         };
-        let mut seen = self.chat_extras.seen.borrow_mut();
+        let mut seen = self.transcript.chat_extras.seen.borrow_mut();
         if seen.0 != session.id {
             *seen = (session.id.clone(), session.messages.len());
         }

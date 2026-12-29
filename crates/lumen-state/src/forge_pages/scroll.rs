@@ -5,7 +5,7 @@ use crate::extents::ScrollRegion;
 
 impl State {
     fn page_max_scroll(&self, region: ScrollRegion, fallback: f32) -> f32 {
-        if let Some((content, view)) = self.extents.extent(region) {
+        if let Some((content, view)) = self.layout.extents.extent(region) {
             (content - view).max(0.0)
         } else {
             fallback

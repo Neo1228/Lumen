@@ -47,7 +47,12 @@ fn a_reconnect_opens_the_same_folder_again() {
 #[test]
 fn a_dropped_host_is_retried_but_a_refused_key_is_not() {
     let (_fake, mut state) = connected("retry");
-    let session = state.settings_ui.remote.session_mut(0).expect("session");
+    let session = state
+        .app
+        .settings_ui
+        .remote
+        .session_mut(0)
+        .expect("session");
     session.retry_at = Some(Instant::now());
     assert!(state.remote_poll());
     settle(&mut state);
@@ -77,7 +82,12 @@ fn a_click_during_a_load_is_not_lost() {
 fn show_more_reveals_the_rest_of_the_tree() {
     let (_fake, mut state) = connected("more");
     state.remote_toggle_files(0);
-    let session = state.settings_ui.remote.session_mut(0).expect("session");
+    let session = state
+        .app
+        .settings_ui
+        .remote
+        .session_mut(0)
+        .expect("session");
     let entry = session.tree[0].clone();
     session.tree = vec![entry; 45];
     let files = |state: &State| {

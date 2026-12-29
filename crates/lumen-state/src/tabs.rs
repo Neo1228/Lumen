@@ -124,12 +124,12 @@ impl State {
 
     /// The primary tab strip (the centre pane's tabs).
     pub fn tabs(&self) -> &TabModel {
-        self.bench.primary()
+        self.layout.bench.primary()
     }
 
     /// The split layout and its non-primary panes.
     pub fn dock(&self) -> &SplitDock {
-        self.bench.dock()
+        self.layout.bench.dock()
     }
 
     /// What the centre pane shows: derived from the primary strip's active tab, never stored.
@@ -141,7 +141,7 @@ impl State {
             Some(PageKind::Tasks) => return CenterTab::Tasks,
             _ => {}
         }
-        match self.bench.center() {
+        match self.layout.bench.center() {
             TabKind::Terminal => CenterTab::Terminal,
             TabKind::PullRequest => CenterTab::PullRequest,
             TabKind::Editor(_) => CenterTab::Editor,
@@ -156,16 +156,16 @@ impl State {
 
     /// Where keyboard input goes.
     pub(crate) fn focus(&self) -> FocusArea {
-        self.bench.area()
+        self.layout.bench.area()
     }
 
     /// Move input focus (terminal focus without a visible terminal falls back to the chat).
     pub(crate) fn set_focus(&mut self, area: FocusArea) {
-        self.bench.set_area(area);
+        self.layout.bench.set_area(area);
     }
 
     pub(crate) fn focused_group(&self) -> u32 {
-        self.bench.focused_group()
+        self.layout.bench.focused_group()
     }
 
     // ---- keeping the rest of the state in step with the workbench ----
@@ -174,19 +174,20 @@ impl State {
     /// session has a tab, and a chat centre shows the active session.
     pub(super) fn sync_open_tabs(&mut self) {
         let valid: Vec<String> = self
+            .chats
             .sessions
             .iter()
             .map(|session| session.id.clone())
             .collect();
-        self.bench.sync_sessions(&valid);
+        self.layout.bench.sync_sessions(&valid);
         let active_id = self
             .active_session()
             .map(|session| session.id.clone())
             .filter(|id| !id.is_empty());
         if let Some(id) = active_id {
-            self.bench.ensure_session(&id);
-            if matches!(self.bench.center(), TabKind::Session(_)) {
-                self.bench.show_in_primary(TabKind::Session(id));
+            self.layout.bench.ensure_session(&id);
+            if matches!(self.layout.bench.center(), TabKind::Session(_)) {
+                self.layout.bench.show_in_primary(TabKind::Session(id));
             }
         }
     }
@@ -194,13 +195,13 @@ impl State {
     /// After the centre tab changed: spawn the terminal a terminal tab needs, point the active
     /// session at a session tab, or repair a session tab whose session is gone.
     pub(super) fn apply_active_tab(&mut self) {
-        let centre = self.bench.center().clone();
+        let centre = self.layout.bench.center().clone();
         self.sync_browser_pane();
         match centre {
             TabKind::Settings | TabKind::Inbox | TabKind::Tasks | TabKind::PullRequest => {}
             TabKind::Diff => {}
             TabKind::Browser => {
-                if !self.browser_ui.open {
+                if !self.preview.browser_ui.open {
                     self.browser_show_panel();
                 }
             }
@@ -208,25 +209,29 @@ impl State {
                 if let Some(index) = self.editor_tab_for_path(&path) {
                     self.switch_editor_tab(index);
                     self.set_focus(FocusArea::Viewer);
-                } else if !self.restoring_buffers() && self.tree.pending_open == 0 {
-                    self.bench.close(&TabKind::Editor(path));
+                } else if !self.restoring_buffers() && self.files.tree.pending_open == 0 {
+                    self.layout.bench.close(&TabKind::Editor(path));
                     self.select_center_chat();
                 }
             }
             TabKind::Terminal => {
-                if self.term.session.is_none() {
+                if self.terms.term.session.is_none() {
                     self.open_terminal();
                 }
             }
             TabKind::Session(id) => {
-                if let Some(index) = self.sessions.iter().position(|session| session.id == id) {
+                if let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| session.id == id)
+                {
                     let left = self.active_session().map(|session| session.id.clone());
                     self.note_session_left(left, &id);
                     let from = self.draft_key();
-                    self.active = index;
+                    self.chats.active = index;
                     self.follow_draft(&from);
-                    self.scroll_up = 0.0;
-                    self.chat_scroll_extra.set(0.0);
+                    self.transcript.jump_to_end();
                 } else {
                     let active_id = self
                         .active_session()
@@ -235,7 +240,9 @@ impl State {
                     if active_id.is_empty() {
                         self.new_session();
                     } else {
-                        self.bench.show_in_primary(TabKind::Session(active_id));
+                        self.layout
+                            .bench
+                            .show_in_primary(TabKind::Session(active_id));
                     }
                 }
             }
@@ -273,13 +280,18 @@ impl State {
             TabKind::Terminal => {
                 self.exit_edit_mode();
                 self.show_tab(TabKind::Terminal);
-                if self.term.session.is_none() {
+                if self.terms.term.session.is_none() {
                     self.open_terminal();
                 }
                 self.save();
             }
             TabKind::Session(id) => {
-                if let Some(index) = self.sessions.iter().position(|session| &session.id == id) {
+                if let Some(index) = self
+                    .chats
+                    .sessions
+                    .iter()
+                    .position(|session| &session.id == id)
+                {
                     self.select_session(index);
                     self.save();
                 }
@@ -288,7 +300,7 @@ impl State {
     }
 
     pub fn cycle_tab(&mut self, delta: i32) {
-        let order: Vec<TabKind> = match self.settings_ui.prefs.tab_order {
+        let order: Vec<TabKind> = match self.app.settings_ui.prefs.tab_order {
             crate::TabOrder::MostRecent => self.tab_mru_order(),
             crate::TabOrder::Position => self.tabs().tabs.clone(),
         };
@@ -300,7 +312,7 @@ impl State {
             .iter()
             .position(|tab| *tab == self.tabs().active)
             .unwrap_or(0);
-        let target_index = if self.settings_ui.prefs.tab_order == crate::TabOrder::MostRecent {
+        let target_index = if self.app.settings_ui.prefs.tab_order == crate::TabOrder::MostRecent {
             if delta >= 0 { 1 } else { len - 1 }
         } else {
             ((current as i32 + delta).rem_euclid(len as i32)) as usize
@@ -338,6 +350,7 @@ impl State {
             TabKind::Browser => crate::i18n::tr("tab.browser"),
             TabKind::Editor(path) => path.rsplit('/').next().unwrap_or(path).to_owned(),
             TabKind::Session(id) => self
+                .chats
                 .sessions
                 .iter()
                 .find(|session| &session.id == id)
@@ -351,11 +364,12 @@ impl State {
         let pinned = if group == PRIMARY_GROUP {
             self.tabs().is_pinned(kind)
         } else {
-            self.bench
+            self.layout
+                .bench
                 .group(group)
                 .is_some_and(|model| model.is_pinned(kind))
         };
-        if !pinned || !self.settings_ui.prefs.confirm_close_pinned {
+        if !pinned || !self.app.settings_ui.prefs.confirm_close_pinned {
             return false;
         }
         let key = if group == PRIMARY_GROUP {
@@ -377,9 +391,10 @@ impl State {
             return false;
         };
         let present = if group == PRIMARY_GROUP {
-            self.bench.primary().tabs.contains(&kind)
+            self.layout.bench.primary().tabs.contains(&kind)
         } else {
-            self.bench
+            self.layout
+                .bench
                 .group(group)
                 .is_some_and(|model| model.tabs.contains(&kind))
         };
@@ -405,9 +420,10 @@ impl State {
             return false;
         };
         let present = if group == PRIMARY_GROUP {
-            self.bench.primary().tabs.contains(&kind)
+            self.layout.bench.primary().tabs.contains(&kind)
         } else {
-            self.bench
+            self.layout
+                .bench
                 .group(group)
                 .is_some_and(|model| model.tabs.contains(&kind))
         };
@@ -415,9 +431,10 @@ impl State {
             return false;
         }
         let pinned = if group == PRIMARY_GROUP {
-            self.bench.primary().is_pinned(&kind)
+            self.layout.bench.primary().is_pinned(&kind)
         } else {
-            self.bench
+            self.layout
+                .bench
                 .group(group)
                 .is_some_and(|model| model.is_pinned(&kind))
         };
@@ -457,7 +474,7 @@ impl State {
             return;
         }
         if let TabKind::Session(session_id) = &kind {
-            let running = self.turn.busy_in(session_id);
+            let running = self.chat.turn.busy_in(session_id);
             if self.close_needs_second_ask(&kind, running) {
                 self.status = crate::status::StatusMessage::info(crate::i18n::tr(
                     "state.msg.chat_is_running_close_the_tab_again_to_stop_it",
@@ -465,7 +482,7 @@ impl State {
                 return;
             }
         }
-        let closed = self.bench.close(&kind);
+        let closed = self.layout.bench.close(&kind);
         if closed.removed {
             self.note_tab_closed(kind.clone());
         }
@@ -493,12 +510,13 @@ impl State {
     /// mid-turn) before creating another, so repeated closes do not pile up sessions.
     fn reopen_after_last_tab_closed(&mut self) {
         let reuse = self
+            .chats
             .sessions
             .iter()
             .position(|session| session.messages.is_empty() && session.title == NEW_SESSION_TITLE)
             .or_else(|| self.turn_is_here().then(|| self.active_index()));
         match reuse {
-            Some(index) if index < self.sessions.len() => self.select_session(index),
+            Some(index) if index < self.chats.sessions.len() => self.select_session(index),
             _ => self.new_session(),
         }
     }
@@ -534,10 +552,11 @@ impl State {
     /// # Errors
     /// A description of the first inconsistency.
     pub fn check_invariants(&self) -> Result<(), String> {
-        self.bench
+        self.layout
+            .bench
             .validate()
             .map_err(|violation| format!("workbench: {violation:?}"))?;
-        if let TabKind::Session(id) = self.bench.center() {
+        if let TabKind::Session(id) = self.layout.bench.center() {
             let shown = self.active_session().map(|session| session.id.as_str());
             if shown != Some(id.as_str()) {
                 return Err(format!(
@@ -545,32 +564,33 @@ impl State {
                 ));
             }
         }
-        if !self.sessions.is_empty() && self.bench.primary().tabs.is_empty() {
+        if !self.chats.sessions.is_empty() && self.layout.bench.primary().tabs.is_empty() {
             return Err("the tab strip is empty while sessions exist".into());
         }
-        for tab in &self.bench.primary().tabs {
+        for tab in &self.layout.bench.primary().tabs {
             if let TabKind::Session(id) = tab
-                && !self.sessions.iter().any(|session| &session.id == id)
+                && !self.chats.sessions.iter().any(|session| &session.id == id)
             {
                 return Err(format!("tab for unknown session {id:?}"));
             }
         }
-        for group in self.bench.dock().leaf_groups() {
+        for group in self.layout.bench.dock().leaf_groups() {
             for tab in self
+                .layout
                 .bench
                 .group(group)
                 .map_or(&[][..], |model| &model.tabs[..])
             {
                 if let TabKind::Session(id) = tab
-                    && !self.sessions.iter().any(|session| &session.id == id)
+                    && !self.chats.sessions.iter().any(|session| &session.id == id)
                 {
                     return Err(format!("pane {group} has a tab for unknown session {id:?}"));
                 }
             }
         }
-        for (id, run) in self.turn.running() {
+        for (id, run) in self.chat.turn.running() {
             let message = run.message;
-            let session = self.sessions.iter().find(|session| session.id == id);
+            let session = self.chats.sessions.iter().find(|session| session.id == id);
             if session.is_some_and(|session| message >= session.messages.len()) {
                 return Err(format!(
                     "streaming slot ({id}, {message}) points at nothing"

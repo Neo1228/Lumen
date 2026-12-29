@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::codec::{base64_encode, percent_encode, random_bytes};
+use crate::codec::{base64_encode, percent_encode};
 use crate::error::IntegrationsError;
 use crate::rest::Call;
 
@@ -257,12 +257,6 @@ fn base64url(bytes: &[u8]) -> String {
         .replace('/', "_")
 }
 
-fn hex_bytes(hex: &str) -> Vec<u8> {
-    (0..hex.len() / 2)
-        .filter_map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok())
-        .collect()
-}
-
 /// A PKCE verifier and its S256 challenge.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Pkce {
@@ -284,13 +278,13 @@ impl Pkce {
     /// Fresh random pair.
     #[must_use]
     pub fn generate() -> Self {
-        Self::from_verifier(base64url(&random_bytes::<32>()))
+        Self::from_verifier(base64url(&lumen_common::random::bytes::<32>()))
     }
 
     /// The pair for a given verifier (tests use the RFC 7636 reference vector).
     #[must_use]
-    pub fn from_verifier(verifier: String) -> Self {
-        let digest = hex_bytes(&lumen_common::hash::sha256_hex(verifier.as_bytes()));
+    pub(crate) fn from_verifier(verifier: String) -> Self {
+        let digest = lumen_common::hash::sha256(verifier.as_bytes());
         Self {
             challenge: base64url(&digest),
             verifier,

@@ -29,6 +29,7 @@ use super::rpc::{self, Builder, INVALID_PARAMS, METHOD_NOT_FOUND, Rpc, RpcError}
 use super::wire::{Inbox, Wire};
 use super::{CANCEL_GRACE, HANDSHAKE_TIMEOUT, TICK};
 use crate::config::{DETAIL_TEXT_CHARS, ERROR_TEXT_CHARS, build_prompt, truncate_chars};
+use crate::decide::{Decision, NO_APPROVER, decide};
 use crate::emit::{cancelled, fail};
 use crate::native::gate::{self, ExternalCall, Gates};
 use crate::openai::MAX_RESPONSE_BYTES;
@@ -106,10 +107,11 @@ pub(crate) fn send_acp(
     run_with(wire, &agent.label, agent.quirks, &env_set, request, emit)
 }
 
-/// Whether the workspace's gate hooks have to see the agent's calls before they run. The agent
-/// is then kept asking in every mode, and Lumen answers for the unattended ones.
+/// Whether gate hooks or the administrator's rules have to see the agent's calls before they
+/// run. The agent is then kept asking in every mode, and Lumen answers for the unattended ones.
 fn keeps_asking(gates: &Gates, mode: HarnessMode) -> bool {
-    mode != HarnessMode::Plan && gates.screens_calls()
+    mode != HarnessMode::Plan
+        && (gates.screens_calls() || lumen_common::admin_policy::current().restricts_tools())
 }
 
 /// The arguments the agent is started with: full access is not granted on the command line when
@@ -413,8 +415,10 @@ struct Turn<'a> {
     /// The app is closing and the host keeps the agent: nothing more is said to it.
     left: bool,
     pipeline: Pipeline,
-    /// The gate hooks screen calls: the agent is kept asking.
+    /// Gate hooks or the administrator's rules screen calls: the agent is kept asking.
     screens: bool,
+    /// Gate hooks are among them: a call they cannot check goes to a person.
+    gated: bool,
     /// Kept lines of an earlier run are being read again: nothing is run for them.
     history: bool,
     /// The command of each terminal whose end has not been checked yet.
@@ -458,6 +462,7 @@ fn run_turn(
     let mut turn = Turn {
         pipeline: gates.pipeline(request, &request.provider),
         screens: keeps_asking(&gates, request.mode),
+        gated: request.mode != HarnessMode::Plan && gates.screens_calls(),
         history: false,
         commands: HashMap::new(),
         wire,
@@ -983,7 +988,7 @@ impl Turn<'_> {
         };
         let (Some(session_id), Some(wanted)) = (self.session_id.clone(), wanted) else {
             self.emit(ChatEvent::Status(format!(
-                "{} is in a mode that does not ask: the gate hooks cannot screen its own calls",
+                "{} is in a mode that does not ask: its own calls cannot be screened",
                 self.label
             )));
             return;
@@ -1017,7 +1022,7 @@ impl Turn<'_> {
         };
         if !switched {
             let note = format!(
-                "{} stays in a mode that does not ask: the gate hooks cannot screen its own calls",
+                "{} stays in a mode that does not ask: its own calls cannot be screened",
                 self.label
             );
             self.emit(ChatEvent::Status(note));
@@ -1525,7 +1530,7 @@ impl Turn<'_> {
         // The agent did not ask, so no pre-tool gate saw this call.
         if self.screens && !failed && !self.asked_calls.contains(id) {
             let warning = format!(
-                "{} ran `{}` without asking, so the gate hooks could not check it first",
+                "{} ran `{}` without asking, so it could not be checked first",
                 self.label,
                 truncate_chars(&note.detail, 160)
             );
@@ -1894,7 +1899,7 @@ impl Turn<'_> {
         };
         // A person decides what the rules could not check, as for Codex.
         let required = required.or_else(|| {
-            (self.screens && unnamed && matches!(kind.as_str(), "edit" | "delete" | "move")).then(
+            (self.gated && unnamed && matches!(kind.as_str(), "edit" | "delete" | "move")).then(
                 || {
                     format!(
                         "{} did not say which files this changes, so the gate hooks could not \
@@ -1904,31 +1909,37 @@ impl Turn<'_> {
                 },
             )
         });
-        let Some(hook) = self.request.approval.clone() else {
-            // Nobody to ask: a hook's question stays unanswered. Otherwise Plan mode is
-            // read-only and every other mode runs the tool.
-            if let Some(reason) = required {
-                return self.refuse(id, call_id, &name, &detail, &options, &reason);
+        let hook = self.request.approval.clone();
+        // Full access asks only so that the call is screened.
+        let unattended =
+            self.screens && self.request.mode == HarnessMode::Full && plan_text.is_none();
+        match decide(
+            self.request.mode,
+            required.is_some(),
+            unattended,
+            hook.is_some(),
+        ) {
+            Decision::Ask => {}
+            Decision::Run => {
+                if hook.is_some() {
+                    self.granted.push((kind, subject));
+                } else {
+                    self.allowed_kinds.insert(kind);
+                }
+                let choice = pick(&options, &["allow_once", "allow_always"]);
+                return self.reply(id, Ok(outcome(choice)));
             }
-            let choice = if self.request.mode == HarnessMode::Plan {
-                pick(&options, &["reject_once", "reject_always"])
-            } else {
-                self.allowed_kinds.insert(kind);
-                pick(&options, &["allow_once", "allow_always"])
-            };
-            let reply = outcome(choice);
-            return self.reply(id, Ok(reply));
-        };
-        // Full access asks only so that the gates see the call.
-        if self.screens
-            && self.request.mode == HarnessMode::Full
-            && required.is_none()
-            && plan_text.is_none()
-        {
-            self.granted.push((kind, subject));
-            let choice = pick(&options, &["allow_once", "allow_always"]);
-            return self.reply(id, Ok(outcome(choice)));
+            Decision::Refuse => {
+                if let Some(reason) = required {
+                    return self.refuse(id, call_id, &name, &detail, &options, &reason);
+                }
+                let choice = pick(&options, &["reject_once", "reject_always"]);
+                return self.reply(id, Ok(outcome(choice)));
+            }
         }
+        let Some(hook) = hook else {
+            return Ok(());
+        };
         let mut context = ApprovalContext::default();
         if let Some(reason) = required {
             context.explicit = true;
@@ -2243,21 +2254,22 @@ impl Turn<'_> {
             Verdict::Ask(reason) => Some(reason),
             Verdict::Deny(reason) => return self.host_error(id, reason),
         };
-        if let Some(reason) = &required
-            && self.request.approval.is_none()
-        {
-            return self.host_error(id, reason.clone());
-        }
         // Full access that only asks for the gates' sake writes what they let through.
         let unattended = self.screens && self.request.mode == HarnessMode::Full;
-        let needs_prompt = self.request.approval.is_some()
-            && (required.is_some() || (!unattended && !self.allowed_kinds.contains("edit")))
+        let settled = unattended || self.allowed_kinds.contains("edit");
+        let needs_prompt = (required.is_some() || !settled)
             && !self.take_grant("edit", |approved| Path::new(approved) == full);
         if !needs_prompt {
             return self.do_write(id, &full, before, content);
         }
-        let Some(hook) = self.request.approval.clone() else {
-            return self.do_write(id, &full, before, content);
+        let hook = self.request.approval.clone();
+        let hook = match decide(self.request.mode, required.is_some(), false, hook.is_some()) {
+            Decision::Ask => hook,
+            Decision::Run => return self.do_write(id, &full, before, content),
+            Decision::Refuse => None,
+        };
+        let Some(hook) = hook else {
+            return self.host_error(id, required.unwrap_or_else(|| NO_APPROVER.to_owned()));
         };
         let rel = self.rel_path(&full);
         let before_text = before.as_deref().and_then(decoded);
@@ -2383,20 +2395,24 @@ impl Turn<'_> {
             Verdict::Ask(reason) => Some(reason),
             Verdict::Deny(reason) => return self.host_error(id, reason),
         };
-        if let Some(reason) = &required
-            && self.request.approval.is_none()
-        {
-            return self.host_error(id, reason.clone());
-        }
         let unattended = self.screens && self.request.mode == HarnessMode::Full;
         // A shell wrapper (`sh -c <approved>`) still runs the approved command.
-        let needs_prompt = self.request.approval.is_some()
-            && (required.is_some() || (!unattended && !self.allowed_kinds.contains("execute")))
+        let settled = unattended || self.allowed_kinds.contains("execute");
+        let needs_prompt = (required.is_some() || !settled)
             && !self.take_grant("execute", |approved| {
                 approved == line || args.last() == Some(&approved)
             });
-        let Some(hook) = self.request.approval.clone().filter(|_| needs_prompt) else {
+        if !needs_prompt {
             return self.do_terminal(id, params);
+        }
+        let hook = self.request.approval.clone();
+        let hook = match decide(self.request.mode, required.is_some(), false, hook.is_some()) {
+            Decision::Ask => hook,
+            Decision::Run => return self.do_terminal(id, params),
+            Decision::Refuse => None,
+        };
+        let Some(hook) = hook else {
+            return self.host_error(id, required.unwrap_or_else(|| NO_APPROVER.to_owned()));
         };
         let detail = line.to_string();
         let token = self.token();

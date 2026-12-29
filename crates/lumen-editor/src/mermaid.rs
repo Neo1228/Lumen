@@ -100,6 +100,13 @@ pub struct RenderPlan {
     pub output: PathBuf,
 }
 
+/// The `mmdc` found on the search path, which may be the repository's own.
+fn renderer(program: &Path) -> std::process::Command {
+    let mut command = lumen_core::proc::command(program);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
+    command
+}
+
 /// Build the `mmdc` invocation writing into `work_dir`.
 #[must_use]
 pub fn render_plan(program: &Path, work_dir: &Path, sequence: u64) -> RenderPlan {
@@ -132,7 +139,7 @@ pub fn render(
     };
     let plan = render_plan(&program, work_dir, sequence);
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = lumen_core::proc::command(&plan.program)
+    let mut child = renderer(&plan.program)
         .args(&plan.args)
         .args(offline_args(work_dir)?)
         .stdin(Stdio::null())
@@ -195,7 +202,7 @@ pub fn render_png(
         plan.args.extend(offline_args(work_dir)?);
     }
     fs::write(&plan.input, source).map_err(|err| format!("mermaid input: {err}"))?;
-    let mut child = lumen_core::proc::command(&plan.program)
+    let mut child = renderer(&plan.program)
         .args(&plan.args)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

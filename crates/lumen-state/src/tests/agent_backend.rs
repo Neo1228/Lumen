@@ -31,7 +31,7 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     let dir = fresh_dir("agent-hook-modes");
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.approval_mode = ApprovalMode::Auto;
+    state.chat.approval_mode = ApprovalMode::Auto;
     // Built-in providers get an explicit approve-all hook: a missing hook denies mutating tools.
     let own = state
         .approval_hook_for(MAIN_TURN_OWNER, "opengateway")
@@ -61,7 +61,7 @@ fn external_agents_get_a_hook_in_every_mode_and_auto_only_approves_tools() {
     state.decide_approval(id, ApprovalDecision::Approve);
     assert_eq!(asked.join().unwrap(), ApprovalDecision::Approve);
 
-    state.approval_mode = ApprovalMode::Deny;
+    state.chat.approval_mode = ApprovalMode::Deny;
     let hook = state.approval_hook_for(MAIN_TURN_OWNER, "acp-omp").unwrap();
     assert_eq!(
         hook(ApprovalRequest::tool("Bash", "ls")),
@@ -86,6 +86,7 @@ fn agent_sessions_resume_only_while_the_transcript_matches() {
     state.flush_agent_sessions();
     assert_eq!(
         state
+            .chat
             .approval
             .agent_sessions
             .stored_id("s1", "claude-cli")
@@ -113,7 +114,11 @@ fn agent_sessions_resume_only_while_the_transcript_matches() {
     assert_eq!(rewound.id(), None);
     state.flush_agent_sessions();
     assert_eq!(
-        state.approval.agent_sessions.stored_id("s1", "claude-cli"),
+        state
+            .chat
+            .approval
+            .agent_sessions
+            .stored_id("s1", "claude-cli"),
         None
     );
     // The store survives a restart.

@@ -509,7 +509,7 @@ fn entry_of(name: &str, value: &Value, enabled: bool) -> McpEntry {
 impl State {
     /// The user's own MCP file (the one the agent reads from the data directory).
     pub(crate) fn mcp_user_path(&self) -> PathBuf {
-        self.data_dir.join(lumen_core::paths::MCP_FILE)
+        self.host.data_dir.join(lumen_core::paths::MCP_FILE)
     }
 
     fn mcp_read_user(&self) -> Result<UserFile, String> {
@@ -560,7 +560,7 @@ impl State {
         let path = self.mcp_user_path();
         let text = serde_json::to_string_pretty(&Value::Object(file.root.clone()))
             .map_err(|err| err.to_string())?;
-        std::fs::create_dir_all(&self.data_dir).map_err(|err| err.to_string())?;
+        std::fs::create_dir_all(&self.host.data_dir).map_err(|err| err.to_string())?;
         lumen_core::fsutil::write_private(&path, text).map_err(|err| {
             crate::i18n::tr_with(
                 "korean.msg.could_not_write",
@@ -571,7 +571,7 @@ impl State {
 
     /// Re-read the user file and the workspace's files for the Settings list.
     pub(crate) fn mcp_reload(&mut self) {
-        let mut ui = std::mem::take(&mut self.settings_ui.mcp);
+        let mut ui = std::mem::take(&mut self.app.settings_ui.mcp);
         ui.entries.clear();
         ui.file_error = None;
         match self.mcp_read_user() {
@@ -587,10 +587,11 @@ impl State {
             Err(err) => ui.file_error = Some(crate::error_text::localize(&err)),
         }
         let paths = [
-            self.cwd
+            self.ws
+                .cwd
                 .join(lumen_core::paths::LUMEN_DIR)
                 .join(lumen_core::paths::MCP_FILE),
-            self.cwd.join(lumen_core::paths::MCP_FILE),
+            self.ws.cwd.join(lumen_core::paths::MCP_FILE),
         ];
         let present: Vec<PathBuf> = paths.into_iter().filter(|path| path.is_file()).collect();
         let config = lumen_provider::load_mcp_config_from_paths(&present);
@@ -600,14 +601,14 @@ impl State {
         ui.trust = Some(if present.is_empty() {
             WorkspaceMcpTrust::NoFile
         } else {
-            match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
+            match lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
                 Some(pending) => WorkspaceMcpTrust::Pending {
                     changed: pending.changed,
                 },
                 None => WorkspaceMcpTrust::Trusted,
             }
         });
-        self.settings_ui.mcp = ui;
+        self.app.settings_ui.mcp = ui;
         self.mcp_auth_refresh();
     }
 
@@ -629,13 +630,17 @@ impl State {
             .iter()
             .map(|config| {
                 let note = McpNote {
-                    stats: lumen_provider::mcp_server_stats(&self.data_dir, &self.cwd, config),
+                    stats: lumen_provider::mcp_server_stats(
+                        &self.host.data_dir,
+                        &self.ws.cwd,
+                        config,
+                    ),
                     unpinned: lumen_provider::unpinned_mcp_package(&config.command, &config.args),
                 };
                 (config.name.clone(), note)
             })
             .collect();
-        match lumen_provider::mcp_tool_changes(&self.data_dir) {
+        match lumen_provider::mcp_tool_changes(&self.host.data_dir) {
             Ok(changes) => ui.changes = changes,
             Err(err) => {
                 ui.changes.clear();
@@ -652,7 +657,7 @@ impl State {
 
     /// Approve the new definition of a changed tool: the one shown, identified by `hash`.
     pub fn mcp_approve_tool(&mut self, server_id: &str, tool: &str, hash: &str) {
-        let result = lumen_provider::approve_mcp_tool(&self.data_dir, server_id, tool, hash);
+        let result = lumen_provider::approve_mcp_tool(&self.host.data_dir, server_id, tool, hash);
         self.mcp_reload();
         match result {
             Ok(()) => self.settings_note(crate::i18n::tr_args(
@@ -695,21 +700,21 @@ impl State {
 
     /// Open the bundled catalog dialog that adds a server in one step.
     pub fn mcp_catalog_open(&mut self) {
-        self.settings_ui.mcp.catalog_open = true;
-        self.settings_ui.mcp.catalog_view = "all".to_owned();
+        self.app.settings_ui.mcp.catalog_open = true;
+        self.app.settings_ui.mcp.catalog_view = "all".to_owned();
         self.settings_set_text(SettingsField::McpCatalogSearch, "");
         self.settings_focus_field(SettingsField::McpCatalogSearch);
     }
 
     pub fn mcp_catalog_close(&mut self) {
-        self.settings_ui.mcp.catalog_open = false;
-        self.settings_ui.mcp.catalog_view = "all".to_owned();
+        self.app.settings_ui.mcp.catalog_open = false;
+        self.app.settings_ui.mcp.catalog_view = "all".to_owned();
         self.settings_set_text(SettingsField::McpCatalogSearch, "");
         self.settings_blur();
     }
 
     pub fn mcp_catalog_select_view(&mut self, view: &str) {
-        self.settings_ui.mcp.catalog_view = view.to_owned();
+        self.app.settings_ui.mcp.catalog_view = view.to_owned();
         self.settings_set_text(SettingsField::McpCatalogSearch, "");
     }
 
@@ -789,10 +794,10 @@ impl State {
         self.settings_set_text(SettingsField::McpTarget, &target);
         self.settings_set_text(SettingsField::McpArgs, &args);
         self.settings_set_text(SettingsField::McpExtra, &extra);
-        self.settings_ui.mcp.form = Some(McpForm {
+        self.app.settings_ui.mcp.form = Some(McpForm {
             editing: editing.map(str::to_owned),
         });
-        self.settings_ui.mcp.form_error = None;
+        self.app.settings_ui.mcp.form_error = None;
         self.settings_focus_field(if editing.is_some() {
             SettingsField::McpTarget
         } else {
@@ -801,14 +806,14 @@ impl State {
     }
 
     pub fn mcp_form_close(&mut self) {
-        self.settings_ui.mcp.form = None;
-        self.settings_ui.mcp.form_error = None;
+        self.app.settings_ui.mcp.form = None;
+        self.app.settings_ui.mcp.form_error = None;
         self.settings_blur();
     }
 
     /// Validate the form and write the server into the user file.
     pub fn mcp_form_submit(&mut self) {
-        let Some(form) = self.settings_ui.mcp.form.clone() else {
+        let Some(form) = self.app.settings_ui.mcp.form.clone() else {
             return;
         };
         match self.mcp_apply_form(&form) {
@@ -823,12 +828,14 @@ impl State {
                     )],
                 ));
             }
-            Err(err) => self.settings_ui.mcp.form_error = Some(crate::error_text::localize(&err)),
+            Err(err) => {
+                self.app.settings_ui.mcp.form_error = Some(crate::error_text::localize(&err))
+            }
         }
     }
 
     fn mcp_apply_form(&self, form: &McpForm) -> Result<String, String> {
-        let ui = &self.settings_ui;
+        let ui = &self.app.settings_ui;
         let name = ui.text(SettingsField::McpName).trim().to_owned();
         let target = ui.text(SettingsField::McpTarget).trim().to_owned();
         if name.is_empty() {
@@ -1023,10 +1030,11 @@ impl State {
     fn mcp_stash_workspace_servers(&mut self, remove_from_workspace: bool) {
         let result = (|| -> Result<usize, String> {
             let paths = [
-                self.cwd
+                self.ws
+                    .cwd
                     .join(lumen_core::paths::LUMEN_DIR)
                     .join(lumen_core::paths::MCP_FILE),
-                self.cwd.join(lumen_core::paths::MCP_FILE),
+                self.ws.cwd.join(lumen_core::paths::MCP_FILE),
             ];
             let Some(path) = paths.into_iter().find(|path| path.is_file()) else {
                 return Ok(0);
@@ -1121,14 +1129,14 @@ impl State {
 
     /// Approve the workspace's MCP files as they are now.
     pub fn mcp_trust_workspace(&mut self) {
-        match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
+        match lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
             None => self.settings_note(crate::i18n::tr(
                 "state.msg.there_is_no_workspace_mcp_configuration_to_trust",
             )),
             Some(pending) => {
-                match lumen_provider::trust_workspace_mcp_in(&self.data_dir, &pending) {
+                match lumen_provider::trust_workspace_mcp_in(&self.host.data_dir, &pending) {
                     Ok(()) => {
-                        self.mcp_announced = None;
+                        self.ext.forget_mcp_announcement();
                         self.mcp_reload();
                         self.settings_note(crate::i18n::tr("state.msg.workspace_mcp_servers_trusted_they_start_when_a_tool_needs_them"));
                     }
@@ -1145,9 +1153,9 @@ impl State {
     }
 
     pub fn mcp_untrust_workspace(&mut self) {
-        match lumen_provider::untrust_workspace_mcp_in(&self.data_dir, &self.cwd) {
+        match lumen_provider::untrust_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
             Ok(()) => {
-                self.mcp_announced = None;
+                self.ext.forget_mcp_announcement();
                 self.mcp_reload();
                 self.settings_note(crate::i18n::tr(
                     "state.msg.workspace_mcp_servers_are_no_longer_trusted",

@@ -94,7 +94,7 @@ impl State {
     }
 
     fn sidebar_top_h(&self) -> f32 {
-        let search_h = if self.settings_ui.prefs.is_compact() {
+        let search_h = if self.app.settings_ui.prefs.is_compact() {
             28.0
         } else {
             NAV_ROW_H
@@ -189,13 +189,13 @@ impl State {
         } else {
             3
         };
-        let show_agents = !self.agents.is_empty();
+        let show_agents = !self.fleet.agents.is_empty();
         let agents_collapsed =
             show_agents && self.sidebar_section_collapsed(SidebarSection::Agents);
         let sessions_collapsed = self.sidebar_section_collapsed(SidebarSection::Sessions);
         let show_detail =
             !compact && show_agents && !agents_collapsed && self.selected_run().is_some();
-        let compact_density = self.settings_ui.prefs.is_compact();
+        let compact_density = self.app.settings_ui.prefs.is_compact();
         // Search, checklist, Bots, divider, workspace list, remote rows, Sessions header, spacer.
         let workspaces = self.workspace_section(height);
         // With no list to show the section still draws its header and a note (scanning or empty).

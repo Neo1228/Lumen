@@ -193,7 +193,8 @@ impl State {
 
     /// Zoom for `origin`: the level the user set on that site, else the default.
     fn browser_zoom_for(&self, origin: &str) -> u16 {
-        self.browser_ui
+        self.preview
+            .browser_ui
             .zoom_sites
             .get(origin)
             .copied()
@@ -202,10 +203,10 @@ impl State {
 
     /// Show `percent` and tell the live page. False when nothing changed.
     pub(super) fn browser_set_zoom(&mut self, percent: u16) -> bool {
-        if self.browser_ui.zoom == percent {
+        if self.preview.browser_ui.zoom == percent {
             return false;
         }
-        self.browser_ui.zoom = percent;
+        self.preview.browser_ui.zoom = percent;
         self.browser_send(LiveCommand::SetZoom(percent));
         true
     }
@@ -213,26 +214,29 @@ impl State {
     /// The toolbar zoom buttons: step by `delta` percent, or `0` to reset the site to the
     /// default. Remembers the level for the page's site. Returns the new zoom.
     pub(super) fn browser_zoom_apply_step(&mut self, delta: i32) -> u16 {
-        let origin = origin_of(&self.browser_ui.page.url).unwrap_or_default();
+        let origin = origin_of(&self.preview.browser_ui.page.url).unwrap_or_default();
         let next = if delta == 0 {
-            self.browser_ui.zoom_sites.remove(&origin);
+            self.preview.browser_ui.zoom_sites.remove(&origin);
             self.browser_default_zoom()
         } else {
-            let base = i32::from(self.browser_ui.zoom);
+            let base = i32::from(self.preview.browser_ui.zoom);
             let next = (base + delta).clamp(50, 300) as u16;
             if !origin.is_empty() {
-                self.browser_ui.zoom_sites.insert(origin.clone(), next);
+                self.preview
+                    .browser_ui
+                    .zoom_sites
+                    .insert(origin.clone(), next);
             }
             next
         };
-        self.browser_ui.zoom_origin = origin;
+        self.preview.browser_ui.zoom_origin = origin;
         self.browser_set_zoom(next);
         next
     }
 
     /// The default zoom changed: sites without their own level follow it.
     pub(crate) fn browser_apply_default_zoom(&mut self) {
-        let origin = self.browser_ui.zoom_origin.clone();
+        let origin = self.preview.browser_ui.zoom_origin.clone();
         let target = self.browser_zoom_for(&origin);
         self.browser_set_zoom(target);
     }
@@ -240,22 +244,22 @@ impl State {
     /// Resolve the zoom of the page's site once it navigated to another origin. True when the
     /// zoom changed.
     pub(super) fn browser_sync_zoom(&mut self) -> bool {
-        let origin = origin_of(&self.browser_ui.page.url).unwrap_or_default();
-        if origin.is_empty() || origin == self.browser_ui.zoom_origin {
+        let origin = origin_of(&self.preview.browser_ui.page.url).unwrap_or_default();
+        if origin.is_empty() || origin == self.preview.browser_ui.zoom_origin {
             return false;
         }
         let target = self.browser_zoom_for(&origin);
-        self.browser_ui.zoom_origin = origin;
+        self.preview.browser_ui.zoom_origin = origin;
         self.browser_set_zoom(target)
     }
 
     /// Send the identity and zoom to a live bridge that just started.
     pub(super) fn browser_push_settings(&mut self) {
         self.browser_apply_identity();
-        let origin = origin_of(&self.browser_ui.page.url).unwrap_or_default();
+        let origin = origin_of(&self.preview.browser_ui.page.url).unwrap_or_default();
         let target = self.browser_zoom_for(&origin);
-        self.browser_ui.zoom_origin = origin;
-        self.browser_ui.zoom = target;
+        self.preview.browser_ui.zoom_origin = origin;
+        self.preview.browser_ui.zoom = target;
         self.browser_send(LiveCommand::SetZoom(target));
     }
 
@@ -279,7 +283,7 @@ impl State {
         let url = match normalize_address(url) {
             Ok(url) => url,
             Err(err) => {
-                self.browser_ui.notice = Some(crate::error_text::localize(&err));
+                self.preview.browser_ui.notice = Some(crate::error_text::localize(&err));
                 self.status = StatusMessage::info(crate::error_text::localize(&err));
                 return;
             }
@@ -288,11 +292,11 @@ impl State {
         if follow {
             self.note_feature("browser");
             self.browser_reveal_tab();
-            self.browser_ui.new_tab = false;
-            self.browser_ui.overlay = super::model::BrowserOverlay::None;
+            self.preview.browser_ui.new_tab = false;
+            self.preview.browser_ui.overlay = super::model::BrowserOverlay::None;
             self.browser_ensure_live();
         }
-        self.browser_ui.tab_open_follow = follow;
+        self.preview.browser_ui.tab_open_follow = follow;
         let sent = self.browser_send(LiveCommand::OpenTab {
             url: url.clone(),
             background,
@@ -302,7 +306,7 @@ impl State {
             self.browser_open_tab_detached(url.clone(), background, new_window);
         }
         if !follow {
-            self.browser_ui.notice = Some(crate::i18n::tr_args(
+            self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
                 "terminal_browser.tab.opened_background",
                 &[("host", crate::i18n::Arg::Str(&host_of(&url)))],
             ));
@@ -315,7 +319,7 @@ impl State {
         if super::actions::SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
             return;
         }
-        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let (cwd, data_dir) = (self.ws.cwd.clone(), self.host.data_dir.clone());
         self.spawn_task(
             "browser tab",
             move || -> Result<_, String> {
@@ -339,16 +343,18 @@ impl State {
     /// through CDP `Target.closeTarget`. The last tab stays open.
     pub fn browser_close_tab(&mut self, id: &str) {
         if let Some(at) = self
+            .preview
             .browser_ui
             .frozen_tabs
             .iter()
             .position(|tab| tab.id == id)
         {
-            self.browser_ui.frozen_tabs.remove(at);
-            self.browser_ui.tabs.retain(|tab| tab.id != id);
+            self.preview.browser_ui.frozen_tabs.remove(at);
+            self.preview.browser_ui.tabs.retain(|tab| tab.id != id);
             return;
         }
         let live_tabs: Vec<&PageTarget> = self
+            .preview
             .browser_ui
             .tabs
             .iter()
@@ -358,10 +364,10 @@ impl State {
             return;
         };
         if live_tabs.len() < 2 {
-            self.browser_ui.notice = Some(crate::i18n::tr("terminal_browser.tab.keep_one"));
+            self.preview.browser_ui.notice = Some(crate::i18n::tr("terminal_browser.tab.keep_one"));
             return;
         }
-        let was_active = self.browser_ui.active_tab.as_deref() == Some(id);
+        let was_active = self.preview.browser_ui.active_tab.as_deref() == Some(id);
         let next = live_tabs
             .get(if at + 1 < live_tabs.len() {
                 at + 1
@@ -372,11 +378,11 @@ impl State {
         if !self.browser_send(LiveCommand::CloseTab(id.to_owned())) {
             self.browser_close_tab_detached(id.to_owned());
         }
-        self.browser_ui.tabs.retain(|tab| tab.id != id);
-        self.browser_ui.tab_viewed.remove(id);
+        self.preview.browser_ui.tabs.retain(|tab| tab.id != id);
+        self.preview.browser_ui.tab_viewed.remove(id);
         if was_active && let Some(next) = next {
-            self.browser_ui.active_tab = Some(next.clone());
-            if self.browser_ui.live.is_some() {
+            self.preview.browser_ui.active_tab = Some(next.clone());
+            if self.preview.browser_ui.live.is_some() {
                 self.browser_restart_live(next);
             }
         }
@@ -388,7 +394,12 @@ impl State {
         if super::actions::SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
             return;
         }
-        let Some(port) = self.browser_profile.as_ref().map(|profile| profile.port) else {
+        let Some(port) = self
+            .preview
+            .browser_profile
+            .as_ref()
+            .map(|profile| profile.port)
+        else {
             return;
         };
         self.spawn_task(
@@ -406,13 +417,13 @@ impl State {
 
     /// A tab the user asked for exists now: select it once the tab list shows it.
     pub(super) fn browser_follow_new_tab(&mut self) -> bool {
-        let Some(id) = self.browser_ui.tab_open_wait.clone() else {
+        let Some(id) = self.preview.browser_ui.tab_open_wait.clone() else {
             return false;
         };
-        if !self.browser_ui.tabs.iter().any(|tab| tab.id == id) {
+        if !self.preview.browser_ui.tabs.iter().any(|tab| tab.id == id) {
             return false;
         }
-        self.browser_ui.tab_open_wait = None;
+        self.preview.browser_ui.tab_open_wait = None;
         self.browser_select_tab(&id);
         true
     }
@@ -424,20 +435,21 @@ impl State {
     /// `Target.closeTarget`) and stays in the list; selecting it opens its URL again. True when
     /// the tab list changed.
     pub(super) fn browser_memory_saver_tick(&mut self) -> bool {
-        if !self.pane_prefs().browser_memory_saver || self.browser_ui.live.is_none() {
+        if !self.pane_prefs().browser_memory_saver || self.preview.browser_ui.live.is_none() {
             return false;
         }
         let now = Instant::now();
         if self
+            .preview
             .browser_ui
             .memory_checked
             .is_some_and(|last| now.saturating_duration_since(last) < MEMORY_CHECK_EVERY)
         {
             return false;
         }
-        self.browser_ui.memory_checked = Some(now);
+        self.preview.browser_ui.memory_checked = Some(now);
         let idle = memory_idle(self.pane_prefs().browser_memory_minutes);
-        let ui = &mut self.browser_ui;
+        let ui = &mut self.preview.browser_ui;
         ui.tab_viewed
             .retain(|id, _| ui.tabs.iter().any(|tab| tab.id == *id));
         for tab in &ui.tabs {
@@ -458,7 +470,7 @@ impl State {
         );
         for id in &victims {
             // Not asked again before it has been out of view for the whole time once more.
-            self.browser_ui.tab_viewed.insert(id.clone(), now);
+            self.preview.browser_ui.tab_viewed.insert(id.clone(), now);
             self.browser_discard_tab(id);
         }
         false
@@ -470,10 +482,16 @@ impl State {
         if super::actions::SUPPRESS_BROWSER_OPS.with(std::cell::Cell::get) {
             return;
         }
-        let Some(port) = self.browser_profile.as_ref().map(|profile| profile.port) else {
+        let Some(port) = self
+            .preview
+            .browser_profile
+            .as_ref()
+            .map(|profile| profile.port)
+        else {
             return;
         };
         let Some(tab) = self
+            .preview
             .browser_ui
             .tabs
             .iter()
@@ -501,22 +519,25 @@ impl State {
 
     /// The tab is closed in the browser: keep it in the list so selecting it opens it again.
     pub(super) fn browser_freeze_tab(&mut self, tab: PageTarget) {
-        self.browser_ui.frozen_seq = self.browser_ui.frozen_seq.wrapping_add(1);
-        let frozen_id = format!("{FROZEN_PREFIX}{}", self.browser_ui.frozen_seq);
+        self.preview.browser_ui.frozen_seq = self.preview.browser_ui.frozen_seq.wrapping_add(1);
+        let frozen_id = format!("{FROZEN_PREFIX}{}", self.preview.browser_ui.frozen_seq);
         let title = if tab.title.trim().is_empty() {
             tab.url.clone()
         } else {
             tab.title.clone()
         };
-        self.browser_ui.tab_viewed.remove(&tab.id);
-        self.browser_ui.tabs.retain(|other| other.id != tab.id);
-        self.browser_ui.frozen_tabs.push(FrozenTab {
+        self.preview.browser_ui.tab_viewed.remove(&tab.id);
+        self.preview
+            .browser_ui
+            .tabs
+            .retain(|other| other.id != tab.id);
+        self.preview.browser_ui.frozen_tabs.push(FrozenTab {
             id: frozen_id,
             url: tab.url,
             title: title.clone(),
         });
-        super::apply::append_frozen(&mut self.browser_ui);
-        self.browser_ui.notice = Some(crate::i18n::tr_args(
+        super::apply::append_frozen(&mut self.preview.browser_ui);
+        self.preview.browser_ui.notice = Some(crate::i18n::tr_args(
             "terminal_browser.tab.unloaded",
             &[("title", crate::i18n::Arg::Str(&title))],
         ));
@@ -525,6 +546,7 @@ impl State {
     /// Reopen an unloaded tab from its URL and select it.
     pub(super) fn browser_thaw_tab(&mut self, id: &str) {
         let Some(at) = self
+            .preview
             .browser_ui
             .frozen_tabs
             .iter()
@@ -532,8 +554,11 @@ impl State {
         else {
             return;
         };
-        let tab = self.browser_ui.frozen_tabs.remove(at);
-        self.browser_ui.tabs.retain(|target| target.id != id);
+        let tab = self.preview.browser_ui.frozen_tabs.remove(at);
+        self.preview
+            .browser_ui
+            .tabs
+            .retain(|target| target.id != id);
         self.browser_open_tab(&tab.url, false, false);
     }
 
@@ -541,7 +566,7 @@ impl State {
 
     /// Ask where `url` should open ("Ask each time").
     pub(crate) fn browser_ask_link(&mut self, url: &str, opener: fn(&str) -> bool) {
-        self.browser_ui.link_ask = Some(LinkAsk {
+        self.preview.browser_ui.link_ask = Some(LinkAsk {
             url: url.to_owned(),
             opener,
             remember: false,
@@ -551,11 +576,11 @@ impl State {
     /// The link waiting for an answer.
     #[must_use]
     pub fn browser_link_ask(&self) -> Option<&LinkAsk> {
-        self.browser_ui.link_ask.as_ref()
+        self.preview.browser_ui.link_ask.as_ref()
     }
 
     pub fn browser_link_ask_toggle_remember(&mut self) {
-        if let Some(ask) = self.browser_ui.link_ask.as_mut() {
+        if let Some(ask) = self.preview.browser_ui.link_ask.as_mut() {
             ask.remember = !ask.remember;
         }
     }
@@ -563,7 +588,7 @@ impl State {
     /// Answer the dialog: open in Lumen or in the system browser. With "Remember my choice" the
     /// answer becomes the Link routing setting.
     pub fn browser_link_ask_choose(&mut self, in_lumen: bool) {
-        let Some(ask) = self.browser_ui.link_ask.take() else {
+        let Some(ask) = self.preview.browser_ui.link_ask.take() else {
             return;
         };
         if ask.remember {
@@ -585,7 +610,7 @@ impl State {
 
     /// Dismiss the dialog. True when one was open.
     pub fn browser_link_ask_cancel(&mut self) -> bool {
-        self.browser_ui.link_ask.take().is_some()
+        self.preview.browser_ui.link_ask.take().is_some()
     }
 
     // ---- remote hosts -----------------------------------------------------------------------
@@ -781,16 +806,17 @@ mod tests {
     #[test]
     fn an_unloaded_tab_stays_listed_and_comes_back_when_selected() {
         let (mut state, dir) = fresh_state("frozen");
-        state.browser_ui.tabs = vec![tab("T1", "https://a.test/")];
-        state.browser_ui.frozen_tabs.push(FrozenTab {
+        state.preview.browser_ui.tabs = vec![tab("T1", "https://a.test/")];
+        state.preview.browser_ui.frozen_tabs.push(FrozenTab {
             id: "frozen:1".to_owned(),
             url: "https://b.test/".to_owned(),
             title: "B".to_owned(),
         });
-        super::super::apply::append_frozen(&mut state.browser_ui);
+        super::super::apply::append_frozen(&mut state.preview.browser_ui);
         assert_eq!(state.browser().tabs.len(), 2);
-        state.browser_ui.active_tab = Some("T1".to_owned());
-        state.browser_ui.active_tab = super::super::apply::valid_active_tab(&state.browser_ui);
+        state.preview.browser_ui.active_tab = Some("T1".to_owned());
+        state.preview.browser_ui.active_tab =
+            super::super::apply::valid_active_tab(&state.preview.browser_ui);
         assert_eq!(state.browser().active_tab.as_deref(), Some("T1"));
         // Only one live tab: closing it is refused.
         state.browser_close_tab("T1");
@@ -824,17 +850,17 @@ mod tests {
             UserAgentMode::Custom(String::new())
         );
         // A site keeps the zoom the user gave it; others follow the default setting.
-        state.browser_ui.page.url = "https://zoom.test/page".to_owned();
+        state.preview.browser_ui.page.url = "https://zoom.test/page".to_owned();
         assert_eq!(state.browser_zoom_apply_step(10), 110);
         assert_eq!(
             state.browser().zoom_sites.get("https://zoom.test"),
             Some(&110)
         );
-        state.browser_ui.page.url = "https://other.test/".to_owned();
+        state.preview.browser_ui.page.url = "https://other.test/".to_owned();
         assert!(!state.browser_sync_zoom() || state.browser().zoom == 100);
         state.set_browser_zoom(5);
         assert_eq!(state.browser().zoom, 125);
-        state.browser_ui.page.url = "https://zoom.test/again".to_owned();
+        state.preview.browser_ui.page.url = "https://zoom.test/again".to_owned();
         assert!(state.browser_sync_zoom());
         assert_eq!(state.browser().zoom, 110);
         assert_eq!(state.browser_zoom_apply_step(0), 125);

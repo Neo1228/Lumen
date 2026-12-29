@@ -33,6 +33,27 @@ pub(super) struct ContextBlock {
 }
 
 impl ContextBlock {
+    /// Put the one line about why Lumen asks first; a card too narrow for the undo badge says
+    /// that there too.
+    pub(super) fn lead_with(&mut self, undo: Option<&str>, why: Option<&str>, width: f32) {
+        let text = [undo, why]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ");
+        if !text.is_empty() {
+            self.paragraphs.insert(
+                0,
+                Paragraph {
+                    warn: false,
+                    lead: None,
+                    mono: false,
+                    lines: clamp_lines(wrap_to_width(&text, FS_BODY, width, false)),
+                },
+            );
+        }
+    }
+
     pub(super) fn height(&self) -> f32 {
         self.paragraphs
             .iter()

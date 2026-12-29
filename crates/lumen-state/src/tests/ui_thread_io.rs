@@ -18,15 +18,15 @@ const PARKED_HOOK: &str = if cfg!(windows) {
 fn isolate_git(state: &State) {
     let status = lumen_common::proc::command("git")
         .args(["init", "-q"])
-        .current_dir(&state.cwd)
+        .current_dir(&state.ws.cwd)
         .status();
     assert!(status.is_ok_and(|status| status.success()), "git init");
 }
 
 fn write_hook(state: &State, event: &str) {
-    fs::create_dir_all(state.cwd.join(".lumen")).expect("hooks dir");
+    fs::create_dir_all(state.ws.cwd.join(".lumen")).expect("hooks dir");
     fs::write(
-        state.cwd.join(".lumen/hooks.json"),
+        state.ws.cwd.join(".lumen/hooks.json"),
         serde_json::json!({ event: [{
             "command": PARKED_HOOK,
             // The default 3 s limit would kill the parked hook on a loaded machine, while the
@@ -36,12 +36,13 @@ fn write_hook(state: &State, event: &str) {
         .to_string(),
     )
     .expect("write hooks.json");
-    trust_workspace_hooks(state, &state.cwd);
+    trust_workspace_hooks(state, &state.ws.cwd);
 }
 
 /// `has_pending_io` alone is also true for a save or a git job, so ask about the hook itself.
 fn hook_running(state: &State) -> bool {
     state
+        .chat
         .approval
         .hooks_running
         .load(std::sync::atomic::Ordering::SeqCst)
@@ -58,7 +59,7 @@ fn worktree_checkpoint_hook_runs_off_the_ui_thread() {
         "the hook must still be running when the command returns"
     );
     assert!(!state.status.starts_with("Hook failed"), "hook ran inline");
-    release(&state.cwd.clone());
+    release(&state.ws.cwd.clone());
     assert!(wait_until(|| {
         state.tick();
         state.status.starts_with("Hook failed")
@@ -76,7 +77,7 @@ fn failed_push_hook_runs_off_the_ui_thread() {
         state.has_pending_io() && hook_running(&state),
         "the hook must still be running after the push result was applied"
     );
-    release(&state.cwd.clone());
+    release(&state.ws.cwd.clone());
     assert!(wait_until(|| {
         state.tick();
         state.status.starts_with("Hook failed")
@@ -115,9 +116,9 @@ const RECORD_HOOK: &str = if cfg!(windows) {
 #[test]
 fn plugin_hooks_get_the_event_environment_and_the_json_payload() {
     let (mut state, _dir) = fresh_state("uio-plugin-env");
-    state.plugins = vec![plugin_declaring("on_turn_complete", RECORD_HOOK)];
-    let id = state.sessions[0].id.clone();
-    let cwd = state.cwd.clone();
+    state.ext.plugins = vec![plugin_declaring("on_turn_complete", RECORD_HOOK)];
+    let id = state.chats.sessions[0].id.clone();
+    let cwd = state.ws.cwd.clone();
     state.complete_attention_in(&id, &cwd, "Turn complete", "done", "turn");
     assert!(wait_until(|| {
         state.tick();

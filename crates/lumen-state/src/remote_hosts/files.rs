@@ -74,7 +74,7 @@ fn call(
 impl State {
     /// Where local copies of remote files live, registered as a place the editor may open.
     pub(crate) fn remote_mirror_base(&self) -> PathBuf {
-        let base = self.data_dir.join(MIRROR_DIR);
+        let base = self.host.data_dir.join(MIRROR_DIR);
         let _ = lumen_core::fsutil::ensure_private_dir(&base);
         let base = lumen_common::paths::canonicalize(&base).unwrap_or(base);
         lumen_editor::editor::allow_external_root(&base);
@@ -140,6 +140,7 @@ impl State {
         // Unsaved typing keeps the version it started from: reading the host's copy again would
         // let the next save overwrite what changed there.
         let typing = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.dirty && Path::new(&editor.path) == local.as_path());
@@ -241,7 +242,7 @@ impl State {
         let unsent = self.remote_store().files.get(&old).is_some_and(|entry| {
             entry.path == path
                 && (entry.pending && old_local.is_file()
-                    || self.editor.as_ref().is_some_and(|editor| {
+                    || self.code.editor.as_ref().is_some_and(|editor| {
                         editor.dirty && Path::new(&editor.path) == old_local.as_path()
                     }))
         });
@@ -258,7 +259,7 @@ impl State {
 
     /// Put the caret on a 1-based line and column of the open editor.
     fn place_caret(&mut self, position: Option<(u32, u32)>) {
-        let (Some((line, column)), Some(editor)) = (position, self.editor.as_ref()) else {
+        let (Some((line, column)), Some(editor)) = (position, self.code.editor.as_ref()) else {
             return;
         };
         let before: usize = editor
@@ -281,6 +282,7 @@ impl State {
         self.close_settings();
         let path = local.display().to_string();
         let open = self
+            .code
             .editor
             .as_ref()
             .is_some_and(|editor| editor.path == path && !editor.dirty);
@@ -319,11 +321,12 @@ impl State {
         };
         // One write per file at a time: a second one would still expect the older version and
         // report the first as a change made on the host.
-        if let Some(again) = self.settings_ui.remote.saving.get_mut(&entry_key) {
+        if let Some(again) = self.app.settings_ui.remote.saving.get_mut(&entry_key) {
             *again = true;
             return;
         }
-        self.settings_ui
+        self.app
+            .settings_ui
             .remote
             .saving
             .insert(entry_key.clone(), false);
@@ -363,7 +366,7 @@ impl State {
         entry: &MirrorFile,
         result: Result<Value, String>,
     ) -> bool {
-        let again = self.settings_ui.remote.saving.remove(entry_key) == Some(true);
+        let again = self.app.settings_ui.remote.saving.remove(entry_key) == Some(true);
         let arguments: [(&str, &dyn std::fmt::Display); 2] =
             [("path", &entry.path), ("host", &entry.label)];
         match result {

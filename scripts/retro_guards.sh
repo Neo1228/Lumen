@@ -42,8 +42,8 @@ if len(fields) < 50:
     errors.append(f"could not parse struct Prefs in {PREFS}")
 
 def has_no_effect_path(path):
-    return (is_test(path) or "/view/settings" in path or "/i18n" in path
-            or path.endswith("/scenes.rs"))
+    return (is_test(path) or "/view/settings" in path or "crates/lumen-i18n/" in path
+            or "crates/lumen-state/src/i18n/" in path or path.endswith("/scenes.rs"))
 
 readers = [production(t) for p, t in sources.items() if not has_no_effect_path(p)]
 for field in fields:

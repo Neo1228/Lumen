@@ -205,28 +205,7 @@ pub fn write_script(path: &Path, body: &str) {
     );
 }
 
-/// Standard base64 with padding, for fixtures that embed binary data.
-#[must_use]
-pub fn base64(bytes: &[u8]) -> String {
-    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::new();
-    for chunk in bytes.chunks(3) {
-        let group = chunk
-            .iter()
-            .chain([0, 0].iter())
-            .take(3)
-            .fold(0_u32, |all, &byte| (all << 8) | u32::from(byte));
-        for position in 0..4_usize {
-            if position <= chunk.len() {
-                let six = (group >> (18 - 6 * position)) & 63;
-                out.push(char::from(ALPHABET[six as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
+pub use crate::base64::encode as base64;
 
 /// Read one whole HTTP request: the head, then the `Content-Length` body bytes.
 ///

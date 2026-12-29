@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use crate::State;
 use crate::model::{Session, ToolNote};
 use crate::status::StatusMessage;
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 
 /// One edited file in a session.
 #[derive(Clone, Debug, PartialEq)]
@@ -332,16 +332,16 @@ impl State {
     /// Rebuild the artifact list from every session transcript. Newest sessions first.
     pub fn artifacts_refresh(&mut self) {
         self.history_refresh();
-        let mut sessions: Vec<&Session> = self.sessions.iter().collect();
+        let mut sessions: Vec<&Session> = self.chats.sessions.iter().collect();
         sessions.sort_by_key(|session| std::cmp::Reverse(session.updated));
         let mut out: Vec<Artifact> = Vec::new();
-        let limit = self.settings_ui.workflow().artifact_limit();
+        let limit = self.app.settings_ui.workflow().artifact_limit();
         for session in sessions {
             if out.len() >= limit {
                 break;
             }
             let workspace = self.history_session_workspace(&session.id);
-            session_artifacts(session, workspace.as_deref(), &self.cwd, &mut out, limit);
+            session_artifacts(session, workspace.as_deref(), &self.ws.cwd, &mut out, limit);
         }
         self.pages.artifacts.entries = out;
         self.pages.artifacts.loaded = true;
@@ -352,7 +352,7 @@ impl State {
 
     fn artifacts_reload_preview(&mut self) {
         let entry = self.selected_artifact();
-        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        let max = self.app.settings_ui.workflow().artifact_preview_bytes();
         self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
@@ -452,7 +452,7 @@ impl State {
             .map(|artifact| artifact.path)
             .collect();
         let index = visible.iter().position(|entry| entry == path);
-        if self.tools.shift_click
+        if self.code.tools.shift_click
             && let (Some(anchor), Some(index)) = (self.pages.artifacts.checked_anchor, index)
         {
             let (from, to) = if anchor <= index {
@@ -565,7 +565,7 @@ impl State {
         let entry = self.artifacts().get(self.pages.artifacts.selected).cloned();
         // The preview is always loaded from the visible entry so a session filter selects the
         // right file even when the filtered list drops earlier entries.
-        let max = self.settings_ui.workflow().artifact_preview_bytes();
+        let max = self.app.settings_ui.workflow().artifact_preview_bytes();
         self.pages.artifacts.preview = entry.map(|artifact| read_preview(&artifact, max));
     }
 
@@ -619,9 +619,8 @@ impl State {
     /// Open the Artifacts page.
     pub fn open_artifacts_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.artifacts_refresh();
         self.route_to_page(crate::pages::PageKind::Artifacts);
@@ -631,8 +630,6 @@ impl State {
 }
 
 /// Scene: artifacts from edit tool events with a workspace file preview.
-impl State {}
-
 #[cfg(test)]
 mod tests {
     use super::*;

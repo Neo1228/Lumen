@@ -93,9 +93,9 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
     open_panel(&mut state);
     state.new_session();
     let session = state.active_session().expect("session").id.clone();
-    let cwd = state.cwd.clone();
-    state.checkpoints.begin_turn(&session, 0, &cwd);
-    state.checkpoints.record_change(
+    let cwd = state.ws.cwd.clone();
+    state.chat.checkpoints.begin_turn(&session, 0, &cwd);
+    state.chat.checkpoints.record_change(
         &session,
         lumen_provider::FileChange {
             path: "turn.txt".into(),
@@ -106,7 +106,7 @@ fn last_turn_lists_its_files_and_a_viewed_mark_drops_when_the_file_changes() {
             executable: false,
         },
     );
-    state.checkpoints.commit_turn(&session);
+    state.chat.checkpoints.commit_turn(&session);
     write(&repo.0, "turn.txt", "new\n");
     settle(&mut state);
     state.scm_set_scope(ChangeScope::LastTurn);

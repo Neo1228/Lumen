@@ -44,7 +44,8 @@ pub(crate) fn plan_serves(plan: &LspPlan, language: &str) -> bool {
 impl State {
     /// Put the running server aside (nothing to do without one).
     pub(crate) fn lsp_park_active(&mut self) {
-        let (Some(session), Some(plan)) = (self.tools.lsp.take(), self.tools.lsp_plan.take())
+        let (Some(session), Some(plan)) =
+            (self.code.tools.lsp.take(), self.code.tools.lsp_plan.take())
         else {
             return;
         };
@@ -54,42 +55,42 @@ impl State {
         }
         let mut backoff = Backoff::default();
         backoff.started(self.store.clock.now());
-        self.tools.lsp_x.parked.push(ParkedServer {
+        self.code.tools.lsp_x.parked.push(ParkedServer {
             session: Some(session),
             plan,
-            caps: self.tools.lsp_caps.take(),
-            command: self.tools.lsp_command.take(),
+            caps: self.code.tools.lsp_caps.take(),
+            command: self.code.tools.lsp_command.take(),
             reopen: Vec::new(),
             backoff,
             due: None,
             restarting: false,
         });
         self.clear_lsp_popups();
-        self.tools.lsp_load.reset();
-        self.tools.lsp_format_wait = None;
+        self.code.tools.lsp_load.reset();
+        self.code.tools.lsp_format_wait = None;
     }
 
     /// Make the parked server at `index` the active one.
     pub(crate) fn lsp_unpark(&mut self, index: usize) {
-        if index >= self.tools.lsp_x.parked.len() {
+        if index >= self.code.tools.lsp_x.parked.len() {
             return;
         }
-        let parked = self.tools.lsp_x.parked.remove(index);
+        let parked = self.code.tools.lsp_x.parked.remove(index);
         let Some(session) = parked.session else {
             return;
         };
         self.lsp_park_active();
-        self.tools.lsp_encoding = session.encoding();
-        self.tools.lsp = Some(session);
-        self.tools.lsp_plan = Some(parked.plan);
-        self.tools.lsp_caps = parked.caps;
-        self.tools.lsp_command = parked.command;
-        self.tools.lsp_note = None;
+        self.code.tools.lsp_encoding = session.encoding();
+        self.code.tools.lsp = Some(session);
+        self.code.tools.lsp_plan = Some(parked.plan);
+        self.code.tools.lsp_caps = parked.caps;
+        self.code.tools.lsp_command = parked.command;
+        self.code.tools.lsp_note = None;
     }
 
     /// The parked server that serves `language`.
     pub(crate) fn lsp_parked_for(&self, language: &str) -> Option<usize> {
-        self.tools.lsp_x.parked.iter().position(|parked| {
+        self.code.tools.lsp_x.parked.iter().position(|parked| {
             plan_serves(&parked.plan, language)
                 && parked
                     .session
@@ -99,16 +100,16 @@ impl State {
     }
 
     pub(crate) fn clear_lsp_popups(&mut self) {
-        self.tools.hover = None;
-        self.tools.completion = None;
-        self.tools.lsp_x.menu = None;
-        self.tools.lsp_x.signature = None;
-        self.tools.lsp_x.resolving = None;
+        self.code.tools.hover = None;
+        self.code.tools.completion = None;
+        self.code.tools.lsp_x.menu = None;
+        self.code.tools.lsp_x.signature = None;
+        self.code.tools.lsp_x.resolving = None;
     }
 
     /// Stop every parked server (off the UI thread: shutdown waits for the process).
     pub(crate) fn lsp_stop_parked(&mut self) {
-        for parked in std::mem::take(&mut self.tools.lsp_x.parked) {
+        for parked in std::mem::take(&mut self.code.tools.lsp_x.parked) {
             std::thread::spawn(move || drop(parked));
         }
     }
@@ -120,7 +121,7 @@ impl State {
         let mut changed = false;
         let mut lost = Vec::new();
         let mut restarted_name: Option<String> = None;
-        for (index, parked) in self.tools.lsp_x.parked.iter_mut().enumerate() {
+        for (index, parked) in self.code.tools.lsp_x.parked.iter_mut().enumerate() {
             let parked_name = parked
                 .command
                 .clone()
@@ -141,8 +142,8 @@ impl State {
                         changed = true;
                     }
                     Event::Diagnostics { path, items } => {
-                        self.lsp_diagnostics.retain(|diag| diag.path != path);
-                        self.lsp_diagnostics.extend(items);
+                        self.code.lsp_diagnostics.retain(|diag| diag.path != path);
+                        self.code.lsp_diagnostics.extend(items);
                         changed = true;
                     }
                     Event::ApplyEdit { id, .. } => session.reply_apply_edit(
@@ -165,7 +166,7 @@ impl State {
             ));
         }
         for (index, reason) in lost.into_iter().rev() {
-            let mut parked = self.tools.lsp_x.parked.remove(index);
+            let mut parked = self.code.tools.lsp_x.parked.remove(index);
             let reopen = parked
                 .session
                 .as_ref()
@@ -181,7 +182,7 @@ impl State {
                     parked.caps = None;
                     parked.due = Some(due);
                     parked.restarting = true;
-                    self.tools.lsp_x.parked.insert(index, parked);
+                    self.code.tools.lsp_x.parked.insert(index, parked);
                     self.status = StatusMessage::from(crate::i18n::tr_args(
                         "state.msg.language_server_name_stopped_reason_restarting_in_arg0_s",
                         &[
@@ -228,6 +229,7 @@ impl State {
     fn restart_due_parked(&mut self, now: Instant) -> bool {
         let mut changed = false;
         let due: Vec<usize> = self
+            .code
             .tools
             .lsp_x
             .parked
@@ -239,12 +241,13 @@ impl State {
             .map(|(index, _)| index)
             .collect();
         for index in due.into_iter().rev() {
-            let mut parked = self.tools.lsp_x.parked.remove(index);
+            let mut parked = self.code.tools.lsp_x.parked.remove(index);
             parked.due = None;
             let reopen = std::mem::take(&mut parked.reopen);
             let name = parked.name().to_owned();
-            let remote = self.remote_schemas;
-            match Session::spawn_with(&parked.plan.binary, &parked.plan.args, &self.cwd, remote) {
+            let remote = self.code.remote_schemas;
+            match Session::spawn_with(&parked.plan.binary, &parked.plan.args, &self.ws.cwd, remote)
+            {
                 Ok(mut session) => {
                     for (path, language, text) in reopen {
                         session.did_open(&path, &language, &text);
@@ -253,7 +256,7 @@ impl State {
                     parked.caps = None;
                     parked.restarting = true;
                     parked.backoff.started(now);
-                    self.tools.lsp_x.parked.insert(index, parked);
+                    self.code.tools.lsp_x.parked.insert(index, parked);
                     changed = true;
                 }
                 Err(message) => {
@@ -261,7 +264,7 @@ impl State {
                     if let Some(due) = parked.backoff.crashed(now) {
                         parked.due = Some(due);
                         parked.restarting = true;
-                        self.tools.lsp_x.parked.insert(index, parked);
+                        self.code.tools.lsp_x.parked.insert(index, parked);
                         self.status = StatusMessage::from(crate::i18n::tr_args(
                             "state.msg.language_server_name_failed_to_restart_message_retrying_cb8011b",
                             &[
@@ -305,9 +308,10 @@ impl State {
 
     /// Names of the running servers, the active one first.
     pub fn lsp_server_names(&self) -> Vec<String> {
-        let mut names: Vec<String> = self.tools.lsp_command.iter().cloned().collect();
+        let mut names: Vec<String> = self.code.tools.lsp_command.iter().cloned().collect();
         names.extend(
-            self.tools
+            self.code
+                .tools
                 .lsp_x
                 .parked
                 .iter()

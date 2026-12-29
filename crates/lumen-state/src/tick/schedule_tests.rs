@@ -71,10 +71,10 @@ fn an_open_editor_wakes_at_least_twice_a_second_for_the_disk_check() {
     state.open_file("x.txt");
     lumen_core::testutil::wait_for("the file to open", || {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     });
     state.enter_edit_mode();
-    assert!(state.edit_mode && state.editor.is_some());
+    assert!(state.code.edit_mode && state.code.editor.is_some());
     settle(&mut state);
     let wait = state.idle_poll_interval().expect("an idle interval");
     assert!(wait <= Duration::from_millis(500), "{wait:?}");

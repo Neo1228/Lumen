@@ -42,24 +42,24 @@ impl State {
     /// Mutable access to presentation fields (see [`RawFields`]).
     pub fn raw(&mut self) -> RawFields<'_> {
         RawFields {
-            sessions: &mut self.sessions,
-            cwd: &mut self.cwd,
-            theme_dark: &mut self.theme_dark,
-            scroll_up: &mut self.scroll_up,
-            picker: &mut self.picker,
-            picker_query: &mut self.picker_query,
-            picker_index: &mut self.picker_index,
-            settings_scroll: &mut self.settings_scroll,
-            sidebar_open: &mut self.sidebar_open,
-            inspector_open: &mut self.inspector_open,
-            sidebar_scroll: &mut self.sidebar_scroll,
-            viewer_scroll: &mut self.viewer_scroll,
-            viewer_preview: &mut self.viewer_preview,
-            hovered: &mut self.hovered,
-            sample_data: &mut self.sample_data,
-            pointer: &mut self.pointer,
-            viewer: &mut self.viewer,
-            expanded_details: &mut self.expanded_details,
+            sessions: &mut self.chats.sessions,
+            cwd: &mut self.ws.cwd,
+            theme_dark: &mut self.app.theme_dark,
+            scroll_up: &mut self.transcript.scroll_up,
+            picker: &mut self.palette.picker,
+            picker_query: &mut self.palette.picker_query,
+            picker_index: &mut self.palette.picker_index,
+            settings_scroll: &mut self.layout.settings_scroll,
+            sidebar_open: &mut self.layout.sidebar_open,
+            inspector_open: &mut self.layout.inspector_open,
+            sidebar_scroll: &mut self.layout.sidebar_scroll,
+            viewer_scroll: &mut self.preview.viewer_scroll,
+            viewer_preview: &mut self.preview.viewer_preview,
+            hovered: &mut self.frame.hovered,
+            sample_data: &mut self.host.sample_data,
+            pointer: &mut self.frame.pointer,
+            viewer: &mut self.preview.viewer,
+            expanded_details: &mut self.transcript.expanded_details,
         }
     }
 
@@ -67,9 +67,9 @@ impl State {
     /// model list is offered and one gateway model is selected.
     #[cfg(any(test, feature = "test-support"))]
     pub fn assume_connected(&mut self) {
-        self.scene_fixed = true;
-        "opengateway".clone_into(&mut self.provider);
-        "deepseek/deepseek-v4.1-flash-eco".clone_into(&mut self.model);
+        self.host.scene_fixed = true;
+        "opengateway".clone_into(&mut self.models.provider);
+        "deepseek/deepseek-v4.1-flash-eco".clone_into(&mut self.models.model);
     }
 
     /// Behave like a machine with no CLI, key or local server, whatever this one has.
@@ -77,9 +77,9 @@ impl State {
     pub fn forget_connections(&mut self) {
         let mut registry = lumen_provider::ProviderRegistry::discover();
         registry.retain_models(|_| false);
-        self.providers = std::sync::Arc::new(registry);
-        self.provider.clear();
-        self.model.clear();
+        self.models.providers = std::sync::Arc::new(registry);
+        self.models.provider.clear();
+        self.models.model.clear();
     }
 
     /// Run the named `lumen --scene` builder (`"approval"`, `"worker"`, `"jump"`, ...).
@@ -97,7 +97,7 @@ impl State {
 
     /// Replace the command of the first request waiting for approval (the `approval` scene).
     pub fn set_waiting_command(&mut self, command: &str) {
-        if let Ok(mut inner) = self.approval.gate.inner.lock()
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock()
             && let Some(pending) = inner.pending.first_mut()
         {
             std::sync::Arc::make_mut(pending).detail = command.to_owned();
@@ -120,9 +120,9 @@ impl State {
     #[cfg(unix)]
     pub fn seed_live_terminal(&mut self) -> bool {
         use std::os::unix::fs::PermissionsExt;
-        let script = self.data_dir.join("golden-terminal.sh");
+        let script = self.host.data_dir.join("golden-terminal.sh");
         let body = "#!/bin/sh\nprintf '\\033[32mready\\033[0m $ cargo test\\r\\n   Compiling lumen v0.1.0\\r\\n\\033[1;31merror\\033[0m: build\\r\\n$ '\nexec sleep 30\n";
-        let _ = std::fs::create_dir_all(&self.data_dir);
+        let _ = std::fs::create_dir_all(&self.host.data_dir);
         if std::fs::write(&script, body).is_err() {
             return false;
         }
@@ -130,18 +130,18 @@ impl State {
         let Some(program) = script.to_str() else {
             return false;
         };
-        let cwd = self.data_dir.clone();
+        let cwd = self.host.data_dir.clone();
         let Ok(session) =
             lumen_terminal::terminal::TerminalSession::spawn_program(&cwd, program, 20, 80)
         else {
             return false;
         };
-        self.term.session = Some(session);
+        self.terms.term.session = Some(session);
         self.show_tab(TabKind::Terminal);
         let deadline = Instant::now() + Duration::from_secs(30);
         while Instant::now() < deadline {
             self.tick();
-            let shown = self.term.session.as_ref().is_some_and(|terminal| {
+            let shown = self.terms.term.session.as_ref().is_some_and(|terminal| {
                 terminal
                     .lines()
                     .iter()
@@ -169,7 +169,12 @@ impl State {
             CenterTab::Diff => TabKind::Diff,
             CenterTab::Browser => TabKind::Browser,
             // A buffer tab needs its path: show the foreground buffer, or leave the centre alone.
-            CenterTab::Editor => match self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+            CenterTab::Editor => match self
+                .preview
+                .viewer
+                .as_ref()
+                .map(|viewer| viewer.path.clone())
+            {
                 Some(path) => TabKind::Editor(path),
                 None => return,
             },
@@ -183,9 +188,9 @@ impl State {
 
     /// Replace the primary strip with `tabs` (the split panes stay).
     pub fn replace_tabs(&mut self, tabs: TabModel) {
-        let ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
-        let dock = self.bench.dock().clone();
-        self.bench = Workbench::restore(tabs, dock, self.bench.area(), &ids);
+        let ids: Vec<String> = self.chats.sessions.iter().map(|s| s.id.clone()).collect();
+        let dock = self.layout.bench.dock().clone();
+        self.layout.bench = Workbench::restore(tabs, dock, self.layout.bench.area(), &ids);
     }
 }
 
@@ -216,7 +221,7 @@ impl State {
         if !self.add_fake_model(provider, model, |_, _| {}) {
             return false;
         }
-        std::sync::Arc::get_mut(&mut self.providers).is_some_and(|registry| {
+        std::sync::Arc::get_mut(&mut self.models.providers).is_some_and(|registry| {
             registry.retain_models(|spec| spec.provider != provider || spec.id != model);
             registry.add_fake_model(
                 lumen_provider::ModelSpec {
@@ -258,7 +263,7 @@ impl State {
             note: String::new(),
             agentic: false,
         };
-        let Some(registry) = std::sync::Arc::get_mut(&mut self.providers) else {
+        let Some(registry) = std::sync::Arc::get_mut(&mut self.models.providers) else {
             return false;
         };
         registry.add_fake_model(spec, std::sync::Arc::new(responder));

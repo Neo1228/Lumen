@@ -343,7 +343,7 @@ fn parse_models(raw: &str) -> Vec<AccountModel> {
 impl State {
     /// Path of the private provider config that holds profiles.
     pub fn accounts_path(&self) -> PathBuf {
-        provider_config_path(&self.data_dir)
+        provider_config_path(&self.host.data_dir)
     }
 
     /// User-facing path of the provider config, with the home folder written `~`.
@@ -531,26 +531,29 @@ impl State {
         if !profile.default_model.trim().is_empty() {
             let wanted = profile.default_model.trim();
             let found = if let Some((provider, model)) = wanted.split_once('/') {
-                self.providers
+                self.models
+                    .providers
                     .find(provider, model)
                     .map(|spec| (spec.provider.clone(), spec.id.clone()))
                     .or_else(|| {
-                        self.providers
+                        self.models
+                            .providers
                             .models()
                             .iter()
                             .find(|spec| spec.id == wanted || spec.id.ends_with(model))
                             .map(|spec| (spec.provider.clone(), spec.id.clone()))
                     })
             } else {
-                self.providers
+                self.models
+                    .providers
                     .models()
                     .iter()
                     .find(|spec| spec.id == wanted || spec.id.ends_with(wanted))
                     .map(|spec| (spec.provider.clone(), spec.id.clone()))
             };
             if let Some((provider, model)) = found {
-                self.provider.clone_from(&provider);
-                self.model = model.clone();
+                self.models.provider.clone_from(&provider);
+                self.models.model = model.clone();
                 applied = format!(" · {model}");
             }
         }
@@ -839,7 +842,7 @@ impl State {
     }
 
     pub(crate) fn accounts_rediscover(&mut self) {
-        self.providers = Arc::new(ProviderRegistry::discover_in(&self.data_dir));
+        self.models.providers = Arc::new(ProviderRegistry::discover_in(&self.host.data_dir));
         self.ensure_valid_model();
         self.refresh_model_catalog();
     }
@@ -901,7 +904,7 @@ impl State {
     /// said in the failure text and never invents header figures.
     pub fn accounts_limit_note(&self) -> Option<LimitNote> {
         let now = now_secs();
-        for session in &self.sessions {
+        for session in &self.chats.sessions {
             for msg in session.messages.iter().rev() {
                 if !msg.error {
                     continue;

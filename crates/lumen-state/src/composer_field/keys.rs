@@ -15,7 +15,7 @@ impl State {
     pub(crate) fn composer_key(&mut self, key: &KeyInput) -> bool {
         match key {
             KeyInput::Text(text) => {
-                self.preedit.clear();
+                self.composer.preedit.clear();
                 self.insert_draft(text);
                 true
             }
@@ -115,7 +115,7 @@ impl State {
                 lane_w - TEXT_INSET_X - TEXT_INSET_RIGHT
             })
             .max(40.0);
-        layout(&self.draft, width, &composer_measure)
+        layout(&self.composer.draft, width, &composer_measure)
     }
 
     pub(super) fn composer_layout_target(
@@ -123,20 +123,21 @@ impl State {
         pick: impl FnOnce(&Layout, &str, usize) -> usize,
     ) -> usize {
         let lay = self.draft_layout();
-        let caret = crate::util::clamp_boundary(&self.draft, self.cursor);
-        pick(&lay, &self.draft, caret)
+        let caret = crate::util::clamp_boundary(&self.composer.draft, self.composer.cursor);
+        pick(&lay, &self.composer.draft, caret)
     }
 
     /// Move one visual line. `true` when the caret moved.
     pub(super) fn composer_vertical(&mut self, up: bool, extend: bool) -> bool {
         let lay = self.draft_layout();
-        let caret = crate::util::clamp_boundary(&self.draft, self.cursor);
-        let goal = self.fields.goal_x;
-        let Some((to, x)) = lay.vertical(&self.draft, caret, up, goal, &composer_measure) else {
+        let caret = crate::util::clamp_boundary(&self.composer.draft, self.composer.cursor);
+        let goal = self.composer.fields.goal_x;
+        let Some((to, x)) = lay.vertical(&self.composer.draft, caret, up, goal, &composer_measure)
+        else {
             return false;
         };
         self.edit_draft(|field| field.move_to(to, extend));
-        self.fields.goal_x = Some(x);
+        self.composer.fields.goal_x = Some(x);
         true
     }
 
@@ -146,15 +147,15 @@ impl State {
         if self.composer_vertical(up, false) {
             return;
         }
-        let draft = self.draft.clone();
+        let draft = self.composer.draft.clone();
         let dir = if up {
             RecallDir::Back
         } else {
             RecallDir::Forward
         };
-        if draft.is_empty() || self.fields.recall.is_active(&draft) {
+        if draft.is_empty() || self.composer.fields.recall.is_active(&draft) {
             let prompts = self.prompt_history();
-            if let Some(next) = self.fields.recall.step(dir, &prompts, &draft) {
+            if let Some(next) = self.composer.fields.recall.step(dir, &prompts, &draft) {
                 self.edit_draft(|field| {
                     field.set_text(&next);
                     field.move_doc_end(false);

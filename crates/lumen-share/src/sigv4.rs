@@ -2,6 +2,7 @@
 //! only: canonical request, string to sign, derived signing key, header authorization and
 //! presigned query URLs. Tests use the published AWS Signature Version 4 vectors.
 
+use lumen_common::civil::civil_from_days;
 use lumen_common::hash::{hex_encode, sha256_hex};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -280,43 +281,18 @@ fn trim_value(value: &str) -> String {
 
 /// URI-encode a path preserving `/` separators; S3 paths are not normalized.
 #[must_use]
-pub fn canonical_uri(path: &str) -> String {
+pub(crate) fn canonical_uri(path: &str) -> String {
     if path.is_empty() {
         return "/".to_owned();
     }
-    let mut out = String::with_capacity(path.len() + 8);
-    if !path.starts_with('/') {
-        out.push('/');
-    }
-    for byte in path.bytes() {
-        if byte == b'/' {
-            out.push('/');
-        } else {
-            push_encoded(byte, &mut out);
-        }
-    }
-    out
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    format!("{slash}{}", lumen_common::percent::encode(path, b"/"))
 }
 
 /// AWS UriEncode for query keys and values (`/` is encoded).
 #[must_use]
-pub fn uri_encode(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        push_encoded(byte, &mut out);
-    }
-    out
-}
-
-fn push_encoded(byte: u8, out: &mut String) {
-    if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-        out.push(char::from(byte));
-    } else {
-        const HEX: &[u8; 16] = b"0123456789ABCDEF";
-        out.push('%');
-        out.push(char::from(HEX[usize::from(byte >> 4)]));
-        out.push(char::from(HEX[usize::from(byte & 0x0f)]));
-    }
+pub(crate) fn uri_encode(text: &str) -> String {
+    lumen_common::percent::encode(text, b"")
 }
 
 /// Format Unix seconds as `YYYYMMDDTHHMMSSZ`.
@@ -329,26 +305,6 @@ pub fn format_timestamp(unix_secs: u64) -> String {
     let minute = (secs_of_day % 3_600) / 60;
     let second = secs_of_day % 60;
     format!("{year:04}{month:02}{day:02}T{hour:02}{minute:02}{second:02}Z")
-}
-
-/// Howard Hinnant's civil-from-days algorithm.
-fn civil_from_days(days_since_epoch: i64) -> (i64, u32, u32) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let day_of_era = z - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let year = year_of_era + era * 400;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_prime = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
-    let month = if month_prime < 10 {
-        month_prime + 3
-    } else {
-        month_prime - 9
-    };
-    let year = if month <= 2 { year + 1 } else { year };
-    (year, month as u32, day as u32)
 }
 
 #[cfg(test)]

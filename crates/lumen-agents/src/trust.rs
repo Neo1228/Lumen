@@ -237,16 +237,9 @@ fn folder_key(folder: &Path, platform: Platform) -> String {
 }
 
 fn iso_utc(secs: u64) -> String {
-    let days = i64::try_from(secs / 86_400).unwrap_or(0) + 719_468;
+    let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
-    let era = days.div_euclid(146_097);
-    let doe = days.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = lumen_common::civil::civil_from_days(days);
     format!(
         "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.000Z",
         rem / 3_600,
@@ -514,7 +507,7 @@ pub fn kimi_trust_key(root: &Path, platform: Platform) -> String {
     };
     let _ = platform;
     let digest = Sha256::digest(normalized.as_bytes());
-    let hex: String = digest.iter().take(6).map(|b| format!("{b:02x}")).collect();
+    let hex = lumen_common::hash::hex_encode(&digest[..6]);
     format!("wd_{name}_{hex}")
 }
 

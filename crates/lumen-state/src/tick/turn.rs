@@ -34,24 +34,25 @@ impl State {
     /// tick and wind down stopped turns. True when anything changed.
     pub(super) fn poll_turn_events(&mut self) -> bool {
         let mut changed = self.drop_left_turn_status();
-        for id in self.turn.sessions() {
+        for id in self.chat.turn.sessions() {
             changed |= self.advance_chat_turn(&id);
         }
-        self.turn.prune();
-        self.approval
+        self.chat.turn.prune();
+        self.chat
+            .approval
             .gate
-            .deny_orphaned_turns(|id| self.turn.turn(id).is_some());
+            .deny_orphaned_turns(|id| self.chat.turn.turn(id).is_some());
         changed
     }
 
     fn advance_chat_turn(&mut self, id: &str) -> bool {
         let now = self.store.clock.now();
-        let Some(machine) = self.turn.chat_mut(id) else {
+        let Some(machine) = self.chat.turn.chat_mut(id) else {
             return false;
         };
         let waiting = machine
             .current()
-            .is_some_and(|run| self.approval.gate.has_pending(Owner::Turn(run.id)));
+            .is_some_and(|run| self.chat.approval.gate.has_pending(Owner::Turn(run.id)));
         let parked = machine.sync_approval(waiting);
         if !machine.busy() {
             return self.wind_down_turn(id, now) || parked;
@@ -62,7 +63,7 @@ impl State {
         };
         let drain = self.drain_turn_events(id, &rx);
         if drain.changed
-            && let Some(machine) = self.turn.chat_mut(id)
+            && let Some(machine) = self.chat.turn.chat_mut(id)
         {
             machine.provider_spoke();
         }
@@ -79,10 +80,11 @@ impl State {
         let turn_ok = drain.error.is_none() && drain.done.is_some();
         // The goal belongs to the folder on screen.
         let here = self
+            .chat
             .turn
             .chat(id)
             .and_then(|machine| machine.current())
-            .is_some_and(|run| run.cwd == self.cwd);
+            .is_some_and(|run| run.cwd == self.ws.cwd);
         let goal_reply = drain.done.clone().filter(|_| turn_ok && here);
         let ended = if let Some(error) = drain.error {
             Some(self.apply_turn_error(id, &error, elapsed))
@@ -113,7 +115,7 @@ impl State {
                 }),
             );
             self.finish_turn(id, outcome, turn_ok, &summary.unwrap_or_default());
-        } else if let Some(machine) = self.turn.chat_mut(id) {
+        } else if let Some(machine) = self.chat.turn.chat_mut(id) {
             machine.restore_rx(rx);
         }
         drain.changed || parked
@@ -123,8 +125,8 @@ impl State {
     /// its tools ended), and the turn's checkpoint closes once the provider has exited. True when
     /// anything changed.
     pub(crate) fn wind_down_turn(&mut self, id: &str, now: Instant) -> bool {
-        let session = self.session_position(id);
-        let Some(machine) = self.turn.chat_mut(id) else {
+        let session = self.chats.session_position(id);
+        let Some(machine) = self.chat.turn.chat_mut(id) else {
             return false;
         };
         if machine.kind() != PhaseKind::Stopping {
@@ -193,9 +195,12 @@ impl State {
                     }
                 }
                 ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
-                ChatEvent::CacheWrite { tokens } => self.apply_cache_write(slot, tokens),
+                ChatEvent::CacheWrite { tokens } => self.note_cache_write(id, slot, tokens),
                 // A summary that arrived is paid for and complete: stopping keeps it.
                 ChatEvent::Compacted { summary } => self.apply_compacted(id, summary),
+                ChatEvent::CacheBreak { cause, prefix } => {
+                    self.note_cache_break(id, slot, cause, &prefix);
+                }
                 // The reply was marked stopped: nothing more is added to its text.
                 ChatEvent::Status(_)
                 | ChatEvent::Thought(_)
@@ -213,31 +218,32 @@ impl State {
         changed
     }
 
-    fn apply_cache_write(&mut self, slot: Option<(usize, usize)>, tokens: u64) {
-        if let Some(msg) = self.msg_at(slot) {
-            msg.cache_write_tokens = msg.cache_write_tokens.saturating_add(tokens);
-        }
-    }
-
-    fn msg_at(&mut self, slot: Option<(usize, usize)>) -> Option<&mut crate::model::Msg> {
+    pub(crate) fn msg_at(
+        &mut self,
+        slot: Option<(usize, usize)>,
+    ) -> Option<&mut crate::model::Msg> {
         let (session, message) = slot?;
-        self.sessions.get_mut(session)?.messages.get_mut(message)
+        self.chats
+            .sessions
+            .get_mut(session)?
+            .messages
+            .get_mut(message)
     }
 
     /// What the on-screen chat's running turn is doing: whole seconds so far and the step in
     /// progress (the name and first line of the target of the tool call that is running), if any.
     pub fn turn_activity(&self) -> Option<(u64, Option<(String, String)>)> {
         let id = self.active_session_id();
-        let machine = self.turn.chat(&id).filter(|machine| machine.busy())?;
+        let machine = self.chat.turn.chat(&id).filter(|machine| machine.busy())?;
         // A scene must not show how long this machine took to render it.
-        let secs = if self.scene_fixed {
+        let secs = if self.host.scene_fixed {
             SCENE_TURN_SECS
         } else {
             self.store.clock.since(machine.started()?).as_secs()
         };
         let step = self
             .turn_slot(&id)
-            .and_then(|(session, message)| self.sessions.get(session)?.messages.get(message))
+            .and_then(|(session, message)| self.chats.sessions.get(session)?.messages.get(message))
             .and_then(|msg| {
                 msg.tools
                     .iter()
@@ -255,25 +261,37 @@ impl State {
     /// Show a running turn's status line only while its chat is on screen.
     fn turn_status(&mut self, id: &str, status: StatusMessage) {
         if self.session_on_screen(id) {
-            self.turn.status_line = Some((id.to_owned(), status.clone()));
+            self.chat.turn.status_line = Some((id.to_owned(), status.clone()));
             self.status = status;
         }
     }
 
     /// Take a turn's status line down once another chat is on screen.
     fn drop_left_turn_status(&mut self) -> bool {
-        let Some((chat, status)) = &self.turn.status_line else {
+        let Some((chat, status)) = &self.chat.turn.status_line else {
             return false;
         };
         if self.session_on_screen(chat) {
             return false;
         }
         let stale = self.status == *status;
-        self.turn.status_line = None;
+        self.chat.turn.status_line = None;
         if stale {
             self.status = StatusMessage::ready();
         }
         stale
+    }
+
+    fn drain_thought(&mut self, id: &str, thought: &str, drain: &mut TurnDrain) {
+        self.clear_stale_reply(id, true);
+        if !drain.thought.is_empty() {
+            drain.thought.push('\n');
+        }
+        drain.thought.push_str(thought);
+        self.turn_status(
+            id,
+            StatusMessage::info(crate::i18n::tr("state.msg.thinking")),
+        );
     }
 
     fn drain_turn_events(&mut self, id: &str, rx: &Receiver<ChatEvent>) -> TurnDrain {
@@ -285,15 +303,7 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Thought(thought)) => {
-                    self.clear_stale_reply(id, true);
-                    if !drain.thought.is_empty() {
-                        drain.thought.push('\n');
-                    }
-                    drain.thought.push_str(&thought);
-                    self.turn_status(
-                        id,
-                        StatusMessage::info(crate::i18n::tr("state.msg.thinking")),
-                    );
+                    self.drain_thought(id, &thought, &mut drain);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Delta(delta)) => {
@@ -321,11 +331,16 @@ impl State {
                 }
                 Ok(ChatEvent::CacheWrite { tokens }) => {
                     let slot = self.turn_slot(id);
-                    self.apply_cache_write(slot, tokens);
+                    self.note_cache_write(id, slot, tokens);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Compacted { summary }) => {
                     self.apply_compacted(id, summary);
+                    drain.changed = true;
+                }
+                Ok(ChatEvent::CacheBreak { cause, prefix }) => {
+                    let slot = self.turn_slot(id);
+                    self.note_cache_break(id, slot, cause, &prefix);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Usage {
@@ -358,6 +373,7 @@ impl State {
                 }) => {
                     let slot = self.turn_slot(id);
                     let asked = self
+                        .chat
                         .turn
                         .chat(id)
                         .and_then(|machine| machine.current())
@@ -402,13 +418,14 @@ impl State {
 
     /// Provider and model of the run that owns turn `id`.
     fn running_model(&self, id: &str) -> Option<(String, String)> {
-        let run = self.turn.chat(id)?.current()?;
+        let run = self.chat.turn.chat(id)?.current()?;
         Some((run.provider.clone(), run.model.clone()))
     }
 
     /// A joined turn repeats its reply from the start: drop what is shown the first time it does.
     fn clear_stale_reply(&mut self, id: &str, thought: bool) {
         if self
+            .chat
             .turn
             .chat_mut(id)
             .is_some_and(|machine| machine.take_stale(thought))
@@ -441,6 +458,7 @@ impl State {
 
     fn change_already_kept(&self, id: &str, change: &lumen_provider::FileChange) -> bool {
         let Some(message) = self
+            .chat
             .turn
             .chat(id)
             .and_then(|machine| machine.current())
@@ -460,11 +478,12 @@ impl State {
             self.invalidate_todos();
         }
         if tool.status == ToolStatus::Done && tool.kind() == ToolKind::Edit {
-            self.diag.auto_pending = true;
+            self.code.diag.auto_pending = true;
         }
         // A replay of a joined turn repeats the calls the run that left already ended, and
         // the ledger has them.
         let kept = self
+            .chat
             .turn
             .chat(id)
             .and_then(|machine| machine.current())
@@ -488,8 +507,9 @@ impl State {
     /// lose what it holds.
     pub(crate) fn apply_compacted(&mut self, id: &str, summary: String) {
         if let Some(session) = self
+            .chats
             .session_position(id)
-            .and_then(|index| self.sessions.get_mut(index))
+            .and_then(|index| self.chats.sessions.get_mut(index))
             && let Some(at) = crate::chat_compact::pending_at(&session.messages)
         {
             session.messages[at].text = summary;
@@ -504,8 +524,9 @@ impl State {
     /// A turn that ended leaves no compaction to fill its placeholder. True when one was left.
     pub(crate) fn retire_pending_summaries(&mut self, id: &str) -> bool {
         let Some(session) = self
+            .chats
             .session_position(id)
-            .and_then(|index| self.sessions.get_mut(index))
+            .and_then(|index| self.chats.sessions.get_mut(index))
         else {
             return false;
         };
@@ -536,15 +557,16 @@ impl State {
         let total = input_tokens.saturating_add(output_tokens);
         let model = asked
             .as_ref()
-            .map_or_else(|| self.model.clone(), |(_, model)| model.clone());
-        let provider = asked
-            .as_ref()
-            .map_or_else(|| self.provider.clone(), |(provider, _)| provider.clone());
+            .map_or_else(|| self.models.model.clone(), |(_, model)| model.clone());
+        let provider = asked.as_ref().map_or_else(
+            || self.models.provider.clone(),
+            |(provider, _)| provider.clone(),
+        );
         let priced = if cost_usd > 0.0 {
             cost_usd
         } else {
             asked
-                .and_then(|(provider, model)| self.providers.find(&provider, &model))
+                .and_then(|(provider, model)| self.models.providers.find(&provider, &model))
                 .or_else(|| self.selected_model())
                 .map_or(0.0, |model| {
                     model.model_info().pricing.cost_usd(
@@ -554,13 +576,17 @@ impl State {
                     )
                 })
         };
-        self.total_tokens = self.total_tokens.saturating_add(total);
-        self.total_cost += priced;
+        self.sync_day_spend();
+        self.chats.add_usage(total, priced);
+        self.sync_day_spend();
+        let written = self.take_cache_write(id);
         if let Some(msg) = self.msg_at(slot) {
             msg.tokens = msg.tokens.saturating_add(total);
             msg.cached_tokens = msg.cached_tokens.saturating_add(cached_input_tokens);
             msg.cost_usd += priced;
+            crate::cost::add_detail(msg, output_tokens, routed);
         }
+        self.spend_warn(id);
         self.record_usage_as(
             id,
             routed.map(|_| model.as_str()),
@@ -576,6 +602,7 @@ impl State {
             input_tokens,
             output_tokens,
             cached_input_tokens,
+            written,
             priced,
         );
         // The estimate it calibrates against is the context of the chat on screen; another
@@ -612,16 +639,29 @@ impl State {
     fn apply_turn_error(&mut self, id: &str, error: &Failure, elapsed: u32) -> StatusMessage {
         // The provider that ran the turn, which need not be the one selected now.
         let agent = self
+            .chat
             .turn
             .chat(id)
             .and_then(|machine| machine.current())
-            .and_then(|run| self.providers.find(&run.provider, &run.model))
+            .and_then(|run| self.models.providers.find(&run.provider, &run.model))
             .map_or_else(
                 || self.provider_agent_label(),
                 |spec| spec.provider_label.clone(),
             );
         let shown = crate::errors::friendly_error(error, &agent);
         self.note_usage_limit(id, &agent, error);
+        let failed_on = self
+            .chat
+            .turn
+            .chat(id)
+            .and_then(|machine| machine.current())
+            .filter(|run| !run.provider.is_empty())
+            .map(|run| {
+                Box::new(lumen_core::session::FailedOn {
+                    provider: run.provider.clone(),
+                    model: run.model.clone(),
+                })
+            });
         self.with_stream_msg(id, |msg| {
             if msg.text.trim().is_empty() {
                 msg.text = shown;
@@ -630,6 +670,7 @@ impl State {
                 msg.text.push_str(&shown);
             }
             msg.error = true;
+            msg.failed_on = failed_on;
             // "Thought for Ns" only when the model actually produced reasoning.
             if msg.thought_secs.is_none() && !msg.thought.is_empty() {
                 msg.thought_secs = Some(elapsed);
@@ -663,6 +704,7 @@ impl State {
     /// when it ended well.
     fn finish_turn(&mut self, id: &str, outcome: Result<(), String>, turn_ok: bool, body: &str) {
         let Some(run) = self
+            .chat
             .turn
             .chat_mut(id)
             .and_then(|machine| machine.finish(outcome))
@@ -677,8 +719,9 @@ impl State {
         // Keep what this turn learned about its agent's models, commands and window.
         self.refresh_model_catalog();
         let turn_session = self
+            .chats
             .session_position(id)
-            .and_then(|index| self.sessions.get(index))
+            .and_then(|index| self.chats.sessions.get(index))
             .map(|session| (session.id.clone(), session.title.clone()));
         let turn_cwd = run.cwd;
         self.announce_pending_hooks();

@@ -8,7 +8,7 @@ Lumen application state: sessions, persistence, slash commands, provider request
 - Persistence (`persist`), settings and keymap tables, slash command registry
 - Background tick, file jobs, turn machine and automation triggers
 - Re-exports for view code: `StatusKind`, `AgentRole`, `ApprovalMode`, `BrowserUi`, `MenuAction` and more
-- Feature `test-support`: `State::raw`, `apply_scene`, `seed_*`, `prime_tooltip` hooks
+- Feature `test-support`: `State::raw`, `apply_scene`, `seed_*` hooks
 
 ## Dependencies
 

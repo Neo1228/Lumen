@@ -23,6 +23,7 @@ impl State {
 
     fn show_hover(&mut self, value: &Value) {
         let (line, col) = self
+            .code
             .editor
             .as_ref()
             .map_or((0, 0), |e| line_col_of(&e.text, e.cursor));
@@ -32,7 +33,7 @@ impl State {
                     .get("contents")
                     .map(markdown::blocks_from_contents)
                     .unwrap_or_default();
-                self.tools.hover = Some(HoverPopup {
+                self.code.tools.hover = Some(HoverPopup {
                     text,
                     blocks,
                     line,
@@ -41,7 +42,7 @@ impl State {
                 self.status = StatusMessage::info(crate::i18n::tr("inspector.editor.hover"));
             }
             None => {
-                self.tools.hover = None;
+                self.code.tools.hover = None;
                 self.status =
                     StatusMessage::info(crate::i18n::tr("state.msg.no_hover_information_here"));
             }
@@ -56,9 +57,11 @@ impl State {
         let Some(resolved) = parse_completion_item(value) else {
             return;
         };
-        let enc = self.tools.lsp_encoding;
-        let (Some(state), Some(editor)) = (self.tools.completion.as_mut(), self.editor.as_ref())
-        else {
+        let enc = self.code.tools.lsp_encoding;
+        let (Some(state), Some(editor)) = (
+            self.code.tools.completion.as_mut(),
+            self.code.editor.as_ref(),
+        ) else {
             return;
         };
         let word_start = state.word_start;
@@ -184,7 +187,7 @@ impl State {
             (Kind::Completion, Ok(value)) if current => {
                 let (items, _) = parse_completion(&value);
                 if items.is_empty() {
-                    self.tools.completion = None;
+                    self.code.tools.completion = None;
                 } else {
                     self.show_completion(items);
                 }
@@ -204,7 +207,7 @@ impl State {
             }
             (Kind::Format, Ok(value)) => self.finish_lsp_format(token, &value),
             (Kind::Format, Err(err)) => {
-                let wait = self.tools.lsp_format_wait.take();
+                let wait = self.code.tools.lsp_format_wait.take();
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.lsp_format_failed_err",
                     &[(
@@ -241,7 +244,7 @@ impl State {
     /// Whether the language server is still loading its workspace, as far as its answers tell
     /// (the editor footer shows it).
     pub fn lsp_indexing(&self) -> bool {
-        self.tools.lsp_load.indexing_since.is_some()
+        self.code.tools.lsp_load.indexing_since.is_some()
     }
 
     fn readiness_of(&self, kind: Kind, result: &Result<Value, String>, probe: bool) -> Readiness {
@@ -272,7 +275,7 @@ impl State {
                 | Kind::Implementation
                 | Kind::TypeDefinition
         );
-        if positional && !self.tools.lsp_load.answered && (probe || self.caret_on_word()) {
+        if positional && !self.code.tools.lsp_load.answered && (probe || self.caret_on_word()) {
             Readiness::Loading
         } else {
             Readiness::Unknown
@@ -281,7 +284,7 @@ impl State {
 
     fn note_readiness(&mut self, readiness: Readiness) {
         let now = self.store.clock.now();
-        let load = &mut self.tools.lsp_load;
+        let load = &mut self.code.tools.lsp_load;
         match readiness {
             Readiness::Answered => {
                 load.answered = true;
@@ -299,7 +302,7 @@ impl State {
 
     /// The caret is on or right after an identifier character.
     fn caret_on_word(&self) -> bool {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return false;
         };
         let caret = editor.cursor.min(editor.text.len());
@@ -316,7 +319,7 @@ impl State {
     /// An offset on an identifier near the caret (else the first one in the buffer): where a
     /// hover can tell whether the server answers.
     fn probe_offset(&self) -> Option<usize> {
-        let editor = self.editor.as_ref()?;
+        let editor = self.code.editor.as_ref()?;
         let text = &editor.text;
         let caret = editor.cursor.min(text.len());
         let line_start = text[..caret].rfind('\n').map_or(0, |at| at + 1);
@@ -340,15 +343,15 @@ impl State {
     /// clears the moment it answers (and is dropped when it never does). Returns whether
     /// something visible changed.
     pub(crate) fn lsp_probe_loading(&mut self) -> bool {
-        let Some(since) = self.tools.lsp_load.indexing_since else {
+        let Some(since) = self.code.tools.lsp_load.indexing_since else {
             return false;
         };
         let now = self.store.clock.now();
         if now.saturating_duration_since(since) >= INDEXING_GIVE_UP {
-            self.tools.lsp_load.indexing_since = None;
+            self.code.tools.lsp_load.indexing_since = None;
             return true;
         }
-        let load = &self.tools.lsp_load;
+        let load = &self.code.tools.lsp_load;
         if load
             .probed
             .is_some_and(|at| now.saturating_duration_since(at) < load.probe_every)
@@ -361,11 +364,17 @@ impl State {
         let (Some(path), Some(offset)) = (self.editor_abs_path(), self.probe_offset()) else {
             return false;
         };
-        let Some(session) = self.tools.lsp.as_mut().filter(|s| s.pending_count() == 0) else {
+        let Some(session) = self
+            .code
+            .tools
+            .lsp
+            .as_mut()
+            .filter(|s| s.pending_count() == 0)
+        else {
             return false;
         };
         session.request(Kind::Hover, &path, offset, Value::Null, PROBE_TOKEN);
-        self.tools.lsp_load.probed = Some(now);
+        self.code.tools.lsp_load.probed = Some(now);
         false
     }
 }

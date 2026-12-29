@@ -2,6 +2,7 @@
 //! deliveries, verifies the HMAC-SHA256 signature against the bot's stored webhook secret, and
 //! appends accepted events to `bots/webhook-inbox.jsonl` for the desktop app to run.
 
+use lumen_common::secrets::constant_time_eq;
 use serde_json::{Value, json};
 
 use super::http::{Header, HttpError, Request, Response};
@@ -33,13 +34,6 @@ struct HookConfig {
     provider: String,
     enabled: bool,
     events: Vec<String>,
-}
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0)
 }
 
 fn bots_dir(inner: &Inner) -> std::path::PathBuf {
@@ -89,18 +83,6 @@ fn find_secret(inner: &Inner, bot_id: &str, hook_id: &str) -> Option<String> {
     map.get(&key)
         .map(|secret| secret.trim().to_owned())
         .filter(|secret| !secret.is_empty())
-}
-
-/// Constant-time comparison of two byte strings.
-fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
-    if left.len() != right.len() {
-        return false;
-    }
-    let mut diff = 0u8;
-    for (a, b) in left.iter().zip(right) {
-        diff |= a ^ b;
-    }
-    diff == 0
 }
 
 fn json_type(body: &[u8]) -> Option<Value> {
@@ -275,7 +257,7 @@ pub(crate) fn handle(
         ),
     };
     let record = json!({
-        "at": unix_now(),
+        "at": lumen_core::timeutil::now_secs(),
         "bot_id": bot_id,
         "hook_id": hook_id,
         "provider": delivery.provider,

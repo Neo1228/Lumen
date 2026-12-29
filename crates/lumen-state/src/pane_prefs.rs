@@ -217,6 +217,8 @@ pub struct PanePrefs {
     pub share_publish_links: bool,
     /// A chat that has cost this much waits for another send; 0 turns the pause off.
     pub session_spend_limit_cents: u32,
+    /// The same for what all chats cost on one local day.
+    pub daily_spend_limit_cents: u32,
     /// Appearance theme slots, editor themes and interface font.
     /// Browser tab: show device presets and the console/network log.
     pub browser_devtools: bool,
@@ -332,6 +334,7 @@ impl Default for PanePrefs {
             share_destination: 0,
             share_publish_links: false,
             session_spend_limit_cents: 0,
+            daily_spend_limit_cents: 0,
             browser_devtools: false,
             browser_pages_hidden: false,
             theme_light_slot: "built-in".to_owned(),
@@ -501,24 +504,27 @@ pub fn valid_branch_template(text: &str) -> bool {
 impl State {
     #[must_use]
     pub fn pane_prefs(&self) -> &PanePrefs {
-        &self.agent_launch.prefs
+        &self.fleet.agent_launch.prefs
     }
 
     fn save_pane_prefs(&mut self) {
-        let dir = self.agent_launch.data_dir.clone();
-        if let Err(err) = self.agent_launch.prefs.save(&dir) {
+        let dir = self.fleet.agent_launch.data_dir.clone();
+        if let Err(err) = self.fleet.agent_launch.prefs.save(&dir) {
             self.status = crate::status::StatusMessage::error(err);
         }
     }
 
     pub(crate) fn edit_pane_prefs(&mut self, edit: impl FnOnce(&mut PanePrefs)) {
-        edit(&mut self.agent_launch.prefs);
-        lumen_provider::set_shared_processes(self.agent_launch.prefs.mcp_share_process);
-        lumen_provider::set_deferred_mcp_tools(self.agent_launch.prefs.mcp_defer_tools);
-        self.agent_launch.prefs.apply_http_proxy();
-        let data_dir = self.agent_launch.data_dir.clone();
-        self.agent_launch.prefs.sync_emulator_settings(&data_dir);
-        self.agent_launch.prefs.apply_browser_runtime();
+        edit(&mut self.fleet.agent_launch.prefs);
+        lumen_provider::set_shared_processes(self.fleet.agent_launch.prefs.mcp_share_process);
+        lumen_provider::set_deferred_mcp_tools(self.fleet.agent_launch.prefs.mcp_defer_tools);
+        self.fleet.agent_launch.prefs.apply_http_proxy();
+        let data_dir = self.fleet.agent_launch.data_dir.clone();
+        self.fleet
+            .agent_launch
+            .prefs
+            .sync_emulator_settings(&data_dir);
+        self.fleet.agent_launch.prefs.apply_browser_runtime();
         self.save_pane_prefs();
     }
 
@@ -526,7 +532,7 @@ impl State {
     /// first installed enabled one.
     #[must_use]
     pub fn default_agent_id(&self) -> Option<&str> {
-        let prefs = &self.agent_launch.prefs;
+        let prefs = &self.fleet.agent_launch.prefs;
         let usable = |cli: &&crate::AgentCli| cli.status.installed() && prefs.agent_enabled(cli.id);
         self.agent_clis()
             .iter()
@@ -602,13 +608,13 @@ impl State {
 
     /// Apply the save-time text rules to the open buffer as one undoable edit.
     pub(crate) fn tidy_editor_text_for_save(&mut self) {
-        let prefs = &self.agent_launch.prefs;
+        let prefs = &self.fleet.agent_launch.prefs;
         let (final_newline, trim) = (prefs.final_newline, prefs.trim_trailing_whitespace);
-        let eol = self.settings_ui.prefs.editor_end_of_line;
+        let eol = self.app.settings_ui.prefs.editor_end_of_line;
         if !final_newline && !trim && eol == crate::settings::EditorEndOfLine::Auto {
             return;
         }
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
         let tidy = tidy_text(&editor.text, final_newline, trim);
@@ -701,7 +707,7 @@ impl State {
     /// With "resume running chats" on, send the prompt again of the active chat's turn that the
     /// last quit cut off. Other chats keep the interrupted note and `/retry`.
     pub(crate) fn resume_interrupted_active_turn(&mut self) {
-        if self.headless || !self.agent_launch.prefs.resume_running_chats {
+        if self.host.headless || !self.fleet.agent_launch.prefs.resume_running_chats {
             return;
         }
         let cut_off = self
@@ -710,8 +716,9 @@ impl State {
             .is_some_and(|msg| msg.error && msg.text.ends_with(crate::chat::INTERRUPTED_NOTE));
         // Without a usable model the turn would only add a second error: keep the note.
         let ready = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .is_some_and(|spec| spec.available);
         if cut_off && ready {
             self.retry_last_turn();
@@ -905,14 +912,14 @@ impl State {
             computer_ask_each_action: prefs.computer_ask_each_action,
             computer_kill_chord: prefs.computer_kill_chord.clone(),
         };
-        let dir = self.agent_launch.data_dir.clone();
+        let dir = self.fleet.agent_launch.data_dir.clone();
         if let Err(err) = settings.save(&dir) {
             self.status = crate::status::StatusMessage::error(err);
         }
     }
     /// Engage the computer-use kill switch (sentinel file checked before every action).
     pub fn engage_computer_kill_switch(&mut self) {
-        let dir = self.agent_launch.data_dir.clone();
+        let dir = self.fleet.agent_launch.data_dir.clone();
         match lumen_computer::engage_kill_switch(&dir) {
             Ok(()) => {
                 self.status = crate::status::StatusMessage::info(crate::i18n::tr(
@@ -924,7 +931,7 @@ impl State {
     }
     /// Release the computer-use kill switch.
     pub fn release_computer_kill_switch(&mut self) {
-        let dir = self.agent_launch.data_dir.clone();
+        let dir = self.fleet.agent_launch.data_dir.clone();
         match lumen_computer::release_kill_switch(&dir) {
             Ok(()) => {
                 self.status = crate::status::StatusMessage::info(crate::i18n::tr(
@@ -936,7 +943,7 @@ impl State {
     }
     /// Whether the computer-use kill switch is engaged.
     pub fn computer_kill_switch_engaged(&self) -> bool {
-        lumen_computer::kill_switch_engaged(&self.agent_launch.data_dir)
+        lumen_computer::kill_switch_engaged(&self.fleet.agent_launch.data_dir)
     }
     /// Helper programs present on PATH for the current OS.
     pub fn computer_helper_status(&self) -> Vec<(&'static str, bool)> {

@@ -217,11 +217,7 @@ fn digest(resolved: &Path) -> Result<String, String> {
         }
         hasher.update(&chunk[..read]);
     }
-    let hash: String = hasher
-        .finalize()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let hash: String = lumen_common::hash::hex_encode(&hasher.finalize());
     if let Some(now) = now {
         DIGESTS
             .lock()

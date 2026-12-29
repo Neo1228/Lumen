@@ -153,11 +153,11 @@ impl State {
     // Conversation and headless summary.
 
     pub fn sessions(&self) -> &[Session] {
-        &self.sessions
+        &self.chats.sessions
     }
 
     pub fn busy(&self) -> bool {
-        self.turn.busy()
+        self.chat.turn.busy()
     }
 
     /// Whether a prompt sent now to the chat on screen would start a turn.
@@ -170,68 +170,72 @@ impl State {
     }
 
     pub fn total_tokens(&self) -> u64 {
-        self.total_tokens
+        self.chats.total_tokens
     }
 
     pub fn total_cost(&self) -> f64 {
-        self.total_cost
+        self.chats.total_cost
     }
 
     pub fn cwd(&self) -> &std::path::Path {
-        &self.cwd
+        &self.ws.cwd
     }
 
     pub fn agents(&self) -> &[AgentRun] {
-        &self.agents
+        &self.fleet.agents
     }
 
     pub fn selected_agent(&self) -> Option<u32> {
-        self.selected_agent
+        self.fleet.selected_agent
     }
 
     pub fn streaming(&self) -> Option<(usize, usize)> {
-        self.turn_slot(&self.active_session_id())
-            .or_else(|| self.turn.running().find_map(|(id, _)| self.turn_slot(id)))
+        self.turn_slot(&self.active_session_id()).or_else(|| {
+            self.chat
+                .turn
+                .running()
+                .find_map(|(id, _)| self.turn_slot(id))
+        })
     }
 
     pub fn inbox(&self) -> &[InboxEntry] {
-        &self.inbox
+        &self.attention.inbox
     }
 
     /// True when the message group keyed `key` shows its full detail.
     pub fn is_detail_expanded(&self, key: &str) -> bool {
-        self.expanded_details.contains(key)
+        self.transcript.expanded_details.contains(key)
     }
 
     pub fn workbench(&self) -> &Workbench {
-        &self.bench
+        &self.layout.bench
     }
 
     // Views.
 
     pub fn composer(&self) -> ComposerView<'_> {
         ComposerView {
-            draft: &self.draft,
-            cursor: self.cursor,
-            preedit: &self.preedit,
+            draft: &self.composer.draft,
+            cursor: self.composer.cursor,
+            preedit: &self.composer.preedit,
         }
     }
 
     pub fn picker(&self) -> PickerView<'_> {
         PickerView {
-            kind: self.picker,
-            index: self.picker_index,
-            query: &self.picker_query,
-            preedit: self.fields.picker.preedit(),
-            quick_results: &self.quick_results,
-            jump_results: &self.jump_results,
-            jump_filter: self.jump_filter,
-            jump_filter_open: self.jump_filter_open,
+            kind: self.palette.picker,
+            index: self.palette.picker_index,
+            query: &self.palette.picker_query,
+            preedit: self.composer.fields.picker.preedit(),
+            quick_results: &self.palette.quick_results,
+            jump_results: &self.palette.jump_results,
+            jump_filter: self.palette.jump_filter,
+            jump_filter_open: self.palette.jump_filter_open,
         }
     }
 
     pub fn tab_drag(&self) -> TabDragView<'_> {
-        let drag = self.drag.tab();
+        let drag = self.layout.drag.tab();
         TabDragView {
             dragging: drag.map(TabDrag::tab),
             drag_group: drag.map_or(PRIMARY_GROUP, TabDrag::group),
@@ -243,80 +247,80 @@ impl State {
 
     pub fn settings(&self) -> SettingsView<'_> {
         SettingsView {
-            theme_dark: self.theme_dark,
-            vim_mode: self.vim_mode,
-            format_on_save: self.format_on_save,
-            remote_schemas: self.remote_schemas,
-            approval_mode: self.approval_mode,
-            notifications: self.notifications,
-            keepawake_mode: self.keepawake_mode,
-            sample_data: self.sample_data,
-            provider: &self.provider,
-            model: &self.model,
-            effort: self.effort,
-            mode: self.mode,
+            theme_dark: self.app.theme_dark,
+            vim_mode: self.code.vim_mode,
+            format_on_save: self.code.format_on_save,
+            remote_schemas: self.code.remote_schemas,
+            approval_mode: self.chat.approval_mode,
+            notifications: self.attention.notifications,
+            keepawake_mode: self.attention.keepawake_mode,
+            sample_data: self.host.sample_data,
+            provider: &self.models.provider,
+            model: &self.models.model,
+            effort: self.models.effort,
+            mode: self.models.mode,
             pet_enabled: self.pet_enabled(),
         }
     }
 
     pub fn scroll(&self) -> ScrollView {
         ScrollView {
-            scroll_up: self.scroll_up,
-            files_scroll: self.files_scroll,
-            inbox_scroll: self.inbox_scroll,
-            settings_scroll: self.settings_scroll,
-            viewer_scroll: self.viewer_scroll,
-            sidebar_scroll: self.sidebar_scroll,
-            worker_sheet_scroll: self.worker_sheet_scroll,
+            scroll_up: self.transcript.scroll_up,
+            files_scroll: self.layout.files_scroll,
+            inbox_scroll: self.layout.inbox_scroll,
+            settings_scroll: self.layout.settings_scroll,
+            viewer_scroll: self.preview.viewer_scroll,
+            sidebar_scroll: self.layout.sidebar_scroll,
+            worker_sheet_scroll: self.fleet.worker_sheet_scroll,
         }
     }
 
     pub fn panels(&self) -> PanelsView {
         PanelsView {
             center_tab: self.center_tab(),
-            sidebar_open: self.sidebar_open,
-            sidebar_width: self.sidebar_width,
-            inspector_open: self.inspector_open,
-            inspector_wide: self.inspector_wide,
+            sidebar_open: self.layout.sidebar_open,
+            sidebar_width: self.layout.sidebar_width,
+            inspector_open: self.layout.inspector_open,
+            inspector_wide: self.layout.inspector_wide,
             split_terminal: self.dock().is_split(),
-            worker_sheet: self.worker_sheet,
-            viewport: self.viewport,
+            worker_sheet: self.fleet.worker_sheet,
+            viewport: self.layout.viewport,
         }
     }
 
     pub fn input(&self) -> InputView<'_> {
         InputView {
-            pointer: self.pointer,
-            hovered: self.hovered.as_deref(),
-            drag: self.drag.kind(),
-            drag_split: self.drag.seam(),
-            context_menu: self.context_menu.as_ref(),
-            context_menu_index: self.menu.levels.root_active(),
-            context_menu_cursor: self.menu.levels.cursor(),
-            searching: self.searching,
-            search: &self.search,
-            search_preedit: &self.search_preedit,
+            pointer: self.frame.pointer,
+            hovered: self.frame.hovered.as_deref(),
+            drag: self.layout.drag.kind(),
+            drag_split: self.layout.drag.seam(),
+            context_menu: self.frame.context_menu.as_ref(),
+            context_menu_index: self.frame.menu.levels.root_active(),
+            context_menu_cursor: self.frame.menu.levels.cursor(),
+            searching: self.chats.searching,
+            search: &self.chats.search,
+            search_preedit: &self.chats.search_preedit,
         }
     }
 
     pub fn inspector(&self) -> InspectorView<'_> {
         InspectorView {
-            viewer: self.viewer.as_ref(),
-            viewer_preview: self.viewer_preview,
-            viewer_split_preview: self.viewer_split_preview,
-            edit_mode: self.edit_mode,
-            editor: self.editor.as_ref(),
-            lsp_diagnostics: &self.lsp_diagnostics,
-            diagnostics: &self.diagnostics,
-            terminal_error: self.terminal_error.as_deref(),
+            viewer: self.preview.viewer.as_ref(),
+            viewer_preview: self.preview.viewer_preview,
+            viewer_split_preview: self.preview.viewer_split_preview,
+            edit_mode: self.code.edit_mode,
+            editor: self.code.editor.as_ref(),
+            lsp_diagnostics: &self.code.lsp_diagnostics,
+            diagnostics: &self.code.diagnostics,
+            terminal_error: self.terms.terminal_error.as_deref(),
         }
     }
 
     pub fn extensions(&self) -> ExtensionsView<'_> {
         ExtensionsView {
-            plugins: &self.plugins,
-            automations: &self.automations,
-            projects: &self.projects,
+            plugins: &self.ext.plugins,
+            automations: &self.automation.automations,
+            projects: &self.ws.projects,
         }
     }
 }

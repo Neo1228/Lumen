@@ -109,7 +109,7 @@ pub fn set_plugin_agents(holder: &str, entries: &[PluginAgent]) -> bool {
 
 /// Every registered plugin spec, in registration order.
 #[must_use]
-pub fn plugin_specs() -> Vec<&'static AgentSpec> {
+pub(crate) fn plugin_specs() -> Vec<&'static AgentSpec> {
     REGISTRY
         .lock()
         .unwrap_or_else(PoisonError::into_inner)

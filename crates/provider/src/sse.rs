@@ -155,30 +155,25 @@ impl<R: BufRead> SseReader<R> {
 
     /// The next event payload, or `None` at end of stream. Comments, `event:` and `id:` lines
     /// are skipped; multi-line `data:` is joined with `\n`; both LF and CRLF endings work.
-    pub(crate) fn next_payload(&mut self) -> Result<Option<String>, ProviderError> {
+    /// The payload borrows the reader's buffer, which one stream reuses for all its events.
+    pub(crate) fn next_payload(&mut self) -> Result<Option<&str>, ProviderError> {
+        self.data.clear();
         loop {
             if read_sse_line(&mut self.reader, &mut self.line)? == 0 {
-                return Ok(self.take_data());
+                break;
             }
             let raw = std::str::from_utf8(&self.line).map_err(ProviderError::Utf8)?;
             let line = raw.trim_end_matches(['\r', '\n']);
             if line.trim().is_empty() {
-                if let Some(payload) = self.take_data() {
-                    return Ok(Some(payload));
+                if !self.data.trim().is_empty() {
+                    break;
                 }
+                self.data.clear();
             } else if let Some(rest) = line.strip_prefix("data:") {
                 append_payload_line(&mut self.data, rest.trim_start())?;
             }
         }
-    }
-
-    fn take_data(&mut self) -> Option<String> {
-        if self.data.trim().is_empty() {
-            self.data.clear();
-            None
-        } else {
-            Some(std::mem::take(&mut self.data))
-        }
+        Ok((!self.data.trim().is_empty()).then_some(self.data.as_str()))
     }
 }
 

@@ -109,7 +109,7 @@ impl Hub {
     }
 
     /// Keep `missed` until the app words it.
-    pub fn note_missed(&self, missed: Missed) {
+    pub(crate) fn note_missed(&self, missed: Missed) {
         if let Ok(mut list) = self.missed.lock() {
             list.push(missed);
         }
@@ -124,7 +124,7 @@ impl Hub {
     }
 
     /// Note that `request.user` asked in `request.chat`; repeats raise the count.
-    pub fn request_access(&self, request: AccessRequest) {
+    pub(crate) fn request_access(&self, request: AccessRequest) {
         if let Ok(mut list) = self.requests.lock() {
             if let Some(existing) = list.iter_mut().find(|r| {
                 r.bot_id == request.bot_id
@@ -189,7 +189,7 @@ impl Hub {
     }
 
     /// Check a Telegram `pair …` message against the bot's live code.
-    pub fn check_telegram_claim(&self, bot_id: &str, text: &str) -> ClaimCheck {
+    pub(crate) fn check_telegram_claim(&self, bot_id: &str, text: &str) -> ClaimCheck {
         self.claims
             .lock()
             .map(|mut claims| claims.check(bot_id, text, lumen_core::timeutil::now_secs()))

@@ -12,8 +12,8 @@ fn temp_state(tag: &str) -> (State, lumen_core::testutil::TestDir) {
     lumen_core::testutil::init_repo(&workspace);
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&dir.join("workspace"));
-    state.provider = "missing-provider".into();
-    state.model = "missing-model".into();
+    state.models.provider = "missing-provider".into();
+    state.models.model = "missing-model".into();
     (state, dir)
 }
 

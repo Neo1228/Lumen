@@ -78,26 +78,26 @@ impl super::SettingsUi {
 impl State {
     /// Pick the category the Shortcuts pane lists (0 = all).
     pub fn set_shortcut_category(&mut self, category: usize) {
-        self.settings_ui.shortcut_category = category.min(crate::keymap::Category::ALL.len());
+        self.app.settings_ui.shortcut_category = category.min(crate::keymap::Category::ALL.len());
     }
 
     /// Pick the scope the Shortcuts pane lists (0 = all).
     pub fn set_shortcut_scope(&mut self, scope: usize) {
-        self.settings_ui.shortcut_scope = scope.min(crate::keymap::Scope::ALL.len());
+        self.app.settings_ui.shortcut_scope = scope.min(crate::keymap::Scope::ALL.len());
     }
 
     /// Pick a filter chip of the Shortcuts pane (see [`super::SettingsUi::shortcut_filter`]).
     pub fn set_shortcut_filter(&mut self, filter: usize) {
-        self.settings_ui.shortcut_filter = filter.min(3);
+        self.app.settings_ui.shortcut_filter = filter.min(3);
     }
 
     /// Keyboard handling of the open Settings dropdown. `true` = the key was consumed.
     pub(crate) fn settings_select_key(&mut self, key: &KeyInput) -> bool {
-        if self.settings_ui.open_select().is_none() || !self.settings_fullscreen() {
+        if self.app.settings_ui.open_select().is_none() || !self.settings_fullscreen() {
             return false;
         }
-        let count = self.settings_ui.select_choices.borrow().len();
-        let current = self.settings_ui.select_cursor();
+        let count = self.app.settings_ui.select_choices.borrow().len();
+        let current = self.app.settings_ui.select_cursor();
         match key {
             KeyInput::Down | KeyInput::Up if count > 0 => {
                 let next = match (key, current) {
@@ -106,13 +106,13 @@ impl State {
                     (KeyInput::Down, None) => 0,
                     _ => count - 1,
                 };
-                self.settings_ui.select_cursor = Some(next);
+                self.app.settings_ui.select_cursor = Some(next);
             }
             KeyInput::Home | KeyInput::PageUp if count > 0 => {
-                self.settings_ui.select_cursor = Some(0);
+                self.app.settings_ui.select_cursor = Some(0);
             }
             KeyInput::End | KeyInput::PageDown if count > 0 => {
-                self.settings_ui.select_cursor = Some(count - 1);
+                self.app.settings_ui.select_cursor = Some(count - 1);
             }
             KeyInput::Enter => self.apply_select_choice(current),
             KeyInput::Text(text) if text == " " => self.apply_select_choice(current),
@@ -120,14 +120,14 @@ impl State {
             KeyInput::Text(text) => {
                 let typed = text.to_lowercase();
                 let at = {
-                    let choices = self.settings_ui.select_choices.borrow();
+                    let choices = self.app.settings_ui.select_choices.borrow();
                     let start = current.map_or(0, |at| at + 1);
                     (0..choices.len())
                         .map(|offset| (start + offset) % choices.len())
                         .find(|&index| choices[index].label.to_lowercase().starts_with(&typed))
                 };
                 if let Some(at) = at {
-                    self.settings_ui.select_cursor = Some(at);
+                    self.app.settings_ui.select_cursor = Some(at);
                 }
             }
             _ => return false,
@@ -137,7 +137,8 @@ impl State {
 
     fn apply_select_choice(&mut self, index: Option<usize>) {
         let action = index.and_then(|index| {
-            self.settings_ui
+            self.app
+                .settings_ui
                 .select_choices
                 .borrow()
                 .get(index)

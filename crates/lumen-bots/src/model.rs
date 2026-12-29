@@ -6,14 +6,16 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+pub use crate::connector::ConnectorKind;
+
 /// Longest bot name, in characters.
 pub const NAME_MAX: usize = 48;
 /// Most bots one data directory keeps.
 pub const MAX_BOTS: usize = 32;
 /// Days after which an untouched work item counts as stale.
-pub const DEFAULT_STALE_DAYS: u32 = 5;
+pub(crate) const DEFAULT_STALE_DAYS: u32 = 5;
 /// Messages a sender may send per minute before the bot asks them to slow down.
-pub const DEFAULT_RATE_PER_MINUTE: u32 = 6;
+pub(crate) const DEFAULT_RATE_PER_MINUTE: u32 = 6;
 
 /// How much the bot may do on its own in a run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,101 +97,6 @@ impl Default for BotSchedule {
             enabled: false,
             last_run: 0,
         }
-    }
-}
-
-/// A chat service a bot can listen on.
-#[derive(
-    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize,
-)]
-#[serde(rename_all = "snake_case")]
-pub enum ConnectorKind {
-    #[default]
-    Telegram,
-    Slack,
-    Discord,
-    /// Lark, the international edition of the Feishu suite.
-    Lark,
-    /// Feishu, the suite hosted in China.
-    Feishu,
-    /// The Messages app on this Mac (the owner's own conversation).
-    #[serde(rename = "imessage")]
-    IMessage,
-}
-
-impl ConnectorKind {
-    /// Every connector, in the order the UI lists them.
-    pub const ALL: [Self; 6] = [
-        Self::Telegram,
-        Self::Slack,
-        Self::Discord,
-        Self::Lark,
-        Self::Feishu,
-        Self::IMessage,
-    ];
-
-    /// Stable lowercase name used in files, secret accounts and keys.
-    #[must_use]
-    pub const fn slug(self) -> &'static str {
-        match self {
-            Self::Telegram => "telegram",
-            Self::Slack => "slack",
-            Self::Discord => "discord",
-            Self::Lark => "lark",
-            Self::Feishu => "feishu",
-            Self::IMessage => "imessage",
-        }
-    }
-
-    /// Display name.
-    #[must_use]
-    pub const fn title(self) -> &'static str {
-        match self {
-            Self::Telegram => "Telegram",
-            Self::Slack => "Slack",
-            Self::Discord => "Discord",
-            Self::Lark => "Lark",
-            Self::Feishu => "Feishu",
-            Self::IMessage => "iMessage",
-        }
-    }
-
-    /// Longest reply one message may carry, in characters.
-    #[must_use]
-    pub const fn message_limit(self) -> usize {
-        match self {
-            Self::Telegram => 4096,
-            Self::Slack => 3900,
-            Self::Discord => 2000,
-            // The IM API accepts up to 150 KB of text; stay far below it so a reply stays readable.
-            Self::Lark | Self::Feishu => 4000,
-            Self::IMessage => 4000,
-        }
-    }
-
-    /// Secret fields this connector needs (name, label).
-    #[must_use]
-    pub const fn secret_fields(self) -> &'static [(&'static str, &'static str)] {
-        match self {
-            Self::Telegram => &[("bot_token", "Bot token")],
-            Self::Slack => &[
-                ("app_token", "App-level token (xapp-)"),
-                ("bot_token", "Bot token (xoxb-)"),
-                ("config_token", "Configuration token (xoxe-)"),
-            ],
-            Self::Discord => &[("bot_token", "Bot token")],
-            Self::Lark | Self::Feishu => &[("app_id", "App id"), ("app_secret", "App secret")],
-            // The Messages app signs in for the bot; nothing to store.
-            Self::IMessage => &[],
-        }
-    }
-
-    /// The kind named `text`, any case.
-    #[must_use]
-    pub fn parse(text: &str) -> Option<Self> {
-        Self::ALL
-            .into_iter()
-            .find(|kind| kind.slug().eq_ignore_ascii_case(text.trim()))
     }
 }
 
@@ -494,7 +401,7 @@ impl Bot {
 /// Parse one stored record; fields that fail to parse keep their defaults and a record that is
 /// not an object yields `None`.
 #[must_use]
-pub fn salvage(value: &Value) -> Option<Bot> {
+pub(crate) fn salvage(value: &Value) -> Option<Bot> {
     if let Ok(bot) = serde_json::from_value::<Bot>(value.clone()) {
         return Some(bot);
     }

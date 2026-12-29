@@ -9,7 +9,7 @@ use lumen_common::hash::sha256_hex;
 /// File holding the bot's persona.
 pub const SOUL_FILE: &str = "SOUL.md";
 /// File holding the bot's facts.
-pub const MEMORY_FILE: &str = "MEMORY.md";
+pub(crate) const MEMORY_FILE: &str = "MEMORY.md";
 /// File holding the bot's own MCP servers.
 pub const MCP_FILE: &str = "mcp.json";
 /// Largest soul or memory file the editor loads.
@@ -17,7 +17,7 @@ pub const MAX_FILE_BYTES: u64 = 256 * 1024;
 
 /// What a new bot's soul says until the owner or the first chat replaces it.
 #[must_use]
-pub fn starter_soul(name: &str) -> String {
+pub(crate) fn starter_soul(name: &str) -> String {
     format!(
         "# {name}\n\n\
          <!-- starter: replace this text. The bot rewrites it during its first chat. -->\n\n\
@@ -56,7 +56,7 @@ pub fn soul_description(text: &str) -> String {
 /// The pointer text written to `AGENTS.md` and `CLAUDE.md` so external CLI agents read the soul
 /// and memory when launched in the folder.
 #[must_use]
-pub fn pointer_text(name: &str) -> String {
+pub(crate) fn pointer_text(name: &str) -> String {
     format!(
         "# {name}\n\nYou are {name}. Read `{SOUL_FILE}` for who you are and `{MEMORY_FILE}` for what you \
          remember before you answer. Keep new facts in `{MEMORY_FILE}`, one bullet per fact.\n"
@@ -121,7 +121,7 @@ pub fn read_text(path: &Path) -> Result<String, HomeError> {
 ///
 /// # Errors
 /// [`HomeError::Conflict`] carries what is on disk; other failures are I/O errors.
-pub fn write_checked(
+pub(crate) fn write_checked(
     path: &Path,
     text: &str,
     expected_hash: Option<&str>,
@@ -165,7 +165,7 @@ pub const MAX_AVATAR_BYTES: usize = 2 * 1024 * 1024;
 
 /// Recognised image type from its leading bytes: `png`, `jpg`, `gif` or `webp`.
 #[must_use]
-pub fn image_extension(bytes: &[u8]) -> Option<&'static str> {
+pub(crate) fn image_extension(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         Some("png")
     } else if bytes.starts_with(b"\xff\xd8\xff") {
@@ -226,7 +226,7 @@ pub fn avatar_path(dir: &Path, avatar: &str) -> Option<PathBuf> {
 
 /// Where chats of one conversation are logged inside the home folder.
 #[must_use]
-pub fn chat_log_path(dir: &Path, key: &str) -> PathBuf {
+pub(crate) fn chat_log_path(dir: &Path, key: &str) -> PathBuf {
     let safe: String = key
         .chars()
         .map(|c| {

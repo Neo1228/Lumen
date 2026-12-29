@@ -87,7 +87,7 @@ pub(crate) fn fetch_model(
 
 impl State {
     fn voice_models_dir(&self) -> PathBuf {
-        self.data_dir.join("voice-models")
+        self.host.data_dir.join("voice-models")
     }
 
     /// Where model `index` is (or would be) stored.
@@ -106,13 +106,14 @@ impl State {
     /// Whether dictation currently transcribes with model `index`.
     pub fn voice_model_in_use(&self, index: u8) -> bool {
         self.voice_model_path(index).is_some_and(|path| {
-            Path::new(self.settings_ui.prefs.dictation_whisper_model.trim()) == path.as_path()
+            Path::new(self.app.settings_ui.prefs.dictation_whisper_model.trim()) == path.as_path()
         })
     }
 
     /// Download percentage while model `index` is being fetched.
     pub fn voice_model_progress(&self, index: u8) -> Option<u8> {
         let job = self
+            .composer
             .dictation
             .model_job
             .as_ref()
@@ -127,7 +128,7 @@ impl State {
         let Some(spec) = model_spec(index) else {
             return;
         };
-        if self.dictation.model_job.is_some() {
+        if self.composer.dictation.model_job.is_some() {
             self.status = StatusMessage::info(crate::i18n::tr("chat_agents.voice.download_busy"));
             return;
         }
@@ -137,7 +138,8 @@ impl State {
         let dir = self.voice_models_dir();
         let url = format!(
             "{}/{}",
-            self.dictation
+            self.composer
+                .dictation
                 .model_base_override
                 .as_deref()
                 .unwrap_or(MODEL_BASE_URL),
@@ -148,7 +150,7 @@ impl State {
         let (worker_received, worker_cancel) = (Arc::clone(&received), Arc::clone(&cancel));
         let job =
             Job::spawn(move || fetch_model(&url, &dir, spec, &worker_cancel, &worker_received));
-        self.dictation.model_job = Some(ModelJob {
+        self.composer.dictation.model_job = Some(ModelJob {
             index,
             job,
             received,
@@ -162,7 +164,7 @@ impl State {
 
     /// Stop the running model download; the partial file stays so a later attempt resumes.
     pub fn voice_model_cancel(&mut self) {
-        if let Some(job) = &self.dictation.model_job {
+        if let Some(job) = &self.composer.dictation.model_job {
             job.cancel.store(true, Ordering::Relaxed);
         }
     }
@@ -175,7 +177,7 @@ impl State {
         if !self.voice_model_installed(index) {
             return;
         }
-        self.settings_ui.prefs.dictation_whisper_model = path.to_string_lossy().into_owned();
+        self.app.settings_ui.prefs.dictation_whisper_model = path.to_string_lossy().into_owned();
         self.save_prefs();
         self.refresh_dictation_backends();
         self.status = StatusMessage::info(tr_args(
@@ -200,7 +202,7 @@ impl State {
             model_spec(index).map_or("", |spec| spec.file),
         ));
         if was_in_use {
-            self.settings_ui.prefs.dictation_whisper_model.clear();
+            self.app.settings_ui.prefs.dictation_whisper_model.clear();
             self.save_prefs();
             self.refresh_dictation_backends();
         }
@@ -209,7 +211,7 @@ impl State {
 
     /// Land a finished model download; true when something changed.
     pub(crate) fn poll_voice_model_job(&mut self) -> bool {
-        let Some(running) = self.dictation.model_job.as_ref() else {
+        let Some(running) = self.composer.dictation.model_job.as_ref() else {
             return false;
         };
         let outcome = match running.job.poll() {
@@ -219,7 +221,7 @@ impl State {
         };
         let index = running.index;
         let cancelled = running.cancel.load(Ordering::Relaxed);
-        self.dictation.model_job = None;
+        self.composer.dictation.model_job = None;
         let name = model_spec(index).map_or("", |spec| spec.name);
         match outcome {
             Ok(_) => {
@@ -229,6 +231,7 @@ impl State {
                 ));
                 // The first model becomes the one in use; later ones wait for an explicit choice.
                 if self
+                    .app
                     .settings_ui
                     .prefs
                     .dictation_whisper_model

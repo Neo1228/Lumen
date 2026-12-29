@@ -53,13 +53,13 @@ fn type_text(state: &mut State, text: &str) {
 #[test]
 fn dotfiles_and_git_ignored_toggle_and_dim() {
     let (mut state, _root) = scratch("visibility");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     fs::write(ws.join("keep.rs"), "fn main() {}").unwrap();
     fs::write(ws.join(".env"), "SECRET=1").unwrap();
     fs::write(ws.join("ignored.log"), "log").unwrap();
     state.reload_files();
     wait_rows(&mut state, &["keep.rs", ".env", "ignored.log"]);
-    state.tree.explorer.git = GitRead {
+    state.files.tree.explorer.git = GitRead {
         marks: std::collections::HashMap::from([("keep.rs".to_owned(), GitMark::Modified)]),
         ignored: HashSet::from(["ignored.log".to_owned()]),
     };
@@ -103,7 +103,7 @@ fn dotfiles_and_git_ignored_toggle_and_dim() {
 #[test]
 fn inline_new_rename_and_undo_redo_round_trip() {
     let (mut state, _root) = scratch("inline");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     wait_rows(&mut state, &[]);
     state.start_inline_new("", false);
     assert!(state.files_text_input_active());
@@ -143,7 +143,7 @@ fn inline_new_rename_and_undo_redo_round_trip() {
 #[test]
 fn multi_select_batch_delete_moves_to_trash_and_undo_redo() {
     let (mut state, _root) = scratch("batch");
-    let ws = state.cwd.clone();
+    let ws = state.ws.cwd.clone();
     fs::create_dir_all(ws.join("sub")).unwrap();
     for name in ["a.rs", "b.rs", "c.rs", "sub/d.rs"] {
         fs::write(ws.join(name), name).unwrap();

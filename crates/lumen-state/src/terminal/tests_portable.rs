@@ -14,8 +14,8 @@ fn terminal_palette_and_scrollback_preferences_round_trip() {
         state.terminal_colors().background,
         TerminalPalette::Ember.colors().background
     );
-    assert_eq!(state.settings_ui.prefs().terminal_scrollback(), 2_000);
-    let config = state.settings_ui.prefs().terminal_config();
+    assert_eq!(state.app.settings_ui.prefs().terminal_scrollback(), 2_000);
+    let config = state.app.settings_ui.prefs().terminal_config();
     assert_eq!(config.scrollback, Some(2_000));
     assert_eq!(config.palette, TerminalPalette::Ember);
     // The font preference feeds the grid metric estimates.

@@ -17,6 +17,7 @@ use crate::native::stream;
 use crate::native::subagents::{Sibling, TaskCall, Transport, run_batch};
 use crate::native::tool_json::parse_tool_arguments;
 use crate::openai_compat::cost_with_cache_write;
+use crate::prefix::PrefixWatch;
 use crate::registry::{
     FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter,
 };
@@ -858,6 +859,11 @@ fn run_steps(
     let limits = Limits::for_model("lumen-native", &request.model);
     let mut repeats = RepeatGuard::default();
     let mut overflowed = false;
+    // A subagent has its own prompt and cache; only the conversation's requests are compared.
+    let prefix = sibling
+        .is_none()
+        .then(|| PrefixWatch::new(request))
+        .flatten();
 
     let max_turns = max_turns();
     for turn in 0..max_turns {
@@ -897,6 +903,10 @@ fn run_steps(
                 .then(|| cache_key(root, request)),
             reasoning_effort: crate::openai_compat::reasoning_effort(request),
         };
+        if let Some(prefix) = &prefix {
+            let tools = body.tools.as_ref().unwrap_or(&Value::Null);
+            prefix.observe(request, tools, body.messages, emit);
+        }
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
         let mut turn_text = String::new();

@@ -359,8 +359,8 @@ impl State {
             .unwrap_or_default();
         let mut view = DiffView::new(path, old_path, source, layout);
         view.author_filter = author_filter;
-        view.wrap = self.settings_ui.prefs.diff_wrap_lines;
-        view.full_file = self.settings_ui.prefs.diff_collapse_unchanged
+        view.wrap = self.app.settings_ui.prefs.diff_wrap_lines;
+        view.full_file = self.app.settings_ui.prefs.diff_collapse_unchanged
             && !matches!(view.source, DiffSource::All(_));
         view.ignore_ws = ignore_ws;
         view.reveal_note = reveal;
@@ -378,7 +378,7 @@ impl State {
     /// Read the open diff again (after a change to its file); the rows stay until it arrives.
     pub(crate) fn reload_diff(&mut self) {
         let root = self.scm_root();
-        let timeout = self.shell_timeout;
+        let timeout = self.ws.shell_timeout;
         let tracker = self.authorship_tracker();
         let Some(diff) = self.scm.diff.as_mut() else {
             return;
@@ -614,7 +614,7 @@ impl State {
 
     /// Load before (HEAD) and after (working tree) image pixels for a binary image diff.
     fn load_image_diff(&self, path: &str) -> super::ImageDiff {
-        let root = self.cwd.clone();
+        let root = self.ws.cwd.clone();
         let after_bytes = std::fs::read(root.join(path)).ok();
         let before_bytes = lumen_workspace::worktree_scan::head_file_bytes(&root, path);
         match lumen_editor::image_compare::decode_pair(
@@ -701,7 +701,7 @@ impl State {
         self.scm.diff = None;
         self.scm.confirm = None;
         if self.scm_field_focused() == Some(crate::git::scm::ScmField::Note) {
-            self.fields.kb_focus = None;
+            self.composer.fields.kb_focus = None;
         }
     }
 
@@ -884,7 +884,7 @@ impl State {
             busy: ScmBusy::Stage,
             label: busy_label.to_owned(),
             steps: vec![step],
-            timeout: self.shell_timeout,
+            timeout: self.ws.shell_timeout,
             done: done.to_owned(),
             effect: Effect::ReloadDiff,
         };

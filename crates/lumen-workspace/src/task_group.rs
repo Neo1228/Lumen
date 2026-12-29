@@ -713,7 +713,7 @@ pub fn commit_all(member: &Member, message: &str) -> Result<bool, String> {
 
 /// The remote a member publishes to, when its repository has one.
 #[must_use]
-pub fn push_remote(member: &Member) -> Option<String> {
+pub(crate) fn push_remote(member: &Member) -> Option<String> {
     let remotes = git(&member.path, &["remote"], WRITE_TIMEOUT).ok()?;
     let mut names = remotes
         .lines()

@@ -256,7 +256,7 @@ impl State {
 
     /// The latest checkpoint turn of the active session that changed files in this workspace.
     pub fn last_changed_turn(&self) -> Option<&crate::checkpoints::CheckpointTurn> {
-        let workspace = self.cwd.to_string_lossy();
+        let workspace = self.ws.cwd.to_string_lossy();
         self.checkpoint_turns()
             .into_iter()
             .rev()

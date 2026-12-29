@@ -7,6 +7,7 @@ use super::fs_tools::{
 };
 use super::patch::{apply_edit, apply_patch, patch_preview};
 use super::shell::tool_run_command;
+use crate::decide::{Decision, decide};
 use crate::types::{
     ApprovalDecision, ApprovalHook, ApprovalPreview, ApprovalRequest, FileChange, HarnessMode,
 };
@@ -191,22 +192,23 @@ pub(crate) fn request_approval(
     };
     // Using the network despite the sandbox is for a person to decide, in every mode.
     let network = name == "run_command" && super::command_sandbox::asks_for_network(args);
-    if required.is_none() && secrets.is_empty() && !network {
-        if !asks_first(mode) || !requires_approval(name, args) {
-            return Ok(None);
+    let explicit = required.is_some() || !secrets.is_empty() || network;
+    let settled = !explicit
+        && (!asks_first(mode)
+            || !requires_approval(name, args)
+            || (name.starts_with("computer_")
+                && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
+                    .computer_ask_each_action));
+    // Fail closed: unattended callers pass `auto_approve_hook`.
+    let hook = match (decide(mode, explicit, settled, hook.is_some()), hook) {
+        (Decision::Run, _) => return Ok(None),
+        (Decision::Ask, Some(hook)) => hook,
+        _ => {
+            return Err(format!(
+                "{name} denied: approval required but no approval hook is installed"
+            )
+            .into());
         }
-        if name.starts_with("computer_")
-            && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
-                .computer_ask_each_action
-        {
-            return Ok(None);
-        }
-    }
-    // Fail closed: no hook means nobody can approve. Unattended callers pass `auto_approve_hook`.
-    let Some(hook) = hook else {
-        return Err(
-            format!("{name} denied: approval required but no approval hook is installed").into(),
-        );
     };
     let has_preview = preview.is_some();
     // With no diff to show, the card's words are what gets approved: all of them. The short
@@ -220,7 +222,7 @@ pub(crate) fn request_approval(
         preview,
         ..ApprovalRequest::tool(name, detail)
     };
-    request.context.explicit = required.is_some() || !secrets.is_empty() || network;
+    request.context.explicit = explicit;
     request.context.reason = required;
     request.context.secrets = secrets;
     request.context.network = network;

@@ -16,7 +16,7 @@ use crate::i18n::{Arg, tr, tr_args};
 impl State {
     /// Number of imported cookies kept for the browser.
     pub fn browser_imported_cookie_count(&self) -> usize {
-        load_store(&self.data_dir).len()
+        load_store(&self.host.data_dir).len()
     }
 
     /// Import the cookie file at `path` (`~` is expanded) and report the outcome in the settings
@@ -53,7 +53,8 @@ impl State {
         let parsed = parse_cookie_file(file)?;
         let imported = parsed.cookies.len();
         if imported > 0 {
-            merge_into_store(&self.data_dir, &parsed.cookies).map_err(|err| err.to_string())?;
+            merge_into_store(&self.host.data_dir, &parsed.cookies)
+                .map_err(|err| err.to_string())?;
             let cookies: Vec<ImportedCookie> = parsed.cookies;
             self.browser_send(LiveCommand::ImportCookies(cookies));
         }
@@ -84,7 +85,7 @@ impl State {
     /// closed browser is never started just to do this: it keeps the cookies it already holds
     /// until it is opened and cleared from the browser panel.
     pub fn browser_forget_imported_cookies(&mut self) {
-        clear_store(&self.data_dir);
+        clear_store(&self.host.data_dir);
         self.browser_send(LiveCommand::ClearData(
             lumen_integrations::browser::ClearKind::Cookies,
         ));
@@ -93,7 +94,7 @@ impl State {
 
     /// Set the stored cookies in a browser that just started.
     pub(super) fn browser_apply_stored_cookies(&mut self) {
-        let cookies = load_store(&self.data_dir);
+        let cookies = load_store(&self.host.data_dir);
         if !cookies.is_empty() {
             self.browser_send(LiveCommand::SeedCookies(cookies));
         }

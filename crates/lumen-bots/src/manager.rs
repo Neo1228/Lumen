@@ -15,7 +15,7 @@ use crate::model::{Bot, ConnectorKind};
 use crate::runner::{RunRequest, load_system, recording, resolve_cwd};
 
 /// Conversation name schedule results are logged under.
-pub const HOME_CHAT: &str = "home";
+pub(crate) const HOME_CHAT: &str = "home";
 
 struct Active {
     host: BotHost,

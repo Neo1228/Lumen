@@ -557,13 +557,40 @@ pub(super) fn format_duration(seconds: u64) -> String {
     )
 }
 
+/// A token count in K, M or B. A count that would round up to "1000.0" of one unit is
+/// written in the next.
 pub(super) fn format_tokens(tokens: u64) -> String {
-    if tokens >= 1_000_000 {
-        format!("{:.1}M", tokens as f64 / 1_000_000.0)
+    let count = tokens as f64;
+    if tokens >= 999_950_000 {
+        format!("{:.2}B", count / 1_000_000_000.0)
+    } else if tokens >= 999_950 {
+        format!("{:.1}M", count / 1_000_000.0)
     } else if tokens >= 1_000 {
-        format!("{:.1}K", tokens as f64 / 1_000.0)
+        format!("{:.1}K", count / 1_000.0)
     } else {
         tokens.to_string()
+    }
+}
+
+#[cfg(test)]
+mod token_tests {
+    use super::format_tokens;
+
+    #[test]
+    fn counts_step_through_k_m_and_b_without_a_thousand_of_any() {
+        for (tokens, shown) in [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1.0K"),
+            (999_949, "999.9K"),
+            (999_950, "1.0M"),
+            (1_000_000, "1.0M"),
+            (999_949_999, "999.9M"),
+            (999_950_000, "1.00B"),
+            (2_300_000_000, "2.30B"),
+        ] {
+            assert_eq!(format_tokens(tokens), shown, "{tokens}");
+        }
     }
 }
 

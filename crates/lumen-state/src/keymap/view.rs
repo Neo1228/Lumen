@@ -77,7 +77,7 @@ fn digit_range(digits: bool, mut parts: Vec<Vec<String>>) -> Vec<Vec<String>> {
 impl State {
     /// Every action, grouped by category in display order.
     pub fn shortcut_groups(&self) -> Vec<ShortcutGroup> {
-        let map = &self.keys.map;
+        let map = &self.app.keys.map;
         let conflicts = map.conflicting_actions();
         Category::ALL
             .iter()
@@ -93,19 +93,21 @@ impl State {
                         fixed: def.kind == Kind::Fixed,
                         modified: map.is_modified(def.id),
                         recording: self
+                            .app
                             .keys
                             .recording
                             .as_ref()
                             .filter(|(id, _)| id == def.id)
                             .map(|(_, slot)| *slot),
                         error: self
+                            .app
                             .keys
                             .error
                             .as_ref()
                             .filter(|(id, _)| id == def.id)
                             .map(|(_, why)| why.clone()),
                         conflict: conflicts.contains(def.id),
-                        restorable: self.settings_ui.shortcut_stash.contains_key(def.id),
+                        restorable: self.app.settings_ui.shortcut_stash.contains_key(def.id),
                         category: def.category,
                         scope: def.scope,
                         clashes: if conflicts.contains(def.id) {
@@ -113,8 +115,9 @@ impl State {
                         } else {
                             Vec::new()
                         },
-                        needs_modifier: self.keys.needs_modifier.as_deref() == Some(def.id),
+                        needs_modifier: self.app.keys.needs_modifier.as_deref() == Some(def.id),
                         pending: self
+                            .app
                             .keys
                             .conflict
                             .as_ref()
@@ -139,12 +142,12 @@ impl State {
 
     /// Problems in `keybindings.json` and chords two actions share.
     pub fn shortcut_diagnostics(&self) -> &[String] {
-        self.keys.map.diagnostics()
+        self.app.keys.map.diagnostics()
     }
 
     /// Where the user's bindings are stored.
     pub fn shortcuts_file(&self) -> String {
-        let path = Keymap::path(&self.data_dir);
+        let path = Keymap::path(&self.host.data_dir);
         let shown = self.tilde_path(&path.display().to_string());
         if shown.starts_with('~') {
             shown
@@ -155,17 +158,17 @@ impl State {
 
     /// Reset all waits for the user's confirmation.
     pub fn shortcuts_reset_pending(&self) -> bool {
-        self.keys.confirm_reset_all
+        self.app.keys.confirm_reset_all
     }
 
     /// Some action differs from its defaults.
     pub fn shortcuts_modified(&self) -> bool {
-        self.keys.map.any_modified()
+        self.app.keys.map.any_modified()
     }
 
     /// First chord of an action as shown to the user, `""` when unbound.
     pub fn shortcut_label(&self, action_id: &str) -> String {
-        self.keys.map.label(action_id)
+        self.app.keys.map.label(action_id)
     }
 
     /// The shortcut a palette row shows: the keymap's chord for the action that runs the
@@ -175,7 +178,7 @@ impl State {
             .iter()
             .find(|def| def.palette == command.id || def.id == command.id)
         {
-            Some(def) => self.keys.map.label(def.id),
+            Some(def) => self.app.keys.map.label(def.id),
             None => {
                 crate::localize_keys(command.shortcut, crate::DesktopOs::current()).into_owned()
             }

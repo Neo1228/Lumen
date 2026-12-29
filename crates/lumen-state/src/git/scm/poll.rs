@@ -53,7 +53,7 @@ impl State {
                 .scm
                 .last_read
                 .is_none_or(|at| at.elapsed() >= REFRESH_EVERY);
-        if stale || self.scm.cwd != self.cwd {
+        if stale || self.scm.cwd != self.ws.cwd {
             self.scm_refresh_now();
         }
     }
@@ -63,7 +63,7 @@ impl State {
         if self.scm.pinned {
             return;
         }
-        if self.scm.cwd != self.cwd {
+        if self.scm.cwd != self.ws.cwd {
             self.scm_reset_for_workspace();
         }
         if self.scm.refresh.is_some() {
@@ -75,11 +75,11 @@ impl State {
             self.scm.load = ScmLoad::Loading;
         }
         let request = ScmReadRequest {
-            cwd: self.cwd.clone(),
+            cwd: self.ws.cwd.clone(),
             base_pick: self.scm.base_pick.clone(),
             compare_upstream: self.settings_ui().workflow().compare_against_upstream,
-            load_notes: (!self.scm.notes.is_loaded()).then(|| self.data_dir.clone()),
-            timeout: self.shell_timeout,
+            load_notes: (!self.scm.notes.is_loaded()).then(|| self.host.data_dir.clone()),
+            timeout: self.ws.shell_timeout,
         };
         let cwd = request.cwd.clone();
         self.scm.refresh = Some(RefreshJob {
@@ -108,7 +108,7 @@ impl State {
             // Directory rows are relative to the previous repository: carrying them over
             // both collapses unrelated paths in the new tree and grows without bound.
             collapsed_dirs: std::collections::HashSet::new(),
-            cwd: self.cwd.clone(),
+            cwd: self.ws.cwd.clone(),
             depth: super::ScmDepth {
                 view: self.scm.depth.view,
                 ..super::ScmDepth::default()
@@ -135,7 +135,7 @@ impl State {
         } else if !focused && self.scm.window_focused {
             self.scm.window_focused = false;
         }
-        if self.scm.cwd != self.cwd && (self.scm.snapshot.is_some() || self.scm.diff.is_some()) {
+        if self.scm.cwd != self.ws.cwd && (self.scm.snapshot.is_some() || self.scm.diff.is_some()) {
             self.scm_reset_for_workspace();
             changed = true;
         }
@@ -150,7 +150,7 @@ impl State {
                 }
                 JobPoll::Done((result, took)) => {
                     self.scm.read_took = took;
-                    if running.cwd == self.cwd {
+                    if running.cwd == self.ws.cwd {
                         changed |= self.scm_apply_read(result);
                     }
                     if self.scm.refresh_wanted {
@@ -165,7 +165,7 @@ impl State {
                 JobPoll::Pending => self.scm.refs_job = Some(running),
                 JobPoll::Lost => {}
                 JobPoll::Done(refs) => {
-                    if running.cwd == self.cwd {
+                    if running.cwd == self.ws.cwd {
                         self.scm.refs = refs;
                         changed = true;
                     }
@@ -176,7 +176,7 @@ impl State {
         if focused
             && self.scm.refs_moved
             && self.scm_visible()
-            && self.scm.cwd == self.cwd
+            && self.scm.cwd == self.ws.cwd
             && self.scm.depth.jobs.is_empty()
             && self.scm.refs_job.is_none()
             && !self.scm.ops.running
@@ -196,7 +196,7 @@ impl State {
     }
 
     fn scm_apply_read(&mut self, result: Result<super::read::ScmRead, ScmReadError>) -> bool {
-        self.scm.cwd = self.cwd.clone();
+        self.scm.cwd = self.ws.cwd.clone();
         match result {
             Err(ScmReadError::NotRepo) => {
                 let changed = self.scm.load != ScmLoad::NotRepo || self.scm.snapshot.is_some();
@@ -256,8 +256,8 @@ impl State {
             return;
         }
         let root = self.scm_root();
-        let cwd = self.cwd.clone();
-        let timeout = self.shell_timeout;
+        let cwd = self.ws.cwd.clone();
+        let timeout = self.ws.shell_timeout;
         self.scm.refs_job = Some(RefsJob {
             cwd,
             job: Job::spawn(crate::i18n::inherit(move || list_refs(&root, timeout))),

@@ -57,7 +57,7 @@ fn run_chooser(mut command: Command) -> Result<Vec<PathBuf>, String> {
 impl State {
     /// True while the file chooser is open.
     pub(crate) fn attach_picker_pending(&self) -> bool {
-        self.attach_picker.rx.is_some()
+        self.composer.attach_picker.rx.is_some()
     }
 
     /// Open the native file chooser; the polled answer stages the picked files.
@@ -73,7 +73,7 @@ impl State {
 
     /// Answer the page's upload prompt with files picked in the native dialog.
     pub fn browser_prompt_choose_files(&mut self) {
-        let Some(prompt) = &self.browser_ui.prompt else {
+        let Some(prompt) = &self.preview.browser_ui.prompt else {
             return;
         };
         let PagePromptKind::FileChooser { multiple } = prompt.kind else {
@@ -84,7 +84,7 @@ impl State {
     }
 
     fn start_file_dialog(&mut self, multiple: bool, page_prompt: Option<u64>) {
-        if self.attach_picker.rx.is_some() {
+        if self.composer.attach_picker.rx.is_some() {
             return;
         }
         let Some(command) = chooser_command(multiple) else {
@@ -103,13 +103,13 @@ impl State {
                 StatusMessage::info(crate::i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         }
-        self.attach_picker.rx = Some(rx);
-        self.attach_picker.page_prompt = page_prompt;
+        self.composer.attach_picker.rx = Some(rx);
+        self.composer.attach_picker.page_prompt = page_prompt;
     }
 
     /// Land a finished chooser; true when it changed visible state.
     pub(crate) fn poll_attach_picker(&mut self) -> bool {
-        let Some(rx) = self.attach_picker.rx.as_ref() else {
+        let Some(rx) = self.composer.attach_picker.rx.as_ref() else {
             return false;
         };
         let outcome = match rx.try_recv() {
@@ -117,9 +117,9 @@ impl State {
             Err(TryRecvError::Empty) => return false,
             Err(TryRecvError::Disconnected) => Err(String::new()),
         };
-        self.attach_picker.rx = None;
+        self.composer.attach_picker.rx = None;
         match outcome {
-            Ok(paths) => match self.attach_picker.page_prompt.take() {
+            Ok(paths) => match self.composer.attach_picker.page_prompt.take() {
                 Some(id) => self.upload_picked_paths(id, &paths),
                 None => self.attach_picked_paths(&paths),
             },
@@ -133,12 +133,12 @@ impl State {
 
     /// Send the picked files to the prompt that asked for them, if it is still on screen.
     pub(crate) fn upload_picked_paths(&mut self, prompt: u64, paths: &[PathBuf]) {
-        let waiting = self.browser_ui.prompt.as_ref().map(|p| p.id) == Some(prompt);
+        let waiting = self.preview.browser_ui.prompt.as_ref().map(|p| p.id) == Some(prompt);
         if !waiting || paths.is_empty() {
             return;
         }
         // NUL-terminated, so a `;` inside a file name is not read as a separator.
-        self.browser_ui.prompt_input = paths
+        self.preview.browser_ui.prompt_input = paths
             .iter()
             .map(|path| format!("{}\0", path.display()))
             .collect();
@@ -163,7 +163,7 @@ mod tests {
         use lumen_integrations::browser::{PagePrompt, PagePromptKind};
         let dir = lumen_core::testutil::short_temp_dir();
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.browser_ui.prompt = Some(PagePrompt {
+        state.preview.browser_ui.prompt = Some(PagePrompt {
             id: 7,
             kind: PagePromptKind::FileChooser { multiple: true },
             origin: String::new(),
@@ -172,14 +172,17 @@ mod tests {
         });
         let picked = [dir.join("a;b.txt")];
         state.upload_picked_paths(6, &picked);
-        assert!(state.browser_ui.prompt.is_some(), "a stale dialog answered");
+        assert!(
+            state.preview.browser_ui.prompt.is_some(),
+            "a stale dialog answered"
+        );
         state.upload_picked_paths(7, &[]);
         assert!(
-            state.browser_ui.prompt.is_some(),
+            state.preview.browser_ui.prompt.is_some(),
             "cancel closed the prompt"
         );
         state.upload_picked_paths(7, &picked);
-        assert!(state.browser_ui.prompt.is_none());
+        assert!(state.preview.browser_ui.prompt.is_none());
     }
 
     #[test]

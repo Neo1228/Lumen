@@ -5,7 +5,7 @@
 //! program can only name an item, never carry a path or a command.
 
 /// Longest link accepted (the plugin install link is the longest legitimate one).
-pub const MAX_LINK_BYTES: usize = 2048;
+pub(crate) const MAX_LINK_BYTES: usize = 2048;
 const MAX_ID_BYTES: usize = 128;
 const MAX_EXTERNAL_ID_BYTES: usize = 512;
 const MAX_CATALOG_BYTES: usize = 512;
@@ -66,7 +66,7 @@ pub enum DeepLink {
 /// A share id from a bare id, a `lumen://<kind>/share/<id>` link or a production share page.
 /// `kind` is `skills` or `bots`.
 #[must_use]
-pub fn parse_share_id(value: &str, kind: &str) -> Option<String> {
+pub(crate) fn parse_share_id(value: &str, kind: &str) -> Option<String> {
     let trimmed = value.trim();
     if valid_id(trimmed) {
         return Some(trimmed.to_owned());

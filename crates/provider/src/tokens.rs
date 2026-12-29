@@ -18,7 +18,7 @@ mod base64;
 mod bpe;
 mod calibration;
 mod counter;
-mod remote;
+pub(crate) mod remote;
 pub(crate) mod sha256;
 mod vocab;
 

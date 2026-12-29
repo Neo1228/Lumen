@@ -157,8 +157,8 @@ impl State {
     ) -> Vec<DashboardAgentRow> {
         let now = now_secs();
         let mut rows: Vec<DashboardAgentRow> = Vec::new();
-        for run in &self.agents {
-            if self.agent_workspaces.get(&run.id).map(PathBuf::as_path) != Some(Path::new(path)) {
+        for run in &self.fleet.agents {
+            if self.fleet.folder_of(run.id).map(PathBuf::as_path) != Some(Path::new(path)) {
                 continue;
             }
             let state = match run.status {
@@ -228,9 +228,9 @@ impl State {
             self.open_worker_sheet(id);
         } else if let Some(key) = &row.pane_key {
             return self.focus_agent_pane(path, key);
-        } else if row.glyph == self.provider {
+        } else if row.glyph == self.models.provider {
             self.select_center_chat();
-        } else if self.bench.contains(&TabKind::Terminal) {
+        } else if self.layout.bench.contains(&TabKind::Terminal) {
             self.select_tab_kind(TabKind::Terminal);
             self.focus_terminal();
         }
@@ -260,12 +260,12 @@ impl State {
             let same = |a: &Path, b: &Path| {
                 a == b || lumen_common::paths::canonicalize(a).is_ok_and(|a| a == b)
             };
-            if !same(&target, &self.cwd) {
+            if !same(&target, &self.ws.cwd) {
                 if !target.is_dir() {
                     return false;
                 }
                 self.open_workspace_row(workspace);
-                if !same(&target, &self.cwd) {
+                if !same(&target, &self.ws.cwd) {
                     // An unsaved-changes prompt or another window holds the workspace.
                     return false;
                 }
@@ -275,11 +275,11 @@ impl State {
         let Some((group, tab)) = self.find_agent_pane(pane_key) else {
             return false;
         };
-        if self.floating.open && group != FLOATING_GROUP {
+        if self.terms.floating.open && group != FLOATING_GROUP {
             self.toggle_floating_terminal();
         }
         if group == FLOATING_GROUP {
-            if !self.floating.open {
+            if !self.terms.floating.open {
                 self.open_floating_terminal();
             }
         } else if group == PRIMARY_GROUP {
@@ -299,8 +299,8 @@ impl State {
 
     /// The group holding `pane_key`, with the strip index when it is not the active tab.
     fn find_agent_pane(&self, pane_key: &str) -> Option<(u32, Option<usize>)> {
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .find_map(|pane| {
                 let shell_key = format!("pane:{}", pane.group);
                 let matches = |agent: Option<&crate::agent_hibernate::TabAgent>| match agent {
@@ -340,6 +340,7 @@ impl State {
             return self.focus_agent_pane(workspace, pane_key);
         }
         match self
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == target)

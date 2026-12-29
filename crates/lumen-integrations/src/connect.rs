@@ -1,5 +1,6 @@
 //! One entry point for the Integrations pane: validate an account's settings and test its token.
 
+use crate::IntegrationsError;
 use crate::accounts::{Account, AuthKind, Credential, Provider};
 use crate::forge::{
     AuthStatus, AzureDevOpsClient, BitbucketClient, GiteaClient, HostedReview, JiraAuth,
@@ -87,9 +88,7 @@ pub fn test_connection(account: &Account, secret: &str) -> Result<AuthStatus, St
                     rate_limit: who.rate_limit,
                     api_version: String::new(),
                 }),
-                Err(err) if err.to_string().contains("rejected the token") => {
-                    Ok(AuthStatus::default())
-                }
+                Err(IntegrationsError::Rejected(_)) => Ok(AuthStatus::default()),
                 Err(err) => Err(err.to_string()),
             }
         }
@@ -111,9 +110,7 @@ pub fn test_connection(account: &Account, secret: &str) -> Result<AuthStatus, St
                     rate_limit: who.rate_limit,
                     api_version: format!("REST v{}", who.api_version),
                 }),
-                Err(err) if err.to_string().contains("rejected the credentials") => {
-                    Ok(AuthStatus::default())
-                }
+                Err(IntegrationsError::Rejected(_)) => Ok(AuthStatus::default()),
                 Err(err) => Err(err.to_string()),
             }
         }
@@ -191,5 +188,16 @@ mod tests {
         j.base_url = jira.base.clone();
         j.user = "a@x".into();
         assert!(!test_connection(&j, "bad").unwrap().connected);
+        // Azure DevOps answers a bad token with 401 or with its sign-in page (203).
+        for status in [401, 203] {
+            let azure = Fake::start(vec![Route::new(
+                "GET",
+                "/_apis/connectionData",
+                vec![Resp::json(status, "{}")],
+            )]);
+            let mut a = account(Provider::AzureDevOps, &azure.base);
+            a.workspace = "org".into();
+            assert!(!test_connection(&a, "bad").unwrap().connected, "{status}");
+        }
     }
 }

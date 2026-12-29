@@ -25,7 +25,7 @@ impl State {
         });
         checks.log_generation = checks.log_generation.wrapping_add(1);
         let generation = checks.log_generation;
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge check log",
             move || -> Result<String, String> { forge_for_cwd(&cwd)?.check_log(&cwd, &url) },

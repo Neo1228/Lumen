@@ -11,10 +11,10 @@ impl State {
 
     pub fn enter_edit_mode(&mut self) {
         // Entering the text editor from the header shows the text; cell edits set `internal`.
-        if !self.tools.table.internal {
-            self.tools.table.keep = false;
+        if !self.code.tools.table.internal {
+            self.code.tools.table.keep = false;
         }
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_open_file_to_edit"));
             return;
         };
@@ -29,13 +29,13 @@ impl State {
             ));
             return;
         }
-        if let Some(existing) = self.editor.as_ref().filter(|editor| editor.dirty) {
+        if let Some(existing) = self.code.editor.as_ref().filter(|editor| editor.dirty) {
             if existing.path == viewer.path {
                 let lines = editor_plain_lines(&existing.text);
                 let path = existing.path.clone();
-                self.edit_mode = true;
+                self.code.edit_mode = true;
                 self.set_focus(FocusArea::Viewer);
-                if let Some(viewer) = self.viewer.as_mut() {
+                if let Some(viewer) = self.preview.viewer.as_mut() {
                     viewer.lines = std::sync::Arc::new(lines);
                 }
                 self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -64,7 +64,7 @@ impl State {
             }
             return;
         }
-        match lumen_editor::editor::load(&self.cwd, &viewer.path, editor_limit(&viewer.path)) {
+        match lumen_editor::editor::load(&self.ws.cwd, &viewer.path, editor_limit(&viewer.path)) {
             Ok(editor) => {
                 self.status = StatusMessage::info(crate::i18n::tr_args(
                     "state.msg.editing_arg0_esc_to_leave_arg1_s_to_save",
@@ -84,13 +84,13 @@ impl State {
                     ],
                 ));
                 let lines = editor_plain_lines(&editor.text);
-                if let Some(viewer) = self.viewer.as_mut() {
+                if let Some(viewer) = self.preview.viewer.as_mut() {
                     viewer.lines = std::sync::Arc::new(lines);
                 }
-                self.editor = Some(editor);
+                self.code.editor = Some(editor);
                 self.clear_editor_history();
                 self.configure_editor_style();
-                self.edit_mode = true;
+                self.code.edit_mode = true;
                 self.set_focus(FocusArea::Viewer);
                 self.lsp_open_editor();
             }
@@ -131,7 +131,7 @@ impl State {
         self.close_page();
         self.begin_opened_tab();
         self.drop_clean_editor();
-        self.viewer = Some(crate::types::ViewerState {
+        self.preview.viewer = Some(crate::types::ViewerState {
             rev: 0,
             path: relative.to_owned(),
             is_binary: false,
@@ -146,20 +146,20 @@ impl State {
             search_index: 0,
             selected_line: None,
         });
-        self.editor = Some(lumen_editor::editor::EditorState::unsaved_file(
+        self.code.editor = Some(lumen_editor::editor::EditorState::unsaved_file(
             relative.to_owned(),
             text,
         ));
         self.clear_editor_history();
         self.configure_editor_style();
-        self.edit_mode = true;
-        self.viewer_preview = false;
-        self.viewer_split_preview = false;
-        self.viewer_scroll = 0.0;
+        self.code.edit_mode = true;
+        self.preview.viewer_preview = false;
+        self.preview.viewer_split_preview = false;
+        self.preview.viewer_scroll = 0.0;
         if !self.editor_in_centre() {
             self.reveal_inspector();
         }
-        self.picker = crate::types::PickerKind::None;
+        self.palette.picker = crate::types::PickerKind::None;
         self.finish_opened_tab();
         self.set_focus(FocusArea::Viewer);
         self.show_editor_centre(relative);
@@ -167,22 +167,27 @@ impl State {
 
     /// A different file takes the viewer: a clean buffer (kept after a save) goes away with it.
     pub(crate) fn drop_clean_editor(&mut self) {
-        if self.editor.as_ref().is_some_and(|editor| !editor.dirty) {
-            self.tools.reenter_edit = self.tools.reenter_edit || self.edit_mode;
+        if self
+            .code
+            .editor
+            .as_ref()
+            .is_some_and(|editor| !editor.dirty)
+        {
+            self.code.tools.reenter_edit = self.code.tools.reenter_edit || self.code.edit_mode;
             self.lsp_close_editor();
-            self.edit_mode = false;
-            self.editor = None;
+            self.code.edit_mode = false;
+            self.code.editor = None;
             self.clear_editor_history();
         }
     }
 
     pub(crate) fn exit_edit_mode(&mut self) {
-        if self.edit_mode {
-            if !self.editor.as_ref().is_some_and(|editor| editor.dirty) {
+        if self.code.edit_mode {
+            if !self.code.editor.as_ref().is_some_and(|editor| editor.dirty) {
                 self.lsp_close_editor();
             }
-            let dirty = self.editor.as_ref().is_some_and(|editor| editor.dirty);
-            self.edit_mode = false;
+            let dirty = self.code.editor.as_ref().is_some_and(|editor| editor.dirty);
+            self.code.edit_mode = false;
             if dirty {
                 self.status = StatusMessage::info(crate::i18n::tr(
                     "state.msg.left_edit_mode_with_unsaved_changes_editor_kept",
@@ -190,16 +195,17 @@ impl State {
             } else {
                 // The viewer shows a notebook's file again, not the cell text.
                 if let Some(json) = self
+                    .code
                     .editor
                     .as_ref()
                     .filter(|editor| editor.notebook.is_some())
                     .map(lumen_editor::editor::EditorState::disk_text)
-                    && let Some(viewer) = self.viewer.as_mut()
+                    && let Some(viewer) = self.preview.viewer.as_mut()
                 {
                     viewer.lines = std::sync::Arc::new(editor_plain_lines(&json));
                     viewer.rev = viewer.rev.wrapping_add(1);
                 }
-                self.editor = None;
+                self.code.editor = None;
                 self.clear_editor_history();
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.viewer"));
             }
@@ -207,11 +213,11 @@ impl State {
     }
 
     pub fn save_editor(&mut self, force: bool) {
-        if self.editor.is_none() {
+        if self.code.editor.is_none() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_save"));
             return;
         }
-        if self.format_on_save {
+        if self.code.format_on_save {
             // Format on a worker thread, then save from `poll_format_job`.
             self.start_format_job(Some(force));
             return;
@@ -225,15 +231,15 @@ impl State {
             return;
         }
         let trace = self.editor_save_trace();
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         let before =
             crate::skill_review::may_be_pinned(&editor.path).then(|| editor.original_text.clone());
         let result = if force {
-            editor.force_save(&self.cwd)
+            editor.force_save(&self.ws.cwd)
         } else {
-            editor.save(&self.cwd)
+            editor.save(&self.ws.cwd)
         };
         let editor_path = editor.path.clone();
         match result {
@@ -241,7 +247,7 @@ impl State {
                 if let Some(trace) = trace {
                     trace.finish();
                 }
-                if let Some(viewer) = self.viewer.as_mut() {
+                if let Some(viewer) = self.preview.viewer.as_mut() {
                     viewer.lines = std::sync::Arc::new(editor_plain_lines(&editor.text));
                     viewer.truncated = false;
                     viewer.size = editor.text.len() as u64;
@@ -273,7 +279,7 @@ impl State {
                         crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
                     )],
                 ));
-                self.tools.prompt = Some(EditPrompt::Conflict);
+                self.code.tools.prompt = Some(EditPrompt::Conflict);
             }
             Err(err) => {
                 self.status = StatusMessage::error(crate::i18n::tr_args(
@@ -291,6 +297,7 @@ impl State {
     /// undo step away, so a mis-click is not a loss.
     fn reload_editor_keeping_draft(&mut self) {
         let draft = self
+            .code
             .editor
             .as_ref()
             .filter(|editor| editor.dirty)
@@ -299,7 +306,7 @@ impl State {
         let Some(draft) = draft else {
             return;
         };
-        let Some(disk) = self.editor.as_ref().map(|editor| editor.text.clone()) else {
+        let Some(disk) = self.code.editor.as_ref().map(|editor| editor.text.clone()) else {
             return;
         };
         if draft == disk {
@@ -315,18 +322,18 @@ impl State {
     }
 
     pub fn reload_editor(&mut self) {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
             return;
         };
         let limit = editor_limit(&editor.path);
-        match editor.reload_with_limit(&self.cwd, Some(limit)) {
+        match editor.reload_with_limit(&self.ws.cwd, Some(limit)) {
             Ok(()) => {
                 editor.anchor = None;
                 let lines = editor_plain_lines(&editor.text);
                 let size = editor.text.len() as u64;
                 let path = editor.path.clone();
-                if let Some(viewer) = self.viewer.as_mut() {
+                if let Some(viewer) = self.preview.viewer.as_mut() {
                     viewer.lines = std::sync::Arc::new(lines);
                     viewer.size = size;
                     viewer.truncated = false;
@@ -355,13 +362,13 @@ impl State {
     // ---- unsaved / conflict prompts -----------------------------------------------------------
 
     pub fn edit_prompt(&self) -> Option<&EditPrompt> {
-        self.tools.prompt.as_ref()
+        self.code.tools.prompt.as_ref()
     }
 
     /// Ask what to do with unsaved edits before `action` (opening another file, going back to the
     /// file list, leaving edit mode). Runs `action` at once when the buffer is clean.
     pub(crate) fn guard_unsaved(&mut self, action: PendingAction) -> bool {
-        let Some(editor) = self.editor.as_ref().filter(|editor| editor.dirty) else {
+        let Some(editor) = self.code.editor.as_ref().filter(|editor| editor.dirty) else {
             return false;
         };
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -371,7 +378,7 @@ impl State {
                 crate::i18n::Arg::Str(&crate::i18n::display_arg(&(editor.path))),
             )],
         ));
-        self.tools.prompt = Some(EditPrompt::Unsaved(action));
+        self.code.tools.prompt = Some(EditPrompt::Unsaved(action));
         true
     }
 
@@ -380,9 +387,9 @@ impl State {
         if self.guard_unsaved(PendingAction::CloseViewer) {
             return true;
         }
-        if self.editor.is_some() {
-            self.edit_mode = false;
-            self.editor = None;
+        if self.code.editor.is_some() {
+            self.code.edit_mode = false;
+            self.code.editor = None;
             self.clear_editor_history();
         }
         false
@@ -390,36 +397,36 @@ impl State {
 
     /// Drop the unsaved buffer and show the file as it is on disk.
     pub fn discard_editor(&mut self) {
-        if let Some(editor) = self.editor.take() {
+        if let Some(editor) = self.code.editor.take() {
             let lines = editor_plain_lines(&editor.original_text);
             let size = editor.original_text.len() as u64;
-            if let Some(viewer) = self.viewer.as_mut() {
+            if let Some(viewer) = self.preview.viewer.as_mut() {
                 viewer.lines = std::sync::Arc::new(lines);
                 viewer.size = size;
             }
         }
-        self.edit_mode = false;
+        self.code.edit_mode = false;
         self.clear_editor_history();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.discarded_unsaved_edits"));
     }
 
     pub fn resolve_edit_prompt(&mut self, choice: PromptChoice) {
-        let Some(prompt) = self.tools.prompt.clone() else {
+        let Some(prompt) = self.code.tools.prompt.clone() else {
             return;
         };
         match (prompt, choice) {
             (_, PromptChoice::Cancel) => {
-                self.tools.prompt = None;
-                self.tools.after_save = None;
+                self.code.tools.prompt = None;
+                self.code.tools.after_save = None;
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.kept_editing"));
             }
             (EditPrompt::Unsaved(action), PromptChoice::Save) => {
-                self.tools.prompt = None;
-                self.tools.after_save = Some(action);
+                self.code.tools.prompt = None;
+                self.code.tools.after_save = Some(action);
                 self.save_editor(false);
             }
             (EditPrompt::Unsaved(action), PromptChoice::Discard) => {
-                self.tools.prompt = None;
+                self.code.tools.prompt = None;
                 self.discard_editor();
                 self.run_pending(action);
             }
@@ -427,12 +434,12 @@ impl State {
                 self.compare_editor_with_disk();
             }
             (EditPrompt::Conflict, PromptChoice::Overwrite) => {
-                self.tools.prompt = None;
+                self.code.tools.prompt = None;
                 self.save_editor(true);
             }
             (EditPrompt::Conflict, PromptChoice::Reload) => {
-                self.tools.prompt = None;
-                self.tools.after_save = None;
+                self.code.tools.prompt = None;
+                self.code.tools.after_save = None;
                 self.reload_editor_keeping_draft();
             }
             _ => {}
@@ -440,7 +447,7 @@ impl State {
     }
 
     pub(super) fn run_after_save(&mut self) {
-        if let Some(action) = self.tools.after_save.take() {
+        if let Some(action) = self.code.tools.after_save.take() {
             self.run_pending(action);
         }
     }

@@ -33,7 +33,7 @@ impl super::model::BrowserUi {
 impl State {
     /// Answer the prompt on screen. `accept` false cancels or dismisses it.
     pub fn browser_prompt_reply(&mut self, accept: bool) {
-        let ui = &mut self.browser_ui;
+        let ui = &mut self.preview.browser_ui;
         let Some(prompt) = ui.prompt.take() else {
             return;
         };
@@ -57,17 +57,24 @@ impl State {
 
     /// Keys while a prompt is up: Escape cancels, Enter accepts prompts without a field.
     pub(super) fn browser_prompt_key(&mut self, key: &lumen_input::KeyInput) -> bool {
-        let fieldless = self.browser_ui.prompt.as_ref().is_some_and(|prompt| {
-            matches!(
-                prompt.kind,
-                PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::BeforeUnload
-            )
-        });
-        let choose =
-            self.browser_ui.file_chooser
-                && self.browser_ui.prompt.as_ref().is_some_and(|prompt| {
-                    matches!(prompt.kind, PagePromptKind::FileChooser { .. })
-                });
+        let fieldless = self
+            .preview
+            .browser_ui
+            .prompt
+            .as_ref()
+            .is_some_and(|prompt| {
+                matches!(
+                    prompt.kind,
+                    PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::BeforeUnload
+                )
+            });
+        let choose = self.preview.browser_ui.file_chooser
+            && self
+                .preview
+                .browser_ui
+                .prompt
+                .as_ref()
+                .is_some_and(|prompt| matches!(prompt.kind, PagePromptKind::FileChooser { .. }));
         match key {
             lumen_input::KeyInput::Enter if choose => self.browser_prompt_choose_files(),
             lumen_input::KeyInput::Escape => self.browser_prompt_reply(false),
@@ -78,28 +85,29 @@ impl State {
     }
 
     pub fn browser_prompt_set_text(&mut self, text: &str) {
-        self.browser_ui.prompt_input = text.to_owned();
+        self.preview.browser_ui.prompt_input = text.to_owned();
     }
 
     pub fn browser_prompt_set_user(&mut self, text: &str) {
-        self.browser_ui.prompt_user = text.to_owned();
+        self.preview.browser_ui.prompt_user = text.to_owned();
     }
 
     /// `shown` is the masked field text.
     pub fn browser_prompt_set_pass(&mut self, shown: &str) {
-        self.browser_ui.prompt_pass = apply_masked_edit(&self.browser_ui.prompt_pass, shown);
+        self.preview.browser_ui.prompt_pass =
+            apply_masked_edit(&self.preview.browser_ui.prompt_pass, shown);
     }
 
     /// Retry the page that failed to load.
     pub fn browser_load_retry(&mut self) {
-        if let Some(failure) = self.browser_ui.load_failure.take() {
+        if let Some(failure) = self.preview.browser_ui.load_failure.take() {
             self.browser_navigate_to(&failure.url);
         }
     }
 
     /// Open the failed address in the system browser.
     pub fn browser_load_open_external(&mut self) {
-        if let Some(failure) = &self.browser_ui.load_failure {
+        if let Some(failure) = &self.preview.browser_ui.load_failure {
             open_in_browser(&failure.url);
         }
     }
@@ -159,48 +167,51 @@ mod state_tests {
             &mut state,
             snapshot(1, Some(prompt(1, PagePromptKind::Prompt))),
         );
-        assert_eq!(state.browser_ui.prompt_input, "seed");
+        assert_eq!(state.preview.browser_ui.prompt_input, "seed");
         state.browser_prompt_set_text("typed");
         state.browser_prompt_reply(true);
-        assert!(state.browser_ui.prompt.is_none());
+        assert!(state.preview.browser_ui.prompt.is_none());
         // A snapshot published before the worker handled the reply must not resurrect it.
         apply_live_snapshot(
             &mut state,
             snapshot(2, Some(prompt(1, PagePromptKind::Prompt))),
         );
-        assert!(state.browser_ui.prompt.is_none());
+        assert!(state.preview.browser_ui.prompt.is_none());
         // The next prompt shows, with its own default text.
         apply_live_snapshot(
             &mut state,
             snapshot(3, Some(prompt(2, PagePromptKind::Confirm))),
         );
-        assert_eq!(state.browser_ui.prompt.as_ref().map(|p| p.id), Some(2));
+        assert_eq!(
+            state.preview.browser_ui.prompt.as_ref().map(|p| p.id),
+            Some(2)
+        );
         // A second reply with nothing on screen is a no-op.
         state.browser_prompt_reply(false);
         state.browser_prompt_reply(false);
-        assert!(state.browser_ui.prompt.is_none());
+        assert!(state.preview.browser_ui.prompt.is_none());
     }
 
     #[test]
     fn password_is_masked_in_view_and_kept_in_state() {
         let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-pass"));
         state.browser_prompt_set_pass("abc");
-        assert_eq!(state.browser_ui.prompt_pass_shown(), "•••");
+        assert_eq!(state.preview.browser_ui.prompt_pass_shown(), "•••");
         state.browser_prompt_set_pass("•••d");
-        assert_eq!(state.browser_ui.prompt_pass, "abcd");
+        assert_eq!(state.preview.browser_ui.prompt_pass, "abcd");
     }
 
     #[test]
     fn retry_navigates_to_the_failed_address_and_clears_the_page() {
         let mut state = State::new_with_data_dir(std::env::temp_dir().join("lumen-prompt-retry"));
         super::super::actions::SUPPRESS_BROWSER_OPS.with(|flag| flag.set(true));
-        state.browser_ui.load_failure = Some(LoadFailure {
+        state.preview.browser_ui.load_failure = Some(LoadFailure {
             url: "http://localhost:3000/".into(),
             error: "net::ERR_CONNECTION_REFUSED".into(),
             kind: LoadFailureKind::Refused,
         });
         state.browser_load_retry();
-        assert!(state.browser_ui.load_failure.is_none());
-        assert_eq!(state.browser_ui.address, "http://localhost:3000/");
+        assert!(state.preview.browser_ui.load_failure.is_none());
+        assert_eq!(state.preview.browser_ui.address, "http://localhost:3000/");
     }
 }

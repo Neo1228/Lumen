@@ -32,7 +32,7 @@ fn last_text(state: &State) -> String {
 #[test]
 fn run_returns_immediately_and_reports_on_tick() {
     let (mut state, dir) = fresh_state("task-run");
-    state.cwd = dir.to_path_buf();
+    state.ws.cwd = dir.to_path_buf();
     let before = state.active_session().map_or(0, |s| s.messages.len());
     // The command parks until the test releases it: the call returning while it is parked proves it
     // does not wait for the command, with no latency bound that a scheduler stall could break.
@@ -67,7 +67,7 @@ fn run_returns_immediately_and_reports_on_tick() {
 #[test]
 fn result_lands_in_the_session_that_issued_the_command() {
     let (mut state, dir) = fresh_state("task-session");
-    state.cwd = dir.to_path_buf();
+    state.ws.cwd = dir.to_path_buf();
     let origin = state
         .active_session()
         .map(|s| s.id.clone())
@@ -81,6 +81,7 @@ fn result_lands_in_the_session_that_issued_the_command() {
     assert_ne!(origin, other);
     settle(&mut state);
     let origin_text: Vec<String> = state
+        .chats
         .sessions
         .iter()
         .find(|s| s.id == origin)
@@ -92,6 +93,7 @@ fn result_lands_in_the_session_that_issued_the_command() {
     );
     assert!(
         state
+            .chats
             .sessions
             .iter()
             .find(|s| s.id == other)
@@ -103,6 +105,7 @@ fn result_lands_in_the_session_that_issued_the_command() {
 
 fn texts_of(state: &State, id: &str) -> Vec<String> {
     state
+        .chats
         .sessions
         .iter()
         .find(|s| s.id == id)
@@ -120,8 +123,8 @@ fn task_whose_session_was_deleted_posts_to_the_active_session() {
         |s, text| s.push_system(text),
     );
     state.new_session();
-    state.sessions.retain(|s| s.id != origin);
-    state.active = 0;
+    state.chats.sessions.retain(|s| s.id != origin);
+    state.chats.active = 0;
     let current = active_id(&state);
     settle(&mut state);
     assert_eq!(texts_of(&state, &current), vec!["late reply".to_owned()]);
@@ -131,7 +134,7 @@ fn task_whose_session_was_deleted_posts_to_the_active_session() {
 #[test]
 fn task_knows_whether_its_workspace_is_still_current() {
     let (mut state, dir) = fresh_state("task-workspace");
-    let first = state.cwd.clone();
+    let first = state.ws.cwd.clone();
     let second = dir.join("second");
     let _ = std::fs::create_dir_all(&second);
     let seen = std::rc::Rc::new(RefCell::new(Vec::new()));

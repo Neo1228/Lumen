@@ -23,7 +23,7 @@ mod writer;
 mod ws_state;
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -233,7 +233,7 @@ impl State {
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
-                    self.notices.push(crate::i18n::tr_with(
+                    self.host.note(crate::i18n::tr_with(
                         "korean.msg.the_session_store_is_mib_past_the_mib_lu",
                         &[("a1", &(size >> 20)), ("a2", &(MAX_STORE_BYTES >> 20))],
                     ));
@@ -248,7 +248,7 @@ impl State {
                         "korean.msg.recovered_from_append_only_log_after_unr",
                         &[("shown", &shown)],
                     ));
-                    self.notices.push(crate::i18n::tr_with(
+                    self.host.note(crate::i18n::tr_with(
                         "korean.msg.the_session_store_could_not_be_read_your",
                         &[("shown", &shown)],
                     ));
@@ -258,7 +258,7 @@ impl State {
                     "korean.msg.recovered_from_unreadable_session_store",
                     &[("shown", &shown)],
                 ));
-                self.notices.push(crate::i18n::tr_with(
+                self.host.note(crate::i18n::tr_with(
                     "korean.msg.the_session_store_could_not_be_read_and",
                     &[("shown", &shown)],
                 ));
@@ -303,7 +303,7 @@ impl State {
     fn seed_store_cache(&mut self) {
         let list = {
             let mut cache = self.store.sessions_cache.borrow_mut();
-            cache.seed(&self.sessions);
+            cache.seed(&self.chats.sessions);
             cache.list_fingerprint().unwrap_or(0)
         };
         let rest = serde_json::to_string(&self.store_view::<&[Session]>(&[]));
@@ -329,8 +329,8 @@ impl State {
     /// Record the in-memory sessions as matching the store on disk.
     pub(super) fn mark_sessions_synced(&mut self, stamp: StoreStamp) {
         let cache = self.store.sessions_cache.borrow();
-        let mut synced = HashMap::with_capacity(self.sessions.len());
-        for session in &self.sessions {
+        let mut synced = HashMap::with_capacity(self.chats.sessions.len());
+        for session in &self.chats.sessions {
             // A cold session's messages are not in memory: it counts as synced at the
             // fingerprint it had when it left.
             let fingerprint = cache
@@ -378,13 +378,18 @@ impl State {
         let mut removed_cold = false;
         let spilled = self.store.sessions_cache.borrow().spilled_ids();
         for id in spilled {
-            let Some(index) = self.sessions.iter().position(|session| session.id == id) else {
+            let Some(index) = self
+                .chats
+                .sessions
+                .iter()
+                .position(|session| session.id == id)
+            else {
                 self.drop_cold_entry(&id);
                 continue;
             };
             let spill_fp = {
                 let cache = self.store.sessions_cache.borrow();
-                cache.untouched_spilled_fingerprint(&self.sessions[index])
+                cache.untouched_spilled_fingerprint(&self.chats.sessions[index])
             };
             let synced_fp = self.store.session_sync.synced.get(&id).copied();
             let unchanged = spill_fp
@@ -395,7 +400,7 @@ impl State {
             }
             match spill_fp {
                 Some(spill_fp) if synced_fp == Some(spill_fp) && !disk_fps.contains_key(&id) => {
-                    self.sessions.retain(|session| session.id != id);
+                    self.chats.sessions.retain(|session| session.id != id);
                     self.drop_cold_entry(&id);
                     removed_cold = true;
                 }
@@ -405,24 +410,27 @@ impl State {
             }
         }
         let changed = merge_sessions(
-            &mut self.sessions,
+            &mut self.chats.sessions,
             persisted.sessions,
             &mut self.store.session_sync.synced,
         ) || removed_cold;
         for (id, fingerprint) in disk_fps {
             self.store.session_sync.synced.insert(id, fingerprint);
         }
-        self.counter = self.counter.max(persisted.counter);
+        self.chats.raise_serial(persisted.counter);
         if !changed {
             return false;
         }
         let left = active_id.clone().unwrap_or_default();
         if let Some(active_id) = active_id
-            && let Some(index) = self.sessions.iter().position(|s| s.id == active_id)
+            && let Some(index) = self.chats.sessions.iter().position(|s| s.id == active_id)
         {
-            self.active = index;
+            self.chats.active = index;
         }
-        self.active = self.active.min(self.sessions.len().saturating_sub(1));
+        self.chats.active = self
+            .chats
+            .active
+            .min(self.chats.sessions.len().saturating_sub(1));
         self.follow_draft(&left);
         self.sync_open_tabs();
         true
@@ -516,18 +524,18 @@ impl State {
     }
 
     fn restore_ui_prefs(&mut self, persisted: &Persisted) {
-        self.theme_dark = persisted.theme_dark;
-        self.draft = persisted.draft.clone().into_owned();
-        self.cursor = clamp_boundary(&self.draft, persisted.cursor);
-        self.sidebar_open = persisted.sidebar_open;
-        self.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
-        self.inspector_open = persisted.inspector_open;
-        self.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
-        self.inspector_wide = persisted.inspector_wide;
+        self.app.theme_dark = persisted.theme_dark;
+        self.composer.draft = persisted.draft.clone().into_owned();
+        self.composer.cursor = clamp_boundary(&self.composer.draft, persisted.cursor);
+        self.layout.sidebar_open = persisted.sidebar_open;
+        self.layout.sidebar_width = persisted.sidebar_width.clamp(220.0, 500.0);
+        self.layout.inspector_open = persisted.inspector_open;
+        self.layout.inspector_width = persisted.inspector_width.clamp(220.0, 480.0);
+        self.layout.inspector_wide = persisted.inspector_wide;
         if let Some(tab) = crate::InspectorTab::parse(&persisted.inspector_tab) {
             self.scm.tab = tab;
         }
-        self.keys.zoom = if persisted.ui_zoom.is_finite() {
+        self.app.keys.zoom = if persisted.ui_zoom.is_finite() {
             persisted
                 .ui_zoom
                 .clamp(crate::keymap::ZOOM_MIN, crate::keymap::ZOOM_MAX)
@@ -539,13 +547,21 @@ impl State {
     /// Earlier versions chose the entry without tools by themselves: move such a choice once,
     /// unless the person picked it (`picked`).
     fn adopt_tool_model(&mut self, picked: bool) {
-        self.chat_only_picked = picked;
+        self.models.chat_only_picked = picked;
         if !picked
-            && self.provider == "opengateway"
-            && self.providers.find("lumen-native", &self.model).is_some()
+            && self.models.provider == "opengateway"
+            && self
+                .models
+                .providers
+                .find("lumen-native", &self.models.model)
+                .is_some()
         {
-            self.provider = "lumen-native".to_owned();
+            self.models.provider = "lumen-native".to_owned();
         }
+    }
+
+    pub(super) fn ensure_session_ids(&mut self) {
+        self.chats.ensure_ids();
     }
 
     fn apply_persisted(&mut self, mut persisted: Persisted) -> bool {
@@ -553,30 +569,32 @@ impl State {
             return false;
         }
         if let Some(note) = store::migrate(&mut persisted) {
-            self.notices.push(note);
+            self.host.note(note);
         }
         self.restore_ui_prefs(&persisted);
-        self.sessions = persisted.sessions;
-        self.active = persisted.active.min(self.sessions.len().saturating_sub(1));
+        self.chats.sessions = persisted.sessions;
+        self.chats.active = persisted
+            .active
+            .min(self.chats.sessions.len().saturating_sub(1));
         if !persisted.provider.is_empty() && !persisted.model.is_empty() {
-            self.provider = persisted.provider.into_owned();
-            self.model = persisted.model.into_owned();
+            self.models.provider = persisted.provider.into_owned();
+            self.models.model = persisted.model.into_owned();
         }
         self.adopt_tool_model(persisted.tool_models);
         if let Some(effort) = Effort::parse(&persisted.effort) {
-            self.effort = effort;
+            self.models.effort = effort;
         }
         self.restore_mode(&persisted.mode);
-        self.total_tokens = persisted.total_tokens;
-        self.total_cost = persisted.total_cost;
+        self.chats.total_tokens = persisted.total_tokens;
+        self.chats.total_cost = persisted.total_cost;
         if !persisted.cwd.is_empty() && Path::new(&*persisted.cwd).is_dir() {
-            self.cwd = PathBuf::from(plain_path_text(persisted.cwd.into_owned()));
+            self.ws.cwd = PathBuf::from(plain_path_text(persisted.cwd.into_owned()));
         }
-        self.counter = persisted.counter.max(self.sessions.len() as u64);
+        self.chats.load_serial(persisted.counter);
         if let Some(mode) = KeepAwakeMode::parse(&persisted.keepawake) {
-            self.keepawake_mode = mode;
+            self.attention.keepawake_mode = mode;
         }
-        self.notifications = persisted.notify;
+        self.attention.notifications = persisted.notify;
         let mut primary = if let Some(tabs) = persisted.tabs {
             tabs.into_owned()
         } else {
@@ -612,7 +630,7 @@ impl State {
         primary
             .pinned
             .retain(|tab| !matches!(tab, TabKind::Diff | TabKind::Browser));
-        self.sample_data = persisted.sample_data;
+        self.host.sample_data = persisted.sample_data;
         let mut dock = persisted.dock.into_owned();
         if !dock.is_split() && persisted.split_terminal {
             dock.open_secondary(TabKind::Terminal, &mut primary);
@@ -626,34 +644,35 @@ impl State {
         };
         // The persisted tabs, panes and focus are untrusted input: restoring repairs duplicates,
         // dangling panes, unknown sessions and an impossible focus.
-        let session_ids: Vec<String> = self.sessions.iter().map(|s| s.id.clone()).collect();
-        self.bench = Workbench::restore(primary, dock, area, &session_ids);
+        let session_ids: Vec<String> = self.chats.sessions.iter().map(|s| s.id.clone()).collect();
+        self.layout.bench = Workbench::restore(primary, dock, area, &session_ids);
         self.drop_destination_tabs();
         self.restore_split_diff(persisted.split_diff);
         self.sync_browser_pane();
         if let Some(mode) = ApprovalMode::parse(&persisted.approval) {
-            self.approval_mode = mode;
+            self.chat.approval_mode = mode;
         }
-        self.recent_files = persisted.recent_files.into_owned();
+        self.ws.recent_files = persisted.recent_files.into_owned();
         let recent = persisted.recent_workspaces.into_owned();
-        self.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
-        self.inbox = persisted.inbox.into_owned();
+        self.ws.recent_workspaces = recent.into_iter().map(plain_path_text).collect();
+        self.attention.inbox = persisted.inbox.into_owned();
         let muted = persisted.muted_workspaces.into_owned();
-        self.muted_workspaces = muted.into_iter().map(plain_path_text).collect();
-        self.workspace_meta = plain_keys(persisted.workspace_meta.into_owned());
+        self.attention
+            .load_muted(muted.into_iter().map(plain_path_text).collect());
+        self.ws.workspace_meta = plain_keys(persisted.workspace_meta.into_owned());
         let mut workspace_sessions = plain_keys(persisted.workspace_sessions.into_owned());
-        workspace_sessions.remove(&ws_state::key(&self.cwd));
-        self.workspace_sessions = workspace_sessions;
-        self.workspace_attached = true;
-        self.diag.completed = persisted.diag_completed;
-        self.vim_mode = persisted.vim_mode;
-        self.format_on_save = persisted.format_on_save;
-        self.hide_turn_diffs = persisted.hide_turn_diffs;
-        self.remote_schemas = persisted.remote_schemas;
-        self.draft_dirty = false;
+        workspace_sessions.remove(&ws_state::key(&self.ws.cwd));
+        self.ws.workspace_sessions = workspace_sessions;
+        self.ws.workspace_attached = true;
+        self.code.diag.completed = persisted.diag_completed;
+        self.code.vim_mode = persisted.vim_mode;
+        self.code.format_on_save = persisted.format_on_save;
+        self.transcript.hide_turn_diffs = persisted.hide_turn_diffs;
+        self.code.remote_schemas = persisted.remote_schemas;
+        self.composer.draft_dirty = false;
         if !persisted.viewer_path.is_empty() {
-            self.tree.viewer_restore_path = persisted.viewer_path.into_owned();
-            self.restore_scroll = Some(persisted.viewer_scroll.max(0.0));
+            self.files.tree.viewer_restore_path = persisted.viewer_path.into_owned();
+            self.ws.restore_scroll = Some(persisted.viewer_scroll.max(0.0));
         }
         if !persisted.open_buffers.is_empty() {
             let cursor = (persisted.viewer_cursor > 0).then_some(persisted.viewer_cursor);
@@ -661,56 +680,19 @@ impl State {
             self.seed_restore_buffers(buffers, cursor);
         }
         // v0 -> v1 migration: assign stable ids + parent links when missing.
-        let needs_ids = self.sessions.iter().any(|s| s.id.is_empty());
-        if needs_ids || persisted.version == 0 {
-            let mut counter = self.counter;
-            for session in &mut self.sessions {
-                if session.id.is_empty() {
-                    counter = counter.saturating_add(1);
-                    session.id = format!("s{counter}-{}", session.updated);
-                }
-            }
-            self.counter = counter;
-        }
+        self.chats.assign_missing_ids();
         true
-    }
-
-    pub(super) fn ensure_session_ids(&mut self) {
-        let mut counter = self.counter;
-        let mut kept: HashSet<String> = HashSet::new();
-        let mut reserved: HashSet<String> = self
-            .sessions
-            .iter()
-            .filter(|session| !session.id.is_empty())
-            .map(|session| session.id.clone())
-            .collect();
-        for session in &mut self.sessions {
-            if !session.id.is_empty() && kept.insert(session.id.clone()) {
-                continue;
-            }
-            loop {
-                counter = counter.saturating_add(1);
-                let candidate = format!("s{counter}-{}", session.updated);
-                if reserved.insert(candidate.clone()) {
-                    if !session.id.is_empty() {
-                        kept.insert(candidate.clone());
-                    }
-                    session.id = candidate;
-                    break;
-                }
-            }
-        }
-        self.counter = counter.max(self.counter);
     }
 
     /// The sidecar's content: the composer's draft and the drafts of the other sessions.
     fn draft_record(&self) -> serde_json::Value {
         let mut record = serde_json::json!({
-            "draft": self.draft, "cursor": self.cursor, "session": self.draft_key(),
+            "draft": self.composer.draft, "cursor": self.composer.cursor, "session": self.draft_key(),
         });
         // Newest first, within half of what is read back.
         let mut budget = MAX_DRAFT_BYTES as usize / 2;
         let parked: Vec<serde_json::Value> = self
+            .composer
             .parked_drafts
             .iter()
             .rev()
@@ -880,8 +862,8 @@ impl State {
         for (session, draft, cursor) in others.chain([top]) {
             let session = session.unwrap_or_else(|| active.clone());
             if session == active {
-                self.cursor = clamp_boundary(&draft, cursor);
-                self.draft = draft;
+                self.composer.cursor = clamp_boundary(&draft, cursor);
+                self.composer.draft = draft;
             } else {
                 self.park_draft(crate::draft::ParkedDraft {
                     session,

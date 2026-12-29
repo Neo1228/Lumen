@@ -36,6 +36,7 @@ The full graph and each crate's job are in [Crate layout](crates.md).
 | Workers, jobs, processes | [Threading and jobs](threading.md) |
 | Session store and settings files | [Persistence](persistence.md) |
 | Trust, approvals, sandboxing | [Security model](security.md) |
+| Which code decides a tool call | [Tool-call policy](policy.md) |
 | The phone web app over TLS | [Companion TLS](companion-tls.md) |
 
 Reference tables for [environment variables](../reference/environment.md), [file formats](../reference/file-formats.md) and [settings](../reference/settings.md) live under `docs/reference/`.

@@ -28,7 +28,7 @@ fn torn(records: usize) -> Vec<u8> {
 #[test]
 fn a_torn_multibyte_line_costs_only_itself_in_the_evidence_ledger() {
     let (_dir, mut state, session) = chat("one-line");
-    let path = ledger_path(&state.data_dir, &session);
+    let path = ledger_path(&state.host.data_dir, &session);
     fs::create_dir_all(path.parent().expect("folder")).expect("folder");
     fs::write(&path, torn(1)).expect("ledger");
     assert_eq!(
@@ -49,7 +49,7 @@ fn a_torn_multibyte_line_costs_only_itself_in_the_evidence_ledger() {
 #[test]
 fn compaction_keeps_the_records_of_an_evidence_ledger_with_a_torn_line() {
     let (_dir, mut state, session) = chat("compaction");
-    let path = ledger_path(&state.data_dir, &session);
+    let path = ledger_path(&state.host.data_dir, &session);
     fs::create_dir_all(path.parent().expect("folder")).expect("folder");
     fs::write(&path, torn(SESSION_MAX_RECORDS)).expect("ledger");
 

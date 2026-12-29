@@ -53,13 +53,13 @@ impl crate::State {
         // Let the real root scan land first so a late result cannot replace the error.
         for _ in 0..200 {
             self.tick();
-            if self.tree.dir_children.contains_key("") {
+            if self.files.tree.dir_children.contains_key("") {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        self.tree.dir_children.remove("");
-        self.tree.scan_side.record(
+        self.files.tree.dir_children.remove("");
+        self.files.tree.scan_side.record(
             "",
             0,
             Some(
@@ -67,7 +67,7 @@ impl crate::State {
             ),
             &[],
         );
-        self.inspector_open = true;
+        self.layout.inspector_open = true;
         self.bump_file_tree();
         self.file_rows_changed();
     }
@@ -79,7 +79,7 @@ impl crate::State {
     /// A Markdown page with a YAML front-matter block, shown as a preview.
     fn scene_viewer_front_matter(&mut self) {
         use crate::types::{FocusArea, ViewerState};
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 1,
             path: "docs/release-notes.md".into(),
             is_binary: false,
@@ -94,8 +94,8 @@ impl crate::State {
             search_index: 0,
             selected_line: None,
         });
-        self.inspector_open = true;
-        self.viewer_preview = true;
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = true;
         self.scene_adopt_viewer();
         self.set_focus(FocusArea::Viewer);
     }
@@ -108,16 +108,16 @@ impl crate::State {
     /// folder, so the scene does not depend on the folder the app was started in.
     fn scene_editor_footer(&mut self) {
         use crate::types::{FocusArea, ViewerState};
-        let dir = self.data_dir.join("scene-footer");
+        let dir = self.host.data_dir.join("scene-footer");
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(dir.join("main.rs"), FOOTER_DOC);
         // Which language servers the machine has installed must not show in the frame.
-        self.tools.lsp_disabled = true;
+        self.code.tools.lsp_disabled = true;
         let Ok(editor) = lumen_editor::editor::load(&dir, "main.rs", 1 << 20) else {
-            self.scene_failure = Some("the footer scene file did not load".to_owned());
+            self.host.scene_failure = Some("the footer scene file did not load".to_owned());
             return;
         };
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 1,
             path: "main.rs".into(),
             is_binary: false,
@@ -132,10 +132,10 @@ impl crate::State {
             search_index: 0,
             selected_line: None,
         });
-        self.editor = Some(editor);
-        self.edit_mode = true;
-        self.inspector_open = true;
-        self.viewer_preview = false;
+        self.code.editor = Some(editor);
+        self.code.edit_mode = true;
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = false;
         self.scene_adopt_viewer();
         self.set_focus(FocusArea::Viewer);
     }

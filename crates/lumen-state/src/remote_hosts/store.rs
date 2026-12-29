@@ -170,20 +170,21 @@ impl RemoteStore {
 
 impl State {
     pub(crate) fn remote_store(&self) -> &RemoteStore {
-        self.settings_ui
+        self.app
+            .settings_ui
             .remote
             .store
-            .get_or_init(|| RemoteStore::load(&self.data_dir))
+            .get_or_init(|| RemoteStore::load(&self.host.data_dir))
     }
 
     /// Change the remembered remote state and write it.
     pub(crate) fn edit_remote_store(&mut self, edit: impl FnOnce(&mut RemoteStore)) {
         self.remote_store();
-        let Some(store) = self.settings_ui.remote.store.get_mut() else {
+        let Some(store) = self.app.settings_ui.remote.store.get_mut() else {
             return;
         };
         edit(store);
-        if let Err(err) = store.save(&self.data_dir) {
+        if let Err(err) = store.save(&self.host.data_dir) {
             self.status = crate::status::StatusMessage::error(crate::i18n::tr_with(
                 "terminal_browser.remote.save_failed",
                 &[("err", &err)],

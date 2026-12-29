@@ -37,6 +37,9 @@ impl ModelFamily {
     }
 }
 
+/// The day the prices below were last read from the vendors' pages (`YYYY-MM-DD`).
+pub const PRICES_CHECKED: &str = "2026-12-28";
+
 /// Prices in USD per million tokens.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ModelPricing {
@@ -74,7 +77,7 @@ impl ModelPricing {
 
     /// The same prices, multiplied for a prompt longer than `above_tokens`.
     #[must_use]
-    pub const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
+    pub(crate) const fn with_long_context(self, above_tokens: u64, multiplier: f64) -> Self {
         Self {
             long_context: Some(LongContext {
                 above_tokens,
@@ -100,7 +103,7 @@ impl ModelPricing {
 
     /// The same prices with a surcharge for cache writes.
     #[must_use]
-    pub const fn with_cache_write(self, cache_write_per_mtok: f64) -> Self {
+    pub(crate) const fn with_cache_write(self, cache_write_per_mtok: f64) -> Self {
         Self {
             cache_write_per_mtok,
             ..self
@@ -114,7 +117,7 @@ impl ModelPricing {
 
     /// [`Self::cost_usd`] for a report that also says how many of the input tokens were written
     /// to the prompt cache.
-    pub fn cost_usd_with_cache_write(
+    pub(crate) fn cost_usd_with_cache_write(
         &self,
         input_tokens: u64,
         cached_input_tokens: u64,
@@ -411,10 +414,11 @@ fn claude_row(id: &str) -> Option<&'static ClaudeModel> {
 /// Classify a model id into the estimator family. Provider names are used only as a hint.
 pub fn family_for(provider: &str, id: &str) -> ModelFamily {
     let lower = id.to_ascii_lowercase();
-    let provider = provider.to_ascii_lowercase();
+    let hint =
+        crate::registry::table::lookup(&provider.to_ascii_lowercase()).and_then(|row| row.family);
     if lower.contains("deepseek")
         || lower.contains("claude")
-        || provider == "claude-cli"
+        || hint == Some(ModelFamily::Claude)
         || matches!(lower.as_str(), "opus" | "sonnet" | "fable")
     {
         if lower.contains("deepseek") {
@@ -426,14 +430,14 @@ pub fn family_for(provider: &str, id: &str) -> ModelFamily {
         || lower.contains("ergo")
         || lower.contains("o3")
         || lower.contains("o4")
-        || provider == "codex-cli"
+        || hint == Some(ModelFamily::OpenAi)
     {
         ModelFamily::OpenAi
     } else if lower.contains("llama")
         || lower.contains("qwen")
         || lower.contains("mistral")
         || lower.contains("gemma")
-        || provider == "ollama"
+        || hint == Some(ModelFamily::Llama)
     {
         ModelFamily::Llama
     } else {
@@ -473,7 +477,7 @@ pub fn model_info(provider: &str, id: &str) -> ModelInfo {
             .find(|(name, _)| names(&normalized, name))
             .map_or(UNPRICED, |(_, pricing)| *pricing);
         (DEFAULT_CONTEXT_WINDOW, pricing)
-    } else if provider == "ollama" {
+    } else if crate::registry::table::lookup(provider).is_some_and(|row| row.local) {
         (LOCAL_DEFAULT_CONTEXT_WINDOW, UNPRICED)
     } else if lower.contains("llama") || lower.contains("qwen") || lower.contains("mistral") {
         (32_768, UNPRICED)

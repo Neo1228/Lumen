@@ -302,7 +302,7 @@ pub fn start_dispatch(
 
 /// Record that a dispatch finished with an exit outcome (called by the driver before the task
 /// result is applied, or by a timeout check).
-pub fn finish_dispatch(
+pub(crate) fn finish_dispatch(
     run: &mut Run,
     dispatch_id: &str,
     status: DispatchStatus,
@@ -329,7 +329,12 @@ pub fn finish_dispatch(
 }
 
 /// Mark the task's active dispatch with `status` (timeout, interrupted, cancelled).
-pub fn close_active_dispatch(run: &mut Run, task_id: &str, status: DispatchStatus, now: u64) {
+pub(crate) fn close_active_dispatch(
+    run: &mut Run,
+    task_id: &str,
+    status: DispatchStatus,
+    now: u64,
+) {
     if let Some(task) = run.task_mut(task_id)
         && let Some(dispatch) = task.active_dispatch_mut()
     {
@@ -628,7 +633,7 @@ pub fn cancel_run(run: &mut Run, now: u64) -> Vec<String> {
 }
 
 /// Cancel one unfinished task.
-pub fn cancel_task(run: &mut Run, task_id: &str, now: u64) -> bool {
+pub(crate) fn cancel_task(run: &mut Run, task_id: &str, now: u64) -> bool {
     let Some(task) = run.task_mut(task_id) else {
         return false;
     };

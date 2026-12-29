@@ -96,7 +96,7 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "file_jobs",
-        &["State.file_jobs", "FileJob.job"],
+        &["FileOps.file_jobs", "FileJob.job"],
         &["poll_file_jobs"],
         Some(file_jobs_pending),
         poll_file_jobs,
@@ -207,7 +207,7 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "automation_job",
-        &["State.automation_job"],
+        &["AutomationState.automation_job"],
         &["poll_automation_job", "poll_automation_precheck"],
         Some(automation_pending),
         poll_automation_job,
@@ -241,7 +241,7 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "quick_job",
-        &["State.quick_job", "QuickJob.job"],
+        &["Palette.quick_job", "QuickJob.job"],
         &["poll_quick_job"],
         Some(quick_pending),
         poll_quick,
@@ -249,7 +249,7 @@ const BASE_JOBS: &[JobSlot] = &[
     ),
     slot(
         "grep_job",
-        &["State.grep_job", "GrepJob.job"],
+        &["FileOps.grep_job", "GrepJob.job"],
         &["poll_grep_job"],
         Some(grep_pending),
         poll_grep,
@@ -631,7 +631,7 @@ fn poll_workspace_reveal(state: &mut State) -> bool {
 }
 
 fn tooltip(state: &mut State) -> bool {
-    state.tick_tooltip()
+    state.frame.tick_tooltip()
 }
 
 fn poll_slash_popup(state: &mut State) -> bool {
@@ -676,11 +676,11 @@ fn autosave_draft(state: &mut State) -> bool {
 }
 
 fn poll_external(state: &mut State) -> bool {
-    state.external.enabled && state.poll_external_queues()
+    state.host.external.enabled && state.poll_external_queues()
 }
 
 fn poll_automations(state: &mut State) -> bool {
-    !state.scene_fixed && state.external.enabled && state.poll_automations()
+    !state.host.scene_fixed && state.host.external.enabled && state.poll_automations()
 }
 
 fn poll_format(state: &mut State) -> bool {
@@ -764,7 +764,7 @@ fn poll_tasks(state: &mut State) -> bool {
 }
 
 fn held_turns_pending(state: &State) -> bool {
-    state.held_wait.is_some()
+    state.chat.held_wait.is_some()
 }
 
 fn poll_held_turns(state: &mut State) -> bool {
@@ -808,7 +808,7 @@ fn poll_dictation(state: &mut State) -> bool {
 }
 
 fn dictation_pending(state: &State) -> bool {
-    state.dictation.is_pending()
+    state.composer.dictation.is_pending()
 }
 
 fn poll_context(state: &mut State) -> bool {
@@ -816,7 +816,7 @@ fn poll_context(state: &mut State) -> bool {
 }
 
 fn context_pending(state: &State) -> bool {
-    state.context.has_inflight()
+    state.chat.context.has_inflight()
 }
 
 fn poll_pet(state: &mut State) -> bool {
@@ -848,11 +848,11 @@ fn save_pending(state: &State) -> bool {
 }
 
 fn file_jobs_pending(state: &State) -> bool {
-    !state.file_jobs.is_empty()
+    !state.files.file_jobs.is_empty()
 }
 
 fn format_pending(state: &State) -> bool {
-    state.tools.format_job.is_some()
+    state.code.tools.format_job.is_some()
 }
 
 fn viewer_ext_pending(state: &State) -> bool {
@@ -860,39 +860,39 @@ fn viewer_ext_pending(state: &State) -> bool {
 }
 
 fn automation_pending(state: &State) -> bool {
-    state.automation_job.is_some() || !state.automation_inflight.is_empty()
+    state.automation.automation_job.is_some() || !state.automation.automation_inflight.is_empty()
 }
 
 fn lsp_pending(state: &State) -> bool {
-    state.tools.lsp_job.is_some() || state.tools.lsp_x.apply.is_some()
+    state.code.tools.lsp_job.is_some() || state.code.tools.lsp_x.apply.is_some()
 }
 
 fn quick_pending(state: &State) -> bool {
-    state.quick_job.is_some()
+    state.palette.quick_job.is_some()
 }
 
 fn grep_pending(state: &State) -> bool {
-    state.grep_job.is_some()
+    state.files.grep_job.is_some()
 }
 
 fn search_pending(state: &State) -> bool {
-    state.search_panel.is_running() || state.search_panel.is_replacing()
+    state.files.search_panel.is_running() || state.files.search_panel.is_replacing()
 }
 
 fn restore_pending(state: &State) -> bool {
-    state.term.restore_job.is_some() || state.term.snapshot_job.is_some()
+    state.terms.term.restore_job.is_some() || state.terms.term.snapshot_job.is_some()
 }
 
 fn extensions_pending(state: &State) -> bool {
-    state.external.extensions.is_some()
+    state.host.external.extensions.is_some()
 }
 
 fn hooks_pending(state: &State) -> bool {
-    state.approval.hooks_running.load(Ordering::SeqCst) > 0
+    state.chat.approval.hooks_running.load(Ordering::SeqCst) > 0
 }
 
 fn gate_pending(state: &State) -> bool {
-    state.approval.gate.pending_count() > 0
+    state.chat.approval.gate.pending_count() > 0
 }
 
 fn agent_launch_pending(state: &State) -> bool {
@@ -900,15 +900,15 @@ fn agent_launch_pending(state: &State) -> bool {
 }
 
 fn async_io_pending(state: &State) -> bool {
-    state.tree.pending_scans > 0
-        || state.tree.pending_open > 0
-        || state.tree.explorer.git_job.is_some()
-        || state.diag.running
-        || state.diag.rx.is_some()
+    state.files.tree.pending_scans > 0
+        || state.files.tree.pending_open > 0
+        || state.files.tree.explorer.git_job.is_some()
+        || state.code.diag.running
+        || state.code.diag.rx.is_some()
 }
 
 fn tasks_pending(state: &State) -> bool {
-    !state.tasks.is_empty()
+    !state.host.tasks.is_empty()
 }
 
 fn workspace_info_pending(state: &State) -> bool {
@@ -949,7 +949,7 @@ fn external_pending(state: &State) -> bool {
 }
 
 fn draft_pending(state: &State) -> bool {
-    state.draft_dirty || state.store.draft_write.borrow().is_some()
+    state.composer.draft_dirty || state.store.draft_write.borrow().is_some()
 }
 
 impl State {

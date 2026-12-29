@@ -3,12 +3,12 @@
 use crate::icons::{self, AppIcon};
 use crate::state::i18n::Arg;
 use crate::state::{
-    DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsSub,
-    TabOrder,
+    DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsField,
+    SettingsSub, TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, muted_line, named_button};
+use crate::view::settings::fields::{action_button, muted_line, named_button, text_field};
 use crate::view::settings::glyphs;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::link_row::{Subtitle, link_row};
@@ -324,6 +324,7 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
         .unwrap_or_else(|_| "lumen".to_owned());
     let status = crate::view::settings::about::status_text(state.update_status());
     let copy_cli_path = cli_path.clone();
+    rows.extend(settings_file_rows(state, cols, kp));
     rows.extend([
         settings_group_marker_desc(
             "settings_a.general.command_line",
@@ -372,6 +373,133 @@ pub(super) fn general_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<E
             ),
         ),
     ]);
+    rows
+}
+
+/// Most preview lines shown before the rest is counted.
+const PREVIEW_LINES: usize = 12;
+
+/// A preview list: one line per change, the tail counted.
+pub(super) fn preview_lines(lines: &[String], cols: SettingsCols) -> Vec<El> {
+    let budget = cols.content_w - 32.0;
+    let more = lines.len().saturating_sub(PREVIEW_LINES);
+    let mut rows: Vec<El> = lines
+        .iter()
+        .take(PREVIEW_LINES)
+        .map(|line| muted_line(line.clone(), budget))
+        .collect();
+    if more > 0 {
+        let text = tr_args("platform_cli.transfer.more", &[("n", Arg::Usize(more))]);
+        rows.push(muted_line(text, budget));
+    }
+    rows
+}
+
+/// Export and import of the settings file, with the preview of a pending import.
+fn settings_file_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let field_w = (cols.content_w * 0.34).clamp(120.0, 260.0);
+    let mut rows = vec![
+        settings_group_marker_desc("platform_cli.backup.title", "platform_cli.backup.desc"),
+        anchored(
+            state,
+            kp,
+            "settings-export",
+            settings_action_row(
+                cols,
+                "platform_cli.backup.export",
+                "platform_cli.backup.export_desc",
+                vec![action_button(
+                    state,
+                    kp,
+                    "profile.export",
+                    "platform_cli.backup.export_button",
+                    State::export_settings_profile,
+                )],
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "settings-import",
+            settings_action_row(
+                cols,
+                "platform_cli.backup.import",
+                "platform_cli.backup.import_desc",
+                vec![
+                    text_field(
+                        state,
+                        kp,
+                        SettingsField::ProfileImportPath,
+                        "platform_cli.backup.path",
+                        field_w,
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "profile.browse",
+                        "a11y_i18n.settings.browse",
+                        |s| {
+                            s.pick_settings_file(SettingsField::ProfileImportPath);
+                        },
+                    ),
+                    action_button(
+                        state,
+                        kp,
+                        "profile.preview",
+                        "platform_cli.transfer.preview",
+                        State::preview_settings_import,
+                    ),
+                ],
+            ),
+        ),
+    ];
+    let Some(plan) = state.settings_import() else {
+        return rows;
+    };
+    let mut lines: Vec<String> = plan
+        .changes
+        .iter()
+        .map(|change| {
+            let before = change.before.as_deref().unwrap_or("—");
+            // File names, setting keys and their values, not prose.
+            let (file, setting, after) = (&change.file, &change.setting, &change.after);
+            format!("{file} · {setting}: {before} → {after}") // i18n-ignore
+        })
+        .collect();
+    if plan.app.is_some() {
+        lines.push(tr("platform_cli.backup.app_flags"));
+    }
+    lines.extend(plan.missing_plugins.iter().map(|plugin| {
+        tr_args(
+            "platform_cli.backup.plugin_missing",
+            &[
+                ("id", Arg::Str(&plugin.id)),
+                ("source", Arg::Str(&plugin.source)),
+            ],
+        )
+    }));
+    rows.extend(preview_lines(&lines, cols));
+    rows.push(settings_action_row(
+        cols,
+        "platform_cli.backup.confirm",
+        "platform_cli.backup.confirm_desc",
+        vec![
+            action_button(
+                state,
+                kp,
+                "profile.cancel",
+                "platform_cli.transfer.cancel",
+                State::cancel_settings_import,
+            ),
+            action_button(
+                state,
+                kp,
+                "profile.apply",
+                "platform_cli.transfer.apply",
+                State::apply_settings_import,
+            ),
+        ],
+    ));
     rows
 }
 
@@ -1333,17 +1461,17 @@ pub(super) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) ->
                 "settings_a.notify.custom_file_path_title",
                 "settings_a.notify.custom_file_path_desc",
                 vec![
-                    crate::view::settings::fields::text_field(
+                    text_field(
                         state,
                         kp,
-                        crate::state::SettingsField::NotifyCustomFile,
+                        SettingsField::NotifyCustomFile,
                         "settings_a.notify.custom_file_path_placeholder",
                         custom_w,
                     ),
                     action_button(state, kp, "notify.custom.file", "settings.save", |s| {
                         let path = s
                             .settings_ui()
-                            .text(crate::state::SettingsField::NotifyCustomFile)
+                            .text(SettingsField::NotifyCustomFile)
                             .to_owned();
                         s.set_notification_custom_file(&path);
                     }),

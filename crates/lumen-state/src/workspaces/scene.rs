@@ -27,19 +27,19 @@ impl State {
     /// Cut a scene off from the machine it renders on: no toolchain probes, no workspace or
     /// port scans and no host name read, so every machine draws the same frame.
     pub fn begin_scene(&mut self) {
-        self.scene_snap_scrolls = true;
-        self.scene_fixed = true;
-        self.provider = crate::connections::FIXTURE_PROVIDER.into();
-        self.model = crate::connections::FIXTURE_MODEL.into();
+        self.host.scene_snap_scrolls = true;
+        self.host.scene_fixed = true;
+        self.models.provider = crate::connections::FIXTURE_PROVIDER.into();
+        self.models.model = crate::connections::FIXTURE_MODEL.into();
         self.isolate_nav_for_scene();
         self.seed_scene_host();
     }
 
     /// Scenes never scan: what they show is seeded, so a snapshot is the same on every machine.
     fn isolate_nav_for_scene(&mut self) {
-        self.nav.live = false;
-        self.nav.list.abandon_scan();
-        self.nav.ports.abandon_scan();
+        self.ws.nav.live = false;
+        self.ws.nav.list.abandon_scan();
+        self.ws.nav.ports.abandon_scan();
     }
 
     /// One project with two worktrees, for the sidebar bots scene.
@@ -69,13 +69,13 @@ impl State {
                 state,
                 count: 1,
             };
-            self.nav.list.scene_marks.insert(
+            self.ws.nav.list.scene_marks.insert(
                 root.join(name).to_string_lossy().into_owned(),
                 vec![mark("openai"), mark("anthropic")],
             );
         }
-        self.cwd = root.join("eu-promo-vat");
-        self.nav.list.repos = vec![ScanRepo {
+        self.ws.cwd = root.join("eu-promo-vat");
+        self.ws.nav.list.repos = vec![ScanRepo {
             root,
             base: "main".to_owned(),
             hidden: Vec::new(),
@@ -106,8 +106,15 @@ impl State {
         else {
             return;
         };
-        let id = self.agents.iter().map(|run| run.id).max().unwrap_or(0) + 1;
-        self.agents.push(crate::agents::AgentRun {
+        let id = self
+            .fleet
+            .agents
+            .iter()
+            .map(|run| run.id)
+            .max()
+            .unwrap_or(0)
+            + 1;
+        self.fleet.agents.push(crate::agents::AgentRun {
             id,
             role: crate::agents::AgentRole::Scout,
             title: "Approve the docs update".into(),
@@ -125,8 +132,8 @@ impl State {
             finished_secs: Some(2),
             writes_in: None,
         });
-        self.agent_workspaces.insert(id, path);
-        self.nav.list.scene_waiting.insert(id);
+        self.fleet.bind_folder(id, path);
+        self.ws.nav.list.scene_waiting.insert(id);
     }
 
     /// The creation dialog with two other projects chosen for one task.
@@ -140,8 +147,8 @@ impl State {
     pub(crate) fn scene_task_group(&mut self) {
         // The composer behind the dialog names the model of the other documentation shots; a
         // script cannot reach its picker through the dialog.
-        self.provider = "claude-cli".into();
-        self.model = "sonnet".into();
+        self.models.provider = "claude-cli".into();
+        self.models.model = "sonnet".into();
         self.isolate_nav_for_scene();
         self.seed_scene_list();
         self.seed_scene_task();
@@ -196,7 +203,7 @@ impl State {
         ] {
             self.handle_key(key);
         }
-        self.nav.add_repo.set_scene_parent("/Users/ada/projects");
+        self.ws.nav.add_repo.set_scene_parent("/Users/ada/projects");
     }
 
     pub(crate) fn scene_setup_guide(&mut self) {
@@ -215,6 +222,7 @@ impl State {
         self.scene_cleanup();
         // One selected worktree holds files git ignores, so the confirmation lists them.
         if let Some(item) = self
+            .ws
             .nav
             .list
             .repos
@@ -264,7 +272,7 @@ impl State {
     pub(crate) fn scene_terminal_quick_menu(&mut self) {
         self.scene_quick_commands();
         let workspace = self.floating_workspace_key();
-        self.nav.quick.commands.push(crate::QuickCommand {
+        self.ws.nav.quick.commands.push(crate::QuickCommand {
             label: "Review changes".to_owned(),
             command: "Review the current diff and list risks.".to_owned(),
             enter: true,
@@ -293,7 +301,7 @@ impl State {
         self.isolate_nav_for_scene();
         self.pin_scene_clock(SCENE_NOW);
         self.seed_scene_list();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let atlas = PathBuf::from("/work/atlas");
         self.seed_ports(vec![
             (3000, 48211, "node", cwd.as_path()),
@@ -328,13 +336,13 @@ impl State {
         self.set_keepawake_mode(lumen_integrations::keepawake::KeepAwakeMode::Busy);
         self.seed_resources(crate::status_bar::ResourceSnapshot {
             rss_kib: 184_320,
-            sessions: self.sessions.len(),
-            agents: self.agents.len(),
+            sessions: self.chats.sessions.len(),
+            agents: self.fleet.agents.len(),
             terminals: 1,
-            tokens: self.total_tokens.max(64_600),
+            tokens: self.chats.total_tokens.max(64_600),
             captured: Some(now),
         });
-        self.settings_ui.workflow.remote_hosts = vec![crate::RemoteHost {
+        self.app.settings_ui.workflow.remote_hosts = vec![crate::RemoteHost {
             label: "Build machine".to_owned(),
             host: "build.internal".to_owned(),
             port: Some(2222),
@@ -366,11 +374,12 @@ impl State {
         self.open_board();
         self.board_move(1);
         self.board_focus_rows(false);
-        self.nav
+        self.ws
+            .nav
             .board
             .prompt
             .set_text("Review the login redirect change");
-        self.nav.board.prompt.move_doc_end(false);
+        self.ws.nav.board.prompt.move_doc_end(false);
     }
 
     /// The workspace card context menu open on a non-main worktree.
@@ -454,12 +463,21 @@ index 2f1c9a0..b7e4d21 100644\n\
             msg.tokens = 12_400;
             msg.cached_tokens = 3_200;
             msg.cost_usd = 0.42;
+            msg.cache_write_tokens = 2_000;
+            crate::cost::add_detail(&mut msg, 1_100, Some(lumen_provider::Purpose::Compaction));
+            msg.usage_detail.get_or_insert_default().cache_breaks.push(
+                lumen_core::session::CacheBreakNote {
+                    cause: "model".to_owned(),
+                    write_tokens: 2_000,
+                    extra_usd: 0.031,
+                },
+            );
             // `updated` keeps the wall clock the sidebar ages it against: a fixed date
             // would read one day older every day.
             session.messages.push(msg);
         }
-        self.total_tokens = 64_600;
-        self.total_cost = 1.84;
+        self.chats.total_tokens = 64_600;
+        self.chats.total_cost = 1.84;
         self.toggle_usage_panel();
     }
 
@@ -467,7 +485,13 @@ index 2f1c9a0..b7e4d21 100644\n\
     pub(crate) fn scene_tab_drag(&mut self) {
         self.new_session();
         self.new_session();
-        let ids: Vec<String> = self.sessions.iter().take(3).map(|s| s.id.clone()).collect();
+        let ids: Vec<String> = self
+            .chats
+            .sessions
+            .iter()
+            .take(3)
+            .map(|s| s.id.clone())
+            .collect();
         if ids.len() < 3 {
             return;
         }

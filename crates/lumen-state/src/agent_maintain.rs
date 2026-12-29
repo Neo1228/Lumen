@@ -125,7 +125,7 @@ fn now_secs() -> u64 {
 impl State {
     fn maintain_shell(&self) -> Shell {
         #[cfg(test)]
-        if let Some(shell) = self.agent_launch.maintain.shell_override.as_deref() {
+        if let Some(shell) = self.fleet.agent_launch.maintain.shell_override.as_deref() {
             return Shell::for_platform(Platform::current(), Some(shell));
         }
         Shell::for_platform(
@@ -137,7 +137,7 @@ impl State {
     /// The plan for `kind` on agent `id`, or `None` when the catalog offers none.
     fn maintain_plan(&self, id: &str, kind: CommandKind) -> Option<CommandPlan> {
         #[cfg(test)]
-        if let Some(plan) = self.agent_launch.maintain.plan_override.clone() {
+        if let Some(plan) = self.fleet.agent_launch.maintain.plan_override.clone() {
             return Some(plan);
         }
         let spec = lumen_agents::spec(id)?;
@@ -185,7 +185,7 @@ impl State {
     }
 
     fn request_agent_command(&mut self, id: &str, kind: CommandKind) -> bool {
-        if self.agent_launch.maintain.run.is_some() {
+        if self.fleet.agent_launch.maintain.run.is_some() {
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.an_agent_command_is_already_running",
             ));
@@ -197,7 +197,7 @@ impl State {
         let Some(plan) = self.maintain_plan(spec.id, kind) else {
             return false;
         };
-        self.agent_launch.maintain.prompt = Some(AgentCommandPrompt {
+        self.fleet.agent_launch.maintain.prompt = Some(AgentCommandPrompt {
             agent: spec.id,
             name: spec.label.to_owned(),
             kind,
@@ -209,16 +209,16 @@ impl State {
 
     #[must_use]
     pub fn agent_command_prompt(&self) -> Option<&AgentCommandPrompt> {
-        self.agent_launch.maintain.prompt.as_ref()
+        self.fleet.agent_launch.maintain.prompt.as_ref()
     }
 
     pub fn agent_command_cancel(&mut self) {
-        self.agent_launch.maintain.prompt = None;
+        self.fleet.agent_launch.maintain.prompt = None;
     }
 
     /// Run the confirmed command in the terminal tab.
     pub fn agent_command_confirm(&mut self) {
-        let Some(prompt) = self.agent_launch.maintain.prompt.take() else {
+        let Some(prompt) = self.fleet.agent_launch.maintain.prompt.take() else {
             return;
         };
         let Some(plan) = self.maintain_plan(prompt.agent, prompt.kind) else {
@@ -250,11 +250,12 @@ impl State {
             return;
         }
         let process = self
+            .terms
             .term
             .session
             .as_ref()
             .and_then(|session| session.process_id());
-        self.agent_launch.maintain.run = Some(CommandRun {
+        self.fleet.agent_launch.maintain.run = Some(CommandRun {
             agent: prompt.agent,
             kind: prompt.kind,
             process,
@@ -268,20 +269,20 @@ impl State {
     pub fn agent_update_available(&self, id: &str) -> Option<&str> {
         let spec = lumen_agents::spec(id)?;
         let installed = self.agent_cli(spec.id)?.status.version()?;
-        let latest = self.agent_launch.maintain.store.latest.get(spec.id)?;
+        let latest = self.fleet.agent_launch.maintain.store.latest.get(spec.id)?;
         is_newer(installed, latest).then_some(latest.as_str())
     }
 
     /// True while a release check runs.
     #[must_use]
     pub fn agent_update_check_running(&self) -> bool {
-        self.agent_launch.maintain.checking
+        self.fleet.agent_launch.maintain.checking
     }
 
     /// Unix seconds of the last finished release check (0 = never).
     #[must_use]
     pub fn agent_update_last_check(&self) -> u64 {
-        self.agent_launch.maintain.store.last_check
+        self.fleet.agent_launch.maintain.store.last_check
     }
 
     /// Turn the daily release check on or off.
@@ -291,28 +292,28 @@ impl State {
 
     /// Start the daily check for the desktop app: one pass at once when it is due.
     pub fn agent_updates_arm(&mut self) {
-        self.agent_launch.maintain.armed = true;
+        self.fleet.agent_launch.maintain.armed = true;
     }
 
     /// Check the registries now, whether or not it is due.
     pub fn check_agent_updates_now(&mut self) {
-        if self.agent_launch.maintain.release_job.is_some() {
+        if self.fleet.agent_launch.maintain.release_job.is_some() {
             return;
         }
         let targets: Vec<(String, lumen_agents::ReleaseSource)> = self
             .agent_clis()
             .iter()
             .filter(|row| row.status.installed())
-            .filter(|row| self.agent_launch.prefs.agent_enabled(row.id))
+            .filter(|row| self.fleet.agent_launch.prefs.agent_enabled(row.id))
             .filter_map(|row| {
                 let spec = lumen_agents::spec(row.id)?;
                 (spec.update.source != lumen_agents::ReleaseSource::None)
                     .then(|| (spec.id.to_owned(), spec.update.source))
             })
             .collect();
-        let endpoints = self.agent_launch.maintain.endpoints.clone();
-        self.agent_launch.maintain.checking = true;
-        self.agent_launch.maintain.release_job = Some(Job::spawn(move || {
+        let endpoints = self.fleet.agent_launch.maintain.endpoints.clone();
+        self.fleet.agent_launch.maintain.checking = true;
+        self.fleet.agent_launch.maintain.release_job = Some(Job::spawn(move || {
             targets
                 .into_iter()
                 .map(|(id, source)| (id, latest_version(source, &endpoints)))
@@ -324,11 +325,11 @@ impl State {
     pub(crate) fn poll_agent_maintain(&mut self) -> bool {
         let mut changed = self.poll_release_job();
         changed |= self.poll_command_run();
-        let maintain = &self.agent_launch.maintain;
+        let maintain = &self.fleet.agent_launch.maintain;
         if maintain.armed
-            && self.agent_launch.prefs.check_agent_updates
+            && self.fleet.agent_launch.prefs.check_agent_updates
             && maintain.release_job.is_none()
-            && !self.agent_launch.detecting
+            && !self.fleet.agent_launch.detecting
             && self.agent_clis().iter().any(|row| row.status.installed())
             && now_secs().saturating_sub(maintain.store.last_check) >= CHECK_EVERY_SECS
         {
@@ -338,7 +339,7 @@ impl State {
     }
 
     fn poll_release_job(&mut self) -> bool {
-        let Some(job) = self.agent_launch.maintain.release_job.as_ref() else {
+        let Some(job) = self.fleet.agent_launch.maintain.release_job.as_ref() else {
             return false;
         };
         let found = match job.poll() {
@@ -346,8 +347,8 @@ impl State {
             JobPoll::Done(found) => found,
             JobPoll::Lost => Vec::new(),
         };
-        self.agent_launch.maintain.release_job = None;
-        self.agent_launch.maintain.checking = false;
+        self.fleet.agent_launch.maintain.release_job = None;
+        self.fleet.agent_launch.maintain.checking = false;
         let mut notices: Vec<(String, String, String)> = Vec::new();
         for (id, result) in found {
             let Ok(Some(latest)) = result else {
@@ -356,7 +357,7 @@ impl State {
             let installed = self
                 .agent_cli(&id)
                 .and_then(|row| row.status.version().map(str::to_owned));
-            let store = &mut self.agent_launch.maintain.store;
+            let store = &mut self.fleet.agent_launch.maintain.store;
             store.latest.insert(id.clone(), latest.clone());
             let announced = store.notified.get(&id).is_some_and(|seen| *seen == latest);
             if !announced
@@ -371,8 +372,8 @@ impl State {
             }
         }
         // A failed check counts too: the next try is tomorrow, not every tick.
-        self.agent_launch.maintain.store.last_check = now_secs();
-        self.agent_launch.maintain.save();
+        self.fleet.agent_launch.maintain.store.last_check = now_secs();
+        self.fleet.agent_launch.maintain.save();
         for (_, name, latest) in notices {
             let title = crate::i18n::tr_args(
                 "state.msg.name_update_available",
@@ -391,7 +392,7 @@ impl State {
     }
 
     fn poll_command_run(&mut self) -> bool {
-        let Some(run) = self.agent_launch.maintain.run.as_ref() else {
+        let Some(run) = self.fleet.agent_launch.maintain.run.as_ref() else {
             return false;
         };
         match &run.phase {
@@ -402,6 +403,7 @@ impl State {
                     session.process_id() == process || session.process_id().is_none()
                 };
                 let alive = self
+                    .terms
                     .term
                     .session
                     .as_ref()
@@ -410,6 +412,7 @@ impl State {
                     return false;
                 }
                 let exit = self
+                    .terms
                     .term
                     .session
                     .as_ref()
@@ -417,16 +420,16 @@ impl State {
                     .and_then(|session| session.exit_info())
                     .map(lumen_terminal::terminal::ExitInfo::describe);
                 self.refresh_agent_clis();
-                if let Some(run) = self.agent_launch.maintain.run.as_mut() {
+                if let Some(run) = self.fleet.agent_launch.maintain.run.as_mut() {
                     run.phase = Phase::Detecting { exit };
                 }
                 true
             }
             Phase::Detecting { .. } => {
-                if self.agent_launch.detecting {
+                if self.fleet.agent_launch.detecting {
                     return false;
                 }
-                let Some(run) = self.agent_launch.maintain.run.take() else {
+                let Some(run) = self.fleet.agent_launch.maintain.run.take() else {
                     return false;
                 };
                 let Phase::Detecting { exit } = run.phase else {
@@ -502,17 +505,17 @@ impl State {
 
     #[cfg(all(test, unix))]
     pub(crate) fn set_maintain_plan_for_test(&mut self, plan: CommandPlan) {
-        self.agent_launch.maintain.plan_override = Some(plan);
+        self.fleet.agent_launch.maintain.plan_override = Some(plan);
     }
 
     #[cfg(test)]
     pub(crate) fn set_maintain_endpoints_for_test(&mut self, endpoints: Endpoints) {
-        self.agent_launch.maintain.endpoints = endpoints;
+        self.fleet.agent_launch.maintain.endpoints = endpoints;
     }
 
     #[cfg(all(test, unix))]
     pub(crate) fn set_detect_path_for_test(&mut self, path: &str) {
-        self.agent_launch.detect_path_override = Some(path.to_owned());
+        self.fleet.agent_launch.detect_path_override = Some(path.to_owned());
     }
 }
 

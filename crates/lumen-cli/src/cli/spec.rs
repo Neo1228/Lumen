@@ -970,6 +970,20 @@ const BASE_COMMANDS: &[Command] = &[
         summary: "Inspect, delete or configure local crash reports",
     },
     Command {
+        path: &["uninstall"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            switch(
+                "--yes",
+                None,
+                "Remove what the list shows (default: dry run)",
+            ),
+            JSON,
+        ],
+        summary: "List or remove everything Lumen created on this computer",
+    },
+    Command {
         path: &["completions"],
         aliases: &[],
         positional: "<bash|zsh|fish>",
@@ -1362,7 +1376,9 @@ fn category(top: &str) -> &'static str {
             "Startup"
         }
         "ipc" | "mcp" | "telemetry" | "crash" | "diagnostics" | "terminal-daemon" | "serve"
-        | "remote" | "companion" | "environment" | "host" | "vm" | "update" => "Diagnostics",
+        | "uninstall" | "remote" | "companion" | "environment" | "host" | "vm" | "update" => {
+            "Diagnostics"
+        }
         "ask" | "run" | "send" | "agent" | "hook" | "session" | "orchestrate" | "orchestration"
         | "bot" | "automations" | "skills" | "artifacts" | "computer" | "emulator" | "linear"
         | "jira" | "slack" | "google" | "gmail" | "calendar" | "drive" | "docs" | "sheets"

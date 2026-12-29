@@ -41,7 +41,7 @@ impl State {
         self.settings_set_text(F::McpArgs, "-y files-server");
         self.mcp_form_submit();
         // A scene that could not write it shows the pane without the change.
-        let _ = std::fs::write(self.data_dir.join("mcp-tools.json"), CHANGED_TOOLS);
+        let _ = std::fs::write(self.host.data_dir.join("mcp-tools.json"), CHANGED_TOOLS);
         self.mcp_reload();
     }
     fn scene_settings_mcp_add(&mut self, light: bool) {

@@ -1,6 +1,6 @@
 # Crate layout
 
-The workspace contains 27 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
+The workspace contains 24 members from `Cargo.toml`. Rust edition 2024, MSRV 1.100, version 0.1.0, `publish = false`. Dependencies point strictly downward.
 
 ## Dependency graph
 
@@ -52,6 +52,7 @@ flowchart LR
   COMPUTER["lumen-computer"]
   CORE["lumen-core"]
   EDIT["lumen-editor"]
+  I18N["lumen-i18n"]
   INPUT["lumen-input"]
   INT["lumen-integrations"]
   ORCH["lumen-orchestration"]
@@ -68,6 +69,7 @@ flowchart LR
   STATE --> COMPUTER
   STATE --> CORE
   STATE --> EDIT
+  STATE --> I18N
   STATE --> INPUT
   STATE --> INT
   STATE --> ORCH
@@ -116,6 +118,8 @@ flowchart LR
   BOTS --> INT
   BOTS --> PROV
   BOTS --> WS
+  REMOTE --> COMMON
+  ORCH --> SHARE
   ORCH --> WS
   ORCH --> COMMON
   ORCH --> CORE
@@ -126,25 +130,14 @@ flowchart LR
   PROV --> WS
 ```
 
-### UI framework and agent console
+### UI framework
 
 ```mermaid
 flowchart TB
-  CONSOLE["lumen-agent-console"]
-  ACORE["lumen-agent-core"]
-  ART["lumen-agent-runtime"]
   REN["lumen-render"]
   UI["lumen-ui"]
-  APOL["lumen-agent-policy"]
   FW["lumen-framework"]
   INPUT["lumen-input"]
-  CONSOLE --> ACORE
-  CONSOLE --> ART
-  CONSOLE --> REN
-  CONSOLE --> UI
-  ART --> ACORE
-  ART --> APOL
-  APOL --> ACORE
   FW --> INPUT
   FW --> REN
   FW --> UI
@@ -173,6 +166,7 @@ flowchart LR
   AGENTS --> CORE
   AGENTS --> COMMON
   CORE --> COMMON
+  EDIT --> COMMON
   EDIT --> CORE
   INT --> COMMON
   INT --> CORE
@@ -180,6 +174,7 @@ flowchart LR
   PLATFORM --> CORE
   SHARE --> COMMON
   SHARE --> CORE
+  TERM --> COMMON
   TERM --> CORE
   WS --> COMMON
   WS --> CORE
@@ -194,10 +189,8 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | Crate | Directory | Responsibility | Key modules |
 | --- | --- | --- | --- |
 | `lumen-common` | `crates/common` | Neutral leaf: process helpers, `ToolStatus`, trust store, URL policy, hashing, secret storage (OS credential stores and a `0600` file fallback), the shared outbound HTTP proxy for every `ureq` agent | `proc`, `trust`, `url_policy`, `tool_status`, `hash`, `secrets`, `net_proxy` |
+| `lumen-i18n` | `crates/lumen-i18n` | Localised message catalog: frozen base catalog, ten locale overlays, per-owner message parts, argument, plural, number and relative-time formatting. No Lumen dependencies | `catalog`, `parts`, `language`, `format` |
 | `lumen-input` | `crates/input` | Input and host-service contracts: `KeyInput`, `Chord`, `PointerDown`, `WindowCommand`, `Clipboard`, `TextMeasure`, measure cache | `lib.rs` |
-| `lumen-agent-core` | `crates/agent-core` | Shared platform types: workspace, agent spec, tool call, policy decision, run status, cost unit | `lib.rs` |
-| `lumen-agent-policy` | `crates/agent-policy` | Pure default-deny policy engine: path scope, blocked paths, egress host allowlist, secret redaction | `lib.rs` |
-| `lumen-agent-runtime` | `crates/agent-runtime` | Deterministic scripted harness, sandbox scope checks, approval consumption, trace and cost, emergency stop | `harness`, `sandbox`, `lib` |
 | `lumen-ui` | `crates/ui` | No GPU or window dependency: keyed `El` tree, flex/absolute/anchor layout, springs, scroll, hit testing, scene, access info, text field | `el`, `layout`, `runtime`, `scene`, `scroll`, `style`, `text_field` |
 | `lumen-render` | `crates/render` | Window-free wgpu renderer: instanced SDF rects, two-pass glass backdrop, cosmic-text/glyphon shaping, glyph atlas, SVG raster, headless PNG | `renderer`, `fonts`, `svg_icon`, `text`, `headless` |
 | `lumen-framework` | `crates/framework` | winit/wgpu window host, input/keys/pointer/wheel/IME, AccessKit bridge, headless CLI (`--snap`, `--tree`, `--script`, `--a11y`), public facade | `app`, `window`, `accessibility`, `headless`, `options` |
@@ -218,7 +211,6 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
 | `lumen-platform` | `crates/lumen-platform` | Signed self-updater, opt-in telemetry, crash reports, local control endpoint (IPC), MCP server mode and mobile emulator control (`xcrun simctl`, `adb`) behind `lumen emulator` | `updater`, `telemetry`, `crash`, `ipc`, `mcp`, `http`, `emulator` |
 | `lumen-remote` | `crates/remote` | russh SSH server: host key, password, `authorized_keys`, channel output queue | `server`, `auth`, `files` |
-| `lumen-agent-console` | `apps/agent-console` | Agent platform console app: policy, approvals, cost, run observation | `src` |
 | `lumen` | `apps/lumen` | Desktop app: CLI dispatch, `AppSpec` wiring, view, theme, icons | `main.rs`, `view/`, `theme_tokens.rs`, `icons.rs` |
 
 ## Layering rules
@@ -228,7 +220,7 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 3. `lumen-state` does not depend on `lumen-framework`, so state test binaries link neither winit nor wgpu nor accesskit. `apps/lumen/src/main.rs` wires framework hooks.
 4. Only `lumen-state` and `lumen-cli` read `State`. Fields are private; the view uses borrowed views (`reads.rs`), getters, and intent methods.
 5. `lumen-cli` exposes `dispatch(&[String]) -> Option<i32>` and `help_text()`. The `ssh` feature (on by default) gates `lumen-remote` and `lumen remote`.
-6. The `lumen-state` `test-support` feature adds `State::raw`, `apply_scene`, `seed_*`, and `prime_tooltip` hooks for view tests. Normal builds exclude it.
+6. The `lumen-state` `test-support` feature adds `State::raw`, `apply_scene`, and `seed_*` hooks for view tests. Normal builds exclude it.
 7. Prefer `pub(crate)` or `pub(super)` inside a crate. Keep only items other crates use as `pub`.
 
 ## State boundary

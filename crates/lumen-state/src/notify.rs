@@ -29,9 +29,9 @@ pub(crate) fn sound_supported() -> bool {
     os::sound_supported()
 }
 
+/// Cards an info toast (turn, agent, job, test) stays before it fades.
 /// Toasts kept at once; the oldest auto-dismissing card goes first.
 const TOAST_MAX: usize = 6;
-/// Cards an info toast (turn, agent, job, test) stays before it fades.
 const TOAST_TTL: Duration = Duration::from_secs(4);
 /// The test card fades a little sooner; it is only a confirmation.
 const TEST_TOAST_TTL: Duration = Duration::from_secs(5);
@@ -474,26 +474,48 @@ pub(crate) fn host_delivery_allowed() -> bool {
     !cfg!(any(test, feature = "test-support"))
 }
 
+impl NotifyState {
+    pub(crate) fn drop_toasts(&mut self, kind: ToastKind) {
+        self.toasts.retain(|toast| toast.kind != kind);
+    }
+
+    pub(crate) fn trim_toasts(&mut self) {
+        while self.toasts.len() > TOAST_MAX {
+            let index = self
+                .toasts
+                .iter()
+                .rposition(|toast| !toast.kind.sticky())
+                .unwrap_or_else(|| self.toasts.len() - 1);
+            self.toasts.remove(index);
+        }
+    }
+
+    pub(crate) fn remove_approval_toasts(&mut self, approval_id: u64) {
+        self.toasts
+            .retain(|toast| toast.approval_id != Some(approval_id));
+    }
+}
+
 impl State {
     /// Keep the notification layer informed of window focus (from the host's focus event).
     pub fn set_window_focused(&mut self, focused: bool) {
-        self.notify.window_focused = focused;
+        self.attention.notify.window_focused = focused;
         crate::os::note_window_focus(focused);
     }
 
     pub fn window_focused(&self) -> bool {
-        self.notify.window_focused
+        self.attention.notify.window_focused
     }
 
     /// Pin the wall-clock minutes used by quiet hours (view and state tests).
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_notify_clock_minutes(&mut self, minutes: Option<u16>) {
-        self.notify.minutes_override = minutes;
+        self.attention.notify.minutes_override = minutes;
     }
 
     /// Minutes since local midnight right now (or the pinned test value).
     pub fn local_minutes_now(&self) -> u16 {
-        if let Some(minutes) = self.notify.minutes_override {
+        if let Some(minutes) = self.attention.notify.minutes_override {
             return minutes % 1440;
         }
         let utc_minutes = (now_secs() / 60) as i64;
@@ -502,7 +524,7 @@ impl State {
 
     /// Whether the scheduled quiet hours are active right now.
     pub fn quiet_hours_active(&self) -> bool {
-        let prefs = &self.settings_ui.prefs;
+        let prefs = &self.app.settings_ui.prefs;
         prefs.quiet_hours
             && minutes_in_quiet_window(prefs.quiet_start, prefs.quiet_end, self.local_minutes_now())
     }
@@ -516,21 +538,24 @@ impl State {
         cwd: &Path,
         force_focus: bool,
     ) -> DeliveryDecision {
-        let prefs = &self.settings_ui.prefs;
-        let blocked = if !self.notifications {
+        let prefs = &self.app.settings_ui.prefs;
+        let blocked = if !self.attention.notifications {
             Some(DeliveryBlock::GlobalOff)
         } else if !prefs.notifies_kind(kind) {
             Some(DeliveryBlock::EventOff)
         } else if self.is_workspace_muted(cwd)
             || (!prefs.notify_hidden_workspaces
-                && crate::workspaces::hidden_kind_for(&self.data_dir, cwd).is_some())
+                && crate::workspaces::hidden_kind_for(&self.host.data_dir, cwd).is_some())
         {
             Some(DeliveryBlock::WorkspaceMuted)
         } else if prefs.dnd {
             Some(DeliveryBlock::DoNotDisturb)
         } else if self.quiet_hours_active() {
             Some(DeliveryBlock::QuietHours)
-        } else if !force_focus && prefs.suppress_when_focused && self.notify.window_focused {
+        } else if !force_focus
+            && prefs.suppress_when_focused
+            && self.attention.notify.window_focused
+        {
             Some(DeliveryBlock::WindowFocused)
         } else if !os::desktop_supported() {
             Some(DeliveryBlock::Unsupported)
@@ -555,12 +580,12 @@ impl State {
     ) -> Option<NotifySound> {
         decision
             .sound
-            .then(|| self.settings_ui.prefs.sound_for_kind(kind))
+            .then(|| self.app.settings_ui.prefs.sound_for_kind(kind))
             .filter(|sound| *sound != NotifySound::None)
     }
 
     pub(crate) fn record_delivery(&mut self, kind: &'static str, decision: DeliveryDecision) {
-        self.notify.last_delivery = Some(LastDelivery {
+        self.attention.notify.last_delivery = Some(LastDelivery {
             kind,
             delivered: decision.desktop,
             blocked: decision.blocked,
@@ -578,9 +603,10 @@ impl State {
         if !host_delivery_allowed() {
             return;
         }
-        let running = Arc::clone(&self.approval.hooks_running);
+        let running = Arc::clone(&self.chat.approval.hooks_running);
         running.fetch_add(1, Ordering::SeqCst);
         let failed = self
+            .attention
             .notify
             .last_delivery
             .as_ref()
@@ -590,17 +616,17 @@ impl State {
         let sound_file = sound.and_then(|sound| {
             crate::os::notification_sound_path(
                 sound,
-                &self.settings_ui.prefs.notification_custom_file,
+                &self.app.settings_ui.prefs.notification_custom_file,
             )
         });
-        let volume = self.settings_ui.prefs.notification_volume;
+        let volume = self.app.settings_ui.prefs.notification_volume;
         // Every caller raises its toast first, so the newest card names what a click opens.
         #[cfg(target_os = "macos")]
         let click = {
-            self.notify.click_watch = true;
-            let target = self.notify.toasts.first();
+            self.attention.notify.click_watch = true;
+            let target = self.attention.notify.toasts.first();
             (
-                self.data_dir.clone(),
+                self.host.data_dir.clone(),
                 target.map_or_else(String::new, |toast| toast.session_id.clone()),
             )
         };
@@ -622,11 +648,11 @@ impl State {
 
     /// Play the chosen notification sound on this host (used by the status test action).
     pub fn play_notification_sound(&mut self, kind: &str) {
-        let sound = self.settings_ui.prefs.sound_for_kind(kind);
+        let sound = self.app.settings_ui.prefs.sound_for_kind(kind);
         crate::os::play_system_sound(
             sound,
-            self.settings_ui.prefs.notification_volume,
-            &self.settings_ui.prefs.notification_custom_file,
+            self.app.settings_ui.prefs.notification_volume,
+            &self.app.settings_ui.prefs.notification_custom_file,
         );
     }
 
@@ -657,17 +683,20 @@ impl State {
         if decision.desktop {
             let now = now_secs();
             let key = format!("{kind}\u{1f}{scope}\u{1f}{title}\u{1f}{body}");
-            self.notify
+            self.attention
+                .notify
                 .recent_announcements
                 .retain(|(_, at)| now.saturating_sub(*at) < 60);
             let duplicate = self
+                .attention
                 .notify
                 .recent_announcements
                 .iter()
                 .any(|(other, at)| *other == key && now.saturating_sub(*at) < 5);
-            let burst = self.notify.recent_announcements.len() >= 5;
+            let burst = self.attention.notify.recent_announcements.len() >= 5;
             let first_of_session = kind == "approval"
                 && self
+                    .attention
                     .notify
                     .approval_banner_sessions
                     .insert(scope.to_owned());
@@ -679,12 +708,13 @@ impl State {
                 decision.sound = false;
                 decision.blocked = Some(DeliveryBlock::Cooldown);
             } else {
-                self.notify.recent_announcements.push((key, now));
+                self.attention.notify.recent_announcements.push((key, now));
             }
         }
         self.record_delivery(kind, decision);
         // The newest toast, raised by the caller, names the session a tapped push opens.
         let session = self
+            .attention
             .notify
             .toasts
             .first()
@@ -706,7 +736,8 @@ impl State {
         body: &str,
     ) {
         #[cfg(any(test, feature = "test-support"))]
-        self.notify
+        self.attention
+            .notify
             .banners
             .push((title.to_owned(), body.to_owned()));
         let sound = self.delivery_sound_choice(kind, decision);
@@ -715,16 +746,17 @@ impl State {
 
     /// One "N agents need you" banner a minute stands for the approvals a burst held back.
     fn announce_waiting_summary(&mut self, decision: DeliveryDecision, now: u64) {
-        let waiting = self.notify.approval_banner_sessions.len();
+        let waiting = self.attention.notify.approval_banner_sessions.len();
         if waiting < 2
             || self
+                .attention
                 .notify
                 .approval_summary_at
                 .is_some_and(|at| now.saturating_sub(at) < 60)
         {
             return;
         }
-        self.notify.approval_summary_at = Some(now);
+        self.attention.notify.approval_summary_at = Some(now);
         let title = crate::i18n::tr_args(
             "chat_agents.banner.many",
             &[("n", crate::i18n::Arg::Usize(waiting))],
@@ -735,12 +767,13 @@ impl State {
 
     /// The person pressed, typed, scrolled or moved the pointer in this window.
     pub(crate) fn note_user_input(&mut self) {
-        self.notify.last_input = Some(self.store.clock.now());
+        self.attention.notify.last_input = Some(self.store.clock.now());
     }
 
     /// Nobody has used the window for [`PRESENCE_IDLE`].
     fn user_idle(&self) -> bool {
-        self.notify
+        self.attention
+            .notify
             .last_input
             .is_none_or(|at| self.store.clock.since(at) >= PRESENCE_IDLE)
     }
@@ -763,16 +796,16 @@ impl State {
         };
         // A toast may name a terminal pane rather than a session.
         let session = session
-            .filter(|id| self.sessions.iter().any(|session| session.id == *id))
+            .filter(|id| self.chats.sessions.iter().any(|session| session.id == *id))
             .map(str::to_owned);
         if now {
             self.send_push(title.to_owned(), body.to_owned(), session);
             return;
         }
-        if self.notify.held_pushes.len() >= HELD_PUSHES {
-            self.notify.held_pushes.remove(0);
+        if self.attention.notify.held_pushes.len() >= HELD_PUSHES {
+            self.attention.notify.held_pushes.remove(0);
         }
-        self.notify.held_pushes.push(HeldPush {
+        self.attention.notify.held_pushes.push(HeldPush {
             at: self.store.clock.now(),
             title: title.to_owned(),
             body: body.to_owned(),
@@ -783,14 +816,17 @@ impl State {
     /// Send held notices once the window has been left alone; input since then means the
     /// person saw them.
     fn flush_held_pushes(&mut self) {
-        if self.notify.held_pushes.is_empty() {
+        if self.attention.notify.held_pushes.is_empty() {
             return;
         }
-        if let Some(input) = self.notify.last_input {
-            self.notify.held_pushes.retain(|held| held.at >= input);
+        if let Some(input) = self.attention.notify.last_input {
+            self.attention
+                .notify
+                .held_pushes
+                .retain(|held| held.at >= input);
         }
         if self.user_idle() {
-            for held in std::mem::take(&mut self.notify.held_pushes) {
+            for held in std::mem::take(&mut self.attention.notify.held_pushes) {
                 self.send_push(held.title, held.body, held.session);
             }
         }
@@ -798,13 +834,14 @@ impl State {
 
     fn send_push(&mut self, title: String, body: String, session: Option<String>) {
         #[cfg(any(test, feature = "test-support"))]
-        self.notify
+        self.attention
+            .notify
             .sent_pushes
             .push((title.clone(), session.clone()));
         if !host_delivery_allowed() {
             return;
         }
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         std::thread::spawn(move || {
             if let Err(err) =
                 lumen_companion::pwa::push_notify(&data_dir, &title, &body, session.as_deref())
@@ -817,7 +854,7 @@ impl State {
     /// Phone notices sent so far, as (title, session id).
     #[cfg(any(test, feature = "test-support"))]
     pub fn sent_phone_notices(&self) -> &[(String, Option<String>)] {
-        &self.notify.sent_pushes
+        &self.attention.notify.sent_pushes
     }
 
     /// macOS does not say which banner was clicked, and `target` is the newest one's. With
@@ -825,7 +862,7 @@ impl State {
     #[cfg(any(target_os = "macos", test))]
     pub(crate) fn open_clicked_notice(&mut self, target: &str) {
         if self.attention_count() > 1 {
-            self.nav.overlay = crate::NavOverlay::Attention;
+            self.ws.nav.overlay = crate::NavOverlay::Attention;
         } else if !self.open_notice_target(target) {
             self.open_inbox();
         }
@@ -834,14 +871,14 @@ impl State {
     /// Banners that passed the policy, as `(title, body)`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn sent_banners(&self) -> &[(String, String)] {
-        &self.notify.banners
+        &self.attention.notify.banners
     }
 
     /// Open what a clicked macOS banner named and bring this window forward.
     fn take_notification_click(&mut self) -> bool {
         #[cfg(target_os = "macos")]
-        if self.notify.click_watch {
-            let path = notifier::click_file(&self.data_dir);
+        if self.attention.notify.click_watch {
+            let path = notifier::click_file(&self.host.data_dir);
             if let Ok(target) = std::fs::read_to_string(&path) {
                 let _ = std::fs::remove_file(path);
                 self.open_clicked_notice(target.trim());
@@ -855,10 +892,10 @@ impl State {
     /// The count for the Dock icon: unread workspaces while the setting is on, or what was
     /// last set over IPC. Zero clears the badge.
     pub fn dock_badge_count(&self) -> usize {
-        if let Some(count) = self.notify.badge_override {
+        if let Some(count) = self.attention.notify.badge_override {
             return count;
         }
-        let shown = self.settings_ui.prefs.dock_unread;
+        let shown = self.app.settings_ui.prefs.dock_unread;
         if shown {
             self.unread_workspace_count()
         } else {
@@ -869,8 +906,8 @@ impl State {
     /// Keep the Linux launcher badge in step; macOS reads [`Self::dock_badge_count`] itself.
     fn sync_launcher_badge(&mut self) {
         let count = self.dock_badge_count();
-        if count != self.notify.badge_sent && host_delivery_allowed() {
-            self.notify.badge_sent = count;
+        if count != self.attention.notify.badge_sent && host_delivery_allowed() {
+            self.attention.notify.badge_sent = count;
             if cfg!(all(unix, not(target_os = "macos"))) {
                 std::thread::spawn(move || os::set_badge(count));
             }
@@ -879,8 +916,8 @@ impl State {
 
     /// Capabilities and live state of notifications for the settings status card.
     pub fn notification_status(&self) -> NotificationStatus {
-        let prefs = &self.settings_ui.prefs;
-        let decision = self.delivery_decision("turn", &self.cwd, false);
+        let prefs = &self.app.settings_ui.prefs;
+        let decision = self.delivery_decision("turn", &self.ws.cwd, false);
         let (badge_supported, badge_note) = os::badge_support();
         NotificationStatus {
             platform: os::platform(),
@@ -892,7 +929,7 @@ impl State {
             badge_note,
             badge_count: self.badge_count(),
             permission_note: os::permission_note(),
-            enabled: self.notifications,
+            enabled: self.attention.notifications,
             turn_enabled: prefs.notify_turn,
             agent_enabled: prefs.notify_agent,
             approval_enabled: prefs.notify_approval,
@@ -904,10 +941,11 @@ impl State {
             quiet_hours_active: self.quiet_hours_active(),
             quiet_window: format_quiet_window(prefs.quiet_start, prefs.quiet_end),
             workspace_muted: self.workspace_muted(),
-            window_focused: self.notify.window_focused,
+            window_focused: self.attention.notify.window_focused,
             desktop_ready: decision.desktop,
             blocked_by: decision.blocked,
             last_delivery: self
+                .attention
                 .notify
                 .last_delivery
                 .as_ref()
@@ -922,14 +960,14 @@ impl State {
 
     /// Ask the OS to set the dock/taskbar badge to `count`; returns false where unsupported.
     pub fn set_badge_count(&mut self, count: usize) -> bool {
-        self.notify.badge_override = Some(count);
+        self.attention.notify.badge_override = Some(count);
         cfg!(target_os = "macos") || os::set_badge(count)
     }
 
     // ---- In-app toasts ----
 
     pub fn toasts(&self) -> &[Toast] {
-        &self.notify.toasts
+        &self.attention.notify.toasts
     }
 
     /// Add (or group into) a toast card and return its id.
@@ -945,25 +983,25 @@ impl State {
         let now = self.store.clock.now();
         let expires_at = kind.ttl().map(|ttl| now + ttl);
         if kind.groupable()
-            && let Some(index) = self.notify.toasts.iter().position(|toast| {
+            && let Some(index) = self.attention.notify.toasts.iter().position(|toast| {
                 toast.kind == kind
                     && toast.session_id == session_id
                     && toast.approval_id == approval_id
             })
         {
-            let mut toast = self.notify.toasts.remove(index);
+            let mut toast = self.attention.notify.toasts.remove(index);
             toast.count = toast.count.saturating_add(1);
             toast.title = title.to_owned();
             toast.body = body.to_owned();
             toast.created_at = now;
             toast.expires_at = expires_at;
             let id = toast.id;
-            self.notify.toasts.insert(0, toast);
+            self.attention.notify.toasts.insert(0, toast);
             return id;
         }
-        let id = self.notify.next_toast_id;
-        self.notify.next_toast_id = self.notify.next_toast_id.saturating_add(1);
-        self.notify.toasts.insert(
+        let id = self.attention.notify.next_toast_id;
+        self.attention.notify.next_toast_id = self.attention.notify.next_toast_id.saturating_add(1);
+        self.attention.notify.toasts.insert(
             0,
             Toast {
                 id,
@@ -978,38 +1016,28 @@ impl State {
                 paused_remaining: None,
             },
         );
-        self.trim_toasts();
+        self.attention.notify.trim_toasts();
         id
     }
 
-    pub(crate) fn drop_toasts(&mut self, kind: ToastKind) {
-        self.notify.toasts.retain(|toast| toast.kind != kind);
-    }
-
-    fn trim_toasts(&mut self) {
-        while self.notify.toasts.len() > TOAST_MAX {
-            let index = self
-                .notify
-                .toasts
-                .iter()
-                .rposition(|toast| !toast.kind.sticky())
-                .unwrap_or_else(|| self.notify.toasts.len() - 1);
-            self.notify.toasts.remove(index);
-        }
-    }
-
     pub fn dismiss_toast(&mut self, id: u64) -> bool {
-        let before = self.notify.toasts.len();
-        self.notify.toasts.retain(|toast| toast.id != id);
-        self.notify.toasts.len() != before
+        let before = self.attention.notify.toasts.len();
+        self.attention.notify.toasts.retain(|toast| toast.id != id);
+        self.attention.notify.toasts.len() != before
     }
 
     /// Jump to the session a toast came from and close the card.
     pub fn open_toast(&mut self, id: u64) -> bool {
-        let Some(index) = self.notify.toasts.iter().position(|toast| toast.id == id) else {
+        let Some(index) = self
+            .attention
+            .notify
+            .toasts
+            .iter()
+            .position(|toast| toast.id == id)
+        else {
             return false;
         };
-        let session_id = self.notify.toasts.remove(index).session_id;
+        let session_id = self.attention.notify.toasts.remove(index).session_id;
         if session_id.is_empty() {
             self.open_inbox();
             return true;
@@ -1023,23 +1051,29 @@ impl State {
 
     /// Approve the tool call behind an approval toast (when one is pending) and close it.
     pub fn approve_toast(&mut self, id: u64) -> bool {
-        let Some(index) = self.notify.toasts.iter().position(|toast| toast.id == id) else {
+        let Some(index) = self
+            .attention
+            .notify
+            .toasts
+            .iter()
+            .position(|toast| toast.id == id)
+        else {
             return false;
         };
         // A toast shows one shortened line: only a request it shows whole is allowed from it.
-        if let Some(approval_id) = self.notify.toasts[index].approval_id
+        if let Some(approval_id) = self.attention.notify.toasts[index].approval_id
             && !self.approval_fits_a_notice(approval_id)
         {
             return self.open_toast(id);
         }
         // The card stays: a click that may have been aimed at another toast answers nothing.
-        if let Some(approval_id) = self.notify.toasts[index].approval_id
+        if let Some(approval_id) = self.attention.notify.toasts[index].approval_id
             && !self.approval_armed(approval_id)
         {
             self.ask_to_look_again();
             return false;
         }
-        let toast = self.notify.toasts.remove(index);
+        let toast = self.attention.notify.toasts.remove(index);
         if let Some(approval_id) = toast.approval_id {
             self.decide_approval(approval_id, ApprovalDecision::Approve);
         }
@@ -1047,7 +1081,7 @@ impl State {
     }
 
     pub fn clear_toasts(&mut self) {
-        self.notify.toasts.clear();
+        self.attention.notify.toasts.clear();
     }
 
     /// Drop expired info cards. True when a card disappeared.
@@ -1058,7 +1092,7 @@ impl State {
         let now = self.store.clock.now();
         let hovered = self.hovered_toast();
         let mut changed = clicked;
-        for toast in &mut self.notify.toasts {
+        for toast in &mut self.attention.notify.toasts {
             if hovered == Some(toast.id) {
                 // Pause the countdown while the card or one of its actions is under the pointer.
                 if toast.paused_remaining.is_none()
@@ -1073,48 +1107,48 @@ impl State {
                 changed = true;
             }
         }
-        let before = self.notify.toasts.len();
-        self.notify.toasts.retain(|toast| !toast.is_expired(now));
-        changed || self.notify.toasts.len() != before
+        let before = self.attention.notify.toasts.len();
+        self.attention
+            .notify
+            .toasts
+            .retain(|toast| !toast.is_expired(now));
+        changed || self.attention.notify.toasts.len() != before
     }
 
     /// Headless snapshots: a toast that was on screen when the scene was built stays on screen,
     /// however long a loaded machine takes to land the jobs before the snapshot.
     pub(crate) fn hold_toasts_for_snapshot(&mut self) {
         let until = self.store.clock.now() + Duration::from_secs(600);
-        for toast in &mut self.notify.toasts {
+        for toast in &mut self.attention.notify.toasts {
             if toast.expires_at.is_some() {
                 toast.expires_at = Some(until);
             }
         }
     }
 
-    pub(crate) fn remove_approval_toasts(&mut self, approval_id: u64) {
-        self.notify
-            .toasts
-            .retain(|toast| toast.approval_id != Some(approval_id));
-    }
-
     /// Announce newly pending tool approvals once and drop cards whose call was answered.
     pub(crate) fn sync_approval_notifications(&mut self) -> bool {
         let pending = self.pending_approvals();
         let ids: HashSet<u64> = pending.iter().map(|item| item.id).collect();
-        self.notify.seen_approvals.retain(|id| ids.contains(id));
+        self.attention
+            .notify
+            .seen_approvals
+            .retain(|id| ids.contains(id));
         let fresh: Vec<Arc<PendingApproval>> = pending
             .into_iter()
-            .filter(|item| !self.notify.seen_approvals.contains(&item.id))
+            .filter(|item| !self.attention.notify.seen_approvals.contains(&item.id))
             .collect();
         for item in &fresh {
-            self.notify.seen_approvals.insert(item.id);
+            self.attention.notify.seen_approvals.insert(item.id);
         }
         self.settle_answered_approvals(&ids);
-        let before = self.notify.toasts.len();
-        self.notify.toasts.retain(|toast| {
+        let before = self.attention.notify.toasts.len();
+        self.attention.notify.toasts.retain(|toast| {
             toast
                 .approval_id
                 .is_none_or(|approval_id| ids.contains(&approval_id))
         });
-        let mut changed = self.notify.toasts.len() != before;
+        let mut changed = self.attention.notify.toasts.len() != before;
         for item in fresh {
             self.record_approval_needed(&item);
             changed = true;
@@ -1124,7 +1158,7 @@ impl State {
 
     /// An answered request no longer counts: its inbox entry is read.
     fn settle_answered_approvals(&mut self, pending: &HashSet<u64>) {
-        let notify = &mut self.notify;
+        let notify = &mut self.attention.notify;
         let mut answered = Vec::new();
         notify.approval_inbox.retain(|entry, notice| {
             let keep = pending.contains(&notice.approval_id);
@@ -1134,7 +1168,12 @@ impl State {
             keep
         });
         for (entry, session) in answered {
-            if let Some(entry) = self.inbox.iter_mut().find(|item| item.id == entry) {
+            if let Some(entry) = self
+                .attention
+                .inbox
+                .iter_mut()
+                .find(|item| item.id == entry)
+            {
                 entry.read = true;
             }
             if !notify
@@ -1168,13 +1207,16 @@ impl State {
             &session_id,
             Some(pending.id),
         );
-        if let Some(entry) = self.inbox.first() {
+        if let Some(entry) = self.attention.inbox.first() {
             let notice = ApprovalNotice {
                 approval_id: pending.id,
                 session: session_id.clone(),
                 cwd: cwd.clone(),
             };
-            self.notify.approval_inbox.insert(entry.id, notice);
+            self.attention
+                .notify
+                .approval_inbox
+                .insert(entry.id, notice);
         }
         // A banner can show on a locked or shared screen: the command stays in the app.
         let place = crate::attention::folder_name(&cwd);
@@ -1187,7 +1229,7 @@ impl State {
             .active_session()
             .map(|session| session.id.clone())
             .unwrap_or_default();
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.record_error_in(&session_id, &cwd, title, body);
     }
 
@@ -1207,7 +1249,7 @@ impl State {
 
     /// Raise a background-job completion toast and its inbox entry.
     pub(crate) fn record_job_done(&mut self, title: &str, body: &str) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.record_job_done_in(&cwd, title, body);
     }
 
@@ -1227,24 +1269,24 @@ impl State {
     // ---- Inbox filters and actions ----
 
     pub fn inbox_filter(&self) -> InboxFilter {
-        self.notify.inbox_filter
+        self.attention.notify.inbox_filter
     }
 
     pub fn set_inbox_filter(&mut self, filter: InboxFilter) {
-        self.notify.inbox_filter = filter;
-        self.inbox_scroll = 0;
+        self.attention.notify.inbox_filter = filter;
+        self.layout.inbox_scroll = 0;
     }
 
     /// The entry selected in the Activity detail pane.
     pub fn inbox_selected_entry(&self) -> Option<&InboxEntry> {
-        let id = self.notify.inbox_selected?;
-        self.inbox.iter().find(|entry| entry.id == id)
+        let id = self.attention.notify.inbox_selected?;
+        self.attention.inbox.iter().find(|entry| entry.id == id)
     }
 
     /// Select an entry for the Activity detail pane and mark it read.
     pub fn select_inbox_detail(&mut self, id: u64) {
-        self.notify.inbox_selected = Some(id);
-        if let Some(entry) = self.inbox.iter_mut().find(|entry| entry.id == id)
+        self.attention.notify.inbox_selected = Some(id);
+        if let Some(entry) = self.attention.inbox.iter_mut().find(|entry| entry.id == id)
             && !entry.read
         {
             entry.read = true;
@@ -1259,10 +1301,10 @@ impl State {
 
     /// Open the selected Activity entry's chat session.
     pub fn inbox_open_selected(&mut self) {
-        let Some(id) = self.notify.inbox_selected else {
+        let Some(id) = self.attention.notify.inbox_selected else {
             return;
         };
-        if let Some(index) = self.inbox.iter().position(|entry| entry.id == id) {
+        if let Some(index) = self.attention.inbox.iter().position(|entry| entry.id == id) {
             self.select_inbox_entry(index);
         }
     }
@@ -1270,9 +1312,10 @@ impl State {
     /// Send a quick reply to the selected Activity entry.
     pub fn inbox_quick_reply(&mut self, text: &str) {
         let title = self
+            .attention
             .notify
             .inbox_selected
-            .and_then(|id| self.inbox.iter().find(|entry| entry.id == id))
+            .and_then(|id| self.attention.inbox.iter().find(|entry| entry.id == id))
             .map(|entry| entry.title.clone())
             .unwrap_or_default();
         if !title.is_empty() {
@@ -1286,6 +1329,7 @@ impl State {
     /// Send the Activity reply field to the selected entry.
     pub fn inbox_send_reply(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(crate::SettingsField::InboxReply)
             .trim()
@@ -1300,10 +1344,11 @@ impl State {
 
     /// Inbox entries matching the active filter, with their index in the full inbox.
     pub fn inbox_filtered(&self) -> Vec<(usize, &InboxEntry)> {
-        let filter = self.notify.inbox_filter;
+        let filter = self.attention.notify.inbox_filter;
         // A filter never hides what still waits for you: an unread request with a call pending.
         let waiting = !self.pending_approvals().is_empty();
-        self.inbox
+        self.attention
+            .inbox
             .iter()
             .enumerate()
             .filter(|(_, entry)| {
@@ -1314,9 +1359,9 @@ impl State {
 
     /// Remove every read entry; returns how many were removed.
     pub fn clear_read_inbox(&mut self) -> usize {
-        let before = self.inbox.len();
-        self.inbox.retain(|entry| !entry.read);
-        let removed = before - self.inbox.len();
+        let before = self.attention.inbox.len();
+        self.attention.inbox.retain(|entry| !entry.read);
+        let removed = before - self.attention.inbox.len();
         if removed > 0 {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.read_notifications_cleared"));
@@ -1360,8 +1405,14 @@ impl State {
             None,
         );
         // Approval is raised last so it is the front card of the folded Sonner-style stack.
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
+            let id = self
+                .chat
+                .approval
+                .gate
+                .next_id
+                .fetch_add(1, Ordering::Relaxed)
+                + 1;
             inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "run_command".into(),
@@ -1449,7 +1500,7 @@ mod tests {
     fn a_banner_handed_to_the_system_is_never_reported_as_sent() {
         let dir = lumen_core::testutil::TestDir::new("notify-unconfirmed");
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.notifications = true;
+        state.attention.notifications = true;
         state.send_test_notification();
         let status = state.notification_status();
         if status.desktop_supported {

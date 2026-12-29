@@ -401,7 +401,12 @@ fn state_loopback_server_accepts_fake_hook_payloads() {
     let dir = temp_dir("loopback");
     let mut state = State::headless_with_data_dir(dir.to_path_buf());
     state.agent_status_start_server().expect("server");
-    let server = state.agent_status.server.as_ref().expect("server running");
+    let server = state
+        .fleet
+        .agent_status
+        .server
+        .as_ref()
+        .expect("server running");
     let port = server.port();
     let token = server.endpoint().token.clone();
     let body = json!({
@@ -422,6 +427,7 @@ fn state_loopback_server_accepts_fake_hook_payloads() {
     assert!(response.ends_with("{}"));
     state.agent_status_tick_at(5_000);
     let row = state
+        .fleet
         .agent_status
         .store
         .row("pane:1")

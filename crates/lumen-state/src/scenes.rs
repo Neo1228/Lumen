@@ -47,7 +47,7 @@ impl State {
         }
         self.show_settings_pane(pane);
         if let Some(y) = scroll {
-            self.settings_scroll = y.max(0.0);
+            self.layout.settings_scroll = y.max(0.0);
         }
         true
     }
@@ -732,7 +732,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("notes-split", |state| {
         // The fixture note lives under the data directory: a scene never writes into the
         // checkout it happens to run in.
-        let root = state.data_dir.join("workspace");
+        let root = state.host.data_dir.join("workspace");
         if std::fs::create_dir_all(&root).is_ok() {
             state.set_workspace(&root);
         }
@@ -746,18 +746,18 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         }
         // Which language servers a machine has installed, and how far the file tree scan got,
         // must not show in the frame.
-        state.tools.lsp_disabled = true;
+        state.code.tools.lsp_disabled = true;
         if state.open_note("plan.md") {
             for _ in 0..200 {
                 state.tick();
-                if state.edit_mode {
+                if state.code.edit_mode {
                     break;
                 }
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
         // Opening the note shows its file in the tree; the scene is about the editor.
-        state.inspector_open = false;
+        state.layout.inspector_open = false;
     }),
     ("about", |state| {
         state.show_settings_pane(crate::SettingsPane::About)
@@ -784,7 +784,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
             state.tick();
-            if state.viewer.is_some() {
+            if state.preview.viewer.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -992,7 +992,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("update-pill", |state| {
         state.scene_update_pill();
         // Shut the dialog without dismissing the version: dismissing also hides the pill.
-        state.overlay_dialogs.update.open = false;
+        state.app.overlay_dialogs.update.open = false;
     }),
     ("telemetry-consent", |state| state.scene_telemetry_consent()),
     ("telemetry-log", |state| state.scene_telemetry_log()),
@@ -1064,7 +1064,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
             state.tick();
-            if state.viewer.is_some() {
+            if state.preview.viewer.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1075,7 +1075,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
             state.tick();
-            if state.viewer.is_some() {
+            if state.preview.viewer.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1087,7 +1087,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
         state.open_file("crates/framework/src/lib.rs");
         for _ in 0..200 {
             state.tick();
-            if state.viewer.is_some() {
+            if state.preview.viewer.is_some() {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
@@ -1305,7 +1305,7 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("editor-compare", |state| state.scene_editor_compare()),
     ("terminal-chips", |state| state.scene_terminal_chips()),
     ("settings-terminal-themes", |state| {
-        state.settings_ui.prefs.terminal_scheme = "nordic-fjord".to_owned();
+        state.app.settings_ui.prefs.terminal_scheme = "nordic-fjord".to_owned();
         state.apply_terminal_preferences();
         state.show_settings_anchor(crate::SettingsPane::Terminal, "terminal-themes");
     }),
@@ -1346,19 +1346,24 @@ impl State {
     /// A viewer a scene filled directly gets its buffer tab and the centre pane, like an opened file.
     pub(crate) fn scene_adopt_viewer(&mut self) {
         self.finish_opened_tab();
-        if let Some(path) = self.viewer.as_ref().map(|viewer| viewer.path.clone()) {
+        if let Some(path) = self
+            .preview
+            .viewer
+            .as_ref()
+            .map(|viewer| viewer.path.clone())
+        {
             self.show_editor_centre(&path);
         }
     }
 
     /// Pick which upload dialog the browser prompt scene shows.
     pub fn scene_set_file_chooser(&mut self, available: bool) {
-        self.browser_ui.file_chooser = available;
+        self.preview.browser_ui.file_chooser = available;
     }
 
     /// Why the last scene could not be built, for `AppSpec::scene_failure`.
     pub fn scene_failure(&self) -> Option<String> {
-        self.scene_failure.clone()
+        self.host.scene_failure.clone()
     }
 
     /// Open a workspace file for a scene and wait (bounded) until it lands in a tab.
@@ -1367,6 +1372,7 @@ impl State {
         for _ in 0..200 {
             self.tick();
             if self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == path)
@@ -1375,13 +1381,14 @@ impl State {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        self.scene_failure = Some(format!("the file {path} never opened in this workspace"));
+        self.host.scene_failure = Some(format!("the file {path} never opened in this workspace"));
     }
 
     /// One strip holding every kind of centre tab: a chat, a terminal, a pinned file, an edited
     /// file, a permanent file and an italic preview tab in front, with the explorer beside it.
     fn scene_centre_tabs(&mut self) {
-        self.bench
+        self.layout
+            .bench
             .open_in_primary_after(TabKind::Terminal, Some(&self.tabs().active.clone()));
         self.scene_open_file("crates/framework/src/lib.rs");
         self.pin_editor_tab(0);
@@ -1391,6 +1398,7 @@ impl State {
         for _ in 0..200 {
             self.tick();
             if self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == "README.md")
@@ -1443,6 +1451,7 @@ impl State {
         for _ in 0..200 {
             self.tick();
             if self
+                .preview
                 .viewer
                 .as_ref()
                 .is_some_and(|viewer| viewer.path == "README.md")
@@ -1496,7 +1505,7 @@ impl State {
             "  {\"name\": \"lumen\", \"kind\": \"bin\", \"lines\": 980}".to_owned(),
             "]".to_owned(),
         ];
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 1,
             path: "crates.json".into(),
             is_binary: false,
@@ -1511,8 +1520,8 @@ impl State {
             search_index: 0,
             selected_line: None,
         });
-        self.inspector_open = true;
-        self.viewer_preview = false;
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
         self.scene_adopt_viewer();
         if !self.viewer_table_active() {
@@ -1549,7 +1558,7 @@ impl State {
         let mut lines = vec!["pub fn render_frame() {".to_owned()];
         lines.extend((0..60).map(|i| format!("    let row_{i} = compute_row({i});")));
         lines.push("}".to_owned());
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 1,
             path: "frame.rs".into(),
             is_binary: false,
@@ -1564,11 +1573,11 @@ impl State {
             search_index: 0,
             selected_line: None,
         });
-        self.inspector_open = true;
-        self.viewer_preview = false;
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = false;
         self.set_focus(FocusArea::Viewer);
         self.scene_adopt_viewer();
-        self.viewer_scroll = self.viewer_scroll_for_line(30);
+        self.preview.viewer_scroll = self.viewer_scroll_for_line(30);
     }
 
     /// Find in the editor with every match selected as a multi-cursor selection.
@@ -1588,6 +1597,7 @@ impl State {
         self.scene_open_file("crates/lumen-editor/src/fold.rs");
         self.enter_edit_mode();
         let text = self
+            .code
             .editor
             .as_ref()
             .map(|editor| editor.text.clone())
@@ -1618,7 +1628,7 @@ impl State {
         let lines = (1..=20_000)
             .map(|n| format!("let line_{n} = {n} * 2; // row {n} of 20000"))
             .collect::<Vec<_>>();
-        self.viewer = Some(ViewerState {
+        self.preview.viewer = Some(ViewerState {
             rev: 1,
             path: "large.rs".into(),
             is_binary: false,
@@ -1633,33 +1643,34 @@ impl State {
             search_index: 0,
             selected_line: None,
         });
-        self.inspector_open = true;
-        self.viewer_preview = false;
+        self.layout.inspector_open = true;
+        self.preview.viewer_preview = false;
         self.scene_adopt_viewer();
-        self.viewer_scroll = self.viewer_scroll_for_line(14_999);
+        self.preview.viewer_scroll = self.viewer_scroll_for_line(14_999);
         self.set_focus(FocusArea::Viewer);
     }
 
     /// A terminal tab with no shell session yet: the empty pane with its Restart control.
     pub(crate) fn scene_terminal_empty(&mut self) {
-        self.bench.show_in_primary(TabKind::Terminal);
+        self.layout.bench.show_in_primary(TabKind::Terminal);
         self.sync_open_tabs();
-        self.terminal_error = None;
+        self.terms.terminal_error = None;
     }
 
     /// The browser panel showing the page-unavailable state after losing its connection.
     fn scene_browser_error(&mut self) {
         self.scene_browser_live();
-        self.browser_ui.downloads.clear();
-        self.browser_ui.preedit.clear();
-        self.browser_ui.notice = Some("The DevTools port stopped answering".into());
-        self.browser_ui.page.loading = false;
-        self.browser_ui.load_progress = 0.0;
-        self.browser_ui.status = lumen_integrations::browser::BrowserStatus::Disconnected {
+        self.preview.browser_ui.downloads.clear();
+        self.preview.browser_ui.preedit.clear();
+        self.preview.browser_ui.notice = Some("The DevTools port stopped answering".into());
+        self.preview.browser_ui.page.loading = false;
+        self.preview.browser_ui.load_progress = 0.0;
+        self.preview.browser_ui.status = lumen_integrations::browser::BrowserStatus::Disconnected {
             port: Some(9222),
             reason: "The browser closed the connection".into(),
         };
-        self.status = StatusMessage::error(crate::browser_status_text(&self.browser_ui.status));
+        self.status =
+            StatusMessage::error(crate::browser_status_text(&self.preview.browser_ui.status));
     }
 
     /// A terminal split with a second chat docked beneath the second group.
@@ -1670,6 +1681,7 @@ impl State {
         // Two empty chats would both draw the landing page.
         self.push_system("Ready to review.");
         if let Some(index) = self
+            .chats
             .sessions
             .iter()
             .position(|session| Some(&session.id) == chat.as_ref())
@@ -1759,9 +1771,9 @@ impl State {
                 }
             ]
         });
-        let _ = std::fs::create_dir_all(&self.data_dir);
+        let _ = std::fs::create_dir_all(&self.host.data_dir);
         let _ = std::fs::write(
-            self.data_dir.join("companion.json"),
+            self.host.data_dir.join("companion.json"),
             serde_json::to_string_pretty(&devices).unwrap_or_default(),
         );
         self.mobile_refresh_devices();
@@ -1770,8 +1782,14 @@ impl State {
 
     pub(crate) fn scene_approval(&mut self) {
         self.scene_multi_agent();
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
+            let id = self
+                .chat
+                .approval
+                .gate
+                .next_id
+                .fetch_add(1, Ordering::Relaxed)
+                + 1;
             inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "run_command".into(),
@@ -1873,8 +1891,14 @@ impl State {
             truncated: false,
             full: Default::default(),
         };
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
+            let id = self
+                .chat
+                .approval
+                .gate
+                .next_id
+                .fetch_add(1, Ordering::Relaxed)
+                + 1;
             inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "apply_patch".into(),
@@ -1892,6 +1916,7 @@ impl State {
         self.end_simulated_turn();
         let index = slot.map_or_else(|| self.active_index(), |(session, _)| session);
         let id = self
+            .chats
             .sessions
             .get(index)
             .map(|session| session.id.clone())
@@ -1900,23 +1925,29 @@ impl State {
         let mut run = crate::turn_machine::Run::new(
             None,
             Arc::new(AtomicBool::new(false)),
-            self.cwd.clone(),
+            self.ws.cwd.clone(),
             slot.map_or(usize::MAX, |(_, message)| message),
         );
-        run.id = self.turn.next_id();
-        let _ = self.turn.begin(&id, run);
+        run.id = self.chat.turn.next_id();
+        let _ = self.chat.turn.begin(&id, run);
     }
 
     /// End a [`State::simulate_turn`].
     pub fn end_simulated_turn(&mut self) {
-        for id in self.turn.sessions() {
-            self.turn.abort(&id);
+        for id in self.chat.turn.sessions() {
+            self.chat.turn.abort(&id);
         }
     }
 
     pub(crate) fn scene_approval_full(&mut self) {
-        if let Ok(mut inner) = self.approval.gate.inner.lock() {
-            let id = self.approval.gate.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock() {
+            let id = self
+                .chat
+                .approval
+                .gate
+                .next_id
+                .fetch_add(1, Ordering::Relaxed)
+                + 1;
             inner.pending.push(Arc::new(PendingApproval {
                 id,
                 tool: "plan_review".into(),
@@ -1960,12 +1991,15 @@ impl State {
     }
 
     pub(crate) fn scene_app_menu_recent(&mut self) {
-        if self.recent_workspaces.is_empty() {
-            self.recent_workspaces
-                .push(self.cwd.to_string_lossy().into_owned());
+        if self.ws.recent_workspaces.is_empty() {
+            self.ws
+                .recent_workspaces
+                .push(self.ws.cwd.to_string_lossy().into_owned());
         }
-        if self.recent_files.is_empty() {
-            self.recent_files.push("crates/framework/src/lib.rs".into());
+        if self.ws.recent_files.is_empty() {
+            self.ws
+                .recent_files
+                .push("crates/framework/src/lib.rs".into());
         }
         self.toggle_app_menu_title(crate::AppMenuId::File);
         self.app_menu_open_submenu(3);
@@ -1973,7 +2007,7 @@ impl State {
 
     pub(crate) fn scene_multi_agent(&mut self) {
         let now = Instant::now();
-        self.agents.push(AgentRun {
+        self.fleet.agents.push(AgentRun {
             id: 1,
             role: AgentRole::Scout,
             title: "Trace reconnect and backoff paths".into(),
@@ -1990,7 +2024,7 @@ impl State {
             finished_secs: Some(4),
             writes_in: None,
         });
-        self.agents.push(AgentRun {
+        self.fleet.agents.push(AgentRun {
             id: 2,
             role: AgentRole::Reviewer,
             title: "Review sidebar store ordering race".into(),
@@ -2009,8 +2043,8 @@ impl State {
             finished_secs: Some(0),
             writes_in: None,
         });
-        self.agent_counter = 2;
-        self.selected_agent = Some(2);
+        self.fleet.continue_run_ids_after(2);
+        self.fleet.selected_agent = Some(2);
         self.status = StatusMessage::info("Reviewing sidebar ordering race…");
     }
 }

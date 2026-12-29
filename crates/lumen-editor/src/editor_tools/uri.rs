@@ -23,29 +23,13 @@ pub(crate) fn path_to_uri(path: &Path) -> String {
     if !text.starts_with('/') {
         uri.push('/');
     }
-    for byte in text.bytes() {
-        let keep =
-            byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~' | b':');
-        if keep {
-            uri.push(char::from(byte));
-        } else {
-            uri.push('%');
-            uri.push(hex_digit(byte >> 4));
-            uri.push(hex_digit(byte & 0x0f));
-        }
-    }
+    uri.push_str(&lumen_common::percent::encode(&text, b"/:"));
     uri
-}
-
-fn hex_digit(nibble: u8) -> char {
-    char::from_digit(u32::from(nibble & 0x0f), 16)
-        .map(|ch| ch.to_ascii_uppercase())
-        .unwrap_or('0')
 }
 
 pub(crate) fn uri_to_path(uri: &str) -> Option<PathBuf> {
     let rest = uri.strip_prefix("file://")?;
-    let bytes = percent_decode(rest);
+    let bytes = lumen_common::percent::decode_lenient(rest);
     let decoded = String::from_utf8_lossy(&bytes);
     Some(PathBuf::from(path_text(&decoded, cfg!(windows))))
 }
@@ -67,28 +51,6 @@ fn path_text(rest: &str, windows: bool) -> String {
         [b'/', ..] | [] => rest.to_owned(),
         _ => format!("//{rest}").replace('/', "\\"),
     }
-}
-
-fn percent_decode(input: &str) -> Vec<u8> {
-    let bytes = input.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' && index + 2 < bytes.len() {
-            let high = char::from(bytes[index + 1]).to_digit(16);
-            let low = char::from(bytes[index + 2]).to_digit(16);
-            if let (Some(high), Some(low)) = (high, low)
-                && let Ok(byte) = u8::try_from(high * 16 + low)
-            {
-                out.push(byte);
-                index += 3;
-                continue;
-            }
-        }
-        out.push(bytes[index]);
-        index += 1;
-    }
-    out
 }
 
 pub(crate) fn diagnostic_path(root: &Path, uri: &str) -> String {

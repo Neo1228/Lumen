@@ -8,7 +8,7 @@ use crate::model::{Bot, BotScope};
 use crate::store::BotStore;
 
 /// Days a clean unmerged bot worktree may sit before it is removed.
-pub const IDLE_DAYS: u32 = 7;
+pub(crate) const IDLE_DAYS: u32 = 7;
 
 /// One removed worktree.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,7 +84,7 @@ fn branch_history(root: &Path, branch: &str) -> (bool, u64) {
 
 /// The worktree folder a bot with worktree scope uses (`<repo>-bot-<folder>`).
 #[must_use]
-pub fn bot_worktree(bot: &Bot) -> Option<(PathBuf, PathBuf, String, String)> {
+pub(crate) fn bot_worktree(bot: &Bot) -> Option<(PathBuf, PathBuf, String, String)> {
     let BotScope::Worktree { repo, base } = &bot.scope else {
         return None;
     };

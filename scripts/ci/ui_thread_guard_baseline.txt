@@ -8,7 +8,7 @@
 1 crates/lumen-state/src/file_trash.rs
 1 crates/lumen-state/src/files/clipboard_files.rs
 1 crates/lumen-state/src/files/explorer/actions.rs
-4 crates/lumen-state/src/i18n/language.rs
+4 crates/lumen-state/src/i18n/detect.rs
 3 crates/lumen-state/src/menus/file_ops.rs
 7 crates/lumen-state/src/notify/os.rs
 12 crates/lumen-state/src/os.rs

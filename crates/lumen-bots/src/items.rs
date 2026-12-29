@@ -9,13 +9,13 @@ use serde::{Deserialize, Serialize};
 use crate::ids::new_id;
 
 /// File under the bot's home folder.
-pub const ITEMS_FILE: &str = "items.json";
+pub(crate) const ITEMS_FILE: &str = "items.json";
 /// Most items one bot keeps.
-pub const ITEMS_CAP: usize = 200;
+pub(crate) const ITEMS_CAP: usize = 200;
 /// Longest item title, in characters.
 pub const TITLE_MAX: usize = 160;
 /// Longest item note, in characters.
-pub const DETAIL_MAX: usize = 2_000;
+pub(crate) const DETAIL_MAX: usize = 2_000;
 
 /// Where an item stands on the board.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -78,13 +78,13 @@ impl ItemStatus {
 }
 
 /// Most comments one item keeps.
-pub const COMMENTS_CAP: usize = 100;
+pub(crate) const COMMENTS_CAP: usize = 100;
 /// Longest comment, in characters.
-pub const COMMENT_MAX: usize = 2_000;
+pub(crate) const COMMENT_MAX: usize = 2_000;
 /// Most links one item keeps.
-pub const LINKS_CAP: usize = 20;
+pub(crate) const LINKS_CAP: usize = 20;
 /// Longest link, in characters.
-pub const LINK_MAX: usize = 300;
+pub(crate) const LINK_MAX: usize = 300;
 
 /// One comment on an item, from the owner or a bot.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

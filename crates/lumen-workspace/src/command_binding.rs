@@ -11,7 +11,6 @@ use std::io::Read as _;
 use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 /// Largest script that is hashed; a command running a larger one is asked about every time.
 const MAX_SCRIPT_BYTES: u64 = 16 * 1024 * 1024;
@@ -137,7 +136,7 @@ pub fn bind_with(root: &Path, command: &str, env: &[(String, String)]) -> Option
         .iter()
         .map(|(name, value)| BoundEnv {
             name: name.clone(),
-            sha256: hex(value.as_bytes()),
+            sha256: lumen_common::hash::sha256_hex(value.as_bytes()),
         })
         .collect();
     binding.env.sort_by(|a, b| a.name.cmp(&b.name));
@@ -146,10 +145,6 @@ pub fn bind_with(root: &Path, command: &str, env: &[(String, String)]) -> Option
     binding.hosts.sort();
     binding.hosts.dedup();
     Some(binding)
-}
-
-fn hex(bytes: &[u8]) -> String {
-    lumen_common::hash::hex_encode(&Sha256::digest(bytes))
 }
 
 #[derive(Default)]
@@ -425,7 +420,7 @@ impl Scan<'_> {
         let sha256 = match fs::metadata(&named) {
             Ok(meta) if meta.is_dir() => return Some(()),
             Ok(meta) if meta.len() > MAX_SCRIPT_BYTES => return None,
-            Ok(_) => hex(&fs::read(&named).ok()?),
+            Ok(_) => lumen_common::hash::sha256_hex(&fs::read(&named).ok()?),
             Err(_) => MISSING.to_owned(),
         };
         let target = resolved

@@ -1,5 +1,5 @@
 //! The per-owner state fields: `State.parts.<owner>` holds what each owner adds to `State`
-//! without editing the giant `State` struct. The struct itself is shared and never changes.
+//! without editing `State` or the concern groups in `groups.rs`.
 
 #[derive(Debug, Default)]
 #[allow(dead_code, reason = "read once an owner adds a field to its `Ext`")]

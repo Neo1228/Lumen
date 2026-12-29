@@ -33,17 +33,17 @@ fn live_terminal(state: &mut State) -> bool {
     let Some(program) = program else {
         return false;
     };
-    let Ok(session) = TerminalSession::spawn_program(&state.cwd, program, 20, 80) else {
+    let Ok(session) = TerminalSession::spawn_program(&state.ws.cwd, program, 20, 80) else {
         return false;
     };
-    state.term.session = Some(session);
+    state.terms.term.session = Some(session);
     state.show_center(CenterTab::Terminal);
     state.set_focus(FocusArea::Terminal);
     true
 }
 
 fn viewer(state: &mut State) {
-    state.viewer = Some(ViewerState {
+    state.preview.viewer = Some(ViewerState {
         rev: 0,
         path: "a.txt".into(),
         is_binary: false,
@@ -73,8 +73,8 @@ const CASES: &[Case] = &[
             state.set_picker(PickerKind::Models);
             state.handle_context(10.0, 10.0, Some("session.0".into()));
             state.handle_key(KeyInput::Escape);
-            assert!(state.context_menu.is_none());
-            assert_eq!(state.picker, PickerKind::Models);
+            assert!(state.frame.context_menu.is_none());
+            assert_eq!(state.palette.picker, PickerKind::Models);
         },
     },
     Case {
@@ -83,25 +83,28 @@ const CASES: &[Case] = &[
             viewer(state);
             state.set_picker(PickerKind::Commands);
             state.handle_key(KeyInput::Escape);
-            assert_eq!(state.picker, PickerKind::None);
-            assert!(state.viewer.is_some());
+            assert_eq!(state.palette.picker, PickerKind::None);
+            assert!(state.preview.viewer.is_some());
             state.handle_key(KeyInput::Escape);
-            assert!(state.viewer.is_none(), "the next Escape closes the viewer");
+            assert!(
+                state.preview.viewer.is_none(),
+                "the next Escape closes the viewer"
+            );
         },
     },
     Case {
         name: "a focused resize seam takes the arrows before scrolling or the composer",
         run: |state| {
             state.on_focus_key(Some("resize.left"));
-            let before = state.sidebar_width;
+            let before = state.layout.sidebar_width;
             state.handle_key(KeyInput::Right);
-            assert!(state.sidebar_width > before);
+            assert!(state.layout.sidebar_width > before);
             state.on_focus_key(Some("composer"));
-            state.draft = "abc".into();
-            state.cursor = 3;
+            state.composer.draft = "abc".into();
+            state.composer.cursor = 3;
             state.handle_key(KeyInput::Left);
             assert_eq!(
-                state.cursor, 2,
+                state.composer.cursor, 2,
                 "focus left the seam: arrows go to the composer"
             );
         },
@@ -110,11 +113,11 @@ const CASES: &[Case] = &[
         name: "Cmd+K opens the palette from chat, viewer and the editor",
         run: |state| {
             state.handle_key(KeyInput::CommandPalette);
-            assert_eq!(state.picker, PickerKind::Commands);
+            assert_eq!(state.palette.picker, PickerKind::Commands);
             state.handle_key(KeyInput::Escape);
             viewer(state);
             state.handle_key(KeyInput::CommandPalette);
-            assert_eq!(state.picker, PickerKind::Commands);
+            assert_eq!(state.palette.picker, PickerKind::Commands);
         },
     },
     Case {
@@ -125,9 +128,9 @@ const CASES: &[Case] = &[
             }
             assert!(state.wants_raw_tab() && state.wants_raw_ctrl());
             state.handle_key(KeyInput::CommandPalette);
-            assert_eq!(state.picker, PickerKind::Commands);
+            assert_eq!(state.palette.picker, PickerKind::Commands);
             state.handle_key(KeyInput::Escape);
-            assert_eq!(state.picker, PickerKind::None);
+            assert_eq!(state.palette.picker, PickerKind::None);
             assert_eq!(
                 state.focus(),
                 FocusArea::Terminal,
@@ -170,10 +173,10 @@ const CASES: &[Case] = &[
         name: "chat: Tab reaches on_key only when a layer asks for it, then cycles the mode",
         run: |state| {
             assert!(!state.wants_raw_tab(), "plain chat: Tab is focus traversal");
-            let before = state.mode;
+            let before = state.models.mode;
             state.handle_key(KeyInput::Tab);
             assert_ne!(
-                state.mode, before,
+                state.models.mode, before,
                 "a delivered Tab cycles the harness mode"
             );
         },
@@ -185,10 +188,10 @@ const CASES: &[Case] = &[
             state.set_picker(PickerKind::Modes);
             assert!(state.wants_raw_tab() && state.wants_raw_escape() && state.wants_text_input());
             state.set_picker(PickerKind::None);
-            state.searching = true;
+            state.chats.searching = true;
             assert!(state.wants_raw_escape(), "session search owns Escape");
             assert!(!state.wants_raw_tab());
-            state.searching = false;
+            state.chats.searching = false;
             state.handle_context(1.0, 1.0, None);
             assert!(state.wants_raw_tab() && state.wants_raw_escape() && state.wants_text_input());
         },
@@ -198,23 +201,23 @@ const CASES: &[Case] = &[
         run: |state| {
             state.start_search();
             state.handle_key(KeyInput::Text("abc".into()));
-            assert_eq!(state.search, "abc");
+            assert_eq!(state.chats.search, "abc");
             assert!(
-                state.draft.is_empty(),
+                state.composer.draft.is_empty(),
                 "text went to the filter, not the composer"
             );
             state.handle_key(KeyInput::Enter);
-            assert!(!state.searching);
-            assert_eq!(state.search, "abc", "Enter leaves the filter applied");
+            assert!(!state.chats.searching);
+            assert_eq!(state.chats.search, "abc", "Enter leaves the filter applied");
             state.handle_key(KeyInput::Escape);
-            assert!(state.search.is_empty());
+            assert!(state.chats.search.is_empty());
         },
     },
     Case {
         name: "a read-only split session refuses typing and says so",
         run: |state| {
             state.new_session();
-            let id = state.sessions[state.active_index()].id.clone();
+            let id = state.chats.sessions[state.active_index()].id.clone();
             state.open_tab_in_split(TabKind::Session(id), SplitAxis::Horizontal);
             let group = state
                 .dock()
@@ -226,7 +229,7 @@ const CASES: &[Case] = &[
             };
             state.set_focused_group(group);
             state.handle_key(KeyInput::Text("x".into()));
-            assert!(state.draft.is_empty());
+            assert!(state.composer.draft.is_empty());
             assert!(state.status.contains("read-only"));
         },
     },
@@ -248,10 +251,12 @@ fn escape_closes_things_in_a_fixed_order() {
     state.set_open_files_in_side_panel(true);
     state.new_session();
     let index = state.active_index();
-    state.sessions[index].messages.push(Msg::user("hello"));
+    state.chats.sessions[index]
+        .messages
+        .push(Msg::user("hello"));
     // Everything that Escape can undo, layered from the innermost outwards.
     state.set_focus(FocusArea::Terminal);
-    state.searching = true;
+    state.chats.searching = true;
     viewer(&mut state);
     state.set_focus(FocusArea::Terminal);
     state.simulate_turn(None);
@@ -264,7 +269,7 @@ fn escape_closes_things_in_a_fixed_order() {
         EscapeTarget::Settings,
     ];
     assert_eq!(state.escape_target(), expected[0]);
-    state.worker_sheet = None;
+    state.fleet.worker_sheet = None;
     assert_eq!(state.escape_target(), expected[1]);
     state.clear_chat_selection();
     assert_eq!(state.escape_target(), expected[2]);
@@ -285,15 +290,15 @@ fn escape_closes_things_in_a_fixed_order() {
     state.set_focus(FocusArea::Terminal);
     assert_eq!(state.escape_target(), EscapeTarget::TerminalFocus);
     state.set_focus(FocusArea::Chat);
-    state.searching = true;
+    state.chats.searching = true;
     assert_eq!(state.escape_target(), EscapeTarget::Search);
-    state.searching = false;
+    state.chats.searching = false;
     assert_eq!(state.escape_target(), EscapeTarget::Viewer);
-    state.viewer = None;
+    state.preview.viewer = None;
     assert_eq!(state.escape_target(), EscapeTarget::StopRun);
     state.end_simulated_turn();
-    state.search = "kept".into();
+    state.chats.search = "kept".into();
     assert_eq!(state.escape_target(), EscapeTarget::ClearFilter);
-    state.search.clear();
+    state.chats.search.clear();
     assert_eq!(state.escape_target(), EscapeTarget::Nothing);
 }

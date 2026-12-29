@@ -271,8 +271,6 @@ enum Inline {
     Ch {
         ch: char,
         mono: bool,
-        bold: u16,
-        italic: u16,
         link: u16,
     },
     Delim {
@@ -283,8 +281,6 @@ enum Inline {
         left: usize,
         can_open: bool,
         can_close: bool,
-        bold: u16,
-        italic: u16,
         link: u16,
     },
 }
@@ -292,6 +288,13 @@ enum Inline {
 /// `[label](target)` starting at `chars[at]` (a `[`): the index of the closing `]` and `)` and the
 /// target. The label may hold code spans but no nested `[`; the target has no whitespace.
 pub fn link_at(chars: &[char], at: usize) -> Option<(usize, usize, String)> {
+    link_from(chars, at, &mut 0)
+}
+
+/// [`link_at`] within one left-to-right scan of a line. `stop` keeps where the last target search
+/// ended, so many unclosed `[a](` do not each read the rest of the line. Start it at 0 and pass
+/// increasing `at` values.
+pub fn link_from(chars: &[char], at: usize, stop: &mut usize) -> Option<(usize, usize, String)> {
     if at > 0 && chars[at - 1].is_alphanumeric() {
         return None;
     }
@@ -310,12 +313,18 @@ pub fn link_at(chars: &[char], at: usize) -> Option<(usize, usize, String)> {
     if close == at + 1 || chars.get(close + 1) != Some(&'(') {
         return None;
     }
-    let end = chars[close + 2..].iter().position(|&ch| ch == ')')? + close + 2;
-    let target: String = chars[close + 2..end].iter().collect();
-    if target.is_empty() || target.contains(char::is_whitespace) {
+    let from = close + 2;
+    if *stop < from {
+        *stop = chars[from..]
+            .iter()
+            .position(|&ch| ch == ')' || ch.is_whitespace())
+            .map_or(chars.len(), |found| from + found);
+    }
+    let end = *stop;
+    if end == from || chars.get(end) != Some(&')') {
         return None;
     }
-    Some((close, end, target))
+    Some((close, end, chars[from..end].iter().collect()))
 }
 
 fn is_punct(ch: char) -> bool {
@@ -325,6 +334,17 @@ fn is_punct(ch: char) -> bool {
 /// Inline spans: backtick code, `**bold**`, `*italic*`, `_italic_` (CommonMark flanking rules, so
 /// `snake_case_name` and `2 * 3 * 4` stay literal; `***both***` is bold and italic).
 pub fn inline_spans(line: &str) -> Vec<Span> {
+    // Without a code, emphasis or link marker the line is one run, as written.
+    if !line.contains(['`', '*', '_', '[']) {
+        let run = (!line.is_empty()).then(|| Span {
+            text: line.to_owned(),
+            mono: false,
+            bold: false,
+            italic: false,
+            link: None,
+        });
+        return run.into_iter().collect();
+    }
     let chars: Vec<char> = line.chars().collect();
     let mut nodes: Vec<Inline> = Vec::with_capacity(chars.len());
     let mut mono = false;
@@ -333,6 +353,7 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
     // Link in force: its target index (1-based), where its label ends and where the whole link ends.
     let mut link = 0u16;
     let (mut label_end, mut link_end) = (0usize, 0usize);
+    let mut target_stop = 0usize;
     while index < chars.len() {
         let ch = chars[index];
         if link > 0 && index == label_end {
@@ -349,7 +370,7 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
             && link == 0
             && ch == '['
             && targets.len() < usize::from(u16::MAX)
-            && let Some((close, end, target)) = link_at(&chars, index)
+            && let Some((close, end, target)) = link_from(&chars, index, &mut target_stop)
         {
             targets.push(target);
             link = targets.len() as u16;
@@ -358,13 +379,7 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
             continue;
         }
         if mono || (ch != '*' && ch != '_') {
-            nodes.push(Inline::Ch {
-                ch,
-                mono,
-                bold: 0,
-                italic: 0,
-                link,
-            });
+            nodes.push(Inline::Ch { ch, mono, link });
             index += 1;
             continue;
         }
@@ -398,20 +413,30 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
             left: end - index,
             can_open,
             can_close,
-            bold: 0,
-            italic: 0,
             link,
         });
         index = end;
     }
-    resolve_emphasis(&mut nodes);
-    collect_spans(&nodes, &targets)
+    let emphasis = resolve_emphasis(&mut nodes);
+    collect_spans(&nodes, &targets, &emphasis)
 }
 
-fn resolve_emphasis(nodes: &mut [Inline]) {
+/// Match the delimiter runs. Returns, for each node, one past the last node that the bold
+/// (`[0]`) and italic (`[1]`) matches beginning there cover; empty when nothing matched. Ranges,
+/// and a stack of openers, keep a line of any shape linear.
+fn resolve_emphasis(nodes: &mut [Inline]) -> Vec<[usize; 2]> {
+    let mut emphasis = Vec::new();
+    // The earlier runs that can still open, `*` and `_` apart.
+    let mut openers: [Vec<usize>; 2] = Default::default();
+    // For each kind of closer (marker, whether it also opens, length modulo 3): how many of the
+    // oldest openers the rule of 3 already refused, which it will do again.
+    let mut floors = [[[0usize; 3]; 2]; 2];
     for closer in 0..nodes.len() {
+        let Inline::Delim { ch: run, .. } = nodes[closer] else {
+            continue;
+        };
+        let slot = usize::from(run == '_');
         while let Inline::Delim {
-            ch: c_ch,
             orig: c_orig,
             left: c_left,
             can_open: c_open,
@@ -422,18 +447,20 @@ fn resolve_emphasis(nodes: &mut [Inline]) {
             if c_left == 0 {
                 break;
             }
-            let found = (0..closer).rev().find(|&at| {
+            let floor = &mut floors[slot][usize::from(c_open)][c_orig % 3];
+            let found = openers[slot][*floor..].iter().rev().copied().find(|&at| {
                 matches!(
                     nodes[at],
-                    Inline::Delim { ch, orig, left, can_open: true, can_close, .. }
-                        if ch == c_ch
-                            && left > 0
-                            && !((can_close || c_open)
-                                && (orig + c_orig) % 3 == 0
-                                && !(orig % 3 == 0 && c_orig % 3 == 0))
+                    Inline::Delim { orig, can_close, .. }
+                        if !((can_close || c_open)
+                            && (orig + c_orig) % 3 == 0
+                            && !(orig % 3 == 0 && c_orig % 3 == 0))
                 )
             });
-            let Some(opener) = found else { break };
+            let Some(opener) = found else {
+                *floor = openers[slot].len();
+                break;
+            };
             let o_left = match nodes[opener] {
                 Inline::Delim { left, .. } => left,
                 Inline::Ch { .. } => break,
@@ -446,33 +473,41 @@ fn resolve_emphasis(nodes: &mut [Inline]) {
             if let Inline::Delim { left, .. } = &mut nodes[closer] {
                 *left -= used;
             }
-            for node in &mut nodes[opener + 1..closer] {
-                match node {
-                    Inline::Ch { bold, italic, .. } | Inline::Delim { bold, italic, .. } => {
-                        if strong {
-                            *bold += 1;
-                        } else {
-                            *italic += 1;
-                        }
-                    }
+            if emphasis.is_empty() {
+                emphasis.resize(nodes.len(), [0; 2]);
+            }
+            let until = &mut emphasis[opener + 1][usize::from(!strong)];
+            *until = closer.max(*until);
+            // Runs between the two cannot pair with anything outside the match.
+            for stack in &mut openers {
+                while stack.last().is_some_and(|&at| at > opener) {
+                    stack.pop();
                 }
-                // Delimiters trapped inside a match cannot pair with anything outside it.
-                if let Inline::Delim {
-                    can_open,
-                    can_close,
-                    ..
-                } = node
-                {
-                    *can_open = false;
-                    *can_close = false;
+            }
+            // A used-up opener is the newest one left.
+            if o_left == used {
+                openers[slot].pop();
+            }
+            for (stack, floors) in openers.iter().zip(&mut floors) {
+                for floor in floors.iter_mut().flatten() {
+                    *floor = stack.len().min(*floor);
                 }
             }
         }
+        if matches!(
+            nodes[closer],
+            Inline::Delim { can_open: true, left, .. } if left > 0
+        ) {
+            openers[slot].push(closer);
+        }
     }
+    emphasis
 }
 
-fn collect_spans(nodes: &[Inline], targets: &[String]) -> Vec<Span> {
+fn collect_spans(nodes: &[Inline], targets: &[String], emphasis: &[[usize; 2]]) -> Vec<Span> {
     let mut spans: Vec<Span> = Vec::new();
+    // Of the last span: one index compare instead of reading a long target for every char.
+    let mut last_link = 0u16;
     let mut push = |text: &str, mono: bool, bold: bool, italic: bool, link: u16| {
         if text.is_empty() {
             return;
@@ -484,7 +519,7 @@ fn collect_spans(nodes: &[Inline], targets: &[String]) -> Vec<Span> {
             && last.mono == mono
             && last.bold == bold
             && last.italic == italic
-            && last.link.as_ref() == target
+            && (link == last_link || last.link.as_ref() == target)
         {
             last.text.push_str(text);
         } else {
@@ -496,37 +531,22 @@ fn collect_spans(nodes: &[Inline], targets: &[String]) -> Vec<Span> {
                 link: target.cloned(),
             });
         }
+        last_link = link;
     };
     let mut utf8 = [0u8; 4];
-    for node in nodes {
+    let mut until = [0usize; 2];
+    for (index, node) in nodes.iter().enumerate() {
+        if let Some(starting) = emphasis.get(index) {
+            until = [until[0].max(starting[0]), until[1].max(starting[1])];
+        }
+        let (bold, italic) = (index < until[0], index < until[1]);
         match node {
-            Inline::Ch {
-                ch,
-                mono,
-                bold,
-                italic,
-                link,
-            } => push(
-                ch.encode_utf8(&mut utf8),
-                *mono,
-                *bold > 0,
-                *italic > 0,
-                *link,
-            ),
-            Inline::Delim {
-                ch,
-                left,
-                bold,
-                italic,
-                link,
-                ..
-            } => push(
-                &ch.to_string().repeat(*left),
-                false,
-                *bold > 0,
-                *italic > 0,
-                *link,
-            ),
+            Inline::Ch { ch, mono, link } => {
+                push(ch.encode_utf8(&mut utf8), *mono, bold, italic, *link);
+            }
+            Inline::Delim { ch, left, link, .. } => {
+                push(&ch.to_string().repeat(*left), false, bold, italic, *link);
+            }
         }
     }
     spans
@@ -603,6 +623,31 @@ mod tests {
         for (text, want) in cases {
             assert_eq!(split_front_matter(text), want, "{text:?}");
         }
+    }
+
+    #[test]
+    fn adversarial_inline_lines_stay_linear() {
+        let n = 100_000;
+        let started = std::time::Instant::now();
+        // Each of these reread the line, or a long target, once per marker.
+        for line in [
+            "[a](".repeat(n),
+            "a* ".repeat(n),
+            format!("{}x{}", "*a ".repeat(n), " b*".repeat(n)),
+            format!("{}{}", "*a ".repeat(n), "a**a ".repeat(n)),
+            format!("{}{}", "_a ".repeat(n), "b* ".repeat(n)),
+            format!("[{}]({})", "x".repeat(n), "y".repeat(n)),
+        ] {
+            assert!(!inline_spans(&line).is_empty());
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(60),
+            "took {:?}",
+            started.elapsed()
+        );
+        let nested = inline_spans("*a *b c* d* [e](f) [g](h [i](");
+        let text: String = nested.iter().map(|span| span.text.as_str()).collect();
+        assert_eq!(text, "a b c d e [g](h [i](");
     }
 
     #[test]

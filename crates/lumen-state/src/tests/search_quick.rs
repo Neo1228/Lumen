@@ -22,7 +22,11 @@ fn a_new_grep_cancels_the_previous_scan_and_an_identical_one_coalesces() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.start_grep("needle", 10);
-    let first = state.grep_job.as_ref().map(|job| Arc::clone(&job.cancel));
+    let first = state
+        .files
+        .grep_job
+        .as_ref()
+        .map(|job| Arc::clone(&job.cancel));
     let Some(first) = first else {
         panic!("grep job did not start");
     };
@@ -38,7 +42,7 @@ fn a_new_grep_cancels_the_previous_scan_and_an_identical_one_coalesces() {
     );
     assert!(wait_until(|| {
         state.tick();
-        state.grep_job.is_none()
+        state.files.grep_job.is_none()
     }));
     let _ = fs::remove_dir_all(&dir);
 }
@@ -57,7 +61,7 @@ fn grep_takes_a_regular_expression_or_literal_text() {
         state.start_grep(query, 10);
         assert!(wait_until(|| {
             state.tick();
-            state.grep_job.is_none()
+            state.files.grep_job.is_none()
         }));
         state.active_session().map_or_else(String::new, |session| {
             session
@@ -78,7 +82,7 @@ fn grep_takes_a_regular_expression_or_literal_text() {
     );
     state.start_grep("call(", 10);
     assert!(
-        state.grep_job.is_none(),
+        state.files.grep_job.is_none(),
         "an invalid pattern starts nothing"
     );
     let _ = fs::remove_dir_all(&dir);
@@ -114,10 +118,11 @@ fn quick_index_result_for_previous_workspace_is_ignored() {
     state.settle_background_jobs(CEILING);
     assert!(
         state
+            .palette
             .quick_results
             .iter()
             .any(|path| path.ends_with("elsewhere.rs")),
         "{:?}",
-        state.quick_results
+        state.palette.quick_results
     );
 }

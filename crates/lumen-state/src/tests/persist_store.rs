@@ -12,16 +12,21 @@ use crate::*;
 fn duplicate_session_ids_are_repaired_on_restart() {
     let dir = fresh_dir("dup-ids");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let duplicate = state.sessions[0].clone();
-    state.sessions.push(duplicate);
+    let duplicate = state.chats.sessions[0].clone();
+    state.chats.sessions.push(duplicate);
     state.save();
     let reloaded = State::new_with_data_dir(dir.to_path_buf());
-    let mut ids: Vec<&str> = reloaded.sessions.iter().map(|s| s.id.as_str()).collect();
+    let mut ids: Vec<&str> = reloaded
+        .chats
+        .sessions
+        .iter()
+        .map(|s| s.id.as_str())
+        .collect();
     ids.sort();
     let unique = ids.len();
     ids.dedup();
     assert_eq!(ids.len(), unique, "ids={ids:?}");
-    assert!(reloaded.sessions.iter().all(|s| !s.id.is_empty()));
+    assert!(reloaded.chats.sessions.iter().all(|s| !s.id.is_empty()));
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -41,7 +46,7 @@ fn corrupt_store_recovers_from_rotated_log() {
     }
     let _ = fs::write(dir.join("sessions.json"), "{broken");
     let recovered = State::new_with_data_dir(dir.to_path_buf());
-    assert!(recovered.sessions.iter().any(|s| s.title == title));
+    assert!(recovered.chats.sessions.iter().any(|s| s.title == title));
     assert!(
         recovered.status.contains("Recovered"),
         "status={}",
@@ -58,11 +63,11 @@ fn store_with_missing_fields_still_loads() {
     let minimal = r#"{"sessions":[{"title":"Kept","messages":[{"role":"User","text":"hello"}]}]}"#;
     let _ = fs::write(data.join("sessions.json"), minimal);
     let state = State::new_with_data_dir(data.clone());
-    assert_eq!(state.sessions.len(), 1, "status={}", state.status);
-    assert_eq!(state.sessions[0].title, "Kept");
-    assert_eq!(state.sessions[0].messages.len(), 1);
-    assert_eq!(state.sessions[0].messages[0].text, "hello");
-    assert!(!state.sessions[0].id.is_empty());
+    assert_eq!(state.chats.sessions.len(), 1, "status={}", state.status);
+    assert_eq!(state.chats.sessions[0].title, "Kept");
+    assert_eq!(state.chats.sessions[0].messages.len(), 1);
+    assert_eq!(state.chats.sessions[0].messages[0].text, "hello");
+    assert!(!state.chats.sessions[0].id.is_empty());
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -97,6 +102,7 @@ fn future_version_store_is_backed_up_before_overwrite() {
 fn save_reuses_transcript_and_draft_edits_skip_main_file() {
     let (mut state, dir) = big_state("save-probe", 30, 200, 1500);
     let total: usize = state
+        .chats
         .sessions
         .iter()
         .map(|s| s.messages.iter().map(|m| m.text.len()).sum::<usize>())
@@ -113,7 +119,7 @@ fn save_reuses_transcript_and_draft_edits_skip_main_file() {
     let unchanged = started.elapsed() / 5;
     let started = Instant::now();
     for index in 0..5 {
-        state.draft = format!("typing {index}");
+        state.composer.draft = format!("typing {index}");
         state.save();
     }
     let draft_edit = started.elapsed() / 5;
@@ -146,16 +152,16 @@ fn draft_survives_restart_via_sidecar_and_ignores_corruption() {
     let data = dir.join("data");
     {
         let mut state = State::new_with_data_dir(data.clone());
-        state.draft = "unsent thought".into();
-        state.cursor = 6;
+        state.composer.draft = "unsent thought".into();
+        state.composer.cursor = 6;
         state.save();
     }
     let state = State::new_with_data_dir(data.clone());
-    assert_eq!(state.draft, "unsent thought");
-    assert_eq!(state.cursor, 6);
+    assert_eq!(state.composer.draft, "unsent thought");
+    assert_eq!(state.composer.cursor, 6);
     let _ = fs::write(data.join(DRAFT_FILE), "{broken");
     let state = State::new_with_data_dir(data.clone());
-    assert!(state.draft.is_empty() || state.draft == "unsent thought");
+    assert!(state.composer.draft.is_empty() || state.composer.draft == "unsent thought");
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -169,9 +175,9 @@ fn desktop_save_keeps_sessions_appended_by_ask() {
     let ids = disk_ids(&dir.join("data"));
     assert!(ids.contains(&ask_id), "ask session was clobbered: {ids:?}");
     assert!(ids.contains(&desktop_id));
-    assert!(desktop.sessions.iter().any(|s| s.id == ask_id));
+    assert!(desktop.chats.sessions.iter().any(|s| s.id == ask_id));
     assert_eq!(
-        desktop.sessions[desktop.active_index()].id,
+        desktop.chats.sessions[desktop.active_index()].id,
         desktop_id,
         "active session must survive the merge"
     );
@@ -194,15 +200,21 @@ fn ask_save_keeps_sessions_created_by_desktop() {
 #[test]
 fn ask_save_does_not_overwrite_desktop_settings() {
     let (mut desktop, mut ask, dir) = open_pair("ask-settings");
-    desktop.sidebar_width = 333.0;
-    desktop.theme_dark = !desktop.theme_dark;
+    desktop.layout.sidebar_width = 333.0;
+    desktop.app.theme_dark = !desktop.app.theme_dark;
     desktop.save();
     push_session_with(&mut ask, "from ask");
     ask.save();
     let reloaded = State::new_with_data_dir(dir.join("data"));
-    assert!((reloaded.sidebar_width - 333.0).abs() < f32::EPSILON);
-    assert_eq!(reloaded.theme_dark, desktop.theme_dark);
-    assert!(reloaded.sessions.iter().any(|s| s.title == "from ask"));
+    assert!((reloaded.layout.sidebar_width - 333.0).abs() < f32::EPSILON);
+    assert_eq!(reloaded.app.theme_dark, desktop.app.theme_dark);
+    assert!(
+        reloaded
+            .chats
+            .sessions
+            .iter()
+            .any(|s| s.title == "from ask")
+    );
 }
 
 #[test]
@@ -211,12 +223,12 @@ fn external_edit_of_untouched_session_replaces_ours() {
     let id = push_session_with(&mut desktop, "shared");
     desktop.save();
     assert!(ask.ingest_external_sessions());
-    if let Some(session) = ask.sessions.iter_mut().find(|s| s.id == id) {
+    if let Some(session) = ask.chats.sessions.iter_mut().find(|s| s.id == id) {
         session.messages.push(Msg::user("appended by ask"));
     }
     ask.save();
     assert!(desktop.ingest_external_sessions());
-    let merged = desktop.sessions.iter().find(|s| s.id == id);
+    let merged = desktop.chats.sessions.iter().find(|s| s.id == id);
     assert_eq!(merged.map(|s| s.messages.len()), Some(2));
 }
 
@@ -225,18 +237,18 @@ fn session_id_repair_never_steals_a_later_existing_id() {
     let dir = fresh_dir("session-id-collision");
     let _ = fs::remove_dir_all(&dir);
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    let mut blank = state.sessions[0].clone();
+    let mut blank = state.chats.sessions[0].clone();
     blank.id.clear();
     blank.updated = 100;
     let mut existing = blank.clone();
     existing.id = "s1-100".into();
     existing.title = "Existing".into();
-    state.sessions = vec![blank, existing];
-    state.counter = 0;
+    state.chats.sessions = vec![blank, existing];
+    state.chats.set_serial(0);
     state.ensure_session_ids();
-    assert_eq!(state.sessions[1].id, "s1-100");
-    assert_ne!(state.sessions[0].id, "s1-100");
-    assert_ne!(state.sessions[0].id, state.sessions[1].id);
+    assert_eq!(state.chats.sessions[1].id, "s1-100");
+    assert_ne!(state.chats.sessions[0].id, "s1-100");
+    assert_ne!(state.chats.sessions[0].id, state.chats.sessions[1].id);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -252,9 +264,11 @@ fn polling_for_another_process_never_reads_the_store_on_the_ui_thread() {
     );
     assert!(desktop.store.session_sync.read.is_some());
     assert!(desktop.has_pending_io());
-    assert!(!desktop.sessions.iter().any(|s| s.id == id));
+    assert!(!desktop.chats.sessions.iter().any(|s| s.id == id));
     release(desktop.store.path.parent().expect("store dir"));
-    wait_for(&mut desktop, |s| s.sessions.iter().any(|s| s.id == id));
+    wait_for(&mut desktop, |s| {
+        s.chats.sessions.iter().any(|s| s.id == id)
+    });
     assert!(desktop.store.session_sync.read.is_none());
     // The tree's git status read may still be in flight: it is real pending work, so wait for it.
     wait_for(&mut desktop, |s| !s.has_pending_io());
@@ -271,12 +285,12 @@ fn a_save_before_the_poll_lands_merges_first_and_drops_the_stale_read() {
     // session itself (it must not overwrite it), and the late read changes nothing.
     desktop.new_session();
     desktop.save();
-    assert!(desktop.sessions.iter().any(|s| s.id == id));
+    assert!(desktop.chats.sessions.iter().any(|s| s.id == id));
     release(desktop.store.path.parent().expect("store dir"));
-    let count = desktop.sessions.len();
+    let count = desktop.chats.sessions.len();
     wait_for(&mut desktop, |s| s.store.session_sync.read.is_none());
-    assert_eq!(desktop.sessions.len(), count);
+    assert_eq!(desktop.chats.sessions.len(), count);
     let reloaded =
         State::new_with_data_dir(desktop.store.path.parent().expect("dir").to_path_buf());
-    assert!(reloaded.sessions.iter().any(|s| s.id == id));
+    assert!(reloaded.chats.sessions.iter().any(|s| s.id == id));
 }

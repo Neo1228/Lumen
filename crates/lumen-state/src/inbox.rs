@@ -13,7 +13,7 @@ use crate::notify::ToastKind;
 use crate::os::{notify_desktop, play_system_sound};
 use crate::settings::NotifySound;
 use crate::status::StatusMessage;
-use crate::types::{CenterTab, InboxEntry, PickerKind, WorkspaceMeta};
+use crate::types::{CenterTab, InboxEntry, WorkspaceMeta};
 use crate::util::shorten;
 
 /// Notification inbox entries kept (newest first).
@@ -87,15 +87,14 @@ impl AttentionJob {
 
 impl State {
     pub fn active_workspace_meta(&self) -> Option<&WorkspaceMeta> {
-        let key = self.cwd.to_string_lossy().into_owned();
-        self.workspace_meta.get(&key)
+        let key = self.ws.cwd.to_string_lossy().into_owned();
+        self.ws.workspace_meta.get(&key)
     }
 
     pub fn open_inbox(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.route_to_page(PageKind::Inbox);
         self.save();
@@ -111,7 +110,11 @@ impl State {
     }
 
     pub fn unread_count(&self) -> usize {
-        self.inbox.iter().filter(|entry| !entry.read).count()
+        self.attention
+            .inbox
+            .iter()
+            .filter(|entry| !entry.read)
+            .count()
     }
 
     /// The rail bell's dot: an unread inbox entry, or an agent in some workspace that needs the
@@ -127,17 +130,17 @@ impl State {
     }
 
     pub fn toggle_inbox_unread(&mut self, index: usize) {
-        if let Some(entry) = self.inbox.get_mut(index) {
+        if let Some(entry) = self.attention.inbox.get_mut(index) {
             entry.read = !entry.read;
         }
         self.save();
     }
 
     pub fn mark_all_inbox_read(&mut self) {
-        for entry in &mut self.inbox {
+        for entry in &mut self.attention.inbox {
             entry.read = true;
         }
-        for session in &mut self.sessions {
+        for session in &mut self.chats.sessions {
             session.unread = false;
         }
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_marked_read"));
@@ -145,24 +148,24 @@ impl State {
     }
 
     pub fn clear_inbox(&mut self) {
-        self.inbox.clear();
+        self.attention.inbox.clear();
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_cleared"));
         self.save();
     }
 
     /// Remove one inbox entry; false when `index` is out of range.
     pub fn clear_inbox_entry(&mut self, index: usize) -> bool {
-        if index >= self.inbox.len() {
+        if index >= self.attention.inbox.len() {
             return false;
         }
-        self.inbox.remove(index);
+        self.attention.inbox.remove(index);
         self.status = StatusMessage::info(crate::i18n::tr("state.msg.inbox_entry_cleared"));
         self.save();
         true
     }
 
     pub fn select_inbox_entry(&mut self, index: usize) {
-        let Some(entry) = self.inbox.get_mut(index) else {
+        let Some(entry) = self.attention.inbox.get_mut(index) else {
             return;
         };
         entry.read = true;
@@ -179,7 +182,7 @@ impl State {
         let canonical = lumen_common::paths::canonicalize(path)
             .map(|value| value.to_string_lossy().into_owned())
             .unwrap_or_default();
-        self.muted_workspaces.iter().any(|entry| {
+        self.attention.muted_workspaces().iter().any(|entry| {
             if entry == &text {
                 return true;
             }
@@ -197,13 +200,14 @@ impl State {
 
     pub(super) fn push_inbox(&mut self, title: &str, body: &str, kind: &str, session_id: &str) {
         let id = self
+            .attention
             .inbox
             .iter()
             .map(|entry| entry.id)
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        self.inbox.insert(
+        self.attention.inbox.insert(
             0,
             InboxEntry {
                 id,
@@ -215,7 +219,7 @@ impl State {
                 read: false,
             },
         );
-        self.inbox.truncate(INBOX_MAX);
+        self.attention.inbox.truncate(INBOX_MAX);
     }
 
     pub(super) fn complete_attention_in(
@@ -232,7 +236,7 @@ impl State {
             let glyph = if kind == "agent" {
                 "lumen".to_owned()
             } else {
-                self.provider.clone()
+                self.models.provider.clone()
             };
             self.mark_workspace_unread(cwd, &glyph);
         }
@@ -243,13 +247,14 @@ impl State {
         }
         if viewing
             && kind == "turn"
-            && let Some(entry) = self.inbox.first_mut()
+            && let Some(entry) = self.attention.inbox.first_mut()
         {
             // The user watched this turn finish: keep the record, skip the unread dot.
             entry.read = true;
         }
         if !viewing
             && let Some(session) = self
+                .chats
                 .sessions
                 .iter_mut()
                 .find(|session| session.id == session_id)
@@ -281,9 +286,9 @@ impl State {
         self.record_delivery(delivery_kind, decision);
         self.push_to_phones(delivery_kind, decision, title, body, Some(session_id));
         let notify = decision.desktop;
-        let notify_command = self.notifications
+        let notify_command = self.attention.notifications
             && !self.is_workspace_muted(cwd)
-            && self.settings_ui.prefs.notifies_kind(kind);
+            && self.app.settings_ui.prefs.notifies_kind(kind);
         let sound = self.delivery_sound_choice(kind, decision);
         self.plugin_fire_hook(event, &payload.to_string());
         // Hooks and desktop notifications can take seconds: never run them on the UI thread.
@@ -294,11 +299,11 @@ impl State {
             notify,
             notify_command,
             sound,
-            sound_volume: self.settings_ui.prefs.notification_volume,
-            sound_custom: self.settings_ui.prefs.notification_custom_file.clone(),
+            sound_volume: self.app.settings_ui.prefs.notification_volume,
+            sound_custom: self.app.settings_ui.prefs.notification_custom_file.clone(),
             title: title.to_owned(),
             body: body.to_owned(),
-            plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),
+            plugin_commands: lumen_workspace::plugins::hook_commands(&self.ext.plugins, event),
         };
         self.spawn_attention_job(job);
     }
@@ -318,14 +323,14 @@ impl State {
             sound_custom: String::new(),
             title: String::new(),
             body: String::new(),
-            plugin_commands: lumen_workspace::plugins::hook_commands(&self.plugins, event),
+            plugin_commands: lumen_workspace::plugins::hook_commands(&self.ext.plugins, event),
         });
     }
 
     fn spawn_attention_job(&self, job: AttentionJob) {
-        let tx = self.approval.hook_tx.clone();
-        let running = Arc::clone(&self.approval.hooks_running);
-        let data_dir = self.data_dir.clone();
+        let tx = self.chat.approval.hook_tx.clone();
+        let running = Arc::clone(&self.chat.approval.hooks_running);
+        let data_dir = self.host.data_dir.clone();
         running.fetch_add(1, Ordering::SeqCst);
         std::thread::spawn(crate::i18n::inherit(move || {
             for failure in job.run(&data_dir) {

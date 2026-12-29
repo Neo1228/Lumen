@@ -269,8 +269,11 @@ fn a_wait_is_shown_in_its_largest_unit() {
 fn a_dialog_names_its_tool_in_words() {
     let (_dir, runtime) = scene("approval", WINDOW);
     let text = runtime.tree_text();
-    assert!(text.contains("Run this command?"), "{text}");
-    assert!(!text.contains("Allow Run command?"), "{text}");
+    assert!(text.contains("Runs a command"), "{text}");
+    assert!(
+        !text.contains("run_command") && !text.contains("Run command?"),
+        "{text}"
+    );
 }
 
 #[test]
@@ -321,7 +324,7 @@ fn new_labels_are_whole_in_german_korean_and_russian() {
         for size in [WINDOW, (600.0, 400.0)] {
             for (name, id) in [
                 ("approval", "ui_polish.stop_run"),
-                ("approval", "ui_polish.approval.run_command_title"),
+                ("approval", "ui_polish.outcome.command"),
                 ("terminal-empty", "ui_polish.start_terminal"),
                 ("crash-dialog", "ui_polish.data_folder"),
             ] {
@@ -349,4 +352,108 @@ fn artifact_rows_name_tools_in_words() {
     for id in ["\"write_file\"", "\"replace_in_file\""] {
         assert!(!text.contains(id), "{id} reached the screen");
     }
+}
+
+#[test]
+fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
+    // Wide enough for the badge, and narrow enough that it moves into the context line.
+    for size in [WINDOW, (700.0, 640.0)] {
+        let (_dir, runtime) = scene("approval-delete", size);
+        let text = runtime.tree_text();
+        assert!(
+            text.contains("Runs a command that deletes files"),
+            "{size:?}: {text}"
+        );
+        assert!(text.contains("Can't be undone"), "{size:?}");
+        assert!(text.contains("Skip this step"), "{size:?}");
+        assert!(text.contains("\"Deny: skip this step\""), "{size:?}");
+        for key in [
+            "approval.deny.",
+            "approval.other.",
+            "approval.approve.",
+            "approval.cancel ",
+        ] {
+            assert!(text.contains(&format!("key={key}")), "{size:?}: {key}");
+        }
+    }
+    let (_dir, runtime) = scene("approval-diff", WINDOW);
+    let text = runtime.tree_text();
+    assert!(
+        text.contains("Edits 2 files in crates/provider/src/native/"),
+        "{text}"
+    );
+    assert!(text.contains("Can be undone"));
+    assert!(text.contains("Asks because you chose to approve changes first."));
+}
+
+#[test]
+fn a_quiet_turn_offers_steer_and_stop() {
+    let (_dir, runtime) = scene("turn-stalled", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains("Stalled? No activity for 1m 40s"), "{text}");
+    for key in ["chat.turn.steer", "chat.turn.stop"] {
+        assert!(text.contains(&format!("key={key} ")), "{key}");
+    }
+}
+
+#[test]
+fn a_failed_reply_keeps_the_provider_text_behind_details() {
+    let (_dir, mut runtime) = scene("chat-signed-out", WINDOW);
+    let text = runtime.tree_text().to_owned();
+    assert!(text.contains("OpenGateway could not sign in."), "{text}");
+    assert!(!text.contains("authentication_error"), "{text}");
+    assert!(text.contains("key=msg.retry "), "{text}");
+    let details = text
+        .split_whitespace()
+        .find_map(|word| word.strip_prefix("key=msg.error.details."))
+        .map(|rest| format!("msg.error.details.{rest}"))
+        .expect("details toggle");
+    click(&mut runtime, &details);
+    assert!(runtime.tree_text().contains("authentication_error"));
+}
+
+#[test]
+fn the_turn_card_undoes_the_turn_after_listing_its_files() {
+    let (_dir, runtime) = scene("chat-undo", WINDOW);
+    let text = runtime.tree_text();
+    for words in [
+        "Undo changes",
+        "Confirm undo",
+        "Brings back src/backoff.rs",
+        "Undo this turn's changes?",
+    ] {
+        assert!(text.contains(words), "{words}: {text}");
+    }
+}
+
+#[test]
+fn the_first_chat_offers_starting_tasks_until_one_is_sent() {
+    let (_dir, mut runtime) = scene("chat-starters", WINDOW);
+    let text = runtime.tree_text();
+    for key in [
+        "chat.starter.explain",
+        "chat.starter.fix",
+        "chat.starter.feature",
+    ] {
+        assert!(text.contains(&format!("key={key} ")), "{key}: {text}");
+    }
+    click(&mut runtime, "chat.starter.explain");
+    // Sent, or left ready to send where no provider can take it: never lost.
+    let text = runtime.tree_text();
+    assert!(
+        text.contains("Explain this project in plain words"),
+        "{text}"
+    );
+}
+
+#[test]
+fn actions_approved_without_asking_are_listed_with_their_reason() {
+    let (_dir, runtime) = scene("chat-auto-approved", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains("2 actions approved automatically"), "{text}");
+    assert!(
+        text.contains("Saved rule · run_command cargo test"),
+        "{text}"
+    );
+    assert!(text.contains("Accept edits · replace_in_file"), "{text}");
 }

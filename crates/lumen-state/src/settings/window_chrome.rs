@@ -90,15 +90,15 @@ impl State {
     /// The chosen menu bar placement.
     #[must_use]
     pub fn menu_bar_mode(&self) -> MenuBarMode {
-        self.settings_ui.prefs.menu_bar_mode
+        self.app.settings_ui.prefs.menu_bar_mode
     }
 
     /// Choose where the menu bar lives; persisted in `preferences.json`.
     pub fn set_menu_bar_mode(&mut self, mode: MenuBarMode) {
-        if self.settings_ui.prefs.menu_bar_mode == mode {
+        if self.app.settings_ui.prefs.menu_bar_mode == mode {
             return;
         }
-        self.settings_ui.prefs.menu_bar_mode = mode;
+        self.app.settings_ui.prefs.menu_bar_mode = mode;
         if mode != MenuBarMode::InWindow {
             self.close_app_menu();
         }
@@ -115,7 +115,7 @@ impl State {
     /// Whether the window asks for a translucent, blurred background (preference).
     #[must_use]
     pub fn window_translucency(&self) -> bool {
-        self.settings_ui.prefs.window_translucency
+        self.app.settings_ui.prefs.window_translucency
     }
 
     /// The stored translucency preference, read before any `State` exists: Windows and Linux
@@ -133,12 +133,12 @@ impl State {
     /// What the window host says about translucency here, once it has probed the system.
     #[must_use]
     pub fn window_glass_status(&self) -> Option<GlassStatus> {
-        self.menu.app_menu.glass_status
+        self.frame.menu.app_menu.glass_status
     }
 
     /// The window host reports what the system can do, and why not. Honest status for Settings.
     pub fn set_window_glass_status(&mut self, status: GlassStatus) {
-        self.menu.app_menu.glass_status = Some(status);
+        self.frame.menu.app_menu.glass_status = Some(status);
     }
 
     /// Catalogue id of the Appearance row's description: the plain description until the host
@@ -151,10 +151,10 @@ impl State {
 
     /// Turn the translucent window on or off; persisted in `preferences.json`.
     pub fn set_window_translucency(&mut self, on: bool) {
-        if self.settings_ui.prefs.window_translucency == on {
+        if self.app.settings_ui.prefs.window_translucency == on {
             return;
         }
-        self.settings_ui.prefs.window_translucency = on;
+        self.app.settings_ui.prefs.window_translucency = on;
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr(if on {
             "state.msg.window_translucency_on"
@@ -165,13 +165,13 @@ impl State {
 
     /// The window host reports whether the translucent window is really in effect.
     pub fn set_window_glass_active(&mut self, active: bool) {
-        self.menu.app_menu.glass_active = active;
+        self.frame.menu.app_menu.glass_active = active;
     }
 
     /// The translucent window is in effect: chrome surfaces are painted with alpha.
     #[must_use]
     pub fn window_glass_active(&self) -> bool {
-        self.menu.app_menu.glass_active
+        self.frame.menu.app_menu.glass_active
     }
 }
 

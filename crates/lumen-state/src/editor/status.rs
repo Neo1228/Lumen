@@ -28,17 +28,20 @@ pub(super) fn indent_label(style: IndentStyle) -> String {
 impl State {
     /// The picker currently open above the editor footer.
     pub fn editor_status_picker(&self) -> Option<EditorStatusPicker> {
-        self.tools.status_picker
+        self.code.tools.status_picker
     }
 
     /// Encoding label of the open editor buffer (`UTF-8`, `UTF-16 LE`, ...).
     pub fn editor_encoding_label(&self) -> Option<&'static str> {
-        self.editor.as_ref().map(|editor| editor.encoding.label())
+        self.code
+            .editor
+            .as_ref()
+            .map(|editor| editor.encoding.label())
     }
 
     /// Toggle one status picker; choosing the open one closes it.
     pub fn toggle_editor_status_picker(&mut self, picker: EditorStatusPicker) {
-        self.tools.status_picker = if self.tools.status_picker == Some(picker) {
+        self.code.tools.status_picker = if self.code.tools.status_picker == Some(picker) {
             None
         } else {
             Some(picker)
@@ -47,17 +50,17 @@ impl State {
 
     /// Close the status picker bar.
     pub fn close_editor_status_picker(&mut self) {
-        self.tools.status_picker = None;
+        self.code.tools.status_picker = None;
     }
 
     /// Set the buffer's line ending; the next save writes it that way.
     pub fn editor_set_eol(&mut self, eol: Eol) {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         editor.eol = eol;
         editor.dirty = true;
-        self.tools.status_picker = None;
+        self.code.tools.status_picker = None;
         self.status = StatusMessage::info(crate::i18n::tr_with(
             "korean.msg.line_ending_set_to_saved_on_next_save",
             &[(
@@ -72,12 +75,12 @@ impl State {
 
     /// Set the buffer's on-disk encoding; the next save writes it that way.
     pub fn editor_set_encoding(&mut self, encoding: Encoding) {
-        let Some(editor) = self.editor.as_mut() else {
+        let Some(editor) = self.code.editor.as_mut() else {
             return;
         };
         editor.encoding = encoding;
         editor.dirty = true;
-        self.tools.status_picker = None;
+        self.code.tools.status_picker = None;
         self.status = StatusMessage::info(crate::i18n::tr_with(
             "korean.msg.encoding_set_to_saved_on_next_save",
             &[(
@@ -92,8 +95,8 @@ impl State {
 
     /// Set the indentation style used for new edits in this buffer.
     pub fn editor_set_indent(&mut self, indent: IndentStyle) {
-        self.tools.indent = indent;
-        self.tools.status_picker = None;
+        self.code.tools.indent = indent;
+        self.code.tools.status_picker = None;
         let label = indent_label(indent);
         self.status = StatusMessage::info(crate::i18n::tr_with(
             "korean.msg.indentation_set_to",
@@ -103,19 +106,19 @@ impl State {
 
     /// Options for the open picker: `(label, active)` pairs in display order.
     pub fn editor_status_picker_options(&self) -> Vec<(String, bool)> {
-        let Some(picker) = self.tools.status_picker else {
+        let Some(picker) = self.code.tools.status_picker else {
             return Vec::new();
         };
         match picker {
             EditorStatusPicker::Eol => {
-                let current = self.editor.as_ref().map(|editor| editor.eol);
+                let current = self.code.editor.as_ref().map(|editor| editor.eol);
                 [Eol::Lf, Eol::Crlf, Eol::Cr]
                     .into_iter()
                     .map(|eol| (eol.label().to_owned(), current == Some(eol)))
                     .collect()
             }
             EditorStatusPicker::Encoding => {
-                let current = self.editor.as_ref().map(|editor| editor.encoding);
+                let current = self.code.editor.as_ref().map(|editor| editor.encoding);
                 [
                     Encoding::Utf8,
                     Encoding::Utf8Bom,
@@ -127,7 +130,7 @@ impl State {
                 .collect()
             }
             EditorStatusPicker::Indent => {
-                let current = self.tools.indent;
+                let current = self.code.tools.indent;
                 [
                     IndentStyle::Tabs,
                     IndentStyle::Spaces(2),
@@ -146,7 +149,7 @@ impl State {
 
     /// Choose option `index` of the open status picker.
     pub fn editor_status_picker_pick(&mut self, index: usize) {
-        let Some(picker) = self.tools.status_picker else {
+        let Some(picker) = self.code.tools.status_picker else {
             return;
         };
         match picker {
@@ -191,12 +194,12 @@ mod tests {
         let path = dir.join("notes.rs");
         std::fs::write(&path, "fn main() {\n    let x = 1;\n}\n").ok();
         let mut state = State::new_with_data_dir(dir.join("data"));
-        state.cwd = dir.clone();
+        state.ws.cwd = dir.clone();
         let editor =
             lumen_editor::editor::load(&dir, "notes.rs", 1024 * 1024).expect("load notes file");
-        state.editor = Some(editor);
-        state.edit_mode = true;
-        state.viewer = Some(ViewerState {
+        state.code.editor = Some(editor);
+        state.code.edit_mode = true;
+        state.preview.viewer = Some(ViewerState {
             rev: 0,
             path: "notes.rs".into(),
             is_binary: false,

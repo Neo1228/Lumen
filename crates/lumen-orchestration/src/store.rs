@@ -41,12 +41,7 @@ const TAIL_CHECK: usize = 64;
 
 static ID_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Seconds since the Unix epoch.
-pub fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs())
-}
+pub use lumen_core::timeutil::now_secs;
 
 /// A fresh id with the given prefix: sortable by time and unique within and across processes.
 pub fn fresh_id(prefix: &str) -> String {

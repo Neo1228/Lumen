@@ -26,7 +26,7 @@ fn is_live(session: Option<&TerminalSession>) -> bool {
 impl State {
     /// Give agent processes started in a repository its port block and project variables.
     pub(crate) fn install_worktree_env(&self) {
-        let data_dir = self.data_dir.clone();
+        let data_dir = self.host.data_dir.clone();
         lumen_common::proc::install_cwd_env(move |cwd| {
             lumen_workspace::worktree_env::env_for(&data_dir, cwd)
         });
@@ -35,17 +35,18 @@ impl State {
     /// The first port of the block the worktree at `path` owns.
     #[must_use]
     pub fn worktree_port(&self, path: &str) -> u16 {
-        lumen_workspace::worktree_env::port_block(&self.data_dir, Path::new(path))
+        lumen_workspace::worktree_env::port_block(&self.host.data_dir, Path::new(path))
     }
 
     /// True while the run script of the worktree at `path` is running in some terminal tab.
     #[must_use]
     pub fn worktree_running(&self, path: &str) -> bool {
         let mine = |run_of: Option<&str>| run_of == Some(path);
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .chain(
-                self.parked_terminals
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .values()
                     .flat_map(std::collections::BTreeMap::values),
@@ -72,7 +73,7 @@ impl State {
     pub fn run_worktree(&mut self, path: &str) {
         let target = PathBuf::from(path);
         let root = repo_config::main_root(&target);
-        let script = repo_config::load_trusted(&self.data_dir, &root)
+        let script = repo_config::load_trusted(&self.host.data_dir, &root)
             .map(|settings| settings.run_script)
             .unwrap_or_default();
         if script.is_empty() {
@@ -86,9 +87,9 @@ impl State {
             return;
         }
         let canonical = lumen_common::paths::canonicalize(&target).unwrap_or(target.clone());
-        if canonical != self.cwd {
+        if canonical != self.ws.cwd {
             self.open_workspace_row(path);
-            if canonical != self.cwd {
+            if canonical != self.ws.cwd {
                 return;
             }
         }
@@ -98,7 +99,7 @@ impl State {
             .open_terminal_program_in(&canonical, &program, &args, &[], &title)
             .is_ok()
         {
-            self.term.run_of = Some(path.to_owned());
+            self.terms.term.run_of = Some(path.to_owned());
             let port = self.worktree_port(path);
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "review_loop.run.started",
@@ -110,10 +111,11 @@ impl State {
     /// End the run script of the worktree at `path`; its terminal tab keeps the output.
     pub fn stop_worktree(&mut self, path: &str) {
         let mine = |run_of: Option<&str>| run_of == Some(path);
-        let panes = std::iter::once(&mut self.term)
-            .chain(self.term_panes.values_mut())
+        let panes = std::iter::once(&mut self.terms.term)
+            .chain(self.terms.term_panes.values_mut())
             .chain(
-                self.parked_terminals
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .values_mut()
                     .flat_map(std::collections::BTreeMap::values_mut),

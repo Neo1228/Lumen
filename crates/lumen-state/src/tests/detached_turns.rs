@@ -90,9 +90,9 @@ while read -r line; do :; done
         let mut state = State::new_with_data_dir(self.data());
         state.set_workspace(&self.dir.join("ws"));
         state.set_approval_mode(ApprovalMode::Ask);
-        state.provider = "acp-fake".into();
-        state.model = "default".into();
-        state.draft = "go".into();
+        state.models.provider = "acp-fake".into();
+        state.models.model = "default".into();
+        state.composer.draft = "go".into();
         state.submit();
         wait_for(&mut state, |s| reply(s).starts_with("before "));
         state
@@ -343,7 +343,7 @@ fn an_old_daemon_leaves_the_turn_in_the_app() {
     assert_eq!(reply(&state), "before after");
 
     // Closing mid-turn ends it, as without a daemon.
-    state.draft = "again".into();
+    state.composer.draft = "again".into();
     state.submit();
     wait_for(&mut state, |s| s.pending_approvals().len() == 1);
     drop(state);

@@ -15,8 +15,9 @@ impl State {
 
     pub fn files_text_input_active(&self) -> bool {
         self.focus() == FocusArea::Files
-            && (self.tree.explorer.inline.is_some()
+            && (self.files.tree.explorer.inline.is_some()
                 || self
+                    .files
                     .tree
                     .explorer
                     .filter
@@ -26,13 +27,14 @@ impl State {
 
     /// Keys with Alt/Shift/Cmd held while the file explorer has focus.
     pub(crate) fn files_chord(&mut self, chord: Chord) -> bool {
-        if self.focus() != FocusArea::Files || !self.inspector_open {
+        if self.focus() != FocusArea::Files || !self.layout.inspector_open {
             return false;
         }
-        if let Some(inline) = self.tree.explorer.inline.as_mut() {
+        if let Some(inline) = self.files.tree.explorer.inline.as_mut() {
             return inline_chord(inline, chord);
         }
         if self
+            .files
             .tree
             .explorer
             .filter
@@ -40,7 +42,7 @@ impl State {
             .is_some_and(|filter| filter.focused)
         {
             if chord.mods.cmd && chord.key == ChordKey::Char('a') {
-                if let Some(filter) = self.tree.explorer.filter.as_mut() {
+                if let Some(filter) = self.files.tree.explorer.filter.as_mut() {
                     filter.field.select_all();
                 }
                 return true;
@@ -50,7 +52,7 @@ impl State {
         let mods = chord.mods;
         match chord.key {
             ChordKey::F(2) if !mods.cmd && !mods.alt && !mods.shift => {
-                if let Some(path) = self.tree.explorer.cursor.clone() {
+                if let Some(path) = self.files.tree.explorer.cursor.clone() {
                     self.start_inline_rename(&path);
                     return true;
                 }
@@ -76,13 +78,17 @@ impl State {
 
     /// Plain keys while the file explorer has focus. True when consumed.
     pub(crate) fn files_key(&mut self, key: &KeyInput) -> bool {
-        if self.focus() != FocusArea::Files || !self.inspector_open || self.viewer.is_some() {
+        if self.focus() != FocusArea::Files
+            || !self.layout.inspector_open
+            || self.preview.viewer.is_some()
+        {
             return false;
         }
-        if self.tree.explorer.inline.is_some() {
+        if self.files.tree.explorer.inline.is_some() {
             return self.inline_key(key);
         }
         if self
+            .files
             .tree
             .explorer
             .filter
@@ -101,7 +107,7 @@ impl State {
             KeyInput::PageUp => self.file_page_cursor(false),
             KeyInput::PageDown => self.file_page_cursor(true),
             KeyInput::Enter => {
-                if let Some(path) = self.tree.explorer.cursor.clone() {
+                if let Some(path) = self.files.tree.explorer.cursor.clone() {
                     self.start_inline_rename(&path);
                     true
                 } else {
@@ -118,7 +124,7 @@ impl State {
                 true
             }
             KeyInput::Text(text) if text == " " => {
-                let Some(path) = self.tree.explorer.cursor.clone() else {
+                let Some(path) = self.files.tree.explorer.cursor.clone() else {
                     return false;
                 };
                 let is_dir = self
@@ -137,7 +143,7 @@ impl State {
     fn filter_key(&mut self, key: &KeyInput) -> bool {
         match key {
             KeyInput::Enter => {
-                if let Some(filter) = self.tree.explorer.filter.as_mut() {
+                if let Some(filter) = self.files.tree.explorer.filter.as_mut() {
                     filter.focused = false;
                 }
                 true
@@ -148,14 +154,14 @@ impl State {
                 true
             }
             KeyInput::Down => {
-                if let Some(filter) = self.tree.explorer.filter.as_mut() {
+                if let Some(filter) = self.files.tree.explorer.filter.as_mut() {
                     filter.focused = false;
                 }
                 self.file_move_cursor(1, false);
                 true
             }
             KeyInput::Up => {
-                if let Some(filter) = self.tree.explorer.filter.as_mut() {
+                if let Some(filter) = self.files.tree.explorer.filter.as_mut() {
                     filter.focused = false;
                 }
                 self.file_move_cursor(-1, false);
@@ -163,6 +169,7 @@ impl State {
             }
             other => {
                 let changed = self
+                    .files
                     .tree
                     .explorer
                     .filter
@@ -170,7 +177,7 @@ impl State {
                     .is_some_and(|filter| edit_field(&mut filter.field, other));
                 if changed {
                     self.bump_file_tree();
-                    self.tree.explorer.cursor = None;
+                    self.files.tree.explorer.cursor = None;
                     self.file_rows_changed();
                 }
                 changed
@@ -190,6 +197,7 @@ impl State {
             }
             other => {
                 let changed = self
+                    .files
                     .tree
                     .explorer
                     .inline
@@ -206,7 +214,7 @@ impl State {
 
     fn file_typeahead(&mut self, text: &str) -> bool {
         let now = Instant::now();
-        let (buffer, at) = &mut self.tree.explorer.typeahead;
+        let (buffer, at) = &mut self.files.tree.explorer.typeahead;
         let fresh = at.is_some_and(|at| now.duration_since(at) <= TYPEAHEAD_WINDOW);
         if !fresh {
             buffer.clear();
@@ -219,6 +227,7 @@ impl State {
             return false;
         }
         let start = self
+            .files
             .tree
             .explorer
             .cursor
@@ -247,6 +256,7 @@ impl State {
             return false;
         }
         let current = self
+            .files
             .tree
             .explorer
             .cursor
@@ -267,13 +277,18 @@ impl State {
         };
         let path = rows[next].path.clone();
         if extend {
-            if self.tree.explorer.anchor.is_none() {
-                self.tree.explorer.anchor =
-                    self.tree.explorer.cursor.clone().or(Some(path.clone()));
+            if self.files.tree.explorer.anchor.is_none() {
+                self.files.tree.explorer.anchor = self
+                    .files
+                    .tree
+                    .explorer
+                    .cursor
+                    .clone()
+                    .or(Some(path.clone()));
             }
-            self.tree.explorer.selected =
-                range_paths(&rows, self.tree.explorer.anchor.as_deref(), &path);
-            self.tree.explorer.cursor = Some(path);
+            self.files.tree.explorer.selected =
+                range_paths(&rows, self.files.tree.explorer.anchor.as_deref(), &path);
+            self.files.tree.explorer.cursor = Some(path);
         } else {
             self.file_select(&path, SelectMode::Single);
         }
@@ -303,7 +318,7 @@ impl State {
 
     fn file_key_right(&mut self) -> bool {
         let rows = self.file_rows();
-        let Some(cursor) = self.tree.explorer.cursor.clone() else {
+        let Some(cursor) = self.files.tree.explorer.cursor.clone() else {
             return self.file_move_cursor(1, false);
         };
         let Some(index) = rows.iter().position(|row| row.path == cursor) else {
@@ -327,7 +342,7 @@ impl State {
 
     fn file_key_left(&mut self) -> bool {
         let rows = self.file_rows();
-        let Some(cursor) = self.tree.explorer.cursor.clone() else {
+        let Some(cursor) = self.files.tree.explorer.cursor.clone() else {
             return false;
         };
         let Some(index) = rows.iter().position(|row| row.path == cursor) else {
@@ -349,18 +364,24 @@ impl State {
     fn scroll_file_cursor_into_view(&mut self, index: usize) {
         let rows = self.file_rows().len();
         let visible = rows.saturating_sub(self.max_files_scroll()).max(1);
-        if index < self.files_scroll {
-            self.files_scroll = index;
-        } else if index >= self.files_scroll + visible {
-            self.files_scroll = index + 1 - visible;
+        if index < self.layout.files_scroll {
+            self.layout.files_scroll = index;
+        } else if index >= self.layout.files_scroll + visible {
+            self.layout.files_scroll = index + 1 - visible;
         }
     }
 
     pub(crate) fn menu_selection_or_cursor(&self) -> Vec<String> {
-        if !self.tree.explorer.selected.is_empty() {
-            self.tree.explorer.selected.clone()
+        if !self.files.tree.explorer.selected.is_empty() {
+            self.files.tree.explorer.selected.clone()
         } else {
-            self.tree.explorer.cursor.clone().into_iter().collect()
+            self.files
+                .tree
+                .explorer
+                .cursor
+                .clone()
+                .into_iter()
+                .collect()
         }
     }
 }

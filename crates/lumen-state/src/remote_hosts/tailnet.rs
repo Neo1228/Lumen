@@ -18,13 +18,13 @@ impl State {
     /// Whether the device list is being asked for.
     #[must_use]
     pub fn remote_tailnet_busy(&self) -> bool {
-        self.settings_ui.remote.tailnet.busy
+        self.app.settings_ui.remote.tailnet.busy
     }
 
     /// The last answer; `None` until the user asked.
     #[must_use]
     pub fn remote_tailnet(&self) -> Option<&TailscaleStatus> {
-        self.settings_ui.remote.tailnet.status.as_ref()
+        self.app.settings_ui.remote.tailnet.status.as_ref()
     }
 
     /// Why the answer lists no devices, in the user's language. Names and certificates the
@@ -40,16 +40,16 @@ impl State {
 
     /// Ask `tailscale status --json` on a worker.
     pub fn remote_tailnet_find(&mut self) {
-        if self.settings_ui.remote.tailnet.busy || !self.can_spawn_task() {
+        if self.app.settings_ui.remote.tailnet.busy || !self.can_spawn_task() {
             return;
         }
-        self.settings_ui.remote.tailnet.busy = true;
+        self.app.settings_ui.remote.tailnet.busy = true;
         let bin = self.tailscale_bin();
         self.spawn_task(
             "tailscale",
             move || bin.map_or_else(TailscaleStatus::missing, |bin| tailscale::probe_with(&bin)),
             |state, status| {
-                let search = &mut state.settings_ui.remote.tailnet;
+                let search = &mut state.app.settings_ui.remote.tailnet;
                 search.busy = false;
                 search.status = Some(status);
             },

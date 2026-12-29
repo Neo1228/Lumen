@@ -287,6 +287,7 @@ pub fn render_plan(
 /// Run a plan and return the PNG bytes; the temporary output file is removed.
 pub fn run_plan(plan: &RenderPlan) -> Result<Vec<u8>, String> {
     let mut command = lumen_core::proc::command(&plan.program);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     command
         .args(&plan.args)
         .stdin(Stdio::null())

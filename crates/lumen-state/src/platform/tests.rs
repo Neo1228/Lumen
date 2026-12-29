@@ -51,7 +51,7 @@ fn payload() -> Vec<u8> {
 
 fn wait_until(state: &mut State, what: &str, mut done: impl FnMut(&State) -> bool) {
     lumen_core::testutil::wait_for(what, || {
-        state.platform.last_tick_reset();
+        state.app.platform.last_tick_reset();
         state.tick();
         done(state)
     });
@@ -134,8 +134,8 @@ fn installing_asks_about_unsaved_work_before_the_helper_starts() {
     };
     let file = dir.join("note.txt");
     std::fs::write(&file, "old").expect("write");
-    state.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
-    state.editor.as_mut().expect("editor").dirty = true;
+    state.code.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
+    state.code.editor.as_mut().expect("editor").dirty = true;
 
     state.queue_test_install(plan.clone());
     assert!(!helper.exists(), "helper started before the question");
@@ -146,8 +146,8 @@ fn installing_asks_about_unsaved_work_before_the_helper_starts() {
     assert!(!helper.exists(), "a cancelled install must stay cancelled");
 
     let mut state = State::new_with_data_dir(dir.join("data2"));
-    state.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
-    state.editor.as_mut().expect("editor").dirty = true;
+    state.code.editor = lumen_editor::editor::load(&dir, "note.txt", 1 << 20).ok();
+    state.code.editor.as_mut().expect("editor").dirty = true;
     state.queue_test_install(plan);
     state.confirm_accept();
     assert!(helper.exists(), "confirming starts the helper");
@@ -159,7 +159,7 @@ fn installing_asks_about_unsaved_work_before_the_helper_starts() {
 fn telemetry_is_off_until_opted_in_and_deletable() {
     let dir = data("platform-telemetry");
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(
+    state.app.platform.telemetry = lumen_platform::telemetry::Telemetry::open_with_env(
         &dir.join("data"),
         lumen_platform::telemetry::Env::default(),
     );
@@ -184,9 +184,9 @@ fn with_ipc(label: &str) -> (lumen_core::testutil::TestDir, State) {
     let dir = lumen_core::testutil::short_temp_dir();
     let _ = label;
     let mut state = State::new_with_data_dir(dir.join("d"));
-    state.cwd = dir.to_path_buf();
-    state.platform.ipc = lumen_platform::ipc::Server::start(&state.data_dir, "9.9.9").ok();
-    assert!(state.platform.ipc.is_some());
+    state.ws.cwd = dir.to_path_buf();
+    state.app.platform.ipc = lumen_platform::ipc::Server::start(&state.host.data_dir, "9.9.9").ok();
+    assert!(state.app.platform.ipc.is_some());
     (dir, state)
 }
 
@@ -195,7 +195,7 @@ fn drive<T: Send + 'static>(
     state: &mut State,
     client: impl FnOnce(&std::path::Path) -> T + Send + 'static,
 ) -> T {
-    let data_dir = state.data_dir.clone();
+    let data_dir = state.host.data_dir.clone();
     let handle = std::thread::spawn(move || client(&data_dir));
     while !handle.is_finished() {
         state.serve_ipc_calls();
@@ -280,6 +280,7 @@ fn ipc_serves_status_sessions_notes_and_queues_prompts() {
 fn ipc_read_only_tokens_cannot_prompt_or_approve() {
     let (_dir, mut state) = with_ipc("ipc-scope");
     let secret = state
+        .app
         .platform
         .ipc
         .as_ref()
@@ -315,6 +316,7 @@ fn ipc_read_only_tokens_cannot_prompt_or_approve() {
 fn read_only_ipc_tokens_cannot_drive_orchestration() {
     let (_dir, mut state) = with_ipc("ipc-orchestration-scope");
     let secret = state
+        .app
         .platform
         .ipc
         .as_ref()

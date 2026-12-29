@@ -147,7 +147,7 @@ impl State {
             model: String::new(),
             permission: None,
         });
-        self.pending_focus_key = Some("quick.edit.label".to_owned());
+        self.layout.pending_focus_key = Some("quick.edit.label".to_owned());
     }
 
     pub fn quick_editor_edit(&mut self, index: usize) {
@@ -167,7 +167,7 @@ impl State {
             permission: saved.permission,
         };
         self.parts.terminal_browser.quick.editor = Some(editor);
-        self.pending_focus_key = Some("quick.edit.label".to_owned());
+        self.layout.pending_focus_key = Some("quick.edit.label".to_owned());
     }
 
     pub fn quick_editor_close(&mut self) {
@@ -353,16 +353,16 @@ impl State {
         let Some(editor) = self.parts.terminal_browser.quick.editor.clone() else {
             return;
         };
-        let workspace = lumen_common::paths::canonicalize(&self.cwd)
-            .unwrap_or_else(|_| self.cwd.clone())
+        let workspace = lumen_common::paths::canonicalize(&self.ws.cwd)
+            .unwrap_or_else(|_| self.ws.cwd.clone())
             .to_string_lossy()
             .into_owned();
         let previous = editor
             .index
-            .and_then(|index| self.nav.quick.commands.get(index).cloned());
+            .and_then(|index| self.ws.nav.quick.commands.get(index).cloned());
         let result =
             build_quick_command(&editor, &workspace, previous.as_ref()).and_then(|saved| {
-                let commands = &mut self.nav.quick.commands;
+                let commands = &mut self.ws.nav.quick.commands;
                 match editor.index {
                     Some(index) if index < commands.len() => commands[index] = saved,
                     _ if commands.len() >= MAX_QUICK_COMMANDS => {
@@ -384,7 +384,7 @@ impl State {
     }
 
     fn write_quick_commands(&self) -> Result<(), String> {
-        let quick = &self.nav.quick;
+        let quick = &self.ws.nav.quick;
         let text = serde_json::to_string_pretty(&quick.commands).map_err(|err| err.to_string())?;
         if let Some(parent) = quick.path.parent() {
             std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
@@ -442,7 +442,7 @@ impl State {
     /// Keep the menu cursor on a row the search leaves visible, and drop form state once the menu
     /// closed. Called every tick.
     pub(crate) fn sync_quick_menu(&mut self) {
-        if self.nav.overlay != NavOverlay::QuickMenu {
+        if self.ws.nav.overlay != NavOverlay::QuickMenu {
             self.parts.terminal_browser.quick = QuickExt::default();
             return;
         }

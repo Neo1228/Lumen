@@ -189,7 +189,7 @@ impl State {
         }
         let from = self.place();
         self.drop_page();
-        if self.browser_ui.open {
+        if self.preview.browser_ui.open {
             self.browser_hide_panel();
         }
         self.pages.open(kind);
@@ -202,10 +202,10 @@ impl State {
     pub(crate) fn drop_destination_tabs(&mut self) {
         let mut emptied = false;
         for legacy in [TabKind::Settings, TabKind::Inbox, TabKind::Tasks] {
-            emptied |= self.bench.close(&legacy).primary_emptied;
+            emptied |= self.layout.bench.close(&legacy).primary_emptied;
         }
         if emptied && let Some(id) = self.active_session().map(|session| session.id.clone()) {
-            self.bench.show_in_primary(TabKind::Session(id));
+            self.layout.bench.show_in_primary(TabKind::Session(id));
         }
     }
 
@@ -216,11 +216,11 @@ impl State {
         };
         self.drop_page();
         if kind == PageKind::Settings
-            && let Some(key) = self.settings_ui.rail_focus.take()
+            && let Some(key) = self.app.settings_ui.rail_focus.take()
         {
             self.request_focus_key(&key);
         }
-        match self.bench.center() {
+        match self.layout.bench.center() {
             TabKind::Browser => self.browser_show_panel(),
             TabKind::Terminal => self.set_focus(FocusArea::Terminal),
             _ => {}
@@ -260,7 +260,7 @@ impl State {
     pub(crate) fn show_tab(&mut self, tab: TabKind) {
         let from = self.pages.open.map(Place::Page);
         self.drop_page();
-        self.bench.show_in_primary(tab);
+        self.layout.bench.show_in_primary(tab);
         if let Some(from) = from {
             self.note_navigation(from);
         }

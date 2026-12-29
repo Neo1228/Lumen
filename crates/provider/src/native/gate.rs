@@ -10,6 +10,7 @@
 //! guarded file that changed while it ran is asked about. A file that changes again while the
 //! question is open is left alone, and so is one Lumen wrote itself.
 
+use lumen_common::admin_policy::AdminPolicy;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,6 +20,7 @@ use std::time::Duration;
 use lumen_common::ToolStatus;
 use lumen_workspace::command_binding::bind_with;
 
+use crate::decide::{Decision, decide};
 use crate::native::paths::resolve_tool_path;
 use crate::native::subagents::{file_key, targets};
 use lumen_workspace::hook_gate::{
@@ -665,21 +667,30 @@ impl ExternalCall {
     }
 }
 
-/// A copy of an agent CLI's request whose approval hook runs the pre-tool gates first: deny wins
-/// before anyone is asked, and "ask" takes the decision away from unattended modes. Only the
-/// calls such a CLI asks about are seen. A backend that screens a call with its real arguments
-/// marks the request ([`already_screened`]); any other one is screened by what it says.
-pub(crate) fn screening(gates: Arc<Gates>, request: &ChatRequest) -> ChatRequest {
+/// A copy of an agent CLI's request whose approval hook screens each call before anyone is
+/// asked: the pre-tool `gates` first ("ask" takes the decision away from unattended modes), then
+/// the administrator `policy`. Deny wins, and the CLI cannot grant itself "always allow" past
+/// either. Only the calls such a CLI asks about are seen. A backend that screens a call with its
+/// real arguments marks the request ([`already_screened`]); any other one is screened by what it
+/// says.
+pub(crate) fn screening(
+    request: &ChatRequest,
+    gates: Option<Arc<Gates>>,
+    policy: Option<Arc<AdminPolicy>>,
+) -> ChatRequest {
     let inner = request.approval.clone();
     let root = lumen_common::paths::canonicalize(&request.cwd).unwrap_or(request.cwd.clone());
     let agent = request.provider.clone();
     let cancel = Arc::clone(&request.cancel);
-    // What the CLI does with a request when nobody is there to ask.
-    let unasked = request.mode != HarnessMode::Plan;
+    let mode = request.mode;
     let hook: ApprovalHook = Arc::new(move |mut asked| {
         let tool_call = matches!(asked.kind, ApprovalKind::Tool);
         // A question about a protected file already belongs to a person: no gate answers it.
-        if tool_call && !asked.context.explicit && !PRESCREENED.get() {
+        if tool_call
+            && !asked.context.explicit
+            && !PRESCREENED.get()
+            && let Some(gates) = &gates
+        {
             let arguments = if asked.tool == "run_command" {
                 serde_json::json!({"command": asked.detail})
             } else {
@@ -700,13 +711,23 @@ pub(crate) fn screening(gates: Arc<Gates>, request: &ChatRequest) -> ChatRequest
                 Err(reason) => return ApprovalDecision::DenyWith(reason),
             }
         }
+        if tool_call
+            && let Some(policy) = &policy
+            && let Err(reason) = policy.check_tool(&asked.tool, Some(&asked.detail))
+        {
+            return ApprovalDecision::DenyWith(reason);
+        }
         match &inner {
-            // The CLI must not remember a choice the gates have to see again.
+            // The CLI must not remember a choice that has to be screened again.
             Some(hook) => match hook(asked) {
                 ApprovalDecision::ApproveAlways => ApprovalDecision::Approve,
                 other => other,
             },
-            None if tool_call && unasked && !asked.context.explicit => ApprovalDecision::Approve,
+            None if tool_call
+                && decide(mode, asked.context.explicit, false, false) == Decision::Run =>
+            {
+                ApprovalDecision::Approve
+            }
             None => ApprovalDecision::Deny,
         }
     });

@@ -10,7 +10,7 @@ use crate::*;
 use serde_json::json;
 
 fn install(state: &mut State, id: &str, contributes: serde_json::Value) -> PathBuf {
-    let dir = state.data_dir.join("plugins").join(id);
+    let dir = state.host.data_dir.join("plugins").join(id);
     assert!(fs::create_dir_all(&dir).is_ok());
     let manifest = json!({
         "manifestVersion": 2, "id": id, "name": "Contrib", "version": "1.0.0",

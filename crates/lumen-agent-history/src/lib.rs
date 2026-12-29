@@ -9,6 +9,8 @@
 //! [`SourcePrefs`]; nothing leaves the machine. Credentials used by rate-limit readers are read
 //! from the CLIs' own files, never modified and never logged.
 
+#![warn(unreachable_pub)]
+
 pub mod index;
 pub mod model;
 pub mod pricing;

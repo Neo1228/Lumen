@@ -6,7 +6,8 @@
 //! reports full progress at once under reduced motion, so a caller never branches on it.
 
 use crate::geometry::Color;
-use std::sync::{Mutex, OnceLock};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// 100 ms: quick feedback (the one `duration-100` of the reference).
 pub const DURATION_FAST: f32 = 0.100;
@@ -514,6 +515,21 @@ impl FlashStop {
         }
     }
 
+    fn bits(&self) -> StopBits {
+        let color = self.color.map(|c| u32::from_le_bytes([c.r, c.g, c.b, c.a]));
+        [
+            self.at.to_bits(),
+            self.alpha.to_bits(),
+            self.scale.to_bits(),
+            self.dx.to_bits(),
+            self.dy.to_bits(),
+            self.dx_fraction.to_bits(),
+            self.dy_fraction.to_bits(),
+            u32::from(color.is_some()),
+            color.unwrap_or(0),
+        ]
+    }
+
     /// Scale about the element's centre.
     #[must_use]
     pub const fn scaled(mut self, scale: f32) -> Self {
@@ -545,6 +561,16 @@ impl FlashStop {
     }
 }
 
+/// Most distinct stop lists a process keeps (every prefix a builder passes through counts), and
+/// most stops in one list. An interned list lives as long as the process, so that [`Flash`] stays
+/// `Copy`; the two bounds keep that memory bounded.
+const MAX_FLASH_SPECS: usize = 1024;
+const MAX_FLASH_STOPS: usize = 16;
+
+/// The bit pattern of a stop: the pool's notion of "the same stop", which unlike `==` also
+/// matches a NaN with itself.
+type StopBits = [u32; 9];
+
 /// An immutable stop list shared behind a [`Flash`] pointer, so an element stays small. Lists
 /// are interned: a helper building the same stops each frame reuses the same allocation.
 #[derive(Debug, PartialEq)]
@@ -558,33 +584,57 @@ static EMPTY_SPEC: FlashSpec = FlashSpec {
     reduced_stop: None,
 };
 
-fn intern_spec(stops: Box<[FlashStop]>, reduced_stop: Option<FlashStop>) -> &'static FlashSpec {
-    static POOL: OnceLock<Mutex<Vec<&'static FlashSpec>>> = OnceLock::new();
-    let pool = POOL.get_or_init(|| Mutex::new(Vec::new()));
-    let Ok(mut guard) = pool.lock() else {
-        return Box::leak(Box::new(FlashSpec {
-            stops: Box::leak(stops),
+#[derive(Default)]
+struct SpecPool(HashMap<(Box<[StopBits]>, Option<StopBits>), &'static FlashSpec>);
+
+impl SpecPool {
+    /// The interned list with these stops; `None` when it is too long, or new and the pool full.
+    fn intern(
+        &mut self,
+        stops: Vec<FlashStop>,
+        reduced_stop: Option<FlashStop>,
+    ) -> Option<&'static FlashSpec> {
+        if stops.len() > MAX_FLASH_STOPS {
+            return None;
+        }
+        let key = (
+            stops.iter().map(FlashStop::bits).collect(),
+            reduced_stop.as_ref().map(FlashStop::bits),
+        );
+        if let Some(found) = self.0.get(&key) {
+            return Some(found);
+        }
+        if self.0.len() >= MAX_FLASH_SPECS {
+            return None;
+        }
+        let spec: &'static FlashSpec = Box::leak(Box::new(FlashSpec {
+            stops: Box::leak(stops.into_boxed_slice()),
             reduced_stop,
         }));
-    };
-    if let Some(found) = guard
-        .iter()
-        .find(|spec| spec.reduced_stop == reduced_stop && spec.stops == &*stops)
-    {
-        return found;
+        self.0.insert(key, spec);
+        Some(spec)
     }
-    let leaked: &'static FlashSpec = Box::leak(Box::new(FlashSpec {
-        stops: Box::leak(stops),
-        reduced_stop,
-    }));
-    guard.push(leaked);
-    leaked
+}
+
+fn intern_spec(
+    stops: Vec<FlashStop>,
+    reduced_stop: Option<FlashStop>,
+) -> Option<&'static FlashSpec> {
+    static POOL: LazyLock<Mutex<SpecPool>> = LazyLock::new(Mutex::default);
+    // A panic cannot leave the map half written, so a poisoned lock is still usable.
+    POOL.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .intern(stops, reduced_stop)
 }
 
 /// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or demo element
 /// animates through the stops over `duration`. Reduced motion holds the reduced stop when set and
 /// the first stop otherwise, unless `reduced_animates` is set. A repeating flash loops forever on
 /// the runtime clock and keeps the host animating while it is on screen.
+///
+/// Stop lists are shared and kept for the life of the process, so build them from a small set of
+/// values. A flash holds at most 16 stops, and a process 1024 distinct lists: past either bound
+/// a builder call leaves the flash as it was.
 #[derive(Clone, Copy, Debug)]
 pub struct Flash {
     pub duration: f32,
@@ -643,10 +693,11 @@ impl Flash {
     fn push(self, stop: FlashStop) -> Self {
         let mut stops = self.spec.stops.to_vec();
         stops.push(stop);
-        Self {
-            spec: intern_spec(stops.into_boxed_slice(), self.spec.reduced_stop),
-            ..self
-        }
+        self.with_spec(intern_spec(stops, self.spec.reduced_stop))
+    }
+
+    fn with_spec(self, spec: Option<&'static FlashSpec>) -> Self {
+        spec.map_or(self, |spec| Self { spec, ..self })
     }
 
     /// Let the flash animate under reduced motion instead of holding its first stop.
@@ -666,10 +717,7 @@ impl Flash {
     /// Hold `stop` while reduced motion is on instead of the first stop.
     #[must_use]
     pub fn with_reduced_stop(self, stop: FlashStop) -> Self {
-        Self {
-            spec: intern_spec(self.spec.stops.into(), Some(stop)),
-            ..self
-        }
+        self.with_spec(intern_spec(self.spec.stops.to_vec(), Some(stop)))
     }
 
     /// Stop shown under reduced motion, when one was set.
@@ -783,4 +831,34 @@ fn mix_color(from: Color, to: Color, t: f32) -> Color {
         mix(from.b, to.b),
         mix(from.a, to.a),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinct_flash_stop_lists_stay_bounded() {
+        let mut pool = SpecPool::default();
+        for i in 0..5_000 {
+            pool.intern(vec![FlashStop::new(i as f32, 1.0)], None);
+        }
+        assert_eq!(pool.0.len(), MAX_FLASH_SPECS);
+        let known = vec![FlashStop::new(0.0, 1.0)];
+        assert!(pool.intern(known, None).is_some(), "kept lists are found");
+        let new = vec![FlashStop::new(-1.0, 1.0)];
+        assert!(pool.intern(new, None).is_none(), "a full pool refuses");
+    }
+
+    #[test]
+    fn a_stop_list_is_kept_once_even_with_nan_and_never_too_long() {
+        let mut pool = SpecPool::default();
+        for _ in 0..3 {
+            pool.intern(vec![FlashStop::new(0.0, f32::NAN)], None);
+        }
+        assert_eq!(pool.0.len(), 1);
+        let long = vec![FlashStop::new(0.0, 1.0); MAX_FLASH_STOPS + 1];
+        assert!(pool.intern(long, None).is_none());
+        assert_eq!(pool.0.len(), 1);
+    }
 }

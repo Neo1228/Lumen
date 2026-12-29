@@ -139,18 +139,18 @@ impl AgentStatusTracker {
 impl State {
     /// Stable key for the currently shown terminal pane, used in env, hooks and status rows.
     pub fn terminal_pane_key(&self) -> String {
-        match self.term.agent.as_ref() {
+        match self.terms.term.agent.as_ref() {
             Some(agent) => agent.pane_key.clone(),
-            None => format!("pane:{}", self.term.group),
+            None => format!("pane:{}", self.terms.term.group),
         }
     }
 
     /// Start the loopback hook server if it is not running yet.
     pub fn agent_status_start_server(&mut self) -> Result<(), String> {
-        if self.agent_status.server.is_some() {
+        if self.fleet.agent_status.server.is_some() {
             return Ok(());
         }
-        let endpoint = endpoint_path(&self.data_dir);
+        let endpoint = endpoint_path(&self.host.data_dir);
         let preferred = std::fs::read_to_string(endpoint).ok().and_then(|text| {
             text.lines()
                 .find_map(|line| line.strip_prefix("LUMEN_AGENT_HOOK_PORT="))
@@ -161,33 +161,33 @@ impl State {
         } else {
             "prod"
         };
-        let server = HookServer::start(&self.data_dir, env_label, preferred)?;
-        self.agent_status.server = Some(server);
+        let server = HookServer::start(&self.host.data_dir, env_label, preferred)?;
+        self.fleet.agent_status.server = Some(server);
         Ok(())
     }
 
     /// True when managed hooks are enabled in preferences.
     pub fn agent_status_hooks_enabled(&self) -> bool {
-        self.settings_ui.prefs.agent_status_hooks
+        self.app.settings_ui.prefs.agent_status_hooks
     }
 
     pub fn agent_status_hooks_consented(&self) -> bool {
-        self.settings_ui.prefs.agent_status_hooks_consented
+        self.app.settings_ui.prefs.agent_status_hooks_consented
     }
 
     /// True while the explicit consent dialog waits for the user.
     pub fn agent_status_consent_pending(&self) -> bool {
-        self.agent_status.consent_pending
+        self.fleet.agent_status.consent_pending
     }
 
     /// Close the consent dialog without writing any third-party config.
     pub fn agent_status_cancel_consent(&mut self) {
-        self.agent_status.consent_pending = false;
+        self.fleet.agent_status.consent_pending = false;
     }
 
     /// Confirm the consent dialog: install hooks, enable the pref, start the server.
     pub fn agent_status_confirm_hooks(&mut self) {
-        self.agent_status.consent_pending = false;
+        self.fleet.agent_status.consent_pending = false;
         match self.agent_status_enable_hooks(None) {
             Ok(_) => {
                 self.status = crate::StatusMessage::info(crate::i18n::tr(
@@ -222,7 +222,7 @@ impl State {
                     }
                 }
             } else {
-                self.agent_status.consent_pending = true;
+                self.fleet.agent_status.consent_pending = true;
             }
         } else {
             self.agent_status_disable_hooks(None);
@@ -242,11 +242,11 @@ impl State {
             .map(Path::to_path_buf)
             .or_else(user_home)
             .ok_or_else(|| crate::i18n::tr("korean.msg.home_directory_not_found"))?;
-        let statuses = install_all(&home, &self.data_dir);
-        self.agent_status.install_statuses = statuses.clone();
-        self.settings_ui.prefs.agent_status_hooks = true;
-        self.settings_ui.prefs.agent_status_hooks_consented = true;
-        self.agent_status.consent_pending = false;
+        let statuses = install_all(&home, &self.host.data_dir);
+        self.fleet.agent_status.install_statuses = statuses.clone();
+        self.app.settings_ui.prefs.agent_status_hooks = true;
+        self.app.settings_ui.prefs.agent_status_hooks_consented = true;
+        self.fleet.agent_status.consent_pending = false;
         self.save_prefs();
         self.agent_status_start_server()?;
         Ok(statuses)
@@ -258,13 +258,13 @@ impl State {
         let statuses = home
             .map(Path::to_path_buf)
             .or_else(user_home)
-            .map(|home| remove_all(&home, &self.data_dir))
+            .map(|home| remove_all(&home, &self.host.data_dir))
             .unwrap_or_default();
-        self.agent_status.install_statuses = statuses.clone();
-        self.settings_ui.prefs.agent_status_hooks = false;
-        self.agent_status.consent_pending = false;
+        self.fleet.agent_status.install_statuses = statuses.clone();
+        self.app.settings_ui.prefs.agent_status_hooks = false;
+        self.fleet.agent_status.consent_pending = false;
         self.save_prefs();
-        if let Some(mut server) = self.agent_status.server.take() {
+        if let Some(mut server) = self.fleet.agent_status.server.take() {
             server.stop();
         }
         statuses
@@ -272,18 +272,18 @@ impl State {
 
     /// Restore persisted status rows and start the server when hooks are enabled.
     pub fn agent_status_startup(&mut self) {
-        if self.headless {
-            self.agent_status.install_statuses.clear();
+        if self.host.headless {
+            self.fleet.agent_status.install_statuses.clear();
             return;
         }
-        if self.settings_ui.prefs.agent_status_hooks {
+        if self.app.settings_ui.prefs.agent_status_hooks {
             let _ = self.agent_status_start_server();
         }
         if let Some(home) = user_home() {
-            if self.settings_ui.prefs.agent_status_hooks {
-                install::refresh_gates(&home, &self.data_dir);
+            if self.app.settings_ui.prefs.agent_status_hooks {
+                install::refresh_gates(&home, &self.host.data_dir);
             }
-            self.agent_status.install_statuses = status_all(&home, &self.data_dir);
+            self.fleet.agent_status.install_statuses = status_all(&home, &self.host.data_dir);
         }
     }
 
@@ -296,13 +296,20 @@ impl State {
             return false;
         };
         let workspace = update.payload.workspace.clone().or_else(|| {
-            self.agent_status
+            self.fleet
+                .agent_status
                 .pane_workspace(&ingress.pane_key)
                 .map(str::to_owned)
         });
-        let changed = self.agent_status.store.apply_hook(update, now_ms).is_some();
+        let changed = self
+            .fleet
+            .agent_status
+            .store
+            .apply_hook(update, now_ms)
+            .is_some();
         if let Some(workspace) = workspace {
-            self.agent_status
+            self.fleet
+                .agent_status
                 .store
                 .set_pane_workspace(&ingress.pane_key, &workspace);
         }
@@ -318,22 +325,22 @@ impl State {
     /// [`Self::agent_status_tick`] with an explicit clock (milliseconds) for deterministic tests.
     pub fn agent_status_tick_at(&mut self, now: u64) -> bool {
         let mut changed = false;
-        if let Some(server) = self.agent_status.server.as_ref() {
+        if let Some(server) = self.fleet.agent_status.server.as_ref() {
             for ingress in server.drain() {
                 changed |= self.agent_status_apply_ingress(ingress, now);
             }
         }
         changed |= self.agent_status_poll_terminal(now);
-        let before = self.agent_status.store.rows().count();
-        self.agent_status.store.tick(now);
-        if self.agent_status.store.rows().count() != before {
+        let before = self.fleet.agent_status.store.rows().count();
+        self.fleet.agent_status.store.tick(now);
+        if self.fleet.agent_status.store.rows().count() != before {
             changed = true;
         }
         changed |= self.agent_status_emit_notices(now);
-        if changed && now.saturating_sub(self.agent_status.last_persist_ms) >= 2_000 {
-            self.agent_status.last_persist_ms = now;
-            let path = agent_hooks_dir(&self.data_dir).join("last-status.json");
-            let _ = self.agent_status.store.save_to(&path);
+        if changed && now.saturating_sub(self.fleet.agent_status.last_persist_ms) >= 2_000 {
+            self.fleet.agent_status.last_persist_ms = now;
+            let path = agent_hooks_dir(&self.host.data_dir).join("last-status.json");
+            let _ = self.fleet.agent_status.store.save_to(&path);
         }
         changed
     }
@@ -343,25 +350,28 @@ impl State {
         let workspace = if let Some(cwd) = self.terminal_cwd() {
             cwd.to_string_lossy().into_owned()
         } else {
-            self.cwd.to_string_lossy().into_owned()
+            self.ws.cwd.to_string_lossy().into_owned()
         };
-        self.agent_status
+        self.fleet
+            .agent_status
             .note_pane_workspace(&pane_key, Path::new(&workspace));
-        let Some(session) = self.term.session.as_mut() else {
+        let Some(session) = self.terms.term.session.as_mut() else {
             return false;
         };
         let events = session.take_program_status();
-        let title = session.title().filter(|_| !self.scene_fixed);
+        let title = session.title().filter(|_| !self.host.scene_fixed);
         let pid = session.process_id();
         let exited = session.exited;
         let mut changed = false;
         for event in events {
-            self.agent_status
+            self.fleet
+                .agent_status
                 .store
                 .apply_program_status(&pane_key, event, now);
             changed = true;
         }
         if self
+            .fleet
             .agent_status
             .store
             .set_pane_workspace(&pane_key, &workspace)
@@ -370,37 +380,40 @@ impl State {
         }
         if let Some(title) = title {
             let unchanged = self
+                .fleet
                 .agent_status
                 .pane_titles
                 .get(&pane_key)
                 .is_some_and(|seen| *seen == title);
             if !unchanged {
-                self.agent_status
+                self.fleet
+                    .agent_status
                     .pane_titles
                     .insert(pane_key.clone(), title.clone());
-                if self
-                    .agent_status
-                    .store
-                    .apply_title(&pane_key, &title, Some(&workspace), now)
-                {
+                if self.fleet.agent_status.store.apply_title(
+                    &pane_key,
+                    &title,
+                    Some(&workspace),
+                    now,
+                ) {
                     changed = true;
                 }
             }
         }
         // Only a focused window looks: the lookup spawns `ps` twice and the answer is for a
         // person watching the terminal.
-        if !self.headless
-            && !self.scene_fixed
+        if !self.host.headless
+            && !self.host.scene_fixed
             && self.terminal_visible_live()
             && self.window_focused()
         {
-            if let Some((key, job)) = self.agent_status.presence_job.take() {
+            if let Some((key, job)) = self.fleet.agent_status.presence_job.take() {
                 match job.poll() {
-                    JobPoll::Pending => self.agent_status.presence_job = Some((key, job)),
+                    JobPoll::Pending => self.fleet.agent_status.presence_job = Some((key, job)),
                     JobPoll::Done(Some(process)) if key == pane_key => {
                         let agent = agent_from_argv(&process.argv);
                         let found = agent.map(|id| (id, process.pid));
-                        changed |= self.agent_status.store.apply_process(
+                        changed |= self.fleet.agent_status.store.apply_process(
                             &pane_key,
                             found,
                             Some(&workspace),
@@ -410,20 +423,22 @@ impl State {
                     JobPoll::Done(_) | JobPoll::Lost => {}
                 }
             }
-            let due = self.agent_status.presence_job.is_none()
+            let due = self.fleet.agent_status.presence_job.is_none()
                 && self
+                    .fleet
                     .agent_status
                     .last_presence
                     .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(5));
             if due {
-                self.agent_status.last_presence = Some(std::time::Instant::now());
+                self.fleet.agent_status.last_presence = Some(std::time::Instant::now());
                 if exited {
                     changed |= self
+                        .fleet
                         .agent_status
                         .store
                         .apply_process(&pane_key, None, None, now);
                 } else if let Some(pid) = pid {
-                    self.agent_status.presence_job = Some((
+                    self.fleet.agent_status.presence_job = Some((
                         pane_key.clone(),
                         Job::spawn(move || foreground_process(pid)),
                     ));
@@ -434,21 +449,23 @@ impl State {
     }
 
     fn agent_status_emit_notices(&mut self, _now: u64) -> bool {
-        let notices = self.agent_status.store.drain_notices();
+        let notices = self.fleet.agent_status.store.drain_notices();
         let mut changed = false;
         for notice in notices {
             changed = true;
             let workspace = self
+                .fleet
                 .agent_status
                 .store
                 .row(&notice.pane_key)
                 .and_then(|row| row.workspace.clone())
                 .or_else(|| {
-                    self.agent_status
+                    self.fleet
+                        .agent_status
                         .pane_workspace(&notice.pane_key)
                         .map(str::to_owned)
                 })
-                .unwrap_or_else(|| self.cwd.to_string_lossy().into_owned());
+                .unwrap_or_else(|| self.ws.cwd.to_string_lossy().into_owned());
             let agent = notice.agent_type.clone();
             let detail = notice.detail.clone().unwrap_or_default();
             let target = crate::dashboard::agent_rows::pane_target(&workspace, &notice.pane_key);
@@ -517,7 +534,7 @@ impl State {
     pub fn agent_status_workspace_dot(&self, workspace: &str) -> Option<DotState> {
         let mut best: Option<(u8, DotState)> = None;
         let workspace_path = Path::new(workspace);
-        for row in self.agent_status.store.rows() {
+        for row in self.fleet.agent_status.store.rows() {
             let Some(row_workspace) = row.workspace.as_deref() else {
                 continue;
             };
@@ -550,7 +567,8 @@ impl State {
     /// External-agent rows in a workspace, for the sidebar card and tests.
     pub fn agent_status_rows_for_workspace(&self, workspace: &str) -> Vec<&AgentStatusRow> {
         let workspace_path = Path::new(workspace);
-        self.agent_status
+        self.fleet
+            .agent_status
             .store
             .rows()
             .filter(|row| {

@@ -18,3 +18,7 @@ workspace = true
 lumen-input.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
+
+[[bench]]
+name = "hot_paths"
+harness = false

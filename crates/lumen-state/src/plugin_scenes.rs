@@ -111,8 +111,8 @@ fn net_sync() -> Value {
 
 impl State {
     fn scene_plugins(&mut self, plugins: Vec<Plugin>, selected: Option<&str>) {
-        self.plugins = plugins;
-        self.plugin_host.selected = selected.map(str::to_owned);
+        self.ext.plugins = plugins;
+        self.ext.plugin_host.selected = selected.map(str::to_owned);
         self.show_settings_pane(crate::SettingsPane::Plugins);
     }
 
@@ -138,7 +138,7 @@ impl State {
 
     /// A panel drawn from a plugin's declarative tree, with its status bar item.
     pub(crate) fn scene_plugin_page(&mut self) {
-        self.plugins = vec![scene_plugin(&build_watch(), true, true)];
+        self.ext.plugins = vec![scene_plugin(&build_watch(), true, true)];
         self.open_plugin_surface("build-watch", false, "board");
     }
 
@@ -170,16 +170,16 @@ impl State {
         ];
         let mut loaded = Vec::new();
         for source in &sources {
-            let _ = catalog::add_source(&self.data_dir, source.clone());
+            let _ = catalog::add_source(&self.host.data_dir, source.clone());
             let bytes = signed.to_string();
             loaded.push((
                 source.clone(),
                 catalog::parse_index(bytes.as_bytes(), source.key.as_deref()),
             ));
         }
-        self.plugin_host.catalog.set_loaded(loaded);
-        self.plugins = vec![scene_plugin(&build_watch(), true, true)];
-        self.plugin_host.selected = None;
+        self.ext.plugin_host.catalog.set_loaded(loaded);
+        self.ext.plugins = vec![scene_plugin(&build_watch(), true, true)];
+        self.ext.plugin_host.selected = None;
         self.show_settings_pane(crate::SettingsPane::Plugins);
     }
 }

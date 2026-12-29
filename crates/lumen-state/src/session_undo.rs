@@ -28,14 +28,14 @@ impl State {
     fn take_queued(&mut self, id: &str) -> Vec<PendingPrompt> {
         let mut taken = Vec::new();
         let mut kept = std::collections::VecDeque::new();
-        for pending in std::mem::take(&mut self.turn.queue) {
+        for pending in std::mem::take(&mut self.chat.turn.queue) {
             if pending.terminal.is_none() && pending.session.as_deref() == Some(id) {
                 taken.push(pending);
             } else {
                 kept.push_back(pending);
             }
         }
-        self.turn.queue = kept;
+        self.chat.turn.queue = kept;
         taken
     }
 
@@ -49,22 +49,23 @@ impl State {
             self.purge_deleted_chats(true);
         }
         self.evidence_trash(&session.id);
-        match self.deleted_sessions.as_mut() {
+        match self.chats.deleted_sessions.as_mut() {
             Some(kept) if batch => {
                 kept.removed.push((index, session));
                 kept.queued.extend(queued);
                 kept.at = now;
             }
             _ => {
-                self.deleted_sessions = Some(DeletedSessions {
+                self.chats.deleted_sessions = Some(DeletedSessions {
                     removed: vec![(index, session)],
                     at: now,
                     queued,
                 });
             }
         }
-        self.drop_toasts(ToastKind::Deleted);
+        self.attention.notify.drop_toasts(ToastKind::Deleted);
         let title = self
+            .chats
             .deleted_sessions
             .as_ref()
             .map(|kept| match kept.removed.as_slice() {
@@ -86,7 +87,7 @@ impl State {
 
     /// True while the latest delete can still be taken back.
     pub fn can_undo_session_delete(&self) -> bool {
-        self.deleted_sessions.as_ref().is_some_and(|kept| {
+        self.chats.deleted_sessions.as_ref().is_some_and(|kept| {
             self.store.clock.now().saturating_duration_since(kept.at) < UNDO_WINDOW
         })
     }
@@ -96,24 +97,24 @@ impl State {
         if !self.can_undo_session_delete() {
             return false;
         }
-        let Some(kept) = self.deleted_sessions.take() else {
+        let Some(kept) = self.chats.deleted_sessions.take() else {
             return false;
         };
         for (index, session) in kept.removed.into_iter().rev() {
             self.evidence_restore(&session.id);
             // Clearing the only session keeps its row; put the transcript back into it.
-            if let Some(cleared) = self.sessions.iter_mut().find(|s| s.id == session.id) {
+            if let Some(cleared) = self.chats.sessions.iter_mut().find(|s| s.id == session.id) {
                 *cleared = session;
                 continue;
             }
-            let index = index.min(self.sessions.len());
-            self.sessions.insert(index, session);
-            if index <= self.active {
-                self.active += 1;
+            let index = index.min(self.chats.sessions.len());
+            self.chats.sessions.insert(index, session);
+            if index <= self.chats.active {
+                self.chats.active += 1;
             }
         }
-        self.turn.queue.extend(kept.queued);
-        self.drop_toasts(ToastKind::Deleted);
+        self.chat.turn.queue.extend(kept.queued);
+        self.attention.notify.drop_toasts(ToastKind::Deleted);
         self.sync_open_tabs();
         self.status = StatusMessage::success(tr("session.undo.restored"));
         self.save();
@@ -122,7 +123,8 @@ impl State {
 
     /// End the undo of the latest delete and hand over the chats it was keeping.
     pub(crate) fn give_up_deleted(&mut self) -> Vec<Session> {
-        self.deleted_sessions
+        self.chats
+            .deleted_sessions
             .take()
             .into_iter()
             .flat_map(|kept| kept.removed)
@@ -132,30 +134,33 @@ impl State {
 
     /// Sessions that can still be brought back.
     pub(crate) fn deleted_transcripts(&self) -> impl Iterator<Item = &Session> {
-        self.deleted_sessions
+        self.chats
+            .deleted_sessions
             .iter()
             .flat_map(|kept| kept.removed.iter().map(|(_, session)| session))
     }
 
     /// Delete the session at `index` even when it is answering (already confirmed).
     pub(crate) fn delete_session_now(&mut self, index: usize, batch: bool) {
-        if index >= self.sessions.len() {
+        if index >= self.chats.sessions.len() {
             return;
         }
-        let id = self.sessions[index].id.clone();
+        let id = self.chats.sessions[index].id.clone();
         // Undo must get the transcript back: the save below removes the spill file.
         self.hydrate_session(&id);
-        if self.turn.busy_in(&id) {
+        if self.chat.turn.busy_in(&id) {
             self.stop_chat_turn(&id);
         }
         if index == self.active_index() {
             self.delete_current_now(batch);
             return;
         }
-        let removed = self.sessions.remove(index);
-        self.bench.close(&TabKind::Session(removed.id.clone()));
-        if index < self.active {
-            self.active -= 1;
+        let removed = self.chats.sessions.remove(index);
+        self.layout
+            .bench
+            .close(&TabKind::Session(removed.id.clone()));
+        if index < self.chats.active {
+            self.chats.active -= 1;
         }
         self.keep_deleted(index, removed, batch);
         self.sync_open_tabs();

@@ -229,7 +229,7 @@ impl State {
         edit(&mut config);
         config.sanitize();
         let _ = store.save_config(&config);
-        self.orchestration.engine = None;
+        self.fleet.orchestration.engine = None;
     }
 
     /// Step one numeric orchestration setting by `delta` (clamped by `sanitize`).
@@ -309,7 +309,8 @@ impl State {
 
     /// Permission requests of the viewed run still waiting for an answer.
     pub fn orchestration_pending_permissions(&self) -> Vec<&PermissionRequest> {
-        self.orchestration
+        self.fleet
+            .orchestration
             .run
             .as_ref()
             .map(|run| {
@@ -325,6 +326,7 @@ impl State {
     /// request a coordinator already answered is left as it is.
     pub fn orchestration_answer_permission(&mut self, id: &str, allow: bool) {
         let Some(run_id) = self
+            .fleet
             .orchestration
             .run
             .as_ref()
@@ -332,7 +334,7 @@ impl State {
         else {
             return;
         };
-        let unread = self.orchestration.run.as_ref().is_some_and(|run| {
+        let unread = self.fleet.orchestration.run.as_ref().is_some_and(|run| {
             run.permissions
                 .iter()
                 .any(|known| known.id == id && self.approval_text_unread(&known.action))
@@ -400,6 +402,7 @@ impl State {
         }
         self.update_orchestration_config(|config| config.coordinator_prompt = prompt.clone());
         if let Some(field) = self
+            .app
             .settings_ui
             .field_mut(crate::SettingsField::OrchestrationPrompt)
         {
@@ -419,7 +422,7 @@ impl State {
     /// must not do so on the UI thread.
     pub(crate) fn orchestration_resume(&mut self, next: Continuation) {
         let run_id = next.run_id().to_owned();
-        if let Some(driver) = self.orchestration.drivers.get(&run_id) {
+        if let Some(driver) = self.fleet.orchestration.drivers.get(&run_id) {
             let mut queue = lock_queue(&driver.queue);
             if !queue.closed {
                 queue.gates.push(next);
@@ -443,7 +446,7 @@ impl State {
         }));
         let owed = Arc::clone(&queue);
         let thread = std::thread::spawn(move || drive(&dir, &id, &stopped, &owed));
-        self.orchestration.drivers.insert(
+        self.fleet.orchestration.drivers.insert(
             run_id.to_owned(),
             Driver {
                 stop,
@@ -455,7 +458,8 @@ impl State {
 
     /// True while a background scheduler owns `run_id`.
     pub(crate) fn orchestration_driving(&self, run_id: &str) -> bool {
-        self.orchestration
+        self.fleet
+            .orchestration
             .drivers
             .get(run_id)
             .is_some_and(|driver| {
@@ -469,22 +473,23 @@ impl State {
 
     /// True while any orchestration work started by this app is in flight.
     pub(crate) fn orchestration_pending(&self) -> bool {
-        !self.orchestration.drivers.is_empty()
+        !self.fleet.orchestration.drivers.is_empty()
     }
 
     /// Reload the dashboard while runs advance and report scheduler errors.
     pub(crate) fn poll_orchestration(&mut self) -> bool {
-        if self.orchestration.drivers.is_empty()
+        if self.fleet.orchestration.drivers.is_empty()
             || self
+                .fleet
                 .orchestration
                 .driven_at
                 .is_some_and(|at| at.elapsed() < DRIVE_INTERVAL)
         {
             return false;
         }
-        self.orchestration.driven_at = Some(Instant::now());
+        self.fleet.orchestration.driven_at = Some(Instant::now());
         let mut errors = Vec::new();
-        self.orchestration.drivers.retain(|_, driver| {
+        self.fleet.orchestration.drivers.retain(|_, driver| {
             if driver
                 .thread
                 .as_ref()
@@ -507,33 +512,48 @@ impl State {
     /// Reload the dashboard snapshot from the JSONL store.
     pub fn orchestration_refresh(&mut self) {
         let store = Store::new(self.data_dir());
-        self.orchestration.runs = store.list_runs().unwrap_or_default();
+        self.fleet.orchestration.runs = store.list_runs().unwrap_or_default();
         let shown = self
+            .fleet
             .orchestration
             .selected
             .clone()
-            .filter(|id| self.orchestration.runs.iter().any(|run| run.id == *id))
-            .or_else(|| self.orchestration.runs.first().map(|run| run.id.clone()));
-        self.orchestration.run = shown.and_then(|id| store.load_run(&id).ok());
+            .filter(|id| {
+                self.fleet
+                    .orchestration
+                    .runs
+                    .iter()
+                    .any(|run| run.id == *id)
+            })
+            .or_else(|| {
+                self.fleet
+                    .orchestration
+                    .runs
+                    .first()
+                    .map(|run| run.id.clone())
+            });
+        self.fleet.orchestration.run = shown.and_then(|id| store.load_run(&id).ok());
     }
 
     pub fn orchestration_view_run(&self) -> Option<&Run> {
-        self.orchestration.run.as_ref()
+        self.fleet.orchestration.run.as_ref()
     }
 
     /// Stored runs, newest first.
     pub fn orchestration_runs(&self) -> &[RunSummary] {
-        &self.orchestration.runs
+        &self.fleet.orchestration.runs
     }
 
     /// Position of the shown run among [`Self::orchestration_runs`] (0 is the newest).
     pub fn orchestration_run_position(&self) -> usize {
         let shown = self
+            .fleet
             .orchestration
             .run
             .as_ref()
             .map(|run| run.meta.id.as_str());
-        self.orchestration
+        self.fleet
+            .orchestration
             .runs
             .iter()
             .position(|run| Some(run.id.as_str()) == shown)
@@ -542,25 +562,32 @@ impl State {
 
     /// Show the run `delta` places older (negative: newer) than the shown one.
     pub fn orchestration_show_run(&mut self, delta: i32) {
-        let last = self.orchestration.runs.len().saturating_sub(1);
+        let last = self.fleet.orchestration.runs.len().saturating_sub(1);
         let at = self
             .orchestration_run_position()
             .saturating_add_signed(delta as isize)
             .min(last);
         // The newest run stays unpinned, so a run started later takes its place.
-        self.orchestration.selected = (at > 0)
-            .then(|| self.orchestration.runs.get(at).map(|run| run.id.clone()))
+        self.fleet.orchestration.selected = (at > 0)
+            .then(|| {
+                self.fleet
+                    .orchestration
+                    .runs
+                    .get(at)
+                    .map(|run| run.id.clone())
+            })
             .flatten();
-        self.orchestration.cancel_armed = None;
-        self.orchestration.recovered.clear();
+        self.fleet.orchestration.cancel_armed = None;
+        self.fleet.orchestration.recovered.clear();
         self.orchestration_refresh();
     }
 
     /// True while Cancel waits for its second press.
     pub fn orchestration_cancel_armed(&self) -> bool {
-        self.orchestration.cancel_armed.is_some()
-            && self.orchestration.cancel_armed.as_deref()
+        self.fleet.orchestration.cancel_armed.is_some()
+            && self.fleet.orchestration.cancel_armed.as_deref()
                 == self
+                    .fleet
                     .orchestration
                     .run
                     .as_ref()
@@ -570,6 +597,7 @@ impl State {
     /// Cancel the shown run. It stops agents, so the first press only arms the button.
     pub fn orchestration_cancel_run(&mut self) {
         let Some(id) = self
+            .fleet
             .orchestration
             .run
             .as_ref()
@@ -578,10 +606,10 @@ impl State {
             return;
         };
         if !self.orchestration_cancel_armed() {
-            self.orchestration.cancel_armed = Some(id);
+            self.fleet.orchestration.cancel_armed = Some(id);
             return;
         }
-        self.orchestration.cancel_armed = None;
+        self.fleet.orchestration.cancel_armed = None;
         let result = self.orchestration_engine().cancel(&id, None);
         self.status = match result {
             Ok(_) => StatusMessage::success(crate::i18n::tr("fixup.orchestration.run_cancelled")),
@@ -593,6 +621,7 @@ impl State {
     /// Run a failed or cancelled task of the shown run again.
     pub fn orchestration_retry_task(&mut self, task: &str) {
         let Some(id) = self
+            .fleet
             .orchestration
             .run
             .as_ref()
@@ -610,6 +639,7 @@ impl State {
     /// Answer a task of the shown run that waits for a review.
     pub fn orchestration_decide_gate(&mut self, task: &str, approved: bool) {
         let Some(id) = self
+            .fleet
             .orchestration
             .run
             .as_ref()
@@ -635,7 +665,7 @@ impl State {
 
     /// Last restart recovery list shown under the dashboard heading.
     pub fn orchestration_recovered(&self) -> &[String] {
-        &self.orchestration.recovered
+        &self.fleet.orchestration.recovered
     }
 
     /// Recover interrupted tasks of the viewed run from the store and reload. The status line
@@ -643,6 +673,7 @@ impl State {
     pub fn orchestration_recover(&mut self) {
         self.orchestration_refresh();
         let Some(id) = self
+            .fleet
             .orchestration
             .run
             .as_ref()
@@ -659,8 +690,8 @@ impl State {
         let mut orchestrator = lumen_orchestration::Orchestrator::open(self.data_dir());
         match orchestrator.recover(&id) {
             Ok(recovered) => {
-                self.orchestration.recovered = recovered;
-                if self.orchestration.recovered.is_empty() {
+                self.fleet.orchestration.recovered = recovered;
+                if self.fleet.orchestration.recovered.is_empty() {
                     self.status =
                         StatusMessage::info(crate::i18n::tr("fixup.orchestration.recover_nothing"));
                 } else {
@@ -668,7 +699,7 @@ impl State {
                         "fixup.orchestration.recover_done",
                         &[(
                             "n",
-                            crate::i18n::Arg::Usize(self.orchestration.recovered.len()),
+                            crate::i18n::Arg::Usize(self.fleet.orchestration.recovered.len()),
                         )],
                     ));
                     self.orchestration_drive(&id);
@@ -683,7 +714,7 @@ impl State {
     pub fn orchestration_start_command(&self) -> String {
         format!(
             "lumen orchestrate run --goal \"...\" --repo {}",
-            quote_path(&self.cwd.to_string_lossy())
+            quote_path(&self.ws.cwd.to_string_lossy())
         )
     }
 
@@ -697,7 +728,7 @@ impl State {
     /// Deterministic check result for scene renders: every agent found, or the three roles'
     /// default programs missing.
     pub(crate) fn scene_orchestration_check(&mut self, missing: bool) {
-        self.orchestration.check = Some(if missing {
+        self.fleet.orchestration.check = Some(if missing {
             vec![(AgentRole::Worker, "claude".to_owned())]
         } else {
             Vec::new()
@@ -716,17 +747,17 @@ impl State {
                     .then_some((role, program))
             })
             .collect();
-        self.orchestration.check = Some(missing);
+        self.fleet.orchestration.check = Some(missing);
     }
 
     /// Roles whose agent program was not found by the last check (`None` before the first).
     pub fn orchestration_check(&self) -> Option<&[(AgentRole, String)]> {
-        self.orchestration.check.as_deref()
+        self.fleet.orchestration.check.as_deref()
     }
 
     /// Show the evidence ledger of the run on screen.
     pub fn orchestration_open_ledger(&mut self) {
-        if let Some(run) = self.orchestration.run.as_ref() {
+        if let Some(run) = self.fleet.orchestration.run.as_ref() {
             let session = lumen_orchestration::ledger::session_of(&run.meta.id);
             self.open_evidence_of(&session);
         }
@@ -837,8 +868,8 @@ impl State {
             order: 1,
             ..resume
         });
-        self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
-        self.orchestration.run = Some(run);
+        self.fleet.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
+        self.fleet.orchestration.run = Some(run);
         self.route_to_page(PageKind::Orchestration);
     }
 
@@ -853,6 +884,7 @@ impl State {
     pub(crate) fn orchestration_engine(&mut self) -> &mut lumen_orchestration::Orchestrator {
         let dir = self.data_dir().to_path_buf();
         let engine = self
+            .fleet
             .orchestration
             .engine
             .get_or_insert_with(|| lumen_orchestration::Orchestrator::open(&dir));
@@ -1048,8 +1080,8 @@ impl State {
             created_at: 1_700_000_340,
             decided_at: None,
         });
-        self.orchestration.run = Some(run.clone());
-        self.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
+        self.fleet.orchestration.run = Some(run.clone());
+        self.fleet.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
         self.route_to_page(PageKind::Orchestration);
     }
 }

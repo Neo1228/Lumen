@@ -315,6 +315,12 @@ fn lines_of(record: &EvidenceRecord, out: &mut Vec<Line>) {
             );
             out.push(Line::new(text, muted()));
         }
+        EvidenceItem::CacheBreak { cause, .. } => {
+            if cause != "first_request" {
+                let reason = crate::view::chat::metrics::miss_reason(cause);
+                out.push(Line::new(reason, muted()));
+            }
+        }
         EvidenceItem::Criterion {
             task,
             number,

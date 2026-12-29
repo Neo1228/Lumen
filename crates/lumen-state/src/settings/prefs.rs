@@ -940,7 +940,7 @@ impl Prefs {
 
 impl State {
     pub(crate) fn save_prefs(&mut self) {
-        if let Err(err) = self.settings_ui.prefs.save(&self.data_dir) {
+        if let Err(err) = self.app.settings_ui.prefs.save(&self.host.data_dir) {
             self.status = StatusMessage::error(crate::i18n::text_args(
                 self.lang(),
                 "state.prefs.save_failed",
@@ -950,36 +950,36 @@ impl State {
     }
 
     pub fn set_suppress_when_focused(&mut self, on: bool) {
-        self.settings_ui.prefs.suppress_when_focused = on;
+        self.app.settings_ui.prefs.suppress_when_focused = on;
         self.save_prefs();
     }
 
     pub fn set_auto_save_delay_ms(&mut self, ms: u32) {
-        self.settings_ui.prefs.auto_save_delay_ms =
+        self.app.settings_ui.prefs.auto_save_delay_ms =
             ms.clamp(AUTO_SAVE_DELAY_MIN, AUTO_SAVE_DELAY_MAX);
-        self.settings_ui.general.autosave_seen = None;
+        self.app.settings_ui.general.autosave_seen = None;
         self.save_prefs();
     }
 
     pub fn step_auto_save_delay_ms(&mut self, delta: i32) {
-        let current = i64::from(self.settings_ui.prefs.auto_save_delay_ms());
+        let current = i64::from(self.app.settings_ui.prefs.auto_save_delay_ms());
         let next = current + i64::from(delta) * i64::from(AUTO_SAVE_DELAY_STEP);
         self.set_auto_save_delay_ms(u32::try_from(next.clamp(0, i64::from(u32::MAX))).unwrap_or(0));
     }
 
     pub fn set_editor_font_family(&mut self, family: TerminalFontFamily) {
-        self.settings_ui.prefs.editor_font_family = family;
+        self.app.settings_ui.prefs.editor_font_family = family;
         self.save_prefs();
     }
 
     pub fn set_editor_font_weight(&mut self, weight: u16) {
-        self.settings_ui.prefs.editor_font_weight =
+        self.app.settings_ui.prefs.editor_font_weight =
             weight.clamp(EDITOR_WEIGHT_MIN, EDITOR_WEIGHT_MAX);
         self.save_prefs();
     }
 
     pub fn step_editor_font_weight(&mut self, delta: i16) {
-        let current = i32::from(self.settings_ui.prefs.editor_font_weight());
+        let current = i32::from(self.app.settings_ui.prefs.editor_font_weight());
         let next = current + i32::from(delta) * 100;
         self.set_editor_font_weight(u16::try_from(next.clamp(100, 900)).unwrap_or(400));
     }
@@ -996,12 +996,12 @@ impl State {
         } else {
             0.0
         };
-        self.settings_ui.prefs.editor_line_height = value;
+        self.app.settings_ui.prefs.editor_line_height = value;
         self.save_prefs();
     }
 
     pub fn step_editor_line_height(&mut self, delta: f32) {
-        let current = self.settings_ui.prefs.editor_line_height;
+        let current = self.app.settings_ui.prefs.editor_line_height;
         let next = if current <= 0.0 {
             if delta > 0.0 { 1.0 } else { 0.0 }
         } else if current >= 8.0 {
@@ -1017,49 +1017,49 @@ impl State {
     }
 
     pub fn set_editor_ligatures(&mut self, mode: EditorLigatures) {
-        self.settings_ui.prefs.editor_ligatures = mode;
+        self.app.settings_ui.prefs.editor_ligatures = mode;
         self.save_prefs();
     }
 
     pub fn set_editor_end_of_line(&mut self, mode: EditorEndOfLine) {
-        self.settings_ui.prefs.editor_end_of_line = mode;
+        self.app.settings_ui.prefs.editor_end_of_line = mode;
         self.save_prefs();
     }
 
     pub fn set_diff_default_view(&mut self, view: DiffDefaultView) {
-        self.settings_ui.prefs.diff_default_view = view;
+        self.app.settings_ui.prefs.diff_default_view = view;
         self.save_prefs();
     }
 
     pub fn set_diff_wrap_lines(&mut self, on: bool) {
-        self.settings_ui.prefs.diff_wrap_lines = on;
+        self.app.settings_ui.prefs.diff_wrap_lines = on;
         self.save_prefs();
     }
 
     pub fn set_diff_collapse_unchanged(&mut self, on: bool) {
-        self.settings_ui.prefs.diff_collapse_unchanged = on;
+        self.app.settings_ui.prefs.diff_collapse_unchanged = on;
         self.save_prefs();
     }
 
     pub fn set_diff_authorship(&mut self, on: bool) {
-        self.settings_ui.prefs.diff_authorship = on;
+        self.app.settings_ui.prefs.diff_authorship = on;
         self.save_prefs();
         self.reload_diff();
     }
 
     pub fn set_markdown_default_view(&mut self, view: MarkdownDefaultView) {
-        self.settings_ui.prefs.markdown_default_view = view;
+        self.app.settings_ui.prefs.markdown_default_view = view;
         self.save_prefs();
     }
 
     pub fn set_terminal_follows_app_theme(&mut self, on: bool) {
-        self.settings_ui.prefs.terminal_follows_app_theme = on;
+        self.app.settings_ui.prefs.terminal_follows_app_theme = on;
         self.apply_terminal_preferences();
         self.save_prefs();
     }
 
     pub fn set_density(&mut self, density: Density) {
-        self.settings_ui.prefs.density = density;
+        self.app.settings_ui.prefs.density = density;
         self.save_prefs();
         let value = match density {
             Density::Comfortable => {
@@ -1077,15 +1077,15 @@ impl State {
     /// Row height of the code viewer and editor for the current font size and line-height pref.
     #[must_use]
     pub fn editor_row_height(&self) -> f32 {
-        let prefs = self.settings_ui.prefs();
+        let prefs = self.app.settings_ui.prefs();
         prefs.editor_row_height(prefs.editor_font_size())
     }
 
     pub fn set_editor_font_size(&mut self, size: f32) {
         let size = (size.clamp(EDITOR_FONT_MIN, EDITOR_FONT_MAX) * 2.0).round() / 2.0;
-        self.settings_ui.prefs.editor_font_size = size;
+        self.app.settings_ui.prefs.editor_font_size = size;
         // Row wrap depends on the text width, so the cached row index and marks are rebuilt.
-        self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
+        self.code.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
         self.save_prefs();
         let size_text = format!("{size}");
         self.status = StatusMessage::info(crate::i18n::text_args(
@@ -1097,13 +1097,13 @@ impl State {
 
     pub fn step_editor_font_size(&mut self, delta: f32) {
         self.set_editor_font_size(
-            self.settings_ui.prefs.editor_font_size() + delta * EDITOR_FONT_STEP,
+            self.app.settings_ui.prefs.editor_font_size() + delta * EDITOR_FONT_STEP,
         );
     }
 
     pub fn set_terminal_font_size(&mut self, size: f32) {
         let size = (size.clamp(TERMINAL_FONT_MIN, TERMINAL_FONT_MAX) * 2.0).round() / 2.0;
-        self.settings_ui.prefs.terminal_font_size = size;
+        self.app.settings_ui.prefs.terminal_font_size = size;
         self.save_prefs();
         let size_text = format!("{size}");
         self.status = StatusMessage::info(crate::i18n::text_args(
@@ -1115,12 +1115,12 @@ impl State {
 
     pub fn step_terminal_font_size(&mut self, delta: f32) {
         self.set_terminal_font_size(
-            self.settings_ui.prefs.terminal_font_size() + delta * TERMINAL_FONT_STEP,
+            self.app.settings_ui.prefs.terminal_font_size() + delta * TERMINAL_FONT_STEP,
         );
     }
 
     pub fn set_terminal_font_family(&mut self, family: TerminalFontFamily) {
-        self.settings_ui.prefs.terminal_font_family = family;
+        self.app.settings_ui.prefs.terminal_font_family = family;
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_font_arg0",
@@ -1135,9 +1135,9 @@ impl State {
             TERMINAL_LINE_HEIGHT_DEFAULT
         };
         let height = (height * 100.0).round() / 100.0;
-        self.settings_ui.prefs.terminal_line_height = height;
+        self.app.settings_ui.prefs.terminal_line_height = height;
         self.save_prefs();
-        let px = self.settings_ui.prefs().terminal_row_height();
+        let px = self.app.settings_ui.prefs().terminal_row_height();
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.terminal_line_height_px_px",
             &[("px", Arg::Str(&format!("{px:.0}")))],
@@ -1146,23 +1146,23 @@ impl State {
 
     pub fn step_terminal_line_height(&mut self, delta: f32) {
         self.set_terminal_line_height(
-            self.settings_ui.prefs.terminal_line_height() + delta * TERMINAL_LINE_HEIGHT_STEP,
+            self.app.settings_ui.prefs.terminal_line_height() + delta * TERMINAL_LINE_HEIGHT_STEP,
         );
     }
 
     pub fn set_editor_minimap(&mut self, on: bool) {
-        self.settings_ui.prefs.editor_minimap = on;
+        self.app.settings_ui.prefs.editor_minimap = on;
         self.save_prefs();
     }
 
     pub fn set_editor_inline_blame(&mut self, on: bool) {
-        self.settings_ui.prefs.editor_inline_blame = on;
+        self.app.settings_ui.prefs.editor_inline_blame = on;
         self.save_prefs();
     }
 
     pub fn set_word_wrap(&mut self, on: bool) {
-        self.settings_ui.prefs.word_wrap = on;
-        self.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
+        self.app.settings_ui.prefs.word_wrap = on;
+        self.code.tools.metrics = std::cell::RefCell::new(crate::editor::EditorMetrics::default());
         self.save_prefs();
         let id = if on {
             "state.prefs.word_wrap_on"
@@ -1174,7 +1174,7 @@ impl State {
 
     pub fn set_terminal_scrollback(&mut self, rows: u32) {
         let rows = rows.clamp(TERMINAL_SCROLLBACK_MIN, TERMINAL_SCROLLBACK_MAX);
-        self.settings_ui.prefs.terminal_scrollback = rows;
+        self.app.settings_ui.prefs.terminal_scrollback = rows;
         self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
         self.apply_terminal_preferences();
         self.save_prefs();
@@ -1190,14 +1190,15 @@ impl State {
     #[must_use]
     pub fn terminal_scrollback_is_custom(&self) -> bool {
         self.pane_prefs().terminal_scrollback_custom
-            || !TERMINAL_SCROLLBACK_CHOICES.contains(&self.settings_ui.prefs.terminal_scrollback())
+            || !TERMINAL_SCROLLBACK_CHOICES
+                .contains(&self.app.settings_ui.prefs.terminal_scrollback())
     }
 
     /// Switch the Scrollback rows control between the preset segments and the custom field.
     pub fn set_terminal_scrollback_custom(&mut self, custom: bool) {
         self.edit_pane_prefs(|p| p.terminal_scrollback_custom = custom);
         if custom {
-            let rows = self.settings_ui.prefs.terminal_scrollback();
+            let rows = self.app.settings_ui.prefs.terminal_scrollback();
             self.settings_set_text(SettingsField::TerminalScrollback, &rows.to_string());
             self.settings_focus_field(SettingsField::TerminalScrollback);
         } else {
@@ -1208,6 +1209,7 @@ impl State {
     /// Apply the custom scrollback field, reverting the text when it is not a number.
     pub(crate) fn commit_terminal_scrollback_field(&mut self) {
         let text = self
+            .app
             .settings_ui
             .text(SettingsField::TerminalScrollback)
             .trim()
@@ -1215,7 +1217,7 @@ impl State {
         if let Ok(rows) = text.parse::<u32>() {
             self.set_terminal_scrollback(rows);
         } else {
-            let current = self.settings_ui.prefs.terminal_scrollback();
+            let current = self.app.settings_ui.prefs.terminal_scrollback();
             self.settings_set_text(SettingsField::TerminalScrollback, &current.to_string());
         }
     }
@@ -1224,7 +1226,7 @@ impl State {
     /// named palette.
     pub fn set_terminal_scheme(&mut self, id: &str) {
         let known = lumen_terminal::terminal::theme_library::find(id);
-        self.settings_ui.prefs.terminal_scheme =
+        self.app.settings_ui.prefs.terminal_scheme =
             known.map(|scheme| scheme.id.to_owned()).unwrap_or_default();
         self.apply_terminal_preferences();
         self.save_prefs();
@@ -1242,14 +1244,14 @@ impl State {
     pub fn terminal_scheme(
         &self,
     ) -> Option<&'static lumen_terminal::terminal::theme_library::BundledScheme> {
-        lumen_terminal::terminal::theme_library::find(&self.settings_ui.prefs.terminal_scheme)
+        lumen_terminal::terminal::theme_library::find(&self.app.settings_ui.prefs.terminal_scheme)
     }
 
     pub fn set_terminal_palette(&mut self, palette: TerminalPalette) {
-        self.settings_ui.prefs.terminal_scheme.clear();
-        self.settings_ui.prefs.terminal_palette = palette;
+        self.app.settings_ui.prefs.terminal_scheme.clear();
+        self.app.settings_ui.prefs.terminal_palette = palette;
         // A palette picked by hand wins over the light/dark pairing.
-        self.settings_ui.prefs.terminal_follows_app_theme = false;
+        self.app.settings_ui.prefs.terminal_follows_app_theme = false;
         self.apply_terminal_preferences();
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr_args(
@@ -1262,7 +1264,7 @@ impl State {
     }
 
     pub fn set_terminal_copy_on_select(&mut self, on: bool) {
-        self.settings_ui.prefs.terminal_copy_on_select = on;
+        self.app.settings_ui.prefs.terminal_copy_on_select = on;
         self.save_prefs();
         let id = if on {
             "state.prefs.copy_on_select_on"
@@ -1285,35 +1287,35 @@ impl State {
 
     /// The master switch for notification sounds.
     pub fn set_notify_sound(&mut self, on: bool) {
-        self.settings_ui.prefs.notify_sound = on;
+        self.app.settings_ui.prefs.notify_sound = on;
         self.save_prefs();
     }
 
     /// Set the sound of finished turns, errors and background jobs.
     pub fn set_turn_notify_sound(&mut self, sound: NotifySound) {
-        self.settings_ui.prefs.sound_turn = sound;
+        self.app.settings_ui.prefs.sound_turn = sound;
         self.save_prefs();
     }
 
     /// Set the sound of agent tasks.
     pub fn set_agent_notify_sound(&mut self, sound: NotifySound) {
-        self.settings_ui.prefs.sound_agent = sound;
+        self.app.settings_ui.prefs.sound_agent = sound;
         self.save_prefs();
     }
 
     pub fn set_notification_volume(&mut self, value: u8) {
-        self.settings_ui.prefs.notification_volume = value.min(100);
+        self.app.settings_ui.prefs.notification_volume = value.min(100);
         self.save_prefs();
     }
 
     pub fn set_notification_custom_file(&mut self, path: &str) {
-        self.settings_ui.prefs.notification_custom_file = path.trim().to_owned();
+        self.app.settings_ui.prefs.notification_custom_file = path.trim().to_owned();
         self.save_prefs();
     }
 
     /// In-app reduced-motion preference.
     pub fn set_reduce_motion(&mut self, mode: ReduceMotion) {
-        self.settings_ui.prefs.reduce_motion = mode;
+        self.app.settings_ui.prefs.reduce_motion = mode;
         self.save_prefs();
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.motion_arg0",
@@ -1327,53 +1329,72 @@ impl State {
         if self.pane_prefs().appearance_reduce_effects {
             return true;
         }
-        match self.settings_ui.prefs.reduce_motion {
+        match self.app.settings_ui.prefs.reduce_motion {
             ReduceMotion::Reduced => true,
             ReduceMotion::Full => false,
-            ReduceMotion::System => self.settings_ui.os_reduce_motion.load(Ordering::Relaxed),
+            ReduceMotion::System => self
+                .app
+                .settings_ui
+                .os_reduce_motion
+                .load(Ordering::Relaxed),
         }
     }
 
     /// Repaint when the OS Reduce Motion or High Contrast poller changed a flag.
     pub(crate) fn sync_os_accessibility(&mut self) -> bool {
-        let reduced = self.settings_ui.os_reduce_motion.load(Ordering::Relaxed);
-        let contrast = self.settings_ui.os_high_contrast.load(Ordering::Relaxed);
-        let reduced_changed = self.settings_ui.os_reduce_motion_seen.replace(reduced) != reduced;
-        let contrast_changed = self.settings_ui.os_high_contrast_seen.replace(contrast) != contrast;
+        let reduced = self
+            .app
+            .settings_ui
+            .os_reduce_motion
+            .load(Ordering::Relaxed);
+        let contrast = self
+            .app
+            .settings_ui
+            .os_high_contrast
+            .load(Ordering::Relaxed);
+        let reduced_changed =
+            self.app.settings_ui.os_reduce_motion_seen.replace(reduced) != reduced;
+        let contrast_changed =
+            self.app.settings_ui.os_high_contrast_seen.replace(contrast) != contrast;
         reduced_changed || contrast_changed
     }
 
     /// Test hook: set the cached OS Reduce Motion flag.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_reduce_motion(&mut self, reduced: bool) {
-        self.settings_ui
+        self.app
+            .settings_ui
             .os_reduce_motion
             .store(reduced, Ordering::Relaxed);
-        self.settings_ui.os_reduce_motion_seen.set(reduced);
+        self.app.settings_ui.os_reduce_motion_seen.set(reduced);
     }
 
     /// Whether the host reports its High Contrast accessibility setting.
     #[must_use]
     pub fn system_high_contrast(&self) -> bool {
-        self.settings_ui.os_high_contrast.load(Ordering::Relaxed)
+        self.app
+            .settings_ui
+            .os_high_contrast
+            .load(Ordering::Relaxed)
     }
 
     /// Test hook: set the cached OS High Contrast flag.
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn set_os_high_contrast(&mut self, enabled: bool) {
-        self.settings_ui
+        self.app
+            .settings_ui
             .os_high_contrast
             .store(enabled, Ordering::Relaxed);
-        self.settings_ui.os_high_contrast_seen.set(enabled);
+        self.app.settings_ui.os_high_contrast_seen.set(enabled);
     }
 
     /// The concrete interface language every view and status message uses.
     pub fn lang(&self) -> crate::Language {
-        self.settings_ui.prefs.lang.resolve()
+        self.app.settings_ui.prefs.lang.resolve()
     }
 
     pub fn set_language(&mut self, lang: Lang) {
-        self.settings_ui.prefs.lang = lang;
+        self.app.settings_ui.prefs.lang = lang;
         crate::i18n::set_current(lang.resolve());
         self.relocalize_status();
         self.save_prefs();
@@ -1391,12 +1412,12 @@ impl State {
 
     pub fn set_notify_event(&mut self, event: NotifyEvent, on: bool) {
         match event {
-            NotifyEvent::TurnComplete => self.settings_ui.prefs.notify_turn = on,
-            NotifyEvent::AgentComplete => self.settings_ui.prefs.notify_agent = on,
-            NotifyEvent::ApprovalNeeded => self.settings_ui.prefs.notify_approval = on,
-            NotifyEvent::Error => self.settings_ui.prefs.notify_error = on,
-            NotifyEvent::BackgroundJob => self.settings_ui.prefs.notify_job = on,
-            NotifyEvent::TerminalBell => self.settings_ui.prefs.notify_terminal_bell = on,
+            NotifyEvent::TurnComplete => self.app.settings_ui.prefs.notify_turn = on,
+            NotifyEvent::AgentComplete => self.app.settings_ui.prefs.notify_agent = on,
+            NotifyEvent::ApprovalNeeded => self.app.settings_ui.prefs.notify_approval = on,
+            NotifyEvent::Error => self.app.settings_ui.prefs.notify_error = on,
+            NotifyEvent::BackgroundJob => self.app.settings_ui.prefs.notify_job = on,
+            NotifyEvent::TerminalBell => self.app.settings_ui.prefs.notify_terminal_bell = on,
         }
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.arg0_notifications_arg1",
@@ -1424,35 +1445,35 @@ impl State {
     }
 
     pub fn set_voice_vocabulary(&mut self, text: &str) {
-        self.settings_ui.prefs.voice_vocabulary = text.trim().to_owned();
+        self.app.settings_ui.prefs.voice_vocabulary = text.trim().to_owned();
         self.save_prefs();
     }
 
     pub fn set_notify_hidden_workspaces(&mut self, on: bool) {
-        self.settings_ui.prefs.notify_hidden_workspaces = on;
+        self.app.settings_ui.prefs.notify_hidden_workspaces = on;
         self.save_prefs();
     }
 
     pub fn set_dock_unread(&mut self, on: bool) {
-        self.settings_ui.prefs.dock_unread = on;
+        self.app.settings_ui.prefs.dock_unread = on;
         self.save_prefs();
     }
     pub fn set_perf_disk_notice(&mut self, on: bool) {
-        self.settings_ui.prefs.perf_disk_notice = on;
+        self.app.settings_ui.prefs.perf_disk_notice = on;
         self.save_prefs();
     }
     pub fn set_perf_tabs_notice(&mut self, on: bool) {
-        self.settings_ui.prefs.perf_tabs_notice = on;
+        self.app.settings_ui.prefs.perf_tabs_notice = on;
         self.save_prefs();
     }
     pub fn set_perf_history_notice(&mut self, on: bool) {
-        self.settings_ui.prefs.perf_history_notice = on;
+        self.app.settings_ui.prefs.perf_history_notice = on;
         self.save_prefs();
     }
 
     /// Manual do-not-disturb: silences desktop banners and sound, keeps the inbox.
     pub fn set_dnd(&mut self, on: bool) {
-        self.settings_ui.prefs.dnd = on;
+        self.app.settings_ui.prefs.dnd = on;
         self.status = StatusMessage::info(if on {
             crate::i18n::tr("state.msg.do_not_disturb_on")
         } else {
@@ -1462,7 +1483,7 @@ impl State {
     }
 
     pub fn set_quiet_hours(&mut self, on: bool) {
-        self.settings_ui.prefs.quiet_hours = on;
+        self.app.settings_ui.prefs.quiet_hours = on;
         self.status = StatusMessage::info(if on {
             crate::i18n::tr("state.msg.quiet_hours_on")
         } else {
@@ -1473,21 +1494,23 @@ impl State {
 
     /// Set both quiet-hours edges, in minutes since local midnight.
     pub fn set_quiet_hours_range(&mut self, start: u16, end: u16) {
-        self.settings_ui.prefs.quiet_start = start % 1440;
-        self.settings_ui.prefs.quiet_end = end % 1440;
+        self.app.settings_ui.prefs.quiet_start = start % 1440;
+        self.app.settings_ui.prefs.quiet_end = end % 1440;
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "state.msg.quiet_hours_arg0_to_arg1",
             &[
                 (
                     "arg0",
                     Arg::Str(&crate::i18n::display_arg(
-                        &crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_start),
+                        &crate::notify::format_minutes_of_day(
+                            self.app.settings_ui.prefs.quiet_start,
+                        ),
                     )),
                 ),
                 (
                     "arg1",
                     Arg::Str(&crate::i18n::display_arg(
-                        &crate::notify::format_minutes_of_day(self.settings_ui.prefs.quiet_end),
+                        &crate::notify::format_minutes_of_day(self.app.settings_ui.prefs.quiet_end),
                     )),
                 ),
             ],
@@ -1497,14 +1520,14 @@ impl State {
 
     /// Move one quiet-hours edge by `delta_minutes`, wrapping around midnight.
     pub fn adjust_quiet_start(&mut self, delta_minutes: i32) {
-        let start = self.settings_ui.prefs.quiet_start;
-        let end = self.settings_ui.prefs.quiet_end;
+        let start = self.app.settings_ui.prefs.quiet_start;
+        let end = self.app.settings_ui.prefs.quiet_end;
         self.set_quiet_hours_range(Self::wrap_day(start, delta_minutes), end);
     }
 
     pub fn adjust_quiet_end(&mut self, delta_minutes: i32) {
-        let start = self.settings_ui.prefs.quiet_start;
-        let end = self.settings_ui.prefs.quiet_end;
+        let start = self.app.settings_ui.prefs.quiet_start;
+        let end = self.app.settings_ui.prefs.quiet_end;
         self.set_quiet_hours_range(start, Self::wrap_day(end, delta_minutes));
     }
 
@@ -1521,7 +1544,7 @@ impl State {
         if !matches!(width, 0 | 2 | 4 | 8) {
             return;
         }
-        self.settings_ui.prefs.indent_width = width;
+        self.app.settings_ui.prefs.indent_width = width;
         self.save_prefs();
         self.status = StatusMessage::info(if width == 0 {
             crate::i18n::text(self.lang(), "state.prefs.indent_auto")
@@ -1546,7 +1569,7 @@ impl State {
             ));
             return;
         }
-        self.settings_ui.prefs.terminal_shell = shell.to_owned();
+        self.app.settings_ui.prefs.terminal_shell = shell.to_owned();
         if !shell.is_empty() {
             self.set_terminal_shell_mode(true);
         }
@@ -1565,7 +1588,7 @@ impl State {
     /// The custom shell program, or empty when the system shell is used.
     fn custom_shell(&self) -> &str {
         if self.pane_prefs().terminal_shell_mode == "custom" {
-            self.settings_ui.prefs.terminal_shell.trim()
+            self.app.settings_ui.prefs.terminal_shell.trim()
         } else {
             ""
         }
@@ -1574,6 +1597,7 @@ impl State {
     /// The command language of the shell that new terminals start.
     pub(crate) fn terminal_dialect(&self) -> crate::editor::debug::Dialect {
         let plugin = self
+            .ext
             .plugin_host
             .terminal_override
             .lock()
@@ -1594,11 +1618,12 @@ impl State {
         rows: u16,
         cols: u16,
     ) -> Result<TerminalSession, String> {
-        let config = self.settings_ui.prefs.terminal_config();
+        let config = self.app.settings_ui.prefs.terminal_config();
         let custom = self.custom_shell();
         let pane_key = self.terminal_pane_key();
-        let mut hook_env = self.agent_status.hook_env(&pane_key);
+        let mut hook_env = self.fleet.agent_status.hook_env(&pane_key);
         let plugin_shell = self
+            .ext
             .plugin_host
             .terminal_override
             .lock()
@@ -1610,11 +1635,14 @@ impl State {
         let cwd = plugin_shell
             .as_ref()
             .and_then(|shell| shell.cwd.as_deref())
-            .unwrap_or(&self.cwd);
+            .unwrap_or(&self.ws.cwd);
         if self.pane_prefs().terminal_save_history {
-            hook_env.extend(workspace_history_env(&self.data_dir, cwd));
+            hook_env.extend(workspace_history_env(&self.host.data_dir, cwd));
         }
-        hook_env.extend(lumen_workspace::worktree_env::env_for(&self.data_dir, cwd));
+        hook_env.extend(lumen_workspace::worktree_env::env_for(
+            &self.host.data_dir,
+            cwd,
+        ));
         let env: Vec<(&str, &str)> = hook_env
             .iter()
             .map(|(key, value)| (key.as_str(), value.as_str()))
@@ -1659,7 +1687,7 @@ impl State {
     /// Push the palette and history length onto running shells so a preference change shows
     /// immediately without restarting them.
     pub(crate) fn apply_terminal_preferences(&mut self) {
-        let config = self.settings_ui.prefs.terminal_config();
+        let config = self.app.settings_ui.prefs.terminal_config();
         let colors = self.terminal_colors();
         let (predict, style) = self.terminal_prediction();
         let push = |session: &mut TerminalSession| {
@@ -1669,15 +1697,15 @@ impl State {
             }
             session.set_prediction(predict, style);
         };
-        if let Some(session) = self.term.session.as_mut() {
+        if let Some(session) = self.terms.term.session.as_mut() {
             push(session);
         }
-        for tab in &mut self.term.tabs {
+        for tab in &mut self.terms.term.tabs {
             if let Some(session) = tab.session.as_mut() {
                 push(session);
             }
         }
-        for pane in self.term_panes.values_mut() {
+        for pane in self.terms.term_panes.values_mut() {
             if let Some(session) = pane.session.as_mut() {
                 push(session);
             }

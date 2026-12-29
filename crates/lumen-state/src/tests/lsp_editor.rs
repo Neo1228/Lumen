@@ -31,6 +31,7 @@ pub(super) fn alt(ch: char) -> Chord {
 
 pub(super) fn text(state: &State) -> String {
     state
+        .code
         .editor
         .as_ref()
         .map(|e| e.text.clone())
@@ -38,7 +39,7 @@ pub(super) fn text(state: &State) -> String {
 }
 
 pub(super) fn caret(state: &State) -> usize {
-    state.editor.as_ref().map_or(0, |e| e.cursor)
+    state.code.editor.as_ref().map_or(0, |e| e.cursor)
 }
 
 pub(super) fn type_text(state: &mut State, text: &str) {
@@ -58,7 +59,7 @@ pub(super) fn lsp_state(
     }
     let (mut state, dir) = fresh_state(tag);
     let log = dir.join("server.log");
-    state.tools.set_lsp_override(LspPlanForTests {
+    state.code.tools.set_lsp_override(LspPlanForTests {
         binary: PathBuf::from("python3"),
         args: [STUB.to_owned(), log.to_string_lossy().into_owned()]
             .into_iter()
@@ -69,10 +70,10 @@ pub(super) fn lsp_state(
     state.open_file("note.rs");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
-    assert!(state.edit_mode, "{}", state.status);
+    assert!(state.code.edit_mode, "{}", state.status);
     Some((state, dir, log))
 }
 
@@ -80,7 +81,8 @@ pub(super) fn ready(state: &mut State) {
     assert!(
         wait_until(|| {
             state.tick();
-            state.tools.lsp.as_ref().is_some_and(|s| s.is_ready()) && state.tools.lsp_caps.is_some()
+            state.code.tools.lsp.as_ref().is_some_and(|s| s.is_ready())
+                && state.code.tools.lsp_caps.is_some()
         }),
         "server never became ready: {}",
         state.status
@@ -217,7 +219,7 @@ fn a_crashing_server_restarts_after_its_backoff_and_diagnostics_return() {
     assert!(
         wait_until(|| {
             state.tick();
-            state.tools.lsp.is_none() && state.tools.lsp_note.is_some()
+            state.code.tools.lsp.is_none() && state.code.tools.lsp_note.is_some()
         }),
         "{}",
         state.status
@@ -231,7 +233,7 @@ fn a_crashing_server_restarts_after_its_backoff_and_diagnostics_return() {
     state.handle_key(KeyInput::SelectAll);
     type_text(&mut state, "TODO fixed\n");
     state.tick();
-    assert!(state.tools.lsp.is_none(), "not before the delay");
+    assert!(state.code.tools.lsp.is_none(), "not before the delay");
     state.store.clock.advance(Duration::from_millis(1100));
     ready(&mut state);
     assert!(
@@ -255,7 +257,7 @@ fn no_server_for_the_language_says_so_instead_of_failing_silently() {
     state.open_file("readme.txt");
     assert!(wait_until(|| {
         state.tick();
-        state.viewer.is_some()
+        state.preview.viewer.is_some()
     }));
     state.enter_edit_mode();
     state.handle_command("/lsp hover");
@@ -266,7 +268,7 @@ fn no_server_for_the_language_says_so_instead_of_failing_silently() {
         "{}",
         state.status
     );
-    assert!(state.tools.lsp.is_none());
+    assert!(state.code.tools.lsp.is_none());
     state.handle_command("/lsp def");
     assert!(state.status.contains("plaintext"), "{}", state.status);
 }
@@ -326,7 +328,11 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
     };
     ready(&mut state);
     // Keep the editor's own re-asking out of the first part of the test.
-    state.tools.lsp_load.probe_every(Duration::from_secs(3600));
+    state
+        .code
+        .tools
+        .lsp_load
+        .probe_every(Duration::from_secs(3600));
     assert!(
         !indexing_chip(&state),
         "a fresh server is not called indexing"
@@ -345,7 +351,7 @@ fn a_server_answering_content_modified_shows_an_indexing_chip_until_it_answers()
 
     // The editor asks again by itself: the second answer is still "content modified", the third
     // is real. The chip clears with no key pressed and no popup appears.
-    state.tools.lsp_load.probe_every(Duration::ZERO);
+    state.code.tools.lsp_load.probe_every(Duration::ZERO);
     assert!(wait_until(|| {
         state.tick();
         !indexing_chip(&state)

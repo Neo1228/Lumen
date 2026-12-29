@@ -15,12 +15,12 @@ impl State {
     /// Open a diff of the editor buffer against the file on disk. The conflict prompt stays so
     /// the choice (reload, overwrite or keep editing) is still pending when the tab is closed.
     pub fn compare_editor_with_disk(&mut self) -> bool {
-        let Some(editor) = self.editor.as_ref() else {
+        let Some(editor) = self.code.editor.as_ref() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_reload"));
             return false;
         };
         let (path, buffer) = (editor.path.clone(), editor.text.clone());
-        let full = self.cwd.join(&path);
+        let full = self.ws.cwd.join(&path);
         let mut bytes = Vec::new();
         let disk = match std::fs::File::open(&full)
             .and_then(|file| file.take(MAX_COMPARE_BYTES).read_to_end(&mut bytes))
@@ -48,8 +48,8 @@ impl State {
         };
         let source = DiffSource::Compare(Arc::new(CompareText { disk, buffer }));
         // The diff is dropped by the panel when it belongs to another workspace's read.
-        if self.scm.cwd != self.cwd {
-            self.scm.cwd = self.cwd.clone();
+        if self.scm.cwd != self.ws.cwd {
+            self.scm.cwd = self.ws.cwd.clone();
         }
         self.open_diff_for(&path, None, source, None);
         true

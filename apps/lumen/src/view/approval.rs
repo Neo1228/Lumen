@@ -35,6 +35,7 @@ use crate::view::theme::{
 };
 use crate::view::todo_panel::todo_panel_height;
 use crate::view::user_input_card;
+use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     ScrollThumb, TextButtonTone, blank, fixed_label, fixed_label_medium, fixed_label_semibold,
@@ -45,6 +46,7 @@ use lumen_provider::{
     ApprovalDecision, ApprovalPreview, ChangeKind, ChangeKindLine, PreviewFile, PreviewHunk,
     PreviewLine,
 };
+use lumen_state::{ApprovalSummary, Undo};
 
 /// What the pending approval asks about. A tool call's prompt reads as a quiet transcript row;
 /// plan reviews, sign-ins and prompts read off a terminal keep the full card with their own title
@@ -115,6 +117,79 @@ fn kind_of(state: &State, id: u64, tool: &str, detail: &str) -> ApprovalKind {
         Some(AgentCardKind::Plan(_)) => ApprovalKind::Plan,
         None => ApprovalKind::of(tool, detail),
     }
+}
+
+/// The narrowest card that names whether a call can be undone beside its title.
+const BADGE_MIN_CARD_W: f32 = 560.0;
+/// The same in a short window, where the header is the only place for it.
+const BADGE_SHORT_CARD_W: f32 = 420.0;
+
+fn short_window(state: &State) -> bool {
+    state.panels().viewport.1 < SHORT_WINDOW_H
+}
+
+fn badge_in_header(state: &State, chat_w: f32) -> bool {
+    chat_w >= BADGE_MIN_CARD_W || (short_window(state) && chat_w >= BADGE_SHORT_CARD_W)
+}
+
+fn summary_of(state: &State, id: u64, kind: ApprovalKind) -> Option<ApprovalSummary> {
+    (kind == ApprovalKind::Tool)
+        .then(|| state.approval_summary(id))
+        .flatten()
+}
+
+fn undo_words(undo: Undo) -> String {
+    tr(match undo {
+        Undo::All => "ui_polish.undo_badge.yes",
+        Undo::Files => "ui_polish.undo_badge.files",
+        Undo::No => "ui_polish.undo_badge.no",
+    })
+}
+
+/// The chip's room for its words: the text and the chip's own side padding.
+fn badge_width(words: &str) -> f32 {
+    text_width_px(words, FS_TINY, true).ceil() + 18.0
+}
+
+/// The chip that says whether what is asked can be taken back.
+fn undo_badge(undo: Undo) -> El {
+    let words = undo_words(undo);
+    let ink = if undo == Undo::No {
+        t().warning_text
+    } else {
+        muted()
+    };
+    let chip = Chip::new(&words)
+        .tone(ChipTone::Custom(Color::TRANSPARENT, ink, t().border))
+        .width(badge_width(&words))
+        .view();
+    // Centred on the 24px header line.
+    row()
+        .size(Size::Fixed(badge_width(&words)), Size::Fixed(24.0))
+        .align(Align::Center)
+        .child(chip)
+}
+
+/// The context rows of a card, led by why it asks.
+fn card_context(
+    state: &State,
+    id: u64,
+    kind: ApprovalKind,
+    chat_w: f32,
+    width: f32,
+    quiet: bool,
+) -> ContextBlock {
+    let mut ctx = context_block(state, id, width, quiet);
+    // A short window keeps its rows for the request itself.
+    if kind == ApprovalKind::Tool && !short_window(state) {
+        let undo = summary_of(state, id, kind)
+            .and_then(|summary| summary.undo)
+            .filter(|_| !badge_in_header(state, chat_w))
+            .map(undo_words);
+        let why = state.approval_default_why(id);
+        ctx.lead_with(undo.as_deref(), why.as_deref(), width);
+    }
+    ctx
 }
 
 fn first_kind(state: &State) -> Option<ApprovalKind> {
@@ -563,7 +638,7 @@ pub(super) fn approval_metrics(state: &State, chat_w: f32, room: f32) -> Approva
     let extra = pending.len() > 1;
     let kind = kind_of(state, item.id, &item.tool, &item.detail);
     let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
-    let ctx = context_block(state, item.id, ctx_width.max(80.0), !full);
+    let ctx = card_context(state, item.id, kind, chat_w, ctx_width.max(80.0), !full);
     let footer_of = || {
         footer_height(
             !full,
@@ -715,7 +790,7 @@ pub(super) fn footer_spec(
         _ => allow_default,
     };
     let agent = state.provider_label();
-    let placeholder = tr_args(
+    let decline_words = tr_args(
         if plan {
             "chat.approval.decline_words_plan"
         } else {
@@ -724,6 +799,14 @@ pub(super) fn footer_spec(
         &[("agent", Arg::Str(&agent))],
     );
     let typed = !state.approval_reply(id).trim().is_empty();
+    // A tool call is declined by steering: another approach, or none for this step.
+    let steers = kind == ApprovalKind::Tool;
+    // Short enough to stay whole beside the answers.
+    let placeholder = if steers {
+        tr("ui_polish.choice.note")
+    } else {
+        decline_words
+    };
     // Off while part is unread, and briefly after this request replaced another in the dock.
     let unread = state.approval_unread(id) || !state.approval_armed(id);
     let allow_look = |look: Look| if unread { Look::Blocked } else { look };
@@ -739,9 +822,24 @@ pub(super) fn footer_spec(
         ));
         let label = if plan {
             tr("chat.approval.send_keep_planning")
+        } else if steers {
+            tr("ui_polish.choice.try_other")
         } else {
             tr("chat.approval.deny_and_send")
         };
+        if steers {
+            answers.push(
+                answer(
+                    state,
+                    format!("approval.skip.{id}"),
+                    &tr("ui_polish.choice.skip"),
+                    Look::Plain,
+                    quiet,
+                    false,
+                )
+                .on_press(move |s: &mut State| s.skip_step(id)),
+            );
+        }
         answers.push(
             answer(
                 state,
@@ -762,18 +860,44 @@ pub(super) fn footer_spec(
                 state.shortcut_label(action)
             }
         };
-        answers.push(
-            answer_keyed(
-                state,
-                format!("approval.deny.{id}"),
-                &deny_label,
-                Look::Ghost,
-                quiet,
-                false,
-                &chord("approval.deny"),
-            )
-            .on_press(move |s: &mut State| s.deny_with_draft(id)),
+        if steers {
+            answers.push(
+                answer(
+                    state,
+                    format!("approval.other.{id}"),
+                    &tr("ui_polish.choice.try_other"),
+                    Look::Ghost,
+                    quiet,
+                    false,
+                )
+                .on_press(move |s: &mut State| s.try_another_way(id)),
+            );
+        }
+        let deny_label = if steers {
+            tr("ui_polish.choice.skip")
+        } else {
+            deny_label
+        };
+        let mut deny = answer_keyed(
+            state,
+            format!("approval.deny.{id}"),
+            &deny_label,
+            Look::Ghost,
+            quiet,
+            false,
+            &chord("approval.deny"),
         );
+        if steers {
+            // Assistive technology hears the word it expects.
+            deny.el = deny.el.label(tr("ui_polish.choice.skip_name"));
+        }
+        answers.push(deny.on_press(move |s: &mut State| {
+            if steers {
+                s.skip_step(id);
+            } else {
+                s.deny_with_draft(id);
+            }
+        }));
         let unseen = state.approval_unseen(id);
         if let Some(label) = state
             .approval_extra(id)
@@ -910,20 +1034,18 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
         (chat_w * 0.5).max(80.0),
         false,
     );
-    // The common tools get a whole question of their own: splicing a title-cased label into
-    // "Allow {tool}?" read as a broken sentence.
-    let question = match (kind, item.tool.as_str()) {
-        (ApprovalKind::Tool, "apply_patch") => Some("chat.approval.apply_patch_title"),
-        (ApprovalKind::Tool, "run_command") => Some("ui_polish.approval.run_command_title"),
-        (ApprovalKind::Tool, "replace_in_file") => Some("ui_polish.approval.edit_file_title"),
-        (ApprovalKind::Tool, "write_file") => Some("ui_polish.approval.write_file_title"),
-        _ => None,
+    let summary = summary_of(state, id, kind);
+    let title = match &summary {
+        Some(summary) => summary.headline.clone(),
+        None => kind.title(&tool_name),
     };
-    let title = question.map_or_else(|| kind.title(&tool_name), tr);
+    let undo = summary.and_then(|summary| summary.undo);
+    let badge = undo.filter(|_| badge_in_header(state, chat_w));
+    let badge_w = badge.map_or(0.0, |undo| badge_width(&undo_words(undo)) + 6.0);
     let title_text = fit_text(
         &title,
         FS_BODY,
-        (chat_w - 56.0 - stop_run_width()).max(80.0),
+        (chat_w - 56.0 - stop_run_width() - badge_w).max(80.0),
         true,
     );
     let spec = footer_spec(state, id, kind, item.diff());
@@ -936,7 +1058,7 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
         spec.answers,
     );
     let ctx_width = if full { chat_w - 34.0 } else { chat_w - 42.0 };
-    let ctx = context_block(state, id, ctx_width.max(80.0), !full);
+    let ctx = card_context(state, id, kind, chat_w, ctx_width.max(80.0), !full);
     let dark_surface = if t().dark {
         crate::theme_tokens::mix(t().foreground, t().card, 4.5)
     } else {
@@ -944,6 +1066,10 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
     };
     // An `alert`: assistive technology announces the request when it appears, with what it asks.
     let mut announce = title_text.clone();
+    if let Some(undo) = badge {
+        announce.push_str(". ");
+        announce.push_str(&undo_words(undo));
+    }
     for part in metrics
         .detail
         .iter()
@@ -993,6 +1119,7 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
                 cancel: approval_cancel(state),
                 screen: metrics.diff.as_ref(),
                 view_h: metrics.preview_view,
+                badge: badge.map(undo_badge),
             },
         )
     } else if full {
@@ -1016,7 +1143,7 @@ fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f32) -> El {
             &extra,
             ctx,
             footer,
-            approval_cancel(state),
+            (badge.map(undo_badge), approval_cancel(state)),
         )
     };
     // `px-3 pt-2 pb-1 sm:px-4` gutter: the card's border meets the composer's at every width.
@@ -1037,6 +1164,7 @@ struct PreviewCard<'a> {
     screen: Option<&'a DiffScreen>,
     /// Height the preview has.
     view_h: f32,
+    badge: Option<El>,
 }
 
 /// Width of the rows inside a preview card: the card border and its 9px padding on each side.
@@ -1225,6 +1353,7 @@ fn approval_card_preview(
         cancel,
         screen,
         view_h,
+        badge,
     } = parts;
     let split = state.approval_layout_split(id);
     let reading = screen.is_some_and(|screen| screen.part.is_some());
@@ -1253,10 +1382,14 @@ fn approval_card_preview(
         is_hovered(state, &layout_key),
     )
     .on_press(move |s: &mut State| s.toggle_approval_layout(id));
+    let badge_w = badge.as_ref().map_or(0.0, |el| match el.style.width {
+        Size::Fixed(width) => width + 6.0,
+        _ => 0.0,
+    });
     let header_title = fit_text(
         title_text,
         FS_BODY,
-        (inner_w - 66.0 - stop_run_width()).max(80.0),
+        (inner_w - 66.0 - stop_run_width() - badge_w).max(80.0),
         true,
     );
     let header = row()
@@ -1288,6 +1421,7 @@ fn approval_card_preview(
                 layout_button
             },
         )
+        .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(cancel);
     let mut body = col()
         .size(Size::Fixed(inner_w), Size::Fixed(items_h))
@@ -1685,7 +1819,7 @@ fn approval_card_compact(
     extra: &str,
     ctx: ContextBlock,
     footer: El,
-    cancel: El,
+    (badge, cancel): (Option<El>, El),
 ) -> El {
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
@@ -1706,6 +1840,7 @@ fn approval_card_compact(
             true,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
+        .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(cancel);
     let ctx_h = ctx.height();
     let request_h = metrics.request.as_ref().map_or(0.0, Excerpt::height);

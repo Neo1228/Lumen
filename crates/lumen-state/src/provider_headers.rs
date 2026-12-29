@@ -147,14 +147,15 @@ impl State {
     /// Store the newest response headers from a provider turn.
     pub(crate) fn record_provider_headers(&mut self, headers: ResponseHeaders) {
         let now = self.display_now_secs();
-        self.provider_headers.headers = Some(headers);
-        self.provider_headers.received_at = now;
+        self.models.provider_headers.headers = Some(headers);
+        self.models.provider_headers.received_at = now;
     }
 
     /// Headers of chat `session`'s turn: the footer's newest and that chat's own.
     pub(crate) fn record_chat_headers(&mut self, session: &str, headers: ResponseHeaders) {
         let now = self.display_now_secs();
-        self.provider_headers
+        self.models
+            .provider_headers
             .by_chat
             .insert(session.to_owned(), (headers.clone(), now));
         self.record_provider_headers(headers);
@@ -162,18 +163,18 @@ impl State {
 
     /// Last captured response headers, if any.
     pub fn provider_headers(&self) -> Option<&ResponseHeaders> {
-        self.provider_headers.headers.as_ref()
+        self.models.provider_headers.headers.as_ref()
     }
 
     /// Compact footer tooltip text for the last provider response headers.
     pub fn provider_headers_tooltip(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         let now = self.display_now_secs();
         let summary = headers_summary(headers, now);
         if summary.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.provider_headers.received_at);
+        let age = now.saturating_sub(self.models.provider_headers.received_at);
         Some(crate::i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &summary), ("age", &format_span(age))],
@@ -183,7 +184,7 @@ impl State {
     /// Compact chip label for the footer: remaining count when sent, else `429` retry hint,
     /// else the request id tail.
     pub fn provider_headers_chip(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         if let Some(remaining) = headers.rate_limit_remaining {
             return Some(match headers.rate_limit_limit {
                 Some(limit) => format!("{remaining}/{limit}"),
@@ -206,13 +207,13 @@ impl State {
 
     /// Accounts pane detail row for the last provider response headers.
     pub fn provider_headers_detail(&self) -> Option<String> {
-        let headers = self.provider_headers.headers.as_ref()?;
+        let headers = self.models.provider_headers.headers.as_ref()?;
         let now = self.display_now_secs();
         let detail = headers_detail(headers, now);
         if detail.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.provider_headers.received_at);
+        let age = now.saturating_sub(self.models.provider_headers.received_at);
         Some(crate::i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &detail), ("age", &format_span(age))],

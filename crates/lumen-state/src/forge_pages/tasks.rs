@@ -55,9 +55,9 @@ impl State {
     /// repositories, project members and recent workspaces, deduplicated by canonical path.
     pub fn task_repos(&self) -> Vec<TaskRepo> {
         let mut paths: Vec<PathBuf> = Vec::new();
-        paths.push(self.cwd.clone());
-        if let Some(active) = &self.projects.active
-            && let Some(project) = self.projects.projects.iter().find(|p| &p.id == active)
+        paths.push(self.ws.cwd.clone());
+        if let Some(active) = &self.ws.projects.active
+            && let Some(project) = self.ws.projects.projects.iter().find(|p| &p.id == active)
         {
             for member in &project.members {
                 paths.push(PathBuf::from(&member.path));
@@ -69,7 +69,7 @@ impl State {
                 }
             }
         }
-        for project in &self.projects.projects {
+        for project in &self.ws.projects.projects {
             for member in &project.members {
                 paths.push(PathBuf::from(&member.path));
             }
@@ -77,11 +77,11 @@ impl State {
         for root in self.scanned_repo_roots() {
             paths.push(root);
         }
-        for recent in &self.recent_workspaces {
+        for recent in &self.ws.recent_workspaces {
             paths.push(PathBuf::from(recent));
         }
         let cwd_canon =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let mut seen: Vec<PathBuf> = Vec::new();
         let mut out: Vec<TaskRepo> = Vec::new();
         for path in paths {

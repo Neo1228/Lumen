@@ -1,5 +1,13 @@
 //! Metrics of the chat transcript: markdown block spacing, inline code chips and fenced code
-//! blocks.
+//! blocks, and the token and cost figures of a turn.
+
+use crate::state::i18n::Arg;
+use crate::state::{BreakTotal, Msg, UsageParts};
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::{format_tokens, text_width_px};
+use crate::view::theme::{FS_SMALL, dim};
+use crate::view::widgets::is_hovered;
 
 /// Body line height as a multiple of the body font size (`leading-relaxed` 1.5).
 pub(super) const BODY_LINE_HEIGHT_RATIO: f32 = 1.5;
@@ -88,3 +96,117 @@ pub(super) const INLINE_MIN_RUN_W_PX: f32 = 2.0;
 pub(super) const INLINE_MIN_LINE_W_PX: f32 = 20.0;
 /// Minimum wrap width as a multiple of the font size.
 pub(super) const INLINE_MIN_WRAP_EM: f32 = 2.0;
+
+/// A price in dollars, with more places below a cent.
+pub(in crate::view) fn format_usd(cost: f64) -> String {
+    if cost > 0.0 && cost < 0.01 {
+        format!("${cost:.4}")
+    } else {
+        format!("${cost:.2}")
+    }
+}
+
+/// Why requests missed the cache, in plain words.
+pub(in crate::view) fn miss_reason(cause: &str) -> String {
+    tr(match cause {
+        "model" => "shake.break.model",
+        "tools" => "shake.break.tools",
+        "system" => "shake.break.system",
+        "reasoning" => "shake.break.reasoning",
+        "history" => "shake.break.history",
+        _ => "shake.break.expired",
+    })
+}
+
+/// What an avoidable miss cost, when the provider said enough to tell.
+pub(in crate::view) fn miss_cost(miss: &BreakTotal) -> Option<String> {
+    (miss.avoidable() && miss.extra_usd > 0.0).then(|| {
+        tr_args(
+            "shake.cost.miss_cost",
+            &[("cost", Arg::Str(&format_usd(miss.extra_usd)))],
+        )
+    })
+}
+
+/// The five numbers with their names, in the order they are billed.
+pub(in crate::view) fn five_numbers(parts: UsageParts) -> [(String, String); 5] {
+    [
+        (tr("shake.cost.input"), format_tokens(parts.input)),
+        (tr("shake.cost.cache_read"), format_tokens(parts.cache_read)),
+        (
+            tr("shake.cost.cache_write"),
+            format_tokens(parts.cache_write),
+        ),
+        (tr("shake.cost.output"), format_tokens(parts.output)),
+        (tr("shake.cost.aux"), parts.aux_calls.to_string()),
+    ]
+}
+
+/// The five numbers on one line.
+pub(in crate::view) fn five_numbers_line(parts: UsageParts) -> String {
+    five_numbers(parts)
+        .map(|(name, value)| format!("{name} {value}"))
+        .join(" · ")
+}
+
+/// The quiet usage figure beside a reply's actions: one summary, which becomes the five numbers
+/// while it is under the pointer. `None` for a reply that recorded no usage.
+pub(super) fn turn_usage(state: &State, msg: &Msg, key: String) -> Option<(El, f32)> {
+    let parts = UsageParts::of(msg)?;
+    let hovered = is_hovered(state, &key);
+    let text = if hovered {
+        let mut text = five_numbers_line(parts);
+        if parts.cost_usd > 0.0 {
+            text = format!("{text} · {}", format_usd(parts.cost_usd));
+        }
+        for note in msg.usage_detail.iter().flat_map(|d| &d.cache_breaks) {
+            text = format!("{text} · {}", miss_reason(&note.cause));
+        }
+        text
+    } else {
+        tr_args(
+            "shake.cost.summary",
+            &[
+                ("tokens", Arg::Str(&format_tokens(parts.total()))),
+                ("percent", Arg::Str(&parts.reused_percent().to_string())),
+            ],
+        )
+    };
+    let width = text_width_px(&text, FS_SMALL, false).ceil() + 1.0;
+    // The opened line takes what is left of the row and ends in "…" when the pane is narrow.
+    let lane = if hovered {
+        Size::Grow(1.0)
+    } else {
+        Size::Fixed(width)
+    };
+    let item = El::text(text, FS_SMALL, dim())
+        .ellipsis()
+        .key(key)
+        .size(lane, Size::Fixed(16.0));
+    Some((item, width))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_turn_summary_opens_into_the_five_numbers_under_the_pointer() {
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-view", "turn-usage");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        let mut msg = Msg::assistant("done");
+        msg.tokens = 1_000;
+        msg.cached_tokens = 600;
+        msg.usage_detail = Some(Box::default());
+        let narrow = turn_usage(&state, &msg, "msg.act.0.s.usage".to_owned())
+            .map(|(_, width)| width)
+            .expect("recorded usage");
+        state.set_hover(Some("msg.act.0.s.usage".to_owned()));
+        let wide = turn_usage(&state, &msg, "msg.act.0.s.usage".to_owned())
+            .map(|(_, width)| width)
+            .expect("recorded usage");
+        assert!(wide > narrow);
+        let silent = Msg::assistant("old");
+        assert!(turn_usage(&state, &silent, "k".to_owned()).is_none());
+    }
+}

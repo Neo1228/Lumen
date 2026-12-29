@@ -12,14 +12,14 @@ use super::import;
 impl State {
     /// Resolve the explorer folder under the drop pointer, if the drop is over the file tree.
     fn os_drop_folder(&self) -> Option<String> {
-        if !self.inspector_open {
+        if !self.layout.inspector_open {
             return None;
         }
-        let key = self.hovered.as_deref()?;
+        let key = self.frame.hovered.as_deref()?;
         let dir = drop_dir_from_key(key)?;
         if dir.is_empty()
-            || self.tree.dir_children.contains_key(dir.as_str())
-            || self.tree.expanded_dirs.contains(dir.as_str())
+            || self.files.tree.dir_children.contains_key(dir.as_str())
+            || self.files.tree.expanded_dirs.contains(dir.as_str())
         {
             Some(dir)
         } else {
@@ -29,15 +29,18 @@ impl State {
 
     /// True while the pointer is inside the open Files inspector pane.
     fn pointer_in_file_tree(&self, x: f32, y: f32) -> bool {
-        if !self.inspector_open || self.inspector_tab() != crate::git::InspectorTab::Files {
+        if !self.layout.inspector_open || self.inspector_tab() != crate::git::InspectorTab::Files {
             return false;
         }
         let widths = self.layout_widths();
         if widths.inspector <= 0.0 {
             return false;
         }
-        let left = self.viewport.0.max(1.0) - widths.inspector;
-        x >= left && x <= self.viewport.0.max(1.0) && y >= 0.0 && y <= self.viewport.1.max(1.0)
+        let left = self.layout.viewport.0.max(1.0) - widths.inspector;
+        x >= left
+            && x <= self.layout.viewport.0.max(1.0)
+            && y >= 0.0
+            && y <= self.layout.viewport.1.max(1.0)
     }
 
     /// The sidebar column under the pointer, when it is open and the pointer is inside it.
@@ -47,19 +50,19 @@ impl State {
             && x >= widths.rail
             && x < widths.rail + widths.sidebar
             && y >= 0.0
-            && y <= self.viewport.1.max(1.0)
+            && y <= self.layout.viewport.1.max(1.0)
     }
 
     /// True while an OS folder drag hovers the sidebar: the view paints the drop overlay.
     #[must_use]
     pub fn sidebar_drop_hover(&self) -> bool {
-        self.os_drop_sidebar_hover
+        self.frame.os_drop_sidebar_hover
     }
 
     /// Track an OS drag over the window so the explorer row and the sidebar drop target under
     /// the pointer are hit-tested.
     pub fn os_file_hover(&mut self, path: Option<PathBuf>, x: f32, y: f32) {
-        self.os_drop_sidebar_hover = path.is_some() && self.pointer_in_sidebar(x, y);
+        self.frame.os_drop_sidebar_hover = path.is_some() && self.pointer_in_sidebar(x, y);
         self.handle_pointer_move(x, y);
     }
 
@@ -67,7 +70,7 @@ impl State {
     /// with it; a drop on the file tree imports into that folder; otherwise the existing
     /// open/attach behaviour runs.
     pub fn os_file_dropped(&mut self, path: PathBuf, x: f32, y: f32) {
-        self.os_drop_sidebar_hover = false;
+        self.frame.os_drop_sidebar_hover = false;
         self.handle_pointer_move(x, y);
         if self.pointer_in_sidebar(x, y) {
             self.drop_folder_on_sidebar(&path);
@@ -101,7 +104,7 @@ impl State {
         if sources.is_empty() {
             return;
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let dir = dir_rel.trim_matches('/').to_owned();
         let target_for_done = dir.clone();
         self.spawn_task(
@@ -123,12 +126,12 @@ impl State {
                         state.status = StatusMessage::success(import::describe(&report));
                         // Expand the target folder and rescan it plus the root.
                         if !dir.is_empty() {
-                            state.tree.expanded_dirs.insert(dir.clone());
+                            state.files.tree.expanded_dirs.insert(dir.clone());
                         }
-                        if let Ok(root) = lumen_common::paths::canonicalize(&state.cwd) {
+                        if let Ok(root) = lumen_common::paths::canonicalize(&state.ws.cwd) {
                             state.request_dir_scan(root.clone(), String::new());
                             if !dir.is_empty() {
-                                state.tree.dir_more.remove(&dir);
+                                state.files.tree.dir_more.remove(&dir);
                                 state.request_dir_scan(root, target_for_done);
                             }
                         }
@@ -157,7 +160,7 @@ impl State {
             let abs = if Path::new(rel).is_absolute() {
                 PathBuf::from(rel)
             } else {
-                self.cwd.join(rel)
+                self.ws.cwd.join(rel)
             };
             if abs.is_file() {
                 files.push(abs);

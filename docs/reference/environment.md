@@ -11,7 +11,8 @@ Runtime configuration read by Lumen processes and variables Lumen sets for child
 | `LUMEN_RELEASES_URL` | Release feed URL for **Check for updates** | `updates.json` `releases_url`, otherwise the project GitHub releases |
 | `LUMEN_PLUGIN_DIR` | Directory of the active plugin, set by Lumen for MCP servers declared by a plugin | Unset |
 | `LUMEN_WINDOW_DEBUG` | Any value enables window-host debug logging | Unset |
-| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh`, `scripts/screenshots.sh`, `scripts/capture.sh` and the headless tools. Bundled Geist + Pretendard cover Latin, Korean and symbols; a bundled NotoSansSC Han subset covers common Han glyphs and full Han coverage falls back to system fonts | System fonts plus bundled fonts |
+| `LUMEN_FONTS` | `bundled` skips the system font scan and uses only the bundled fonts (and JetBrains Mono as the monospace face), so text measures identically on every machine. Used by `scripts/regression_gate.sh`, `scripts/screenshots.sh`, `scripts/capture.sh` and the headless tools. Bundled Geist + Lumen Sans KR (a Pretendard subset) cover Latin, Korean and symbols; a bundled NotoSansSC Han subset covers common Han glyphs and full Han coverage falls back to system fonts | System fonts plus bundled fonts |
+| `LUMEN_PSEUDO_LOCALE` | `1` renders every message pseudo-localized (accented, bracketed, about 40% longer) to find hard-coded strings and truncation | Unset |
 | `LUMEN_FONT_CACHE` | `off` or `0` disables the font scan cache | Cache enabled |
 | `LUMEN_FONT_CACHE_DIR` | Directory for the font scan cache file | Platform cache directory (`~/Library/Caches/lumen` on macOS, `$XDG_CACHE_HOME/lumen` or `~/.cache/lumen` on Linux, `%LOCALAPPDATA%\lumen` on Windows) |
 

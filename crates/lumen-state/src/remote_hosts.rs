@@ -1110,7 +1110,7 @@ impl State {
 
     pub(crate) fn remote_connect_to(&mut self, host: &RemoteHost) -> RemoteConnect {
         RemoteConnect {
-            program: self.settings_ui.remote.program(),
+            program: self.app.settings_ui.remote.program(),
             control_dir: self.ssh_control_dir(),
             host: host.host.clone(),
             config: host.clone(),
@@ -1120,21 +1120,21 @@ impl State {
 
     /// Say which host the link about to be opened came from (`None`: this computer).
     pub(crate) fn set_remote_link_origin(&mut self, origin: Option<HostKey>) {
-        self.settings_ui.remote.link_origin = origin;
+        self.app.settings_ui.remote.link_origin = origin;
     }
 
     pub(crate) fn remote_link_origin(&self) -> Option<HostKey> {
-        self.settings_ui.remote.link_origin.clone()
+        self.app.settings_ui.remote.link_origin.clone()
     }
 
     /// Open a `localhost` address of this computer, such as the local end of a forward.
     pub(crate) fn open_local_url(&mut self, url: &str) {
         self.set_remote_link_origin(None);
-        let _ = self.open_web_link(url, self.term.link_opener, false);
+        let _ = self.open_web_link(url, self.terms.term.link_opener, false);
     }
     /// ControlMaster socket directory under the data dir.
     pub(crate) fn ssh_control_dir(&self) -> PathBuf {
-        let dir = self.data_dir.join(SSH_DIR_NAME);
+        let dir = self.host.data_dir.join(SSH_DIR_NAME);
         let _ = lumen_core::fsutil::ensure_private_dir(&dir);
         dir
     }
@@ -1142,7 +1142,7 @@ impl State {
     /// True for CLI, daemon and test states (no window, no terminal UI to open).
     #[must_use]
     pub const fn is_headless(&self) -> bool {
-        self.headless
+        self.host.headless
     }
 
     /// True when the administrator policy refuses connecting to `host`. False until the
@@ -1150,41 +1150,41 @@ impl State {
     #[must_use]
     pub fn remote_host_blocked(&self, host: &RemoteHost) -> bool {
         let key = (host.host.clone(), host.ssh_options());
-        self.settings_ui.remote.refused.get(&key) == Some(&true)
+        self.app.settings_ui.remote.refused.get(&key) == Some(&true)
     }
 
     /// Ask about the saved hosts that have no answer yet, and take the answers that are in.
     pub(crate) fn poll_remote_locks(&mut self) -> bool {
-        if let Some(job) = &self.settings_ui.remote.lock_job {
+        if let Some(job) = &self.app.settings_ui.remote.lock_job {
             let answers = match job.poll() {
                 JobPoll::Pending => return false,
                 JobPoll::Done(answers) => answers,
                 JobPoll::Lost => Vec::new(),
             };
-            self.settings_ui.remote.lock_job = None;
+            self.app.settings_ui.remote.lock_job = None;
             let found = !answers.is_empty();
-            self.settings_ui.remote.refused.extend(answers);
+            self.app.settings_ui.remote.refused.extend(answers);
             return found;
         }
         let policy = lumen_common::admin_policy::current();
         if !policy.restricts_remote_hosts() {
             return false;
         }
-        let control_dir = self.data_dir.join(SSH_DIR_NAME);
+        let control_dir = self.host.data_dir.join(SSH_DIR_NAME);
         let asked: Vec<(LockKey, Vec<String>)> = self
             .remote_hosts()
             .iter()
             .filter_map(|host| {
                 let key = (host.host.clone(), host.ssh_options());
-                (!self.settings_ui.remote.refused.contains_key(&key))
+                (!self.app.settings_ui.remote.refused.contains_key(&key))
                     .then(|| (key, terminal_args(host, &control_dir, None, None)))
             })
             .collect();
         if asked.is_empty() {
             return false;
         }
-        let program = self.settings_ui.remote.program();
-        self.settings_ui.remote.lock_job = Some(Job::spawn(crate::i18n::inherit(move || {
+        let program = self.app.settings_ui.remote.program();
+        self.app.settings_ui.remote.lock_job = Some(Job::spawn(crate::i18n::inherit(move || {
             asked
                 .into_iter()
                 .map(|(key, args)| (key, policy.check_ssh_with(&program, &args).is_err()))
@@ -1194,24 +1194,25 @@ impl State {
     }
 
     pub(crate) fn remote_locks_pending(&self) -> bool {
-        self.settings_ui.remote.lock_job.is_some()
+        self.app.settings_ui.remote.lock_job.is_some()
     }
 
     /// Runtime state of every remote host session.
     #[must_use]
     pub fn remote_hosts_ui(&self) -> &RemoteHostsUi {
-        &self.settings_ui.remote
+        &self.app.settings_ui.remote
     }
 
     /// Runtime session for saved host `index`.
     #[must_use]
     pub fn remote_session(&self, index: usize) -> Option<&RemoteSession> {
-        self.settings_ui.remote.session(index)
+        self.app.settings_ui.remote.session(index)
     }
 
     /// Remote hosts with a live connection (sidebar status).
     pub fn remote_connected(&self) -> Vec<(&str, &str, RemoteStatus)> {
-        self.settings_ui
+        self.app
+            .settings_ui
             .remote
             .sessions()
             .filter(|session| session.status != RemoteStatus::Disconnected)
@@ -1227,7 +1228,7 @@ impl State {
 
     /// Override the ssh executable for remote sessions (`None` restores `$LUMEN_SSH`/`ssh`).
     pub fn settings_set_remote_ssh_bin(&mut self, bin: Option<PathBuf>) {
-        self.settings_ui.remote.set_ssh_bin(bin);
+        self.app.settings_ui.remote.set_ssh_bin(bin);
     }
 
     /// Saved host `index` and its ssh arguments, or an error when the host is gone.
@@ -1255,7 +1256,11 @@ impl State {
             return;
         }
         let connect = self.remote_connect_to(&host);
-        let session = self.settings_ui.remote.slot(index, &host, &connect.program);
+        let session = self
+            .app
+            .settings_ui
+            .remote
+            .slot(index, &host, &connect.program);
         if session.busy {
             return;
         }
@@ -1320,6 +1325,7 @@ impl State {
                     ));
                 }
                 let pending = state
+                    .app
                     .settings_ui
                     .remote
                     .session_mut(index)
@@ -1341,6 +1347,7 @@ impl State {
         failure: Option<&String>,
     ) -> Option<usize> {
         let (index, session) = self
+            .app
             .settings_ui
             .remote
             .sessions
@@ -1391,8 +1398,8 @@ impl State {
             let remember = key.clone();
             self.edit_remote_store(|store| store.reconnect.push(remember));
         }
-        self.settings_ui.remote.followed.clear();
-        self.settings_ui.remote.turns.retry.clear();
+        self.app.settings_ui.remote.followed.clear();
+        self.app.settings_ui.remote.turns.retry.clear();
         if self
             .remote_session(index)
             .is_some_and(|session| session.shell)
@@ -1404,10 +1411,10 @@ impl State {
 
     /// Connect again, once per launch, the hosts that were connected when the app closed.
     fn restore_remote_connections(&mut self) {
-        if self.settings_ui.remote.restored || self.headless {
+        if self.app.settings_ui.remote.restored || self.host.headless {
             return;
         }
-        self.settings_ui.remote.restored = true;
+        self.app.settings_ui.remote.restored = true;
         for key in self.remote_store().reconnect.clone() {
             if let Some(index) = self.remote_host_index(&key) {
                 self.settings_remote_reconnect(index);
@@ -1437,7 +1444,7 @@ impl State {
                     "korean.msg.connected_to",
                     &[("label", &label)],
                 ));
-                if !state.headless {
+                if !state.host.headless {
                     state.settings_remote_terminal(index);
                 }
             },
@@ -1452,10 +1459,15 @@ impl State {
             self.stop_port_forwards(&key);
             self.edit_remote_store(|store| store.reconnect.retain(|host| *host != key));
         }
-        let label = self.settings_ui.remote.session_mut(index).map(|session| {
-            session.disconnect();
-            session.label.clone()
-        });
+        let label = self
+            .app
+            .settings_ui
+            .remote
+            .session_mut(index)
+            .map(|session| {
+                session.disconnect();
+                session.label.clone()
+            });
         if let Some(label) = label {
             self.settings_note(crate::i18n::tr_with(
                 "korean.msg.disconnected_from",
@@ -1514,7 +1526,7 @@ impl State {
         workspace: Option<String>,
         session: Option<String>,
     ) {
-        let program = self.settings_ui.remote.program();
+        let program = self.app.settings_ui.remote.program();
         let control_dir = self.ssh_control_dir();
         let args = terminal_args(host, &control_dir, workspace.as_deref(), session.as_deref());
         let remote = RemoteTerminal {
@@ -1530,7 +1542,7 @@ impl State {
             return;
         }
         match self.open_terminal_program(&program, &args, &[], &title) {
-            Ok(()) => self.term.remote = Some(remote),
+            Ok(()) => self.terms.term.remote = Some(remote),
             Err(err) => self.status = StatusMessage::error(err),
         }
     }
@@ -1558,7 +1570,7 @@ impl State {
             self.status = StatusMessage::error(crate::i18n::tr("settings_a.remote.host_gone"));
             return;
         };
-        if let Some(mut session) = self.term.session.take() {
+        if let Some(mut session) = self.terms.term.session.take() {
             session.kill();
         }
         self.open_remote_terminal(&host, remote.workspace.clone(), remote.session.clone());
@@ -1570,7 +1582,7 @@ impl State {
         self.restore_remote_connections();
         let mut changed = self.poll_askpass();
         changed |= self.poll_remote_turns();
-        for session in self.settings_ui.remote.sessions.iter_mut().flatten() {
+        for session in self.app.settings_ui.remote.sessions.iter_mut().flatten() {
             if session.busy {
                 continue;
             }
@@ -1596,6 +1608,7 @@ impl State {
             }
         }
         let due: Vec<usize> = self
+            .app
             .settings_ui
             .remote
             .sessions
@@ -1642,7 +1655,7 @@ impl State {
                 }
             },
             move |state, index, (workspace, tree)| {
-                if let Some(session) = state.settings_ui.remote.session_mut(index) {
+                if let Some(session) = state.app.settings_ui.remote.session_mut(index) {
                     session.workspace = Some(workspace.clone());
                     for item in &mut session.workspaces {
                         item.active = item.path == workspace;
@@ -1681,7 +1694,7 @@ impl State {
     fn settings_remote_apply_tree(&mut self, index: usize, tree: Result<Vec<RemoteEntry>, String>) {
         match tree {
             Ok(rows) => {
-                if let Some(session) = self.settings_ui.remote.session_mut(index) {
+                if let Some(session) = self.app.settings_ui.remote.session_mut(index) {
                     session.tree = rows;
                 }
             }
@@ -1698,14 +1711,14 @@ impl State {
         if !is_dir {
             return;
         }
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index) {
             if let Some(at) = session.expanded.iter().position(|item| item == path) {
                 session.expanded.remove(at);
             } else {
                 session.expanded.push(path.to_owned());
             }
         }
-        if let Some(session) = self.settings_ui.remote.session_mut(index)
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index)
             && session.busy
         {
             session.refresh_pending = true;
@@ -1719,9 +1732,9 @@ impl State {
         let Some(host) = self.remote_target(index) else {
             return;
         };
-        let program = self.settings_ui.remote.program();
+        let program = self.app.settings_ui.remote.program();
         let env = self.askpass_env();
-        let _ = self.settings_ui.remote.slot(index, &host, &program);
+        let _ = self.app.settings_ui.remote.slot(index, &host, &program);
         let Some(local_port) = free_local_port() else {
             self.status = StatusMessage::error(crate::i18n::tr("state.msg.no_free_ssh_port"));
             return;
@@ -1751,7 +1764,7 @@ impl State {
                 return;
             }
         };
-        if let Some(session) = self.settings_ui.remote.session_mut(index) {
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index) {
             if let Some(old) = session.forward.take() {
                 old.stop();
             }
@@ -1772,7 +1785,7 @@ impl State {
 
     /// Stop the `-L` port forward of host `index`.
     pub fn settings_remote_stop_forward(&mut self, index: usize) {
-        if let Some(session) = self.settings_ui.remote.session_mut(index)
+        if let Some(session) = self.app.settings_ui.remote.session_mut(index)
             && let Some(forward) = session.forward.take()
         {
             forward.stop();
@@ -1782,7 +1795,7 @@ impl State {
     /// Copy the forwarded address or the remote workspace path for host `index`.
     /// Focus the Add host fields from the Remote account section.
     pub fn settings_remote_focus_add(&mut self) {
-        self.settings_ui.remote.set_editing(None);
+        self.app.settings_ui.remote.set_editing(None);
         self.edit_pane_prefs(|p| p.remote_dialog_open = true);
         self.settings_set_text(crate::SettingsField::RemoteHost, "");
         self.settings_set_text(crate::SettingsField::RemoteLabel, "");
@@ -1793,7 +1806,7 @@ impl State {
     }
 
     pub fn settings_remote_dialog_close(&mut self) {
-        self.settings_ui.remote.set_editing(None);
+        self.app.settings_ui.remote.set_editing(None);
         self.edit_pane_prefs(|p| p.remote_dialog_open = false);
         self.settings_blur();
     }

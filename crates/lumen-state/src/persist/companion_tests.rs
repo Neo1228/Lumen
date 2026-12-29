@@ -120,7 +120,7 @@ fn what_a_crashed_window_left_expires_at_the_next_save() {
 }
 
 fn raise(state: &State, cards: u64, detail: &str, diff: Option<(&str, &str)>) {
-    let mut inner = state.approval.gate.inner.lock().expect("gate");
+    let mut inner = state.chat.approval.gate.inner.lock().expect("gate");
     for id in 1..=cards {
         inner.pending.push(Arc::new(PendingApproval {
             id,

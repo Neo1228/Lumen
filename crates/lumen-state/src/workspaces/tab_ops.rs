@@ -59,7 +59,8 @@ pub enum TabAction {
 
 impl State {
     fn group_tab_kinds(&self, group: u32) -> Vec<TabKind> {
-        self.bench
+        self.layout
+            .bench
             .group(group)
             .map(|model| model.tabs.clone())
             .unwrap_or_default()
@@ -88,6 +89,7 @@ impl State {
             return;
         }
         let pinned: Vec<TabKind> = self
+            .layout
             .bench
             .group(group)
             .map(|model| model.pinned.clone())
@@ -124,7 +126,7 @@ impl State {
             }
             return;
         }
-        if self.bench.toggle_pin(group, kind) {
+        if self.layout.bench.toggle_pin(group, kind) {
             self.save();
         }
     }
@@ -173,7 +175,7 @@ impl State {
             return;
         };
         let to = (from as i32 + delta).clamp(0, count as i32 - 1) as usize;
-        if to != from && self.bench.reorder(group, from, to) {
+        if to != from && self.layout.bench.reorder(group, from, to) {
             self.save();
         }
     }
@@ -182,7 +184,11 @@ impl State {
     /// a name that only the strip shows (empty restores the tab's own).
     pub fn rename_tab(&mut self, group: u32, kind: &TabKind) {
         if let TabKind::Session(id) = kind
-            && let Some(index) = self.sessions.iter().position(|session| &session.id == id)
+            && let Some(index) = self
+                .chats
+                .sessions
+                .iter()
+                .position(|session| &session.id == id)
         {
             self.open_confirm_rename_session(index);
             return;

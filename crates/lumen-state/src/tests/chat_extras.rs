@@ -17,7 +17,7 @@ fn record_open(url: &str) -> bool {
 
 fn chat_with_messages(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = fresh_state(tag);
-    if let Some(session) = state.sessions.first_mut() {
+    if let Some(session) = state.chats.sessions.first_mut() {
         session.messages.clear();
         session.messages.push(Msg::user("alpha Beta"));
         session.messages.push(Msg::assistant("Beta gamma beta"));
@@ -81,7 +81,7 @@ fn chat_find_counts_steps_highlights_and_keeps_its_query() {
 #[test]
 fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     let (mut state, dir) = fresh_state("chat-links");
-    state.chat_extras.link_opener = record_open;
+    state.transcript.chat_extras.link_opener = record_open;
     let before = OPENED_URLS.load(Ordering::Relaxed);
     state.open_chat_link("https://docs.invalid");
     assert_eq!(OPENED_URLS.load(Ordering::Relaxed), before + 1);
@@ -92,11 +92,12 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     let _ = std::fs::write(&file, "one\ntwo\nthree\n");
     state.open_chat_link("src/lib.rs:2");
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path.ends_with("lib.rs"))
     });
-    let viewer = state.viewer.as_ref().expect("viewer opened");
+    let viewer = state.preview.viewer.as_ref().expect("viewer opened");
     assert!(viewer.path.ends_with("lib.rs"), "{}", viewer.path);
     assert_eq!(viewer.selected_line, Some(1));
     let spaced = workspace.join("my file.txt");
@@ -109,11 +110,12 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
     );
     state.open_chat_link(&encoded);
     wait_for(&mut state, |s| {
-        s.viewer
+        s.preview
+            .viewer
             .as_ref()
             .is_some_and(|viewer| viewer.path.ends_with("my file.txt"))
     });
-    let viewer = state.viewer.as_ref().expect("viewer opened");
+    let viewer = state.preview.viewer.as_ref().expect("viewer opened");
     assert!(viewer.path.ends_with("my file.txt"), "{}", viewer.path);
     state.open_chat_link("mailto:someone@host.invalid");
     assert_eq!(state.status.kind(), StatusKind::Error);
@@ -123,7 +125,7 @@ fn open_chat_link_routes_web_files_and_refuses_other_schemes() {
 #[test]
 fn retry_message_restores_the_transcript_when_no_turn_starts() {
     let (mut state, _dir) = fresh_state("retry-message");
-    if let Some(session) = state.sessions.first_mut() {
+    if let Some(session) = state.chats.sessions.first_mut() {
         session.messages.clear();
         session.messages.push(Msg::user("first"));
         session.messages.push(Msg::assistant("answer one"));
@@ -145,7 +147,7 @@ fn retry_message_restores_the_transcript_when_no_turn_starts() {
 #[test]
 fn edit_and_resend_moves_the_user_message_back_to_the_composer() {
     let (mut state, _dir) = fresh_state("edit-resend");
-    if let Some(session) = state.sessions.first_mut() {
+    if let Some(session) = state.chats.sessions.first_mut() {
         session.messages.clear();
         session.messages.push(Msg::user("first"));
         session.messages.push(Msg::assistant("answer one"));
@@ -157,7 +159,7 @@ fn edit_and_resend_moves_the_user_message_back_to_the_composer() {
         "assistant message cannot be edited"
     );
     assert!(state.edit_and_resend(2));
-    assert_eq!(state.draft, "second");
+    assert_eq!(state.composer.draft, "second");
     let texts: Vec<&str> = state
         .active_session()
         .expect("session")
@@ -174,23 +176,24 @@ fn retry_sends_the_prompts_images_and_keeps_the_staged_ones() {
     assert!(state.add_fake_model("fake", "fake-model", |_, emit| {
         emit(lumen_provider::ChatEvent::Done { text: "ok".into() });
     }));
-    state.provider = "fake".into();
-    state.model = "fake-model".into();
+    state.models.provider = "fake".into();
+    state.models.model = "fake-model".into();
     let image =
         |name: &str, body: &[u8]| lumen_provider::attachment_from_bytes(name, body).expect("png");
     let original = state.persist_turn_images(&[image("old.png", b"\x89PNG\r\n\x1a\nold")]);
-    if state.sessions.is_empty() {
+    if state.chats.sessions.is_empty() {
         state.new_session();
     }
     let index = state.active_index();
     let mut prompt = Msg::user("look");
     prompt.images = original.clone();
-    state.sessions[index].messages = vec![prompt, Msg::assistant("seen")];
+    state.chats.sessions[index].messages = vec![prompt, Msg::assistant("seen")];
     state
+        .composer
         .pending_images
         .push(image("staged.png", b"\x89PNG\r\n\x1a\nstaged"));
     assert!(state.retry_message(1));
-    assert_eq!(state.sessions[index].messages[0].images, original);
+    assert_eq!(state.chats.sessions[index].messages[0].images, original);
     assert_eq!(state.pending_images().len(), 1);
     assert_eq!(state.pending_images()[0].name, "staged.png");
 }

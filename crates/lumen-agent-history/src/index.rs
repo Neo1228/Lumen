@@ -17,19 +17,19 @@ use crate::scanners::scan;
 use crate::transcript::load_transcript;
 
 /// Index format version; a mismatch rebuilds.
-pub const INDEX_VERSION: u32 = 1;
+pub(crate) const INDEX_VERSION: u32 = 1;
 /// Documents kept in the index.
-pub const MAX_DOCS: usize = 4_000;
+pub(crate) const MAX_DOCS: usize = 4_000;
 /// Tokens indexed per document.
 pub const MAX_TOKENS_PER_DOC: usize = 2_500;
 /// Unique terms kept across the index.
-pub const MAX_TERMS: usize = 40_000;
+pub(crate) const MAX_TERMS: usize = 40_000;
 /// Posting list length cap per term.
-pub const MAX_POSTINGS_PER_TERM: usize = 1_500;
+pub(crate) const MAX_POSTINGS_PER_TERM: usize = 1_500;
 /// Longest token kept, in characters.
 pub const MAX_TOKEN_CHARS: usize = 32;
 /// Minimum token length.
-pub const MIN_TOKEN_LEN: usize = 2;
+pub(crate) const MIN_TOKEN_LEN: usize = 2;
 
 /// One indexed session document.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -279,11 +279,7 @@ fn fingerprint(meta: &SessionMeta) -> String {
     hasher.update(b"|");
     hasher.update(meta.title.as_bytes());
     let digest = hasher.finalize();
-    digest
-        .iter()
-        .take(12)
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+    lumen_common::hash::hex_encode(&digest[..12])
 }
 
 /// Lowercase alphanumeric tokens, bounded in length.

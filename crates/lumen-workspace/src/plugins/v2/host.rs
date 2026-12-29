@@ -57,7 +57,7 @@ impl HostError {
     }
 }
 
-pub type HostResult = Result<Value, HostError>;
+pub(crate) type HostResult = Result<Value, HostError>;
 
 /// Reads and actions that need the running app. See [`super::bridge::SharedBridge`].
 pub trait AppBridge: Send + Sync + std::fmt::Debug {
@@ -173,7 +173,7 @@ const METHODS: [MethodSpec; 45] = [
 ];
 
 /// Every host API method name with its capability and first version, for docs and tooling.
-pub fn method_table() -> Vec<(&'static str, Option<&'static str>, (u32, u32))> {
+pub(crate) fn method_table() -> Vec<(&'static str, Option<&'static str>, (u32, u32))> {
     let mut rows: Vec<_> = METHODS
         .iter()
         .map(|spec| (spec.name, spec.cap.map(CapabilityKind::name), spec.since))

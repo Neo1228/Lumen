@@ -38,8 +38,8 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     slash(&["/copy"], "/copy", |s, _| s.copy_last()),
     slash(&["/rename"], "/rename <title>", State::slash_rename),
     slash(&["/search"], "/search <query>", |s, rest| {
-        s.search = rest.to_owned();
-        s.searching = true;
+        s.chats.search = rest.to_owned();
+        s.chats.searching = true;
     }),
     slash(&["/sessions"], "/sessions [n|title]", State::slash_sessions),
     slash(&["/fork"], "/fork [title]", State::slash_fork),

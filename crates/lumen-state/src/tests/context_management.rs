@@ -26,8 +26,8 @@ fn capture_state(
         respond(request, emit);
     });
     assert!(ok, "fake model installed");
-    state.provider = "fake".into();
-    state.model = model.into();
+    state.models.provider = "fake".into();
+    state.models.model = model.into();
     (state, dir, seen)
 }
 
@@ -66,7 +66,7 @@ fn auto_compaction_summarizes_old_turns_with_the_active_model_and_pins_the_summa
             }
         }
     }
-    state.draft = "summarize the latest state".into();
+    state.composer.draft = "summarize the latest state".into();
     state.submit();
     wait_for(&mut state, |s| {
         !s.busy()
@@ -152,7 +152,7 @@ fn prior_tool_calls_and_bounded_results_are_replayed_to_the_model() {
         });
         session.messages.push(assistant);
     }
-    state.draft = "next step".into();
+    state.composer.draft = "next step".into();
     state.submit();
     wait_for(&mut state, |s| {
         !s.busy()

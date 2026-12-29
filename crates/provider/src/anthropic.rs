@@ -334,6 +334,7 @@ fn run_turns(
     let max_turns = crate::native::max_turns();
     let limits = Limits::for_model(PROVIDER_ID, &request.model);
     let mut overflowed = false;
+    let prefix = crate::prefix::PrefixWatch::new(request);
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -358,6 +359,9 @@ fn run_turns(
             mark_cache(&mut messages);
         }
         let body = request_body(request, &messages, &tools);
+        if let Some(prefix) = &prefix {
+            prefix.observe(request, &body["tools"], &messages, emit);
+        }
         let mut first_piece = true;
         let turn_result =
             match stream_turn(agent, base, key, &body, request, emit, &mut first_piece) {
@@ -553,7 +557,7 @@ fn stream_turn(
                 if blocks.len() <= index {
                     blocks.resize_with(index + 1, Block::default);
                 }
-                let block = value.get("content_block").cloned().unwrap_or(Value::Null);
+                let block = &value["content_block"];
                 let slot = &mut blocks[index];
                 slot.kind = block
                     .get("type")
@@ -617,7 +621,7 @@ fn stream_turn(
                 if blocks.len() <= index {
                     blocks.resize_with(index + 1, Block::default);
                 }
-                let delta = value.get("delta").cloned().unwrap_or(Value::Null);
+                let delta = &value["delta"];
                 match delta.get("type").and_then(Value::as_str).unwrap_or("") {
                     "text_delta" => {
                         if let Some(piece) = delta.get("text").and_then(Value::as_str)
@@ -685,9 +689,8 @@ fn stream_turn(
                 break;
             }
             "error" => {
-                let error = value.get("error").cloned().unwrap_or(Value::Null);
                 return Err(ProviderError::Stream {
-                    message: crate::wire::error_text_from_value(&error),
+                    message: crate::wire::error_text_from_value(&value["error"]),
                     status: None,
                 });
             }

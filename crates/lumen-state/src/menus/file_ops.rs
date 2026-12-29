@@ -8,16 +8,12 @@
 
 use std::fs;
 use std::path::{Component, Path, PathBuf};
-use std::time::{Duration, Instant};
 
 use lumen_core::timeutil::now_secs;
 
 use crate::State;
 use crate::slash::words::{one_path, split_words};
 use crate::status::StatusMessage;
-
-/// How long a first `/rm` stays armed for the confirming second one.
-const DELETE_CONFIRM_WINDOW: Duration = Duration::from_secs(10);
 
 /// Resolve a workspace-relative path in `cwd`; refuses `..`, absolute paths and the root itself,
 /// and a path whose directories lead out of the workspace through a symbolic link. Touches the
@@ -285,7 +281,7 @@ impl State {
             ));
             return;
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let (work_rel, shown) = (rel.clone(), rel.clone());
         self.spawn_task(
             format!("Creating {rel}"),
@@ -320,7 +316,7 @@ impl State {
             self.push_system("Usage: /mv <from> <to> (quote a path that contains spaces)");
             return;
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let (work_from, work_to) = (from.clone(), to.clone());
         self.spawn_task(
             format!("Moving {from} to {to}"),
@@ -328,7 +324,10 @@ impl State {
             move |s, result| {
                 if result.is_ok()
                     && s.task_workspace_is_current()
-                    && s.viewer.as_ref().is_some_and(|viewer| viewer.path == from)
+                    && s.preview
+                        .viewer
+                        .as_ref()
+                        .is_some_and(|viewer| viewer.path == from)
                 {
                     s.close_viewer();
                 }
@@ -366,8 +365,8 @@ impl State {
                 return;
             }
         };
-        let cwd = self.cwd.clone();
-        let trash = self.trash_dir.clone();
+        let cwd = self.ws.cwd.clone();
+        let trash = self.files.trash_dir.clone();
         let work_target = target.clone();
         self.spawn_task(
             format!("Deleting {target}"),
@@ -380,7 +379,8 @@ impl State {
         let current = self.task_workspace_is_current();
         let closes_viewer = |s: &Self| {
             current
-                && s.viewer
+                && s.preview
+                    .viewer
                     .as_ref()
                     .is_some_and(|v| v.path == target || v.path.starts_with(&format!("{target}/")))
         };
@@ -393,8 +393,7 @@ impl State {
                 }
                 // Name the place the file really went: only that one decides how it comes back.
                 let recycled = done.in_trash == crate::os_ui::recycle_bin();
-                self.last_trashed = Some(done);
-                self.delete_armed = None;
+                self.files.moved_to_trash(done);
                 self.finish_file_op(
                     Ok(()),
                     crate::i18n::tr_args(
@@ -413,7 +412,7 @@ impl State {
                 );
             }
             RmOutcome::NoTrash(path) if current => {
-                if self.delete_confirmed(&path) && closes_viewer(self) {
+                if self.files.delete_confirmed(&path) && closes_viewer(self) {
                     self.close_viewer();
                 }
                 self.delete_for_good(path, target);
@@ -430,15 +429,9 @@ impl State {
         }
     }
 
-    fn delete_confirmed(&self, path: &Path) -> bool {
-        self.delete_armed
-            .as_ref()
-            .is_some_and(|(armed, at)| armed == path && at.elapsed() < DELETE_CONFIRM_WINDOW)
-    }
-
-    /// Permanent delete after a second `/rm` within [`DELETE_CONFIRM_WINDOW`].
+    /// Permanent delete after a second `/rm` within the confirm window.
     fn delete_for_good(&mut self, path: PathBuf, shown: &str) {
-        if !self.delete_confirmed(&path) {
+        if !self.files.delete_confirmed(&path) {
             self.status = StatusMessage::info(crate::i18n::tr_args(
                 "state.msg.no_trash_for_shown_run_the_same_rm_again_to_delete_it_pe_292e096",
                 &[(
@@ -446,10 +439,10 @@ impl State {
                     crate::i18n::Arg::Str(&crate::i18n::display_arg(&shown)),
                 )],
             ));
-            self.delete_armed = Some((path, Instant::now()));
+            self.files.arm_delete(path);
             return;
         }
-        self.delete_armed = None;
+        self.files.disarm_delete();
         let shown = shown.to_owned();
         self.start_file_job(
             crate::file_jobs::FileJobKind::Delete { shown },
@@ -459,7 +452,7 @@ impl State {
 
     /// `/undelete`: put the last path `/rm` moved to the Trash back.
     pub(crate) fn undelete_last(&mut self) {
-        let Some(trashed) = self.last_trashed.take() else {
+        let Some(trashed) = self.files.take_trashed() else {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.nothing_to_restore"));
             return;
         };
@@ -491,7 +484,7 @@ impl State {
                             crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
                         )],
                     ));
-                    s.last_trashed = Some(trashed);
+                    s.files.remember_trashed(trashed);
                 }
             },
         );
@@ -499,7 +492,7 @@ impl State {
 
     /// Menu "Duplicate": find the free name on a worker, then copy as a cancellable file job.
     pub(crate) fn duplicate_path(&mut self, rel: &str) {
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         let rel = rel.to_owned();
         let work_rel = rel.clone();
         self.spawn_task(
@@ -508,7 +501,7 @@ impl State {
             move |s, result| match result {
                 Ok((src, copy)) if s.task_workspace_is_current() => {
                     let shown = copy
-                        .strip_prefix(&s.cwd)
+                        .strip_prefix(&s.ws.cwd)
                         .unwrap_or(&copy)
                         .display()
                         .to_string();

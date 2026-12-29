@@ -31,11 +31,11 @@ impl Clipboard for SystemClipboard {
 impl State {
     /// Replace the clipboard backend (tests record instead of touching the system clipboard).
     pub fn set_clipboard_backend(&mut self, backend: Box<dyn Clipboard>) {
-        self.clipboard = backend;
+        self.host.clipboard = backend;
     }
 
     /// Put `text` on the clipboard; false when it is unavailable.
     pub(crate) fn clipboard_set(&self, text: &str) -> bool {
-        self.clipboard.set_text(text)
+        self.host.clipboard.set_text(text)
     }
 }

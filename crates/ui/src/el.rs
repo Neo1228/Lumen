@@ -974,16 +974,29 @@ impl El {
 
 /// Dropping a tree is iterative: the derived recursive drop would overflow the
 /// stack on a chain tens of thousands of nodes deep, long before the layout cap.
+///
+/// Only child lists (a `Vec` header each) are queued, never the elements: an `El` is several
+/// hundred bytes, and a view is dropped on every commit. A node whose children are all leaves
+/// allocates nothing.
 impl Drop for El {
     fn drop(&mut self) {
-        if self.children.is_empty() {
-            return;
-        }
-        let mut pending = std::mem::take(&mut self.children);
-        while let Some(mut node) = pending.pop() {
-            pending.append(&mut node.children);
+        let mut pending = Vec::new();
+        detach_child_lists(&mut self.children, &mut pending);
+        while let Some(mut list) = pending.pop() {
+            detach_child_lists(&mut list, &mut pending);
+            // `list` drops here: none of its elements has children any more.
         }
     }
+}
+
+/// Move the non-empty child list of every element of `nodes` onto `pending`.
+fn detach_child_lists(nodes: &mut [El], pending: &mut Vec<Vec<El>>) {
+    pending.extend(
+        nodes
+            .iter_mut()
+            .filter(|node| !node.children.is_empty())
+            .map(|node| std::mem::take(&mut node.children)),
+    );
 }
 
 /// An empty column; the usual root of a view.

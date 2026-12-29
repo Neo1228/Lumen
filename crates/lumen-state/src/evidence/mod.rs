@@ -59,6 +59,15 @@ pub struct EvidenceRecord {
     pub item: EvidenceItem,
 }
 
+/// Serde skips a zero count, so earlier rows keep their bytes.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero(value: &u64) -> bool {
+    *value == 0
+}
+
 /// What happened.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -115,7 +124,16 @@ pub enum EvidenceItem {
         input_tokens: u64,
         output_tokens: u64,
         cached_tokens: u64,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        cache_write_tokens: u64,
         cost_usd: f64,
+    },
+    /// A request that could not reuse the prompt cache; `cause` and `prefix` are the
+    /// provider's names for why and for the tools and system prompt sent.
+    CacheBreak {
+        cause: String,
+        prefix: String,
+        model: String,
     },
     /// A turn's end and the judgement of what its reply claimed.
     Reply {
@@ -419,11 +437,11 @@ impl State {
             ts: now_secs(),
             item,
         };
-        let path = ledger_path(&self.data_dir, session);
+        let path = ledger_path(&self.host.data_dir, session);
         if let Err(err) = self.write_evidence(session, &path, &record) {
             // Once is enough; a full disk would otherwise report every tool call.
-            if !std::mem::replace(&mut self.evidence.write_failed, true) {
-                self.notices.push(crate::i18n::tr_args(
+            if !std::mem::replace(&mut self.chat.evidence.write_failed, true) {
+                self.host.note(crate::i18n::tr_args(
                     "chat_agents.evidence.write_failed",
                     &[(
                         "err",
@@ -433,7 +451,7 @@ impl State {
             }
             return;
         }
-        if let Some((shown, records)) = &mut self.evidence.page
+        if let Some((shown, records)) = &mut self.chat.evidence.page
             && shown == session
         {
             records.push(record);
@@ -448,7 +466,7 @@ impl State {
     ) -> std::io::Result<()> {
         let mut line = serde_json::to_string(record).map_err(std::io::Error::other)?;
         line.push('\n');
-        fs::create_dir_all(self.data_dir.join(DIR))?;
+        fs::create_dir_all(self.host.data_dir.join(DIR))?;
         // Other writers of a ledger (bots, orchestration, another window) take the same lock,
         // so trimming it cannot lose their append.
         let _lock = lumen_common::fslock::lock_file(
@@ -456,6 +474,7 @@ impl State {
             LOCK_TIMEOUT,
         )?;
         let cache = self
+            .chat
             .evidence
             .cache
             .get_mut()
@@ -475,7 +494,7 @@ impl State {
             file.write_all(line.as_bytes())?;
         } else {
             lumen_core::fsutil::write_private(path, line.as_bytes())?;
-            prune(&self.data_dir.join(DIR), path);
+            prune(&self.host.data_dir.join(DIR), path);
         }
         cache.add(record, line.len() as u64);
         Ok(())
@@ -541,14 +560,14 @@ impl State {
     /// computer that shows the chat (paths and counts, never file contents). Kept whether or
     /// not the evidence ledger is on.
     pub fn take_turn_records(&mut self) -> Vec<serde_json::Value> {
-        self.evidence.feed.drain(..).collect()
+        self.chat.evidence.feed.drain(..).collect()
     }
 
     fn feed(&mut self, record: serde_json::Value) {
-        if self.evidence.feed.len() == FEED_MAX {
-            self.evidence.feed.pop_front();
+        if self.chat.evidence.feed.len() == FEED_MAX {
+            self.chat.evidence.feed.pop_front();
         }
-        self.evidence.feed.push_back(record);
+        self.chat.evidence.feed.push_back(record);
     }
 
     pub(crate) fn evidence_file(&mut self, session: &str, change: &FileChange) {
@@ -607,6 +626,7 @@ impl State {
         input_tokens: u64,
         output_tokens: u64,
         cached_tokens: u64,
+        cache_write_tokens: u64,
         cost_usd: f64,
     ) {
         self.feed(serde_json::json!({
@@ -616,6 +636,7 @@ impl State {
             "input_tokens": input_tokens,
             "output_tokens": output_tokens,
             "cached_input_tokens": cached_tokens,
+            "cache_write_tokens": cache_write_tokens,
             "cost_usd": cost_usd,
         }));
         let item = EvidenceItem::Usage {
@@ -624,7 +645,30 @@ impl State {
             input_tokens,
             output_tokens,
             cached_tokens,
+            cache_write_tokens,
             cost_usd,
+        };
+        self.append_evidence(session, item);
+    }
+
+    /// Record that the next request of `session` cannot reuse the cache.
+    pub(crate) fn evidence_cache_break(
+        &mut self,
+        session: &str,
+        cause: lumen_provider::CacheBreakCause,
+        prefix: &str,
+        model: &str,
+    ) {
+        self.feed(serde_json::json!({
+            "event": "cache_break",
+            "cause": cause.as_str(),
+            "prefix": prefix,
+            "model": model,
+        }));
+        let item = EvidenceItem::CacheBreak {
+            cause: cause.as_str().to_owned(),
+            prefix: prefix.to_owned(),
+            model: model.to_owned(),
         };
         self.append_evidence(session, item);
     }
@@ -644,13 +688,17 @@ impl State {
                 used.input_tokens,
                 used.output_tokens,
                 used.cached_input_tokens,
+                0,
                 used.cost_usd,
             );
         }
     }
 
     pub(crate) fn evidence_agent_started(&mut self, agent: u32, model: &str) {
-        self.evidence.agent_models.insert(agent, model.to_owned());
+        self.chat
+            .evidence
+            .agent_models
+            .insert(agent, model.to_owned());
     }
 
     /// What a `/spawn` agent does counts for the chat it was started from.
@@ -658,10 +706,11 @@ impl State {
         if !self.evidence_on() {
             return;
         }
-        let Some(session) = self.agent_sessions.get(&agent).cloned() else {
+        let Some(session) = self.fleet.chat_of(agent).cloned() else {
             return;
         };
         let asked = self
+            .chat
             .evidence
             .agent_models
             .get(&agent)
@@ -673,11 +722,11 @@ impl State {
                 let key = (agent, format!("{}\u{1f}{}", tool.id, tool.name));
                 if tool.status == ToolStatus::Running {
                     if !tool.detail.is_empty() {
-                        self.evidence.running.insert(key, tool.detail.clone());
+                        self.chat.evidence.running.insert(key, tool.detail.clone());
                     }
                     return;
                 }
-                let detail = self.evidence.running.remove(&key);
+                let detail = self.chat.evidence.running.remove(&key);
                 let note = ToolNote {
                     name: tool.name.clone(),
                     detail: detail.unwrap_or_else(|| tool.detail.clone()),
@@ -701,6 +750,7 @@ impl State {
                 *input_tokens,
                 *output_tokens,
                 *cached_input_tokens,
+                0,
                 *cost_usd,
             ),
             ChatEvent::RoutedUsage {
@@ -717,6 +767,7 @@ impl State {
                 *input_tokens,
                 *output_tokens,
                 *cached_input_tokens,
+                0,
                 *cost_usd,
             ),
             _ => {}
@@ -728,9 +779,10 @@ impl State {
         if !self.evidence_on() {
             return;
         }
-        let path = ledger_path(&self.data_dir, session);
+        let path = ledger_path(&self.host.data_dir, session);
         let claims = {
             let cache = self
+                .chat
                 .evidence
                 .cache
                 .get_mut()
@@ -758,9 +810,9 @@ impl State {
         if !self.evidence_on() {
             return 0;
         }
-        let mut caches = self.evidence.cache.borrow_mut();
+        let mut caches = self.chat.evidence.cache.borrow_mut();
         if !caches.contains_key(session) {
-            let cache = load_cache(&ledger_path(&self.data_dir, session));
+            let cache = load_cache(&ledger_path(&self.host.data_dir, session));
             caches.insert(session.to_owned(), cache);
         }
         caches
@@ -776,9 +828,9 @@ impl State {
         if !self.evidence_on() || reply.is_empty() {
             return Vec::new();
         }
-        let mut caches = self.evidence.cache.borrow_mut();
+        let mut caches = self.chat.evidence.cache.borrow_mut();
         if !caches.contains_key(session) {
-            let cache = load_cache(&ledger_path(&self.data_dir, session));
+            let cache = load_cache(&ledger_path(&self.host.data_dir, session));
             caches.insert(session.to_owned(), cache);
         }
         caches
@@ -806,15 +858,14 @@ impl State {
 
     /// Show the ledger of one chat.
     pub fn open_evidence_of(&mut self, session: &str) {
-        let records = read_records(&ledger_path(&self.data_dir, session))
+        let records = read_records(&ledger_path(&self.host.data_dir, session))
             .into_iter()
             .map(|(record, _)| record)
             .collect();
-        self.evidence.page = Some((session.to_owned(), records));
+        self.chat.evidence.page = Some((session.to_owned(), records));
         self.exit_edit_mode();
-        self.picker = crate::types::PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.route_to_page(crate::pages::PageKind::Evidence);
         self.set_focus(crate::types::FocusArea::Chat);
@@ -824,7 +875,8 @@ impl State {
     /// The chat whose ledger the Evidence page shows.
     #[must_use]
     pub fn evidence_session(&self) -> Option<&str> {
-        self.evidence
+        self.chat
+            .evidence
             .page
             .as_ref()
             .map(|(session, _)| session.as_str())
@@ -833,7 +885,8 @@ impl State {
     /// The records of the Evidence page, oldest first.
     #[must_use]
     pub fn evidence_records(&self) -> &[EvidenceRecord] {
-        self.evidence
+        self.chat
+            .evidence
             .page
             .as_ref()
             .map_or(&[], |(_, records)| records.as_slice())
@@ -846,13 +899,13 @@ impl State {
     /// Write the shown chat's ledger as JSON lines and as a readable Markdown report under
     /// `<data dir>/exports/`. Returns the report's path.
     pub fn export_evidence(&mut self) -> Option<PathBuf> {
-        let (session, records) = self.evidence.page.as_ref()?;
+        let (session, records) = self.chat.evidence.page.as_ref()?;
         if records.is_empty() {
             self.status =
                 StatusMessage::info(crate::i18n::tr("chat_agents.evidence.nothing_recorded"));
             return None;
         }
-        let dir = self.data_dir.join("exports");
+        let dir = self.host.data_dir.join("exports");
         let stem = format!(
             "evidence-{}-{}",
             file_name(session).trim_end_matches(".jsonl"),
@@ -898,16 +951,17 @@ impl State {
 
     /// A chat was deleted: set its ledger aside while the delete can be undone.
     pub(crate) fn evidence_trash(&mut self, session: &str) {
-        self.evidence.cache.get_mut().remove(session);
+        self.chat.evidence.cache.get_mut().remove(session);
         if self
+            .chat
             .evidence
             .page
             .as_ref()
             .is_some_and(|(shown, _)| shown == session)
         {
-            self.evidence.page = None;
+            self.chat.evidence.page = None;
         }
-        let path = ledger_path(&self.data_dir, session);
+        let path = ledger_path(&self.host.data_dir, session);
         if path.exists() {
             // Written first: the trashed ledger must never look abandoned to another process.
             let _ = fs::write(path.with_extension(UNDOABLE), b"");
@@ -916,10 +970,10 @@ impl State {
     }
 
     pub(crate) fn evidence_restore(&mut self, session: &str) {
-        let path = ledger_path(&self.data_dir, session);
+        let path = ledger_path(&self.host.data_dir, session);
         let trashed = path.with_extension(TRASH);
         if trashed.exists() {
-            self.evidence.cache.get_mut().remove(session);
+            self.chat.evidence.cache.get_mut().remove(session);
             let _ = fs::remove_file(path.with_extension(UNDOABLE));
             let _ = fs::rename(trashed, path);
         }
@@ -931,7 +985,7 @@ impl State {
             .deleted_transcripts()
             .map(|session| file_name(&session.id).replace(".jsonl", ""))
             .collect();
-        purge_trash(&self.data_dir, &given_up);
+        purge_trash(&self.host.data_dir, &given_up);
     }
 }
 
@@ -1006,10 +1060,14 @@ fn markdown(records: &[EvidenceRecord]) -> String {
                 output_tokens,
                 cached_tokens,
                 cost_usd,
+                ..
             } => out.push_str(&format!(
                 "- usage {model} ({purpose}): {input_tokens} in ({cached_tokens} cached), \
                  {output_tokens} out, ${cost_usd:.6}\n"
             )),
+            EvidenceItem::CacheBreak { cause, model, .. } => {
+                out.push_str(&format!("- cache miss ({cause}) for {model}\n"));
+            }
             EvidenceItem::Criterion {
                 task,
                 number,

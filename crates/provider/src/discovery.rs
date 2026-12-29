@@ -404,6 +404,7 @@ pub(crate) fn converse<T>(
 fn probe_claude(path: &Path, cwd: &Path) -> Option<(Vec<CliModel>, Vec<CliCommand>)> {
     let _ = std::fs::create_dir_all(cwd);
     let mut command = lumen_common::proc::command(path);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     command
         .args([
             "-p",
@@ -497,6 +498,7 @@ fn efforts_of<'a>(
 fn probe_codex(path: &Path, cwd: &Path) -> Option<Vec<CliModel>> {
     let _ = std::fs::create_dir_all(cwd);
     let mut command = lumen_common::proc::command(path);
+    lumen_common::proc::withhold_lumen_secrets(&mut command);
     command.arg("app-server").current_dir(cwd);
     ask(
         command,
@@ -629,6 +631,83 @@ mod tests {
         }
         for bad in ["", "x", "--dangerous", "two words", "a\nb"] {
             assert!(!is_model_id(bad), "{bad}");
+        }
+    }
+}
+
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_secret_tests {
+    use super::*;
+
+    /// Runs `test` of this module again in a process that holds planted Lumen secrets, standing
+    /// in for Lumen; true in the process that only waits for it.
+    fn rerun_with_secrets(test: &str) -> bool {
+        const PROBE: &str = "LUMEN_ENV_PROBE";
+        if lumen_common::proc::login_env::var_os(PROBE).is_some() {
+            return false;
+        }
+        let module = module_path!()
+            .split_once("::")
+            .map_or("", |(_, module)| module);
+        let out = lumen_common::proc::command(std::env::current_exe().expect("test binary"))
+            .args([&format!("{module}::{test}"), "--exact"])
+            .env(PROBE, "1")
+            .env("LUMEN_ASKPASS", "planted")
+            .env("LUMEN_REMOTE_PASSWORD", "planted")
+            .output()
+            .expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        true
+    }
+
+    fn assert_clean(env: &str) {
+        assert!(env.contains("PATH="), "{env}");
+        assert!(
+            !env.contains("=planted"),
+            "a Lumen secret reached the child"
+        );
+    }
+
+    /// A program that records its environment in `seen`, wherever it is started.
+    fn env_dumper(dir: &Path) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt as _;
+        let script = dir.join("dump.sh");
+        std::fs::write(&script, "#!/bin/sh\nenv > seen.tmp && mv seen.tmp seen\n").expect("write");
+        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        script
+    }
+
+    fn seen(dir: &Path) -> String {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            if let Ok(text) = std::fs::read_to_string(dir.join("seen")) {
+                return text;
+            }
+            assert!(Instant::now() < deadline, "the child never ran");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    #[test]
+    fn catalog_probes_give_the_cli_no_lumen_secret() {
+        if rerun_with_secrets("catalog_probes_give_the_cli_no_lumen_secret") {
+            return;
+        }
+        for claude in [true, false] {
+            let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "probe");
+            let program = env_dumper(&dir);
+            if claude {
+                probe_claude(&program, &dir);
+            } else {
+                probe_codex(&program, &dir);
+            }
+            assert_clean(&seen(&dir));
         }
     }
 }

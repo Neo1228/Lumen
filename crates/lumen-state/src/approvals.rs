@@ -24,7 +24,7 @@ impl State {
     /// What happens to a tool call that needs permission.
     #[must_use]
     pub const fn approval_policy(&self) -> ApprovalMode {
-        self.approval_mode
+        self.chat.approval_mode
     }
 }
 
@@ -112,6 +112,30 @@ fn instance_id_base() -> u64 {
     (hasher.finish() & 0xFFFF_FFFF) << ID_COUNTER_BITS
 }
 
+/// Most automatic approvals one reply lists, and most that wait to be written.
+const AUTO_KEPT_MAX: usize = 500;
+const AUTO_QUEUE_MAX: usize = 1000;
+
+struct AutoApproval {
+    owner: Option<Owner>,
+    folder: Option<std::path::PathBuf>,
+    tool: String,
+    detail: String,
+    /// `accept_edits`, `auto_mode` or `saved_rule`.
+    by: &'static str,
+}
+
+/// What the transcript keeps of a request's text: its first line, bounded.
+fn first_line(detail: &str) -> String {
+    detail
+        .lines()
+        .next()
+        .unwrap_or_default()
+        .chars()
+        .take(4_000)
+        .collect()
+}
+
 /// How long a tool call waits for a human decision before it is denied.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(300);
 /// Finding a key or doing a step by hand takes longer than reading a command.
@@ -153,6 +177,8 @@ pub(crate) struct ApprovalGate {
     data_dir: std::sync::OnceLock<std::path::PathBuf>,
     /// Requests nobody answered in time, until the state writes them into the ledger.
     ran_out: Mutex<Vec<Arc<PendingApproval>>>,
+    /// Calls allowed without asking, until the state writes them into the transcript.
+    auto: Mutex<Vec<AutoApproval>>,
     /// Stands for the time-outs in tests.
     #[cfg(test)]
     pub(crate) limit: std::sync::OnceLock<Duration>,
@@ -175,6 +201,7 @@ impl ApprovalGate {
             external: Mutex::default(),
             data_dir: std::sync::OnceLock::new(),
             ran_out: Mutex::default(),
+            auto: Mutex::default(),
             #[cfg(test)]
             limit: std::sync::OnceLock::new(),
         }
@@ -190,6 +217,35 @@ impl ApprovalGate {
     /// The requests that ran out of time since the last call.
     fn take_ran_out(&self) -> Vec<Arc<PendingApproval>> {
         self.ran_out
+            .lock()
+            .map(|mut list| std::mem::take(&mut *list))
+            .unwrap_or_default()
+    }
+
+    /// Keep a call that was allowed without a card, for [`State::record_auto_approvals`]. A
+    /// saved rule has no owner: its `folder` names the turn.
+    pub(crate) fn note_auto(
+        &self,
+        owner: Option<Owner>,
+        folder: Option<std::path::PathBuf>,
+        request: &ApprovalRequest,
+        by: &'static str,
+    ) {
+        if let Ok(mut list) = self.auto.lock()
+            && list.len() < AUTO_QUEUE_MAX
+        {
+            list.push(AutoApproval {
+                owner,
+                folder,
+                tool: request.tool.clone(),
+                detail: first_line(&request.detail),
+                by,
+            });
+        }
+    }
+
+    fn take_auto(&self) -> Vec<AutoApproval> {
+        self.auto
             .lock()
             .map(|mut list| std::mem::take(&mut *list))
             .unwrap_or_default()
@@ -375,7 +431,7 @@ impl State {
     /// The only live work is a turn parked on a tool approval: nothing animates until
     /// the user answers, so the window may fall back to the slow idle poll.
     pub(crate) fn waiting_on_approval_only(&self) -> bool {
-        self.approval.gate.pending_count() > 0
+        self.chat.approval.gate.pending_count() > 0
             && self.active_agents() == 0
             && !self.pending_work_except("approval_gate")
     }
@@ -383,7 +439,7 @@ impl State {
     /// The waiting tool calls, the chat on screen's first: the card and its keys answer the first
     /// one, which must not be another chat's while this one is asking.
     pub fn pending_approvals(&self) -> Vec<Arc<PendingApproval>> {
-        let mut pending = self.approval.gate.pending();
+        let mut pending = self.chat.approval.gate.pending();
         if pending.len() > 1 {
             pending.sort_by_key(|item| {
                 !self
@@ -397,14 +453,15 @@ impl State {
     /// Whether the chat on screen is the one to answer `item`. A request with no chat left to
     /// open (painted scenes, a deleted chat) is answered where it is shown.
     fn approval_is_here(&self, item: &PendingApproval) -> bool {
-        self.approval_session(item)
-            .is_none_or(|id| self.session_on_screen(&id) || self.session_position(&id).is_none())
+        self.approval_session(item).is_none_or(|id| {
+            self.session_on_screen(&id) || self.chats.session_position(&id).is_none()
+        })
     }
 
     /// The requests the card and its keys may answer: those of the chat on screen.
     #[must_use]
     pub fn visible_approvals(&self) -> Vec<Arc<PendingApproval>> {
-        let mut pending = self.approval.gate.pending();
+        let mut pending = self.chat.approval.gate.pending();
         pending.retain(|item| self.approval_is_here(item));
         pending
     }
@@ -413,13 +470,13 @@ impl State {
     #[must_use]
     pub fn foreign_approval_chats(&self) -> Vec<(String, String)> {
         let mut chats: Vec<(String, String)> = Vec::new();
-        for item in self.approval.gate.pending() {
+        for item in self.chat.approval.gate.pending() {
             if self.approval_is_here(&item) {
                 continue;
             }
             if let Some(id) = self.approval_session(&item)
                 && !chats.iter().any(|(known, _)| *known == id)
-                && let Some(title) = self.chat_title(&id)
+                && let Some(title) = self.chats.chat_title(&id)
             {
                 let title = title.to_owned();
                 chats.push((id, title));
@@ -438,35 +495,39 @@ impl State {
     /// The chat that raised request `item`, when known.
     pub(crate) fn approval_session(&self, item: &PendingApproval) -> Option<String> {
         match item.owner {
-            Owner::Turn(id) => self.turn.turn(id).map(|(session, _)| session.to_owned()),
-            Owner::Agent(id) => self.agent_sessions.get(&id).cloned(),
+            Owner::Turn(id) => self
+                .chat
+                .turn
+                .turn(id)
+                .map(|(session, _)| session.to_owned()),
+            Owner::Agent(id) => self.fleet.chat_of(id).cloned(),
         }
-        .or_else(|| self.notify.approval_session(item.id))
+        .or_else(|| self.attention.notify.approval_session(item.id))
     }
 
     /// The folder the caller of request `item` works in.
     pub(crate) fn approval_cwd(&self, item: &PendingApproval) -> std::path::PathBuf {
         match item.owner {
-            Owner::Turn(id) => self.turn.turn(id).map(|(_, run)| run.cwd.clone()),
-            Owner::Agent(id) => self.agent_workspaces.get(&id).cloned(),
+            Owner::Turn(id) => self.chat.turn.turn(id).map(|(_, run)| run.cwd.clone()),
+            Owner::Agent(id) => self.fleet.folder_of(id).cloned(),
         }
-        .unwrap_or_else(|| self.cwd.clone())
+        .unwrap_or_else(|| self.ws.cwd.clone())
     }
 
     /// The Allow and Deny keys answer only while the composer is empty; otherwise Enter sends.
     #[must_use]
     pub fn approval_keys_answer(&self) -> bool {
-        self.draft.is_empty()
+        self.composer.draft.is_empty()
     }
 
     /// Why pending request `id` deserves a second look. Plans and questions never do.
     #[must_use]
     pub fn approval_risk(&self, id: u64) -> Option<ApprovalRisk> {
-        let extra = self.approval.gate.extra(id);
+        let extra = self.chat.approval.gate.extra(id);
         if extra.kind != ApprovalKind::Tool {
             return None;
         }
-        let pending = self.approval.gate.pending();
+        let pending = self.chat.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
         classify_request(
             &item.tool,
@@ -480,7 +541,7 @@ impl State {
     /// screen, or a linked worktree. `None` means the visible main checkout.
     #[must_use]
     pub fn approval_location(&self, id: u64) -> Option<String> {
-        let pending = self.approval.gate.pending();
+        let pending = self.chat.approval.gate.pending();
         let item = pending.iter().find(|item| item.id == id)?;
         let cwd = &self.approval_cwd(item);
         let path = cwd.to_string_lossy();
@@ -491,10 +552,10 @@ impl State {
             .flat_map(|group| group.rows)
             .find(|row| row.path == path);
         match row {
-            Some(row) if row.main && *cwd == self.cwd => None,
+            Some(row) if row.main && *cwd == self.ws.cwd => None,
             Some(row) if row.branch.is_empty() => Some(row.name),
             Some(row) => Some(format!("{} · {}", row.name, row.branch)),
-            None => (*cwd != self.cwd).then(|| crate::attention::folder_name(cwd)),
+            None => (*cwd != self.ws.cwd).then(|| crate::attention::folder_name(cwd)),
         }
     }
 
@@ -514,7 +575,7 @@ impl State {
             return;
         }
         // With hunks skipped on the card, Enter allows the rest, as the card's button does.
-        if approve && self.approval.ui.denied.contains_key(&id) {
+        if approve && self.chat.approval.ui.denied.contains_key(&id) {
             self.approve_selected_approval(id);
             return;
         }
@@ -529,7 +590,7 @@ impl State {
     /// Answer request `id` from a control of this computer. Allowing is refused while part of
     /// the request has not been on screen.
     pub fn decide_approval(&mut self, id: u64, decision: ApprovalDecision) {
-        let by = self.approval.answering.unwrap_or("local");
+        let by = self.chat.approval.answering.unwrap_or("local");
         if by == "local" && decision.is_approved() && !self.approval_armed(id) {
             self.ask_to_look_again();
             return;
@@ -553,6 +614,7 @@ impl State {
             return;
         }
         let pending = self
+            .chat
             .approval
             .gate
             .pending()
@@ -561,8 +623,12 @@ impl State {
         let (mut decision, mut by) = (decision, by);
         let mut overtaken = false;
         if pending
-            && let Some(first) =
-                lumen_companion::pwa::claim_approval(&self.data_dir, id, decision.is_approved(), by)
+            && let Some(first) = lumen_companion::pwa::claim_approval(
+                &self.host.data_dir,
+                id,
+                decision.is_approved(),
+                by,
+            )
         {
             by = surface(&first.by);
             if first.allowed != decision.is_approved() {
@@ -577,7 +643,7 @@ impl State {
         let Some(decision) = self.user_input_decision(id, decision) else {
             // The card stays up: nothing was answered.
             if pending {
-                lumen_companion::pwa::release_approval(&self.data_dir, id);
+                lumen_companion::pwa::release_approval(&self.host.data_dir, id);
             }
             return;
         };
@@ -589,12 +655,13 @@ impl State {
                 decision
             };
         let asked = self
+            .chat
             .approval
             .gate
             .pending()
             .into_iter()
             .find(|item| item.id == id);
-        let applied = self.approval.gate.decide(id, decision.clone());
+        let applied = self.chat.approval.gate.decide(id, decision.clone());
         if applied && let Some(asked) = asked {
             self.record_decision(&asked, &decision, by);
             if by != "local" {
@@ -602,12 +669,12 @@ impl State {
                 self.note_card_resolved(&asked, session, decision.is_approved(), by);
             }
         }
-        self.approval.last_pending = self.approval.gate.pending_count();
-        self.approval.ui.denied.remove(&id);
-        self.approval.ui.layouts.remove(&id);
-        self.approval.ui.replies.remove(&id);
+        self.chat.approval.last_pending = self.chat.approval.gate.pending_count();
+        self.chat.approval.ui.denied.remove(&id);
+        self.chat.approval.ui.layouts.remove(&id);
+        self.chat.approval.ui.replies.remove(&id);
         self.drop_typed_secret(id);
-        self.remove_approval_toasts(id);
+        self.attention.notify.remove_approval_toasts(id);
         self.status = StatusMessage::from(if applied {
             match decision {
                 ApprovalDecision::Approve | ApprovalDecision::ApproveAlways => {
@@ -642,18 +709,31 @@ impl State {
             ApprovalDecision::Answers(_) => return,
         };
         let turn_session = match asked.owner {
-            Owner::Turn(id) => self.turn.turn(id).map(|(session, _)| session.to_owned()),
+            Owner::Turn(id) => self
+                .chat
+                .turn
+                .turn(id)
+                .map(|(session, _)| session.to_owned()),
             Owner::Agent(_) => None,
         };
         let slot = turn_session.and_then(|id| self.turn_slot(&id)).or_else(|| {
             let session = self.active_index();
-            let last = self.sessions.get(session)?.messages.len().checked_sub(1)?;
+            let last = self
+                .chats
+                .sessions
+                .get(session)?
+                .messages
+                .len()
+                .checked_sub(1)?;
             Some((session, last))
         });
         self.note_decision(slot, asked, allowed);
-        if let Some(id) = slot
-            .and_then(|(session, _)| self.sessions.get(session).map(|session| session.id.clone()))
-        {
+        if let Some(id) = slot.and_then(|(session, _)| {
+            self.chats
+                .sessions
+                .get(session)
+                .map(|session| session.id.clone())
+        }) {
             self.evidence_approval_by(&id, &asked.tool, &asked.detail, allowed, Some(by));
         }
     }
@@ -666,6 +746,7 @@ impl State {
     ) {
         if let Some((session, message)) = slot
             && let Some(msg) = self
+                .chats
                 .sessions
                 .get_mut(session)
                 .and_then(|session| session.messages.get_mut(message))
@@ -673,31 +754,87 @@ impl State {
             msg.decisions.push(lumen_core::session::Decision {
                 tool: asked.tool.clone(),
                 // The card showed all of it; the transcript keeps the start.
-                detail: asked
-                    .detail
-                    .lines()
-                    .next()
-                    .unwrap_or_default()
-                    .chars()
-                    .take(4_000)
-                    .collect(),
+                detail: first_line(&asked.detail),
                 allowed,
+                by: None,
             });
         }
+    }
+
+    /// Write the calls allowed without asking into their replies and the ledger, each with what
+    /// allowed it. True when there were any.
+    fn record_auto_approvals(&mut self) -> bool {
+        let taken = self.chat.approval.gate.take_auto();
+        let found = !taken.is_empty();
+        for call in taken {
+            let Some(session) = self.auto_session(&call) else {
+                continue;
+            };
+            let slot = self.turn_slot(&session).or_else(|| {
+                let index = self.chats.session_position(&session)?;
+                let last = self.chats.sessions[index].messages.len().checked_sub(1)?;
+                Some((index, last))
+            });
+            if let Some((index, message)) = slot
+                && let Some(msg) = self
+                    .chats
+                    .sessions
+                    .get_mut(index)
+                    .and_then(|session| session.messages.get_mut(message))
+                && msg.decisions.iter().filter(|d| d.by.is_some()).count() < AUTO_KEPT_MAX
+            {
+                msg.decisions.push(lumen_core::session::Decision {
+                    tool: call.tool.clone(),
+                    detail: call.detail.clone(),
+                    allowed: true,
+                    by: Some(call.by.to_owned()),
+                });
+            }
+            self.evidence_approval_by(&session, &call.tool, &call.detail, true, Some(call.by));
+        }
+        found
+    }
+
+    /// The chat whose call was allowed without asking.
+    fn auto_session(&self, call: &AutoApproval) -> Option<String> {
+        match call.owner {
+            Some(Owner::Turn(id)) => self
+                .chat
+                .turn
+                .turn(id)
+                .map(|(session, _)| session.to_owned()),
+            Some(Owner::Agent(id)) => self.fleet.chat_of(id).cloned(),
+            // One turn at a time writes a folder.
+            None => self
+                .chat
+                .turn
+                .running()
+                .find(|(_, run)| call.folder.as_ref() == Some(&run.cwd))
+                .map(|(session, _)| session.to_owned()),
+        }
+        .or_else(|| {
+            let active = self.active_session_id();
+            (!active.is_empty()).then_some(active)
+        })
     }
 
     /// Nobody answered `asked` in time and it was denied: the transcript and the ledger of the
     /// chat that asked say so.
     fn record_time_out(&mut self, asked: &PendingApproval) {
         let session = self
+            .chat
             .approval
             .asked_in
             .remove(&asked.id)
             .or_else(|| self.approval_session(asked))
             .unwrap_or_else(|| self.active_session_id());
         let slot = self.turn_slot(&session).or_else(|| {
-            let index = self.sessions.iter().position(|known| known.id == session)?;
-            let last = self.sessions[index].messages.len().checked_sub(1)?;
+            let index = self
+                .chats
+                .sessions
+                .iter()
+                .position(|known| known.id == session)?;
+            let last = self.chats.sessions[index].messages.len().checked_sub(1)?;
             Some((index, last))
         });
         self.note_decision(slot, asked, false);
@@ -710,19 +847,20 @@ impl State {
     /// Write the requests that ran out of time into the ledger. True when there were any.
     fn record_time_outs(&mut self) -> bool {
         // The chat of a waiting request, noted while its turn is still known.
-        let waiting = self.approval.gate.pending();
+        let waiting = self.chat.approval.gate.pending();
         for item in &waiting {
-            if !self.approval.asked_in.contains_key(&item.id)
+            if !self.chat.approval.asked_in.contains_key(&item.id)
                 && let Some(session) = self.approval_session(item)
             {
-                self.approval.asked_in.insert(item.id, session);
+                self.chat.approval.asked_in.insert(item.id, session);
             }
         }
-        let ran_out = self.approval.gate.take_ran_out();
+        let ran_out = self.chat.approval.gate.take_ran_out();
         for item in &ran_out {
             self.record_time_out(item);
         }
-        self.approval
+        self.chat
+            .approval
             .asked_in
             .retain(|id, _| waiting.iter().any(|item| item.id == *id));
         !ran_out.is_empty()
@@ -730,7 +868,8 @@ impl State {
 
     /// True when the user toggled hunk `hunk_id` of approval `id` to denied.
     pub fn approval_hunk_denied(&self, id: u64, hunk_id: &str) -> bool {
-        self.approval
+        self.chat
+            .approval
             .ui
             .denied
             .get(&id)
@@ -739,14 +878,14 @@ impl State {
 
     /// Mark one preview hunk approved or denied.
     pub fn set_approval_hunk_denied(&mut self, id: u64, hunk_id: &str, denied: bool) {
-        let entry = self.approval.ui.denied.entry(id).or_default();
+        let entry = self.chat.approval.ui.denied.entry(id).or_default();
         if denied {
             entry.insert(hunk_id.to_owned());
         } else {
             entry.remove(hunk_id);
         }
         if entry.is_empty() {
-            self.approval.ui.denied.remove(&id);
+            self.chat.approval.ui.denied.remove(&id);
         }
     }
 
@@ -755,7 +894,7 @@ impl State {
         if hunk_ids.is_empty() {
             return;
         }
-        let entry = self.approval.ui.denied.entry(id).or_default();
+        let entry = self.chat.approval.ui.denied.entry(id).or_default();
         for hunk in hunk_ids {
             if approve {
                 entry.remove(hunk);
@@ -764,23 +903,30 @@ impl State {
             }
         }
         if entry.is_empty() {
-            self.approval.ui.denied.remove(&id);
+            self.chat.approval.ui.denied.remove(&id);
         }
     }
 
     /// Split (`true`) or inline (`false`) layout of the approval diff card.
     pub fn approval_layout_split(&self, id: u64) -> bool {
-        self.approval.ui.layouts.get(&id).copied().unwrap_or(false)
+        self.chat
+            .approval
+            .ui
+            .layouts
+            .get(&id)
+            .copied()
+            .unwrap_or(false)
     }
 
     pub fn toggle_approval_layout(&mut self, id: u64) {
-        let entry = self.approval.ui.layouts.entry(id).or_insert(false);
+        let entry = self.chat.approval.ui.layouts.entry(id).or_insert(false);
         *entry = !*entry;
     }
 
     /// Approve every hunk not toggled off; a partial selection becomes `ApproveHunks`.
     pub fn approve_selected_approval(&mut self, id: u64) {
         let pending = self
+            .chat
             .approval
             .gate
             .pending()
@@ -826,17 +972,20 @@ impl State {
     /// follow the same rules: questions and plan reviews always go to the user, and `Auto`
     /// only approves the tool calls.
     pub(super) fn approval_hook_for(&self, owner: Owner, _provider: &str) -> Option<ApprovalHook> {
-        let gate = Arc::clone(&self.approval.gate);
-        gate.data_dir.get_or_init(|| self.data_dir.clone());
-        if self.mode == lumen_provider::HarnessMode::AcceptEdits
-            && self.approval_mode == ApprovalMode::Ask
+        let gate = Arc::clone(&self.chat.approval.gate);
+        gate.data_dir.get_or_init(|| self.host.data_dir.clone());
+        if self.models.mode == lumen_provider::HarnessMode::AcceptEdits
+            && self.chat.approval_mode == ApprovalMode::Ask
         {
             return Some(accept_edits_hook(gate, owner));
         }
-        Some(match self.approval_mode {
+        Some(match self.chat.approval_mode {
             // A gate hook or a change to a protected file is for a person, also in Auto mode.
             ApprovalMode::Auto => Arc::new(move |request| match request.kind {
-                ApprovalKind::Tool if !request.context.explicit => ApprovalDecision::Approve,
+                ApprovalKind::Tool if !request.context.explicit => {
+                    gate.note_auto(Some(owner), None, &request, "auto_mode");
+                    ApprovalDecision::Approve
+                }
                 _ => gate.request(owner, request),
             }),
             ApprovalMode::Deny => Arc::new(move |request| match request.kind {
@@ -851,15 +1000,16 @@ impl State {
         // Before the phone's answers are read: they may name a bot's or a worker's request.
         let mut changed = self.sync_attention();
         changed |= self.record_time_outs();
+        changed |= self.record_auto_approvals();
         self.publish_chat_cards();
         // Only answers to this process's requests: another window's stay queued for it.
-        let gate = Arc::clone(&self.approval.gate);
+        let gate = Arc::clone(&self.chat.approval.gate);
         let decisions =
-            lumen_companion::pwa::take_approvals_where(&self.data_dir, |id| gate.numbered(id));
+            lumen_companion::pwa::take_approvals_where(&self.host.data_dir, |id| gate.numbered(id));
         // A secret a phone typed answers its card, and the record says the phone did.
-        self.approval.answering = Some("phone");
+        self.chat.approval.answering = Some("phone");
         changed |= self.poll_secret_cards();
-        self.approval.answering = None;
+        self.chat.approval.answering = None;
         for (id, decision) in decisions {
             if self
                 .answer_external(id, decision == "approve", "phone")
@@ -883,7 +1033,7 @@ impl State {
             };
             // A phone sends a secret with its value, never as a bare approval.
             if decision.is_approved() && self.approval_secret(id).is_some() {
-                lumen_companion::pwa::release_approval(&self.data_dir, id);
+                lumen_companion::pwa::release_approval(&self.host.data_dir, id);
                 continue;
             }
             self.decide_approval_from(id, decision, "phone");
@@ -939,6 +1089,7 @@ fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> ApprovalHook {
             && whole.is_some_and(|whole| whole.files.iter().all(|file| file.unseen.is_none()))
             && classify_request(&request.tool, &request.detail, whole, &request.context).is_none();
         if ordinary_edit {
+            gate.note_auto(Some(owner), None, &request, "accept_edits");
             ApprovalDecision::Approve
         } else {
             gate.request(owner, request)
@@ -978,6 +1129,76 @@ impl ApprovalState {
             ui: ApprovalUi::default(),
             agent_sessions: crate::agent_backend::AgentSessions::default(),
         }
+    }
+}
+
+#[cfg(test)]
+mod audit_tests {
+    use super::*;
+
+    fn state_with_reply(tag: &str) -> (State, lumen_core::testutil::TestDir) {
+        let data = lumen_core::testutil::TestDir::with_prefix("lumen-audit", tag);
+        let mut state = State::new_with_data_dir(data.to_path_buf());
+        state.new_session();
+        if let Some(session) = state.active_session_mut() {
+            session.messages = vec![
+                lumen_core::session::Msg::user("go"),
+                lumen_core::session::Msg::assistant(""),
+            ];
+        }
+        let index = state.active_index();
+        state.simulate_turn(Some((index, 1)));
+        (state, data)
+    }
+
+    fn reasons(state: &State) -> Vec<String> {
+        state
+            .active_session()
+            .and_then(|session| session.messages.get(1))
+            .map(|msg| msg.decisions.iter().filter_map(|d| d.by.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    #[test]
+    fn approvals_given_without_asking_are_kept_with_their_reason() {
+        let (mut state, _data) = state_with_reply("auto");
+        state.chat.approval_mode = ApprovalMode::Auto;
+        let hook = state.approval_hook(state.turn_owner()).expect("hook");
+        assert_eq!(
+            hook(ApprovalRequest::tool("run_command", "cargo test")),
+            ApprovalDecision::Approve
+        );
+        assert!(state.record_auto_approvals());
+        assert_eq!(reasons(&state), ["auto_mode"]);
+        assert!(!state.record_auto_approvals(), "written once");
+    }
+
+    #[test]
+    fn approving_a_plan_approves_no_later_tool_call() {
+        let (mut state, _data) = state_with_reply("plan");
+        let hook = state.approval_hook(state.turn_owner()).expect("hook");
+        let ask = |request: ApprovalRequest| {
+            let hook = Arc::clone(&hook);
+            std::thread::spawn(move || hook(request))
+        };
+        let wait = |state: &State| {
+            lumen_core::testutil::wait_for("a card", || !state.pending_approvals().is_empty());
+            state.pending_approvals()[0].id
+        };
+        let mut plan = ApprovalRequest::tool("exit_plan_mode", "1. edit");
+        plan.kind = ApprovalKind::PlanReview {
+            markdown: "1. edit".into(),
+        };
+        let planned = ask(plan);
+        let id = wait(&state);
+        state.decide_approval(id, ApprovalDecision::Approve);
+        assert_eq!(planned.join().ok(), Some(ApprovalDecision::Approve));
+
+        let tool = ask(ApprovalRequest::tool("run_command", "cargo test"));
+        let id = wait(&state);
+        state.decide_approval(id, ApprovalDecision::Deny);
+        assert_eq!(tool.join().ok(), Some(ApprovalDecision::Deny));
+        assert!(reasons(&state).is_empty());
     }
 }
 

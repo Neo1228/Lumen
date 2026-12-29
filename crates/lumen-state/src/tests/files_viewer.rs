@@ -24,23 +24,26 @@ fn workspace_switch_drops_stale_selection_and_pending_open() {
     let _ = fs::write(first.join("old.txt"), "old workspace file\n");
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&first);
-    state.context_menu = Some(ContextMenuState {
+    state.frame.context_menu = Some(ContextMenuState {
         x: 1.0,
         y: 2.0,
         key: Some("old".into()),
     });
-    state.drag = Drag::Resize(Resize::LeftSidebar);
+    state.layout.drag = Drag::Resize(Resize::LeftSidebar);
     state.handle_key(KeyInput::QuickOpen);
-    assert_eq!(state.picker, PickerKind::Quick);
+    assert_eq!(state.palette.picker, PickerKind::Quick);
     state.open_file("old.txt");
     state.set_workspace(&second);
-    assert!(state.context_menu.is_none());
-    assert!(state.drag == Drag::None);
-    assert_eq!(state.picker, PickerKind::None);
-    assert!(state.quick_results.is_empty());
-    wait_for(&mut state, |s| s.tree.pending_open == 0);
+    assert!(state.frame.context_menu.is_none());
+    assert!(state.layout.drag == Drag::None);
+    assert_eq!(state.palette.picker, PickerKind::None);
+    assert!(state.palette.quick_results.is_empty());
+    wait_for(&mut state, |s| s.files.tree.pending_open == 0);
     state.tick();
-    assert!(state.viewer.is_none(), "stale file open should be ignored");
+    assert!(
+        state.preview.viewer.is_none(),
+        "stale file open should be ignored"
+    );
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -54,11 +57,11 @@ fn open_file_line_suffix_selects_line() {
     let mut state = State::new_with_data_dir(dir.join("data"));
     state.set_workspace(&workspace);
     state.open_file("note.txt:3");
-    wait_for(&mut state, |s| s.viewer.is_some());
-    let viewer = state.viewer.as_ref().expect("viewer opened");
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
+    let viewer = state.preview.viewer.as_ref().expect("viewer opened");
     assert_eq!(viewer.path, "note.txt");
     assert_eq!(viewer.selected_line, Some(2));
-    assert!((state.viewer_scroll - 40.0).abs() < 0.1);
+    assert!((state.preview.viewer_scroll - 40.0).abs() < 0.1);
     let _ = fs::remove_dir_all(&dir);
 }
 
@@ -142,17 +145,18 @@ fn failed_open_file_is_not_remembered_as_recent() {
     let workspace = dir.join("ws");
     let _ = fs::create_dir_all(&workspace);
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.cwd = workspace;
+    state.ws.cwd = workspace;
     state.open_file("missing-file.rs");
-    wait_for(&mut state, |s| s.tree.pending_open == 0);
-    assert_eq!(state.tree.pending_open, 0);
+    wait_for(&mut state, |s| s.files.tree.pending_open == 0);
+    assert_eq!(state.files.tree.pending_open, 0);
     assert!(
         !state
+            .ws
             .recent_files
             .iter()
             .any(|path| path.contains("missing-file.rs")),
         "recent={:?}",
-        state.recent_files
+        state.ws.recent_files
     );
     let _ = fs::remove_dir_all(&dir);
 }

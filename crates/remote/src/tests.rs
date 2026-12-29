@@ -9,9 +9,10 @@ use std::fs;
 
 use russh::keys::{Algorithm, PrivateKey};
 
-use crate::auth::{AuthData, constant_time_eq};
+use crate::auth::AuthData;
 use crate::server::{InputFate, forward_input};
 use crate::{add_authorized_key, ensure_host_key, ensure_password_file, load_authorized_keys};
+use lumen_common::secrets::constant_time_eq;
 
 fn random_key() -> PrivateKey {
     PrivateKey::random(&mut rand::rng(), Algorithm::Ed25519).unwrap()

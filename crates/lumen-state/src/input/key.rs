@@ -37,7 +37,7 @@ impl State {
         if self.app_menu_open().is_some() && !self.about_dialog_open() && self.app_menu_key(&key) {
             return;
         }
-        if self.context_menu.is_some() && self.context_menu_key(&key) {
+        if self.frame.context_menu.is_some() && self.context_menu_key(&key) {
             return;
         }
         if self.modal_key(&key) {
@@ -70,7 +70,7 @@ impl State {
         if self.seam_key(&key) {
             return;
         }
-        if self.picker != PickerKind::None {
+        if self.palette.picker != PickerKind::None {
             self.picker_key(key);
             return;
         }
@@ -118,7 +118,7 @@ impl State {
 
     /// Arrow keys on a focused resize seam resize it.
     fn seam_key(&mut self, key: &KeyInput) -> bool {
-        let Some(seam) = self.focused_seam else {
+        let Some(seam) = self.layout.focused_seam else {
             return false;
         };
         if !matches!(
@@ -153,7 +153,7 @@ impl State {
         {
             return false;
         }
-        self.preedit.clear();
+        self.composer.preedit.clear();
         self.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.split_session_is_read_only_open_in_primary_to_reply",
         ));
@@ -190,7 +190,10 @@ impl State {
         if self.steer_chord(chord) {
             return true;
         }
-        if self.context_menu.is_some() || self.focused_seam.is_some() || self.nav_overlay_open() {
+        if self.frame.context_menu.is_some()
+            || self.layout.focused_seam.is_some()
+            || self.nav_overlay_open()
+        {
             return false;
         }
         if self.scm_input_active() {
@@ -232,7 +235,7 @@ impl State {
             self.toggle_split_editor();
             return true;
         }
-        if target == TextTarget::Editor && !self.vim_mode && self.multi_editor_chord(chord) {
+        if target == TextTarget::Editor && !self.code.vim_mode && self.multi_editor_chord(chord) {
             return true;
         }
         if target == TextTarget::Terminal
@@ -265,7 +268,7 @@ impl State {
                         | ChordKey::Home
                         | ChordKey::End
                 );
-                if self.searching
+                if self.chats.searching
                     || self.focused_group_is_readonly_session()
                     || (moves && !self.composer_has_arrows())
                 {
@@ -292,7 +295,7 @@ impl State {
     }
 
     pub fn on_focus_key(&mut self, key: Option<&str>) {
-        self.fields.kb_focus = key.map(str::to_owned);
+        self.composer.fields.kb_focus = key.map(str::to_owned);
         self.browser_focus_changed(key);
         self.nav_focus_key_changed(key);
         self.settings_focus_key_changed(key);
@@ -305,6 +308,6 @@ impl State {
             self.focus_resize_seam(key);
             return;
         }
-        self.focused_seam = None;
+        self.layout.focused_seam = None;
     }
 }

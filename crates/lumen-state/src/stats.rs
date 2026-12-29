@@ -279,7 +279,7 @@ pub(crate) fn parse_ledger(text: &str) -> Vec<UsageEntry> {
 
 impl State {
     fn stats_entries_path(&self) -> PathBuf {
-        usage_path(&self.data_dir)
+        usage_path(&self.host.data_dir)
     }
 
     /// Reload the ledger from disk (opening the Stats page).
@@ -304,9 +304,8 @@ impl State {
     /// Open the Stats page and reload the ledger.
     pub fn open_stats_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = crate::types::PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.stats_reload();
         self.open_agent_history();
@@ -364,12 +363,16 @@ impl State {
         }
         // The turn that spent this may belong to a chat and folder other than the ones on screen.
         let run = self
+            .chat
             .turn
             .chat(session)
             .and_then(|machine| machine.current());
-        let workspace = run.map_or(&self.cwd, |run| &run.cwd).display().to_string();
+        let workspace = run
+            .map_or(&self.ws.cwd, |run| &run.cwd)
+            .display()
+            .to_string();
         let (provider, model) = run.filter(|run| !run.model.is_empty()).map_or_else(
-            || (self.provider.clone(), self.model.clone()),
+            || (self.models.provider.clone(), self.models.model.clone()),
             |run| (run.provider.clone(), run.model.clone()),
         );
         let session_id = session.to_owned();
@@ -391,8 +394,8 @@ impl State {
             let cut = self.pages.stats.entries.len() - USAGE_MAX_ENTRIES;
             self.pages.stats.entries.drain(..cut);
         }
-        if let Err(err) = append_ledger(&self.data_dir, &entry, &self.pages.stats.entries) {
-            self.notices.push(crate::i18n::tr_with(
+        if let Err(err) = append_ledger(&self.host.data_dir, &entry, &self.pages.stats.entries) {
+            self.host.note(crate::i18n::tr_with(
                 "korean.msg.could_not_write_the_usage_ledger",
                 &[("err", &err)],
             ));
@@ -524,11 +527,12 @@ impl State {
         snapshot.days = days;
         snapshot.models = models;
         snapshot.session_count = self
+            .chats
             .sessions
             .iter()
             .filter(|session| since.is_none_or(|since| session.updated >= since))
             .count();
-        for session in &self.sessions {
+        for session in &self.chats.sessions {
             if since.is_some_and(|since| session.updated < since) {
                 continue;
             }
@@ -591,7 +595,7 @@ impl State {
                 entry.cost_usd
             ));
         }
-        let dir = self.data_dir.join("exports");
+        let dir = self.host.data_dir.join("exports");
         let path = dir.join(format!("usage-{}.csv", now_secs()));
         if let Err(err) = fs::create_dir_all(&dir)
             .and_then(|()| lumen_core::fsutil::write_atomic(&path, out.as_bytes()))
@@ -668,7 +672,7 @@ impl State {
     )]
     pub(crate) fn scene_usage_sessions(&mut self) {
         use crate::model::{Msg, Session};
-        let entries = scene_ledger_entries(self.cwd.display().to_string());
+        let entries = scene_ledger_entries(self.ws.cwd.display().to_string());
         let mut text = String::new();
         for entry in &entries {
             if let Ok(line) = serde_json::to_string(entry) {
@@ -676,8 +680,8 @@ impl State {
                 text.push('\n');
             }
         }
-        let _ = fs::create_dir_all(&self.data_dir);
-        let _ = lumen_core::fsutil::write_private(&usage_path(&self.data_dir), text);
+        let _ = fs::create_dir_all(&self.host.data_dir);
+        let _ = lumen_core::fsutil::write_private(&usage_path(&self.host.data_dir), text);
         self.pages.stats.entries = entries;
         self.pages.stats.loaded = true;
         self.pages.stats.range = StatsRange::All;
@@ -715,9 +719,9 @@ impl State {
                 unread: false,
             });
         }
-        self.sessions = sessions;
-        self.active = 0;
-        self.counter = self.sessions.len() as u64;
+        self.chats.sessions = sessions;
+        self.chats.active = 0;
+        self.chats.reset_serial();
     }
 }
 

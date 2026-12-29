@@ -21,6 +21,9 @@ pub mod debug;
 pub mod diagnostics;
 pub mod editor;
 pub mod editor_tools;
+#[cfg(all(test, unix))]
+#[expect(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod env_probe;
 pub mod fold;
 pub mod image_compare;
 pub mod image_decode;

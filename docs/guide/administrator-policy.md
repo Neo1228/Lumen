@@ -80,7 +80,7 @@ The limits apply to the chat, the built-in agent and its subagents, bots, `lumen
 
 - **Built-in agent.** Modes, tools, commands, providers, base URLs and MCP servers are enforced by Lumen itself, before anyone is asked to approve.
 - **Claude Code.** Lumen refuses denied calls when Claude Code asks for permission, and also passes `--disallowedTools` so that the rules hold when it does not ask. With `mcpServers` it passes `--strict-mcp-config`.
-- **Codex and ACP agents.** Lumen refuses denied calls only when the agent asks for permission or uses the terminal and file services Lumen gives it. Launched in a terminal tab under `deniedTools` or `deniedCommands`, they keep their approval prompts.
+- **Codex and ACP agents.** Under `deniedTools` or `deniedCommands`, chats keep them asking in every mode but Plan and Lumen refuses denied calls; in Build mode this means a card for each command. Codex older than 0.149 still runs commands it considers safe without asking. Launched in a terminal tab, they keep their approval prompts.
 - **Agent launches.** A disallowed provider or base URL stops the launch. When `full` mode is not allowed, or tools are denied, Lumen drops your extra arguments and the full-access preset.
 - **Remote hosts.** Lumen asks `ssh -G` where a name really leads. Every jump host must be allowed, and a `ProxyCommand` is refused.
 

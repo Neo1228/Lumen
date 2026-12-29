@@ -1,7 +1,7 @@
 //! Workspace navigation: the worktree list in the sidebar, the "new workspace" and cleanup
 //! dialogs, the ports panel, quick commands, status-bar blame and the tab-strip actions.
 //!
-//! One `State::nav` value holds all of it. Background work (scans, creation, removal, blame)
+//! One `State::ws.nav` value holds all of it. Background work (scans, creation, removal, blame)
 //! runs on workers and lands in [`State::poll_nav`], called from `tick`. Nothing scans until the
 //! desktop app turns it on ([`State::desktop`]), so headless runs and tests stay quiet.
 
@@ -135,24 +135,24 @@ impl NavState {
 impl State {
     /// Start the background scans (the desktop app; headless runs never call this).
     pub(crate) fn enable_nav_scans(&mut self) {
-        self.nav.live = true;
+        self.ws.nav.live = true;
     }
 
     pub fn nav_overlay(&self) -> NavOverlay {
-        self.nav.overlay
+        self.ws.nav.overlay
     }
 
     pub fn nav_overlay_open(&self) -> bool {
-        self.nav.overlay != NavOverlay::None
+        self.ws.nav.overlay != NavOverlay::None
     }
 
     pub fn close_nav_overlay(&mut self) {
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
     }
 
     /// Keys while an overlay is open. True when the key was consumed (always, while one is open).
     pub(crate) fn nav_key(&mut self, key: &KeyInput) -> bool {
-        match self.nav.overlay {
+        match self.ws.nav.overlay {
             NavOverlay::None => return false,
             NavOverlay::NewWorkspace => self.new_workspace_key(key),
             NavOverlay::TaskGroup => self.task_key(key),
@@ -187,7 +187,7 @@ impl State {
         let Some(key) = key else {
             return;
         };
-        match self.nav.overlay {
+        match self.ws.nav.overlay {
             NavOverlay::NewWorkspace => {
                 let field = if key.ends_with("newws.repo") {
                     Some(CreateField::Repo)
@@ -211,11 +211,11 @@ impl State {
                     None
                 };
                 if let Some(field) = field {
-                    self.nav.create.focus = field;
+                    self.ws.nav.create.focus = field;
                 }
             }
             NavOverlay::Board => {
-                self.nav.board.rows_focus = !key.ends_with("board.prompt");
+                self.ws.nav.board.rows_focus = !key.ends_with("board.prompt");
                 // Tab onto a row (or its ⋯) moves the board cursor there, so the prompt
                 // label and the single-key actions name the row the ring is on.
                 if let Some(index) = key
@@ -223,8 +223,8 @@ impl State {
                     .or_else(|| key.strip_prefix("board.more."))
                     .and_then(|index| index.parse().ok())
                 {
-                    self.nav.board.cursor = index;
-                    self.nav.board.error = None;
+                    self.ws.nav.board.cursor = index;
+                    self.ws.nav.board.error = None;
                 }
             }
             NavOverlay::AddRepo => {
@@ -244,7 +244,7 @@ impl State {
                 }
             }
             NavOverlay::QuickManage => {
-                self.nav.quick.focus = if key.ends_with("quick.label") {
+                self.ws.nav.quick.focus = if key.ends_with("quick.label") {
                     QuickField::Label
                 } else if key.ends_with("quick.command") {
                     QuickField::Command
@@ -287,12 +287,12 @@ impl State {
 
     /// Open or close the status bar's usage popover.
     pub fn toggle_usage_panel(&mut self) {
-        if self.nav.overlay == NavOverlay::Usage {
+        if self.ws.nav.overlay == NavOverlay::Usage {
             self.close_nav_overlay();
         } else {
             // The popover offers plan limits only while reading them is off.
             self.agent_history_ensure_loaded();
-            self.nav.overlay = NavOverlay::Usage;
+            self.ws.nav.overlay = NavOverlay::Usage;
         }
     }
 }

@@ -10,11 +10,11 @@ use crate::launch::{LaunchPlan, LaunchRequest, Permission, ResumeTarget, plan};
 use crate::spec::{AgentSpec, Platform};
 
 /// Default idle window before a finished agent sleeps.
-pub const DEFAULT_IDLE_MS: u64 = 30 * 60 * 1000;
+pub(crate) const DEFAULT_IDLE_MS: u64 = 30 * 60 * 1000;
 /// Shortest accepted window.
-pub const MIN_IDLE_MS: u64 = 60 * 1000;
+pub(crate) const MIN_IDLE_MS: u64 = 60 * 1000;
 /// Longest accepted window.
-pub const MAX_IDLE_MS: u64 = 24 * 60 * 60 * 1000;
+pub(crate) const MAX_IDLE_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Agents whose session identity is reliable enough to resume after the process was stopped.
 pub const HIBERNATABLE: &[&str] = &[
@@ -49,7 +49,7 @@ impl Default for Settings {
 
 /// An idle window inside the accepted range, or the default.
 #[must_use]
-pub fn effective_idle_ms(value: Option<u64>) -> u64 {
+pub(crate) fn effective_idle_ms(value: Option<u64>) -> u64 {
     value
         .filter(|ms| (MIN_IDLE_MS..=MAX_IDLE_MS).contains(ms))
         .unwrap_or(DEFAULT_IDLE_MS)

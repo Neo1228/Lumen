@@ -252,8 +252,9 @@ impl State {
     /// Whether chat `session` can be drafted into a skill now.
     #[must_use]
     pub fn can_save_as_skill(&self, session: &str) -> bool {
-        !self.turn.busy_in(session)
+        !self.chat.turn.busy_in(session)
             && self
+                .chats
                 .sessions
                 .iter()
                 .find(|known| known.id == session)
@@ -286,17 +287,17 @@ impl State {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.working"));
             return;
         }
-        let Some(chat) = self.sessions.iter().find(|known| known.id == session) else {
+        let Some(chat) = self.chats.sessions.iter().find(|known| known.id == session) else {
             return;
         };
-        let workspace = self.cwd.clone();
+        let workspace = self.ws.cwd.clone();
         let title = redacted(&chat.title, &workspace);
         let name = slug(if name.trim().is_empty() {
             &chat.title
         } else {
             name
         });
-        let record = record_of(&self.data_dir, session);
+        let record = record_of(&self.host.data_dir, session);
         let messages: Vec<Msg> = chat
             .messages
             .iter()
@@ -312,8 +313,9 @@ impl State {
             .unwrap_or_default();
 
         let spec = self
+            .models
             .providers
-            .find(&self.provider, &self.model)
+            .find(&self.models.provider, &self.models.model)
             .filter(|spec| spec.available)
             .cloned();
         let Some(spec) = spec else {
@@ -324,7 +326,7 @@ impl State {
         let request = ChatRequest {
             provider: spec.provider.clone(),
             model: spec.id.clone(),
-            effort: self.effort,
+            effort: self.models.effort,
             mode: HarnessMode::Plan,
             cwd: workspace.clone(),
             extra_roots: Vec::new(),
@@ -342,7 +344,7 @@ impl State {
             side: true,
         };
         let side = self.routed_on(crate::RoutedWork::Side, &spec.provider);
-        let providers = Arc::clone(&self.providers);
+        let providers = Arc::clone(&self.models.providers);
         let session = session.to_owned();
         self.pages.skills.drafting = true;
         self.spawn_task(
@@ -352,11 +354,10 @@ impl State {
                 state.pages.skills.drafting = false;
                 let (text, drafted) = match result {
                     Ok(outcome) => {
-                        state.total_tokens = state
-                            .total_tokens
-                            .saturating_add(outcome.input_tokens)
-                            .saturating_add(outcome.output_tokens);
-                        state.total_cost += outcome.cost_usd;
+                        state.chats.add_usage(
+                            outcome.input_tokens.saturating_add(outcome.output_tokens),
+                            outcome.cost_usd,
+                        );
                         state.record_side_spend(&session, "side", &outcome);
                         (redacted(&outcome.text, &workspace), true)
                     }
@@ -371,7 +372,7 @@ impl State {
     /// Open `text` as the unsaved `SKILL.md` of a new workspace skill.
     fn open_skill_draft(&mut self, workspace: &Path, name: &str, text: String, drafted: bool) {
         // The path below is relative to the folder the chat was drafted in.
-        if workspace != self.cwd {
+        if workspace != self.ws.cwd {
             self.status = StatusMessage::info(crate::i18n::tr("sidebar_home.save_skill.moved"));
             return;
         }
@@ -447,7 +448,7 @@ impl State {
         {
             self.status = StatusMessage::error(err);
         }
-        self.context.invalidate();
+        self.chat.context.invalidate();
         self.skills_invalidate();
         true
     }

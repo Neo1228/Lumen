@@ -260,6 +260,7 @@ mod send_native_loop {
                     ChatEvent::RoutedUsage { model, .. } => format!("routed:{model}"),
                     ChatEvent::Compacted { .. } => "compacted".to_string(),
                     ChatEvent::CacheWrite { .. } => "cache-write".to_string(),
+                    ChatEvent::CacheBreak { cause, .. } => format!("cache:{}", cause.as_str()),
                     ChatEvent::FileChange(_) => "file_change".to_string(),
                     ChatEvent::ResponseHeaders(_) => "headers".to_string(),
                     ChatEvent::Done { text } => format!("done:{text}"),
@@ -352,7 +353,15 @@ mod send_native_loop {
             return;
         };
         assert!(result.is_ok());
-        assert_eq!(lines, ["delta:hello", "usage:10+5", "done:hello"]);
+        assert_eq!(
+            lines,
+            [
+                "cache:first_request",
+                "delta:hello",
+                "usage:10+5",
+                "done:hello"
+            ]
+        );
     }
 
     #[test]
@@ -376,6 +385,7 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
                 "delta:all done",
@@ -409,6 +419,7 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:running",
                 "tool:list_dir:done",
                 "delta:ok",
@@ -440,6 +451,7 @@ mod send_native_loop {
         assert_eq!(
             lines,
             [
+                "cache:first_request",
                 "tool:list_dir:error",
                 "tool:list_dir:error",
                 "delta:ok",
@@ -471,7 +483,12 @@ mod send_native_loop {
         assert!(result.is_ok());
         assert_eq!(
             lines,
-            ["tool:write_file:denied", "delta:planned", "done:planned"]
+            [
+                "cache:first_request",
+                "tool:write_file:denied",
+                "delta:planned",
+                "done:planned"
+            ]
         );
     }
 

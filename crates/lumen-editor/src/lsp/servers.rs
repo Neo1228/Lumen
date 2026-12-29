@@ -429,6 +429,7 @@ pub fn detect_with(
 
 fn answers_version(path: &Path) -> bool {
     let mut command = proc::command(path);
+    proc::withhold_lumen_secrets(&mut command);
     command
         .arg("--version")
         .stdin(std::process::Stdio::null())
@@ -524,5 +525,22 @@ mod tests {
             Detection::Found { .. }
         ));
         let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
+#[cfg(all(test, unix))]
+mod env_secret_tests {
+    use super::*;
+    use crate::env_probe::{assert_clean, env_dumper, rerun_with_secrets};
+
+    #[test]
+    fn a_version_probe_gets_no_lumen_secret() {
+        if rerun_with_secrets(module_path!(), "a_version_probe_gets_no_lumen_secret") {
+            return;
+        }
+        let dir = lumen_core::testutil::TestDir::with_prefix("lumen-env", "editor");
+        let program = env_dumper(&dir);
+        answers_version(&program);
+        assert_clean(&dir);
     }
 }

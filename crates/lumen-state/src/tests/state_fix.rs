@@ -28,7 +28,7 @@ fn opening_the_browser_leaves_the_page_that_covers_it() {
     state.show_settings();
     state.browser_navigate_to("https://host.invalid/");
     assert_eq!(state.page(), None);
-    assert_eq!(state.bench.center(), &TabKind::Browser);
+    assert_eq!(state.layout.bench.center(), &TabKind::Browser);
     state.open_inbox();
     state.browser_open_tab("https://host.invalid/two", false, false);
     assert_eq!(state.page(), None);
@@ -41,7 +41,7 @@ fn back_from_a_page_returns_to_the_tab_it_covered() {
     state.open_inbox();
     state.go_back();
     assert_eq!(state.page(), None);
-    assert_eq!(state.bench.center(), &TabKind::Terminal);
+    assert_eq!(state.layout.bench.center(), &TabKind::Terminal);
     assert!(state.can_go_forward());
 }
 
@@ -65,7 +65,7 @@ fn forking_with_a_page_open_shows_the_fork() {
     assert_eq!(state.page(), None);
     assert_ne!(active_id(&state), source);
     assert_eq!(
-        state.session_nav.back.last(),
+        state.chats.session_nav.back.last(),
         Some(&Place::Page(PageKind::Inbox))
     );
 }
@@ -75,13 +75,13 @@ fn the_palette_finds_every_merged_pane_by_its_old_name() {
     let (mut state, _dir) = fresh_state("palette-alias");
     for &(slug, title, pane, _) in SETTINGS_ALIASES {
         let id = format!("settings.alias.{slug}");
-        state.picker_query = title.to_owned();
+        state.palette.picker_query = title.to_owned();
         assert!(
             state.filtered_palette_commands().iter().any(|c| c.id == id),
             "{title}"
         );
         state.execute_palette_command(&id);
-        assert_eq!(state.settings_ui.pane(), pane, "{title}");
+        assert_eq!(state.app.settings_ui.pane(), pane, "{title}");
         state.close_open_page();
     }
 }
@@ -120,6 +120,9 @@ fn onboarding_steps_focus_the_button_that_enter_presses() {
     state.open_onboarding();
     for step in [OnboardingStep::Provider, OnboardingStep::Approval] {
         state.onboarding_go(step);
-        assert_eq!(state.pending_focus_key.as_deref(), Some("onboarding.next"));
+        assert_eq!(
+            state.layout.pending_focus_key.as_deref(),
+            Some("onboarding.next")
+        );
     }
 }

@@ -39,9 +39,9 @@ impl State {
     /// Set the docked terminals of the workspace `previous` aside. An open floating panel owns
     /// `term` and switches itself.
     pub(crate) fn park_terminals(&mut self, previous: &Path) {
-        let mut panes = std::mem::take(&mut self.term_panes);
-        if !self.floating.open {
-            let mut term = std::mem::take(&mut self.term);
+        let mut panes = std::mem::take(&mut self.terms.term_panes);
+        if !self.terms.floating.open {
+            let mut term = std::mem::take(&mut self.terms.term);
             term.restore_job = None;
             term.snapshot_job = None;
             panes.insert(term.group, term);
@@ -53,7 +53,8 @@ impl State {
             pane.restored = None;
         }
         if !panes.is_empty() {
-            self.parked_terminals
+            self.terms
+                .parked_terminals
                 .workspaces
                 .insert(ws_key(previous), panes);
         }
@@ -63,28 +64,29 @@ impl State {
     /// A visible terminal with nothing parked joins or starts a shell.
     pub(crate) fn unpark_terminals(&mut self) {
         let mut panes = self
+            .terms
             .parked_terminals
             .workspaces
-            .remove(&ws_key(&self.cwd))
+            .remove(&ws_key(&self.ws.cwd))
             .unwrap_or_default();
         for pane in panes.values_mut() {
             // Forces a resize and a redraw on the next poll.
             pane.grid = (0, 0);
             pane.dirty = true;
         }
-        if self.floating.open {
-            self.term_panes = panes;
+        if self.terms.floating.open {
+            self.terms.term_panes = panes;
             return;
         }
         let group = self.active_terminal_group();
         if let Some(term) = panes.remove(&group) {
-            self.term = term;
+            self.terms.term = term;
         }
-        self.term.group = group;
-        self.term_panes = panes;
+        self.terms.term.group = group;
+        self.terms.term_panes = panes;
         self.adopt_orphan_terminal_panes();
-        if self.term.session.is_none()
-            && self.term.tabs.is_empty()
+        if self.terms.term.session.is_none()
+            && self.terms.term.tabs.is_empty()
             && (self.center_tab() == crate::types::CenterTab::Terminal
                 || self.terminal_split_active())
         {
@@ -96,14 +98,15 @@ impl State {
     /// gone) into the shown pane, so their shells stay reachable.
     pub(super) fn adopt_orphan_terminal_panes(&mut self) {
         let orphans: Vec<u32> = self
+            .terms
             .term_panes
             .keys()
             .copied()
             .filter(|group| !self.group_has_terminal_tab(*group))
             .collect();
         for group in orphans {
-            if let Some(pane) = self.term_panes.remove(&group) {
-                self.term.absorb(pane);
+            if let Some(pane) = self.terms.term_panes.remove(&group) {
+                self.terms.term.absorb(pane);
             }
         }
     }
@@ -111,17 +114,18 @@ impl State {
     /// Drain output and reap exits of parked shells, at most once a second.
     pub(crate) fn sync_parked_terminals(&mut self) {
         let now = Instant::now();
-        if self.parked_terminals.workspaces.is_empty()
+        if self.terms.parked_terminals.workspaces.is_empty()
             || self
+                .terms
                 .parked_terminals
                 .last_poll
                 .is_some_and(|at| now.duration_since(at) < POLL_EVERY)
         {
             return;
         }
-        self.parked_terminals.last_poll = Some(now);
+        self.terms.parked_terminals.last_poll = Some(now);
         let mut events = Vec::new();
-        for panes in self.parked_terminals.workspaces.values_mut() {
+        for panes in self.terms.parked_terminals.workspaces.values_mut() {
             for (group, pane) in panes.iter_mut() {
                 let active = pane
                     .session
@@ -147,7 +151,8 @@ impl State {
         }
         let now_ms = crate::agent_status::real_now_ms();
         for (key, event) in events {
-            self.agent_status
+            self.fleet
+                .agent_status
                 .store
                 .apply_program_status(&key, event, now_ms);
         }
@@ -156,15 +161,16 @@ impl State {
     /// Commands that quitting would end: busy shells, in any pane or workspace, that no
     /// terminal daemon keeps.
     pub(crate) fn terminals_lost_on_quit(&self) -> usize {
-        std::iter::once(&self.term)
-            .chain(self.term_panes.values())
+        std::iter::once(&self.terms.term)
+            .chain(self.terms.term_panes.values())
             .chain(
-                self.parked_terminals
+                self.terms
+                    .parked_terminals
                     .workspaces
                     .values()
                     .flat_map(BTreeMap::values),
             )
-            .chain(self.floating.sessions.values().map(|ws| &ws.terminal))
+            .chain(self.terms.floating.sessions.values().map(|ws| &ws.terminal))
             .flat_map(TerminalState::sessions)
             .filter(|session| session.persistent_key().is_none() && session.foreground_busy())
             .count()
@@ -174,13 +180,15 @@ impl State {
     pub(crate) fn workspace_terminals_busy(&self, path: &Path) -> bool {
         let root = ws_key(path);
         let inside = |key: &String| Path::new(key).starts_with(&root);
-        self.parked_terminals
+        self.terms
+            .parked_terminals
             .workspaces
             .iter()
             .filter(|(key, _)| inside(key))
             .flat_map(|(_, panes)| panes.values())
             .chain(
-                self.floating
+                self.terms
+                    .floating
                     .sessions
                     .iter()
                     .filter(|(key, _)| inside(key))
@@ -207,14 +215,14 @@ impl State {
     pub(crate) fn drop_workspace_terminals(&mut self, root: &str) {
         self.end_detached_shells(root);
         let outside = |key: &String| !Path::new(key).starts_with(root);
-        self.parked_terminals.workspaces.retain(|key, panes| {
+        self.terms.parked_terminals.workspaces.retain(|key, panes| {
             let keep = outside(key);
             if !keep {
                 panes.values_mut().for_each(TerminalState::shutdown);
             }
             keep
         });
-        self.floating.sessions.retain(|key, ws| {
+        self.terms.floating.sessions.retain(|key, ws| {
             let keep = outside(key);
             if !keep {
                 ws.terminal.shutdown();
@@ -227,8 +235,8 @@ impl State {
     /// Runs on its own thread: the daemon can take seconds to answer.
     fn end_detached_shells(&self, root: &str) {
         #[cfg(any(unix, windows))]
-        if !self.headless && lumen_terminal::daemon::available(&self.data_dir) {
-            let data_dir = self.data_dir.clone();
+        if !self.host.headless && lumen_terminal::daemon::available(&self.host.data_dir) {
+            let data_dir = self.host.data_dir.clone();
             let prefix = super::persist::workspace_prefix(Path::new(root));
             std::thread::spawn(crate::i18n::inherit(move || {
                 let Ok(report) = lumen_terminal::daemon::status(&data_dir) else {

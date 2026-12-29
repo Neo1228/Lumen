@@ -45,7 +45,7 @@ pub fn servers_for(store: &BotStore, bot: &Bot, cwd: &Path) -> Vec<McpServerConf
 
 /// The tools line added to the bot's system prompt when it allows only some tools.
 #[must_use]
-pub fn tools_hint(bot: &Bot) -> Option<String> {
+pub(crate) fn tools_hint(bot: &Bot) -> Option<String> {
     if bot.tools.is_empty() {
         return None;
     }
@@ -57,7 +57,7 @@ pub fn tools_hint(bot: &Bot) -> Option<String> {
 
 /// The MCP line added to the system prompt when servers are selected.
 #[must_use]
-pub fn mcp_hint(bot: &Bot) -> Option<String> {
+pub(crate) fn mcp_hint(bot: &Bot) -> Option<String> {
     if bot.mcp_servers.is_empty() {
         return None;
     }

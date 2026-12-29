@@ -134,14 +134,14 @@ impl State {
     /// Shared outline symbols of the open buffer (scanner fallback), cached per path and text
     /// revision. Per-frame callers borrow the `Arc` instead of cloning the full symbol list.
     fn outline_symbols_arc(&self) -> Arc<Vec<OutlineSymbol>> {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return Arc::new(Vec::new());
         };
         let path = viewer.path.clone();
-        let revision = (self.tools.text_rev, viewer.rev);
+        let revision = (self.code.tools.text_rev, viewer.rev);
         let len = viewer.lines.len();
         {
-            let cache = self.tools.outline.cache.borrow();
+            let cache = self.code.tools.outline.cache.borrow();
             if let Some(cached) = cache.as_ref()
                 && cached.path == path
                 && cached.rev == revision
@@ -151,13 +151,14 @@ impl State {
             }
         }
         let symbols = Arc::new(
-            self.tools
+            self.code
+                .tools
                 .outline
                 .scanner
                 .borrow_mut()
                 .scan(&outline_lang(&path), &viewer.lines),
         );
-        *self.tools.outline.cache.borrow_mut() = Some(OutlineCache {
+        *self.code.tools.outline.cache.borrow_mut() = Some(OutlineCache {
             path,
             len,
             rev: revision,
@@ -176,16 +177,16 @@ impl State {
     /// images or tables.
     #[must_use]
     pub fn viewer_sticky_symbol(&self) -> Option<StickySymbol> {
-        let viewer = self.viewer.as_ref()?;
+        let viewer = self.preview.viewer.as_ref()?;
         if viewer.is_binary || viewer.lines.is_empty() {
             return None;
         }
         let row_h = self.editor_row_height();
-        let scroll = self.viewer_scroll.max(0.0);
+        let scroll = self.preview.viewer_scroll.max(0.0);
         if scroll <= 0.0 {
             return None;
         }
-        if self.tools.metrics.borrow().total_rows() == 0 {
+        if self.code.tools.metrics.borrow().total_rows() == 0 {
             let max_chars =
                 lumen_core::textfield::code::max_chars_for(self.viewer_pane_width().max(1.0));
             self.viewer_total_rows(max_chars, false);
@@ -212,7 +213,7 @@ impl State {
     /// Breadcrumb trail of the open buffer: path segments followed by the enclosing symbol chain
     /// at the caret (or the selected/viewed line).
     pub fn breadcrumbs(&self) -> Vec<String> {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return Vec::new();
         };
         let mut trail: Vec<String> = viewer
@@ -225,15 +226,16 @@ impl State {
         if lower.ends_with(".md") || lower.ends_with(".markdown") || lower.ends_with(".mdx") {
             return trail;
         }
-        let line = if self.edit_mode {
-            self.editor
+        let line = if self.code.edit_mode {
+            self.code
+                .editor
                 .as_ref()
                 .map_or(0, |editor| boundary::line_of(&editor.text, editor.cursor))
         } else if let Some(line) = viewer.selected_line {
             line
         } else {
             let row_h = self.editor_row_height();
-            let row = (self.viewer_scroll.max(0.0) / row_h).ceil() as usize;
+            let row = (self.preview.viewer_scroll.max(0.0) / row_h).ceil() as usize;
             self.viewer_line_at_row(row).0
         };
         let symbols = self.outline_symbols_arc();
@@ -249,13 +251,14 @@ impl State {
     /// that lists document symbols, its outline is the source; otherwise (and in the viewer) the
     /// scanned symbols open in the in-file picker.
     pub fn open_go_to_symbol(&mut self) {
-        if self.viewer.is_none() {
+        if self.preview.viewer.is_none() {
             self.status = StatusMessage::info(crate::i18n::tr("state.msg.no_open_file"));
             return;
         }
-        if self.edit_mode
-            && self.tools.lsp.is_some()
+        if self.code.edit_mode
+            && self.code.tools.lsp.is_some()
             && self
+                .code
                 .tools
                 .lsp_caps
                 .as_ref()
@@ -271,7 +274,7 @@ impl State {
         }
         let rows: Vec<SymbolRow> = symbols.iter().map(row_from_symbol).collect();
         let count = rows.len();
-        self.tools.outline.picker = Some(SymbolPicker::new(rows));
+        self.code.tools.outline.picker = Some(SymbolPicker::new(rows));
         self.status = StatusMessage::info(crate::i18n::tr_args(
             "a11y_i18n.plural.state.msg.go_to_symbol_count_symbols_type_to_filter_enter_jumps",
             &[(
@@ -284,7 +287,7 @@ impl State {
 
     /// Close the Go to Symbol picker (`true` when it was open).
     pub fn close_symbol_picker(&mut self) -> bool {
-        if self.tools.outline.picker.take().is_some() {
+        if self.code.tools.outline.picker.take().is_some() {
             self.mark_dirty();
             true
         } else {
@@ -294,16 +297,16 @@ impl State {
 
     /// The open symbol picker, for the view overlay.
     pub fn symbol_picker(&self) -> Option<&SymbolPicker> {
-        self.tools.outline.picker.as_ref()
+        self.code.tools.outline.picker.as_ref()
     }
 
     /// Jump to the picked symbol and close the picker.
     pub fn jump_to_symbol(&mut self, row: &SymbolRow) {
-        self.tools.outline.picker = None;
+        self.code.tools.outline.picker = None;
         self.note_navigation_point();
-        if self.edit_mode {
+        if self.code.edit_mode {
             let offset = {
-                let Some(editor) = self.editor.as_ref() else {
+                let Some(editor) = self.code.editor.as_ref() else {
                     return;
                 };
                 let mut start = 0usize;
@@ -336,18 +339,18 @@ impl State {
             let target = self.viewer_scroll_for_line(line);
             let max = self.max_viewer_scroll();
             let target = target.min(max.max(target));
-            if self.reduce_motion_effective() || self.scene_snap_scrolls {
-                self.viewer_scroll = target;
-                self.viewer_glide = None;
+            if self.reduce_motion_effective() || self.host.scene_snap_scrolls {
+                self.preview.viewer_scroll = target;
+                self.frame.viewer_glide = None;
             } else {
-                self.viewer_glide = Some(crate::ScrollGlide {
-                    from: self.viewer_scroll,
+                self.frame.viewer_glide = Some(crate::ScrollGlide {
+                    from: self.preview.viewer_scroll,
                     to: target,
                     start: self.store.clock.now(),
                     duration: 0.2,
                 });
             }
-            if let Some(viewer) = self.viewer.as_mut() {
+            if let Some(viewer) = self.preview.viewer.as_mut() {
                 viewer.selected_line = Some(line);
                 viewer.rev = viewer.rev.wrapping_add(1);
             }
@@ -372,7 +375,7 @@ impl State {
     /// Keys while the Go to Symbol picker is open. True when consumed.
     pub(crate) fn symbol_picker_key(&mut self, key: &lumen_input::KeyInput) -> bool {
         use lumen_input::KeyInput;
-        if self.tools.outline.picker.as_ref().is_none() {
+        if self.code.tools.outline.picker.as_ref().is_none() {
             return false;
         }
         match key {
@@ -381,7 +384,7 @@ impl State {
                 self.status = StatusMessage::info(crate::i18n::tr("state.msg.symbol_list_closed"));
             }
             KeyInput::Up => {
-                if let Some(picker) = self.tools.outline.picker.as_mut()
+                if let Some(picker) = self.code.tools.outline.picker.as_mut()
                     && picker.index > 0
                 {
                     picker.index -= 1;
@@ -389,7 +392,7 @@ impl State {
                 self.mark_dirty();
             }
             KeyInput::Down => {
-                if let Some(picker) = self.tools.outline.picker.as_mut()
+                if let Some(picker) = self.code.tools.outline.picker.as_mut()
                     && picker.index + 1 < picker.rows.len()
                 {
                     picker.index += 1;
@@ -398,6 +401,7 @@ impl State {
             }
             KeyInput::Enter | KeyInput::Newline => {
                 let row = self
+                    .code
                     .tools
                     .outline
                     .picker
@@ -408,14 +412,14 @@ impl State {
                 }
             }
             KeyInput::Backspace => {
-                if let Some(picker) = self.tools.outline.picker.as_mut() {
+                if let Some(picker) = self.code.tools.outline.picker.as_mut() {
                     picker.query.pop();
                     picker.refilter();
                 }
                 self.mark_dirty();
             }
             KeyInput::Text(text) => {
-                if let Some(picker) = self.tools.outline.picker.as_mut() {
+                if let Some(picker) = self.code.tools.outline.picker.as_mut() {
                     picker.query.push_str(text);
                     picker.refilter();
                 }

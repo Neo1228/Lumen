@@ -440,20 +440,20 @@ impl State {
     /// in a short window what the card's header and answers leave.
     #[must_use]
     pub fn approval_rows_at_once(&self) -> usize {
-        let height = self.viewport.1;
+        let height = self.layout.viewport.1;
         let rows = (height * 0.4).min(height - AROUND_ROWS_H) / 16.0;
         (rows.max(0.0) as usize).clamp(3, 24)
     }
 
     /// The card says where its part controls lead.
     pub fn report_approval_pager(&self, pager: ApprovalPager) {
-        self.approval.ui.readings.pager.set(Some(pager));
+        self.chat.approval.ui.readings.pager.set(Some(pager));
     }
 
     /// The card of request `id` says how tall its preview is and how much of it has room.
     /// Returns how far it is scrolled.
     pub fn report_approval_body(&self, id: u64, content_h: f32, view_h: f32) -> f32 {
-        let body = &self.approval.ui.readings.body;
+        let body = &self.chat.approval.ui.readings.body;
         let kept = body.get();
         let offset = if kept.id == id { kept.offset } else { 0.0 };
         let offset = offset.clamp(0.0, (content_h - view_h).max(0.0));
@@ -468,7 +468,7 @@ impl State {
 
     /// Scroll the preview of the first waiting card by `by` px. False when it has nowhere to go.
     fn move_approval_body(&mut self, by: f32) -> bool {
-        let body = self.approval.ui.readings.body.get();
+        let body = self.chat.approval.ui.readings.body.get();
         if self
             .visible_approvals()
             .first()
@@ -480,7 +480,8 @@ impl State {
         if (offset - body.offset).abs() < 0.5 {
             return false;
         }
-        self.approval
+        self.chat
+            .approval
             .ui
             .readings
             .body
@@ -490,7 +491,8 @@ impl State {
 
     /// Wheel over an approval card whose preview overflows. Returns whether it took the wheel.
     pub(crate) fn scroll_approval_card(&mut self, delta: f32) -> bool {
-        self.hovered
+        self.frame
+            .hovered
             .as_deref()
             .is_some_and(|key| key.starts_with("approval."))
             && self.move_approval_body(-delta)
@@ -500,6 +502,7 @@ impl State {
     /// preview, else move to the part before or after. False leaves the key to the transcript.
     pub(crate) fn page_approval_card(&mut self, forward: bool) -> bool {
         let holds = self
+            .composer
             .fields
             .kb_focus
             .as_deref()
@@ -511,11 +514,11 @@ impl State {
         {
             return false;
         }
-        let page = self.approval.ui.readings.body.get().view_h;
+        let page = self.chat.approval.ui.readings.body.get().view_h;
         if self.move_approval_body(if forward { page } else { -page }) {
             return true;
         }
-        let Some(pager) = self.approval.ui.readings.pager.get() else {
+        let Some(pager) = self.chat.approval.ui.readings.pager.get() else {
             return false;
         };
         if self.approval_part(pager.key).is_none() {
@@ -535,13 +538,13 @@ impl State {
     /// Character offset of the part of request `key` on screen; `None` while it is folded.
     #[must_use]
     pub fn approval_part(&self, key: u64) -> Option<usize> {
-        let read = self.approval.ui.readings.open.get(&key)?;
+        let read = self.chat.approval.ui.readings.open.get(&key)?;
         (!read.folded).then_some(read.at)
     }
 
     /// Show the short form of request `key` again; what was read stays read.
     pub fn fold_approval(&mut self, key: u64) {
-        if let Some(read) = self.approval.ui.readings.open.get_mut(&key) {
+        if let Some(read) = self.chat.approval.ui.readings.open.get_mut(&key) {
             read.folded = true;
         }
     }
@@ -549,7 +552,7 @@ impl State {
     /// Put the part of request `key` that starts at `at` on screen; `last` says it ends the
     /// request, which may then be allowed.
     pub fn show_approval_part(&mut self, key: u64, at: usize, last: bool) {
-        let read = self.approval.ui.readings.open.entry(key).or_default();
+        let read = self.chat.approval.ui.readings.open.entry(key).or_default();
         read.at = at;
         read.whole |= last;
         read.folded = false;
@@ -557,7 +560,7 @@ impl State {
 
     /// A card says whether it can draw request `key` whole.
     pub fn note_approval_cut(&self, key: u64, cut: bool) {
-        let mut known = self.approval.ui.readings.cut.borrow_mut();
+        let mut known = self.chat.approval.ui.readings.cut.borrow_mut();
         if cut {
             known.insert(key);
         } else {
@@ -572,7 +575,7 @@ impl State {
     }
 
     fn unread(&self, key: u64, long: bool) -> bool {
-        let readings = &self.approval.ui.readings;
+        let readings = &self.chat.approval.ui.readings;
         !readings.open.get(&key).is_some_and(|read| read.whole)
             && (long || readings.cut.borrow().contains(&key))
     }
@@ -580,7 +583,7 @@ impl State {
     /// Make the first waiting card (the `approval` scene's) a write of `path`.
     fn replace_waiting_change(&mut self, path: &str, before: Option<&str>, after: &str) {
         let preview = lumen_provider::text_diff_preview(path, before, Some(after));
-        if let Ok(mut inner) = self.approval.gate.inner.lock()
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock()
             && let Some(pending) = inner.pending.first_mut()
         {
             let pending = Arc::make_mut(pending);
@@ -593,7 +596,7 @@ impl State {
     /// Test hook: the files of the first waiting change are called `path`.
     #[cfg(any(test, feature = "test-support"))]
     pub fn rename_waiting_change(&mut self, path: &str) {
-        if let Ok(mut inner) = self.approval.gate.inner.lock()
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock()
             && let Some(pending) = inner.pending.first_mut()
             && let Some(preview) = Arc::make_mut(pending).preview.as_mut()
         {
@@ -647,7 +650,7 @@ impl State {
                 after: Some(after),
             })),
         };
-        if let Ok(mut inner) = self.approval.gate.inner.lock()
+        if let Ok(mut inner) = self.chat.approval.gate.inner.lock()
             && let Some(pending) = inner.pending.first_mut()
         {
             let pending = Arc::make_mut(pending);
@@ -762,7 +765,7 @@ impl State {
     /// Keep the whole diff of `item`, too large for the snapshot, where the phone server reads it.
     pub(crate) fn keep_whole_diff_for_phones(&self, item: &PendingApproval) {
         use lumen_companion::pwa::{has_approval_content, publish_approval_content};
-        if has_approval_content(&self.data_dir, item.id) {
+        if has_approval_content(&self.host.data_dir, item.id) {
             return;
         }
         let whole = item.preview.as_ref().and_then(ApprovalPreview::complete);
@@ -770,7 +773,7 @@ impl State {
             whole.and_then(|whole| diff_text(whole, lumen_companion::pwa::MAX_CONTENT_BYTES));
         // Left unwritten, the phone says to approve this one on the computer.
         if let Some((text, false)) = text {
-            let _ = publish_approval_content(&self.data_dir, item.id, &text);
+            let _ = publish_approval_content(&self.host.data_dir, item.id, &text);
         }
     }
 
@@ -780,13 +783,17 @@ impl State {
             .iter()
             .filter_map(|card| card.get("id")?.as_u64())
             .collect();
-        let gate = &self.approval.gate;
-        lumen_companion::pwa::retire_approval_content(&self.data_dir, |id| gate.numbered(id), &ids);
+        let gate = &self.chat.approval.gate;
+        lumen_companion::pwa::retire_approval_content(
+            &self.host.data_dir,
+            |id| gate.numbered(id),
+            &ids,
+        );
     }
 
     /// The key of request `id`'s whole diff text `preview`, and whether a card folds it.
     pub fn approval_diff_key(&self, id: u64, preview: &ApprovalPreview) -> (u64, bool) {
-        let mut known = self.approval.ui.readings.diffs.borrow_mut();
+        let mut known = self.chat.approval.ui.readings.diffs.borrow_mut();
         *known.entry(id).or_insert_with(|| {
             (
                 approval_text_key(&approval_preview_text(preview)),
@@ -805,7 +812,7 @@ impl State {
         path_cells: usize,
     ) -> Arc<Vec<DiffPart>> {
         let cut_for = (id, cut_for.0, cut_for.1);
-        let mut kept = self.approval.ui.readings.parts.borrow_mut();
+        let mut kept = self.chat.approval.ui.readings.parts.borrow_mut();
         if let Some(known) = kept.as_ref().filter(|known| known.cut_for == cut_for) {
             return Arc::clone(&known.parts);
         }
@@ -823,6 +830,7 @@ impl State {
         use lumen_provider::ApprovalKind;
         let words = |text: &str| (approval_text_key(text), approval_text_is_long(text));
         let item = self
+            .chat
             .approval
             .gate
             .pending()
@@ -847,7 +855,7 @@ impl State {
     #[must_use]
     pub fn approval_unread(&self, id: u64) -> bool {
         self.approval_words_unread(id)
-            || (!self.approval.ui.readings.acked.contains(&id)
+            || (!self.chat.approval.ui.readings.acked.contains(&id)
                 && !self.approval_unseen(id).is_empty())
     }
 
@@ -863,7 +871,7 @@ impl State {
     /// The files of request `id` whose content no card draws.
     #[must_use]
     pub fn approval_unseen(&self, id: u64) -> Vec<String> {
-        let pending = self.approval.gate.pending();
+        let pending = self.chat.approval.gate.pending();
         let Some(preview) = pending
             .iter()
             .find(|item| item.id == id)
@@ -881,7 +889,7 @@ impl State {
 
     /// What a phone is told of the files of request `id` that no card draws.
     pub(crate) fn unseen_for_phone(&self, id: u64) -> Vec<serde_json::Value> {
-        let pending = self.approval.gate.pending();
+        let pending = self.chat.approval.gate.pending();
         let Some(preview) = pending
             .iter()
             .find(|item| item.id == id)
@@ -923,8 +931,8 @@ impl State {
             self.ask_to_read_first(Some(id));
             return;
         }
-        self.approval.ui.readings.acked.insert(id);
-        if self.approval.ui.denied.contains_key(&id) {
+        self.chat.approval.ui.readings.acked.insert(id);
+        if self.chat.approval.ui.denied.contains_key(&id) {
             self.approve_selected_approval(id);
         } else {
             self.decide_approval(id, lumen_provider::ApprovalDecision::Approve);
@@ -933,7 +941,7 @@ impl State {
 
     /// Show in the editor the file of request `id` that cannot be drawn, as it is now.
     pub fn open_unseen_file(&mut self, id: u64, path: &str) {
-        let pending = self.approval.gate.pending();
+        let pending = self.chat.approval.gate.pending();
         let Some(item) = pending.iter().find(|item| item.id == id) else {
             return;
         };
@@ -953,6 +961,7 @@ impl State {
     #[must_use]
     pub fn approval_unshowable(&self, id: u64) -> Option<&'static str> {
         let item = self
+            .chat
             .approval
             .gate
             .pending()
@@ -988,7 +997,7 @@ impl State {
     #[must_use]
     pub fn approval_folds(&self, id: u64) -> bool {
         self.approval_key(id).is_some_and(|(key, long)| {
-            long || self.approval.ui.readings.cut.borrow().contains(&key)
+            long || self.chat.approval.ui.readings.cut.borrow().contains(&key)
         })
     }
 
@@ -996,7 +1005,7 @@ impl State {
     /// held that place so recently that a click there may have been meant for it.
     pub fn place_answers(&self, place: &str, subject: u64) -> bool {
         let now = self.store.clock.now();
-        let mut places = self.approval.ui.readings.places.borrow_mut();
+        let mut places = self.chat.approval.ui.readings.places.borrow_mut();
         let Some(held) = places.get_mut(place) else {
             places.insert(place.to_owned(), (subject, None));
             return true;
@@ -1011,7 +1020,8 @@ impl State {
     #[must_use]
     pub fn approval_armed(&self, subject: u64) -> bool {
         let now = self.store.clock.now();
-        self.approval
+        self.chat
+            .approval
             .ui
             .readings
             .places
@@ -1024,6 +1034,7 @@ impl State {
     /// when that place still shows another one: the person has not seen the new one there.
     pub(crate) fn keys_reach(&self, place: &str, subject: u64) -> bool {
         let shows_another = self
+            .chat
             .approval
             .ui
             .readings
@@ -1038,7 +1049,7 @@ impl State {
     pub(crate) fn poll_answer_guard(&mut self) -> bool {
         let now = self.store.clock.now();
         let mut ended = false;
-        for (_, until) in self.approval.ui.readings.places.get_mut().values_mut() {
+        for (_, until) in self.chat.approval.ui.readings.places.get_mut().values_mut() {
             if until.is_some_and(|until| now >= until) {
                 *until = None;
                 ended = true;
@@ -1068,7 +1079,8 @@ impl State {
     /// Whether a notice, which shows one shortened line, shows all of request `id`. A request
     /// that no longer waits counts as shown: answering it does nothing.
     pub(crate) fn approval_fits_a_notice(&self, id: u64) -> bool {
-        self.approval
+        self.chat
+            .approval
             .gate
             .pending()
             .iter()
@@ -1110,7 +1122,7 @@ mod tests {
     }
 
     fn waiting(state: &State, command: String) -> (u64, JoinHandle<ApprovalDecision>) {
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");
         let asking = Arc::clone(&gate);
         let waiter = std::thread::spawn(move || {
@@ -1154,7 +1166,7 @@ mod tests {
     #[test]
     fn a_long_worker_approval_is_refused_on_the_list_and_the_run_page_until_read() {
         let (dir, mut state) = state("worker");
-        let mut engine = Orchestrator::open(&state.data_dir);
+        let mut engine = Orchestrator::open(&state.host.data_dir);
         let spec = TaskSpec {
             id: "t1".into(),
             title: "Task".into(),
@@ -1198,7 +1210,7 @@ mod tests {
     #[test]
     fn an_approval_whose_preview_was_cut_short_cannot_be_given() {
         let (_dir, mut state) = state("cut");
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");
         let asking = Arc::clone(&gate);
         let waiter = std::thread::spawn(move || {
@@ -1254,7 +1266,7 @@ mod tests {
         state: &State,
         request: ApprovalRequest,
     ) -> (u64, JoinHandle<ApprovalDecision>) {
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(60)).expect("limit");
         let asking = Arc::clone(&gate);
         let waiter = std::thread::spawn(move || asking.request(MAIN_TURN_OWNER, request));
@@ -1347,7 +1359,7 @@ mod tests {
             Some("surfaces.approval.too_long")
         );
         assert!(state.approval_risk(id).is_some(), "the end was screened");
-        state.approval.ui.readings.open.clear();
+        state.chat.approval.ui.readings.open.clear();
         state.decide_approval(id, ApprovalDecision::Approve);
         assert_eq!(state.pending_approvals().len(), 1);
         state.decide_pending_approval(false);
@@ -1359,17 +1371,17 @@ mod tests {
         let (_dir, state) = state("marked");
         let (id, waiter) = waiting(&state, "echo ok …[truncated]".to_owned());
         assert!(state.approval_cut_short(id));
-        state.approval.gate.decide(id, ApprovalDecision::Deny);
+        state.chat.approval.gate.decide(id, ApprovalDecision::Deny);
         assert!(waiter.join().is_ok());
     }
 
     #[test]
     fn accept_edits_asks_about_a_cut_diff_whose_rest_cannot_be_screened() {
         let (_dir, mut state) = state("screen");
-        state.mode = lumen_provider::HarnessMode::AcceptEdits;
-        state.approval_mode = crate::approvals::ApprovalMode::Ask;
+        state.models.mode = lumen_provider::HarnessMode::AcceptEdits;
+        state.chat.approval_mode = crate::approvals::ApprovalMode::Ask;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");
         let mut request = ApprovalRequest::tool("write_file", "write_file big.txt");
         let mut preview = lumen_provider::text_diff_preview("big.txt", None, Some("one\n"));
@@ -1430,7 +1442,7 @@ mod tests {
         state.place_answers("dock", 1);
         state.decide_pending_approval(true);
         assert_eq!(state.pending_approvals().len(), 1);
-        state.approval.gate.decide(id, ApprovalDecision::Deny);
+        state.chat.approval.gate.decide(id, ApprovalDecision::Deny);
         assert!(waiter.join().is_ok());
     }
 
@@ -1545,10 +1557,10 @@ mod tests {
     #[test]
     fn accept_edits_asks_about_a_file_it_cannot_screen() {
         let (_dir, mut state) = state("unseen-screen");
-        state.mode = lumen_provider::HarnessMode::AcceptEdits;
-        state.approval_mode = crate::approvals::ApprovalMode::Ask;
+        state.models.mode = lumen_provider::HarnessMode::AcceptEdits;
+        state.chat.approval_mode = crate::approvals::ApprovalMode::Ask;
         let hook = state.approval_hook(MAIN_TURN_OWNER).expect("hook");
-        let gate = Arc::clone(&state.approval.gate);
+        let gate = Arc::clone(&state.chat.approval.gate);
         gate.limit.set(Duration::from_secs(20)).expect("limit");
         let waiter = std::thread::spawn(move || hook(picture_write(None)));
         wait_for("the card", || gate.pending_count() == 1);

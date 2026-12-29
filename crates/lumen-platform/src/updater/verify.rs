@@ -17,27 +17,7 @@ use crate::error::{PlatformError, Result};
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
-/// Standard base64 with padding.
-#[must_use]
-pub fn base64_encode(bytes: &[u8]) -> String {
-    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
-    for chunk in bytes.chunks(3) {
-        let b = [
-            chunk[0],
-            *chunk.get(1).unwrap_or(&0),
-            *chunk.get(2).unwrap_or(&0),
-        ];
-        let n = (u32::from(b[0]) << 16) | (u32::from(b[1]) << 8) | u32::from(b[2]);
-        for (index, shift) in [18u32, 12, 6, 0].into_iter().enumerate() {
-            if index <= chunk.len() {
-                out.push(char::from(B64[((n >> shift) & 63) as usize]));
-            } else {
-                out.push('=');
-            }
-        }
-    }
-    out
-}
+pub use lumen_common::base64::encode as base64_encode;
 
 /// Decode standard base64 (padding optional, whitespace ignored).
 pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
@@ -62,21 +42,7 @@ pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-fn hex_decode(text: &str) -> Option<Vec<u8>> {
-    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    (0..text.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&text[at..at + 2], 16).ok())
-        .collect()
-}
-
-/// Lowercase hex SHA-256 of a buffer.
-#[must_use]
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    lumen_common::hash::hex_encode(&Sha256::digest(bytes))
-}
+pub use lumen_common::hash::sha256_hex;
 
 /// Lowercase hex SHA-256 of a file, streamed.
 pub fn sha256_file(path: &Path) -> Result<String> {
@@ -127,7 +93,7 @@ impl PublicKey {
             .map(str::trim)
             .find(|line| !line.is_empty() && !line.starts_with("untrusted comment:"))
             .ok_or_else(|| PlatformError::Config("empty public key".to_owned()))?;
-        let bytes = hex_decode(token)
+        let bytes = lumen_common::hash::hex_decode(token)
             .filter(|bytes| bytes.len() == 32)
             .map_or_else(|| base64_decode(token), Ok)?;
         let (key_id, raw) = match bytes.len() {
@@ -184,7 +150,7 @@ pub fn verify_detached(key: &PublicKey, data: &[u8], signature_text: &str) -> Re
         return Err(PlatformError::Verify("empty signature".to_owned()));
     };
     if !first.starts_with("untrusted comment:") {
-        let bytes = hex_decode(first)
+        let bytes = lumen_common::hash::hex_decode(first)
             .filter(|bytes| bytes.len() == 64)
             .map_or_else(|| base64_decode(first), Ok)?;
         return key.check(data, &bytes);

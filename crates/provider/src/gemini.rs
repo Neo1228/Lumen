@@ -262,6 +262,7 @@ fn run_turns(
     let max_turns = crate::native::max_turns();
     let limits = crate::native::Limits::for_model(PROVIDER_ID, &request.model);
     let mut overflowed = false;
+    let prefix = crate::prefix::PrefixWatch::new(request);
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -283,6 +284,9 @@ fn run_turns(
         let fixed = tools.iter().map(crate::native::chars).sum::<usize>() + request.system.len();
         runtime.trim(&mut contents, fixed, limits)?;
         let body = request_body(request, &contents, &tools);
+        if let Some(prefix) = &prefix {
+            prefix.observe(request, &body["tools"], &contents, emit);
+        }
         let outcome = match stream_turn(agent, base, key, &body, request, emit) {
             Err(err)
                 if !overflowed

@@ -13,7 +13,7 @@ use crate::State;
 use crate::model::{Msg, RoleKind, Session};
 use crate::session::shareable_text;
 use crate::status::StatusMessage;
-use crate::types::{FocusArea, PickerKind};
+use crate::types::FocusArea;
 
 /// Data-directory subfolder for exported transcripts.
 const EXPORTS_DIR: &str = "exports";
@@ -133,8 +133,8 @@ impl State {
         }
         let active_id = self.active_session().map(|session| session.id.clone());
         let active_meta = SessionMeta {
-            workspace: self.cwd.display().to_string(),
-            model: self.model.clone(),
+            workspace: self.ws.cwd.display().to_string(),
+            model: self.models.model.clone(),
         };
         if let Some(id) = active_id {
             meta.entry(id).or_insert(active_meta);
@@ -142,6 +142,7 @@ impl State {
         self.pages.history.meta = meta;
         self.pages.history.meta_loaded = true;
         let known: HashSet<String> = self
+            .chats
             .sessions
             .iter()
             .map(|session| session.id.clone())
@@ -188,6 +189,7 @@ impl State {
     /// Distinct workspaces seen in the current session list (for the filter menu).
     pub fn history_workspaces(&self) -> Vec<String> {
         let mut out: Vec<String> = self
+            .chats
             .sessions
             .iter()
             .map(|session| self.history_workspace_of(session))
@@ -200,6 +202,7 @@ impl State {
     /// Distinct models seen in the current session list (for the filter menu).
     pub fn history_models(&self) -> Vec<String> {
         let mut out: Vec<String> = self
+            .chats
             .sessions
             .iter()
             .map(|session| self.history_model_of(session))
@@ -211,7 +214,7 @@ impl State {
 
     pub fn history_query(&self) -> &str {
         if self.pages.history.cli {
-            return &self.agent_history.query;
+            return &self.fleet.agent_history.query;
         }
         &self.pages.history.query
     }
@@ -275,14 +278,19 @@ impl State {
 
     /// Selected sessions the filters show: the ones bulk actions work on.
     fn history_selected_shown(&self) -> impl Iterator<Item = (usize, &Session)> {
-        self.sessions.iter().enumerate().filter(|(_, session)| {
-            self.pages.history.selected.contains(&session.id) && self.history_matches(session)
-        })
+        self.chats
+            .sessions
+            .iter()
+            .enumerate()
+            .filter(|(_, session)| {
+                self.pages.history.selected.contains(&session.id) && self.history_matches(session)
+            })
     }
 
     /// Filter the session list. Rows keep the session order (newest first).
     pub fn history_rows(&self) -> Vec<HistoryRow> {
-        self.sessions
+        self.chats
+            .sessions
             .iter()
             .enumerate()
             .filter(|(_, session)| self.history_matches(session))
@@ -399,6 +407,7 @@ impl State {
     /// Open session `session_id` in the chat tab and close the page.
     pub fn history_open(&mut self, session_id: &str) {
         let Some(index) = self
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == session_id)
@@ -443,6 +452,7 @@ impl State {
     /// Fork session `session_id` into a new session at the top of the list, keeping the source.
     pub fn history_fork(&mut self, session_id: &str) -> Option<String> {
         let mut source = self
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == session_id)?
@@ -452,8 +462,8 @@ impl State {
             return None;
         };
         source.messages = messages;
-        self.counter = self.counter.saturating_add(1);
-        let fork_id = fresh_session_id(self.counter);
+        let serial = self.chats.next_serial();
+        let fork_id = fresh_session_id(serial);
         let title = format!("{} (fork)", shorten(&source.title, 48));
         let fork = Session {
             id: fork_id.clone(),
@@ -465,8 +475,8 @@ impl State {
             updated: now_secs(),
             unread: false,
         };
-        self.sessions.insert(0, fork);
-        self.active = self.active.saturating_add(1);
+        self.chats.sessions.insert(0, fork);
+        self.chats.active = self.chats.active.saturating_add(1);
         if let Some(meta) = self.pages.history.meta.get(session_id).cloned() {
             self.pages.history.meta.insert(fork_id, meta);
         }
@@ -485,6 +495,7 @@ impl State {
 
     pub fn history_delete(&mut self, session_id: &str) {
         let Some(index) = self
+            .chats
             .sessions
             .iter()
             .position(|session| session.id == session_id)
@@ -510,6 +521,7 @@ impl State {
         let count = targets.len();
         for (nth, index) in targets.into_iter().enumerate() {
             let id = self
+                .chats
                 .sessions
                 .get(index)
                 .map(|session| session.id.clone())
@@ -549,13 +561,14 @@ impl State {
     /// Export one session's transcript as Markdown under `<data dir>/exports/`.
     pub fn history_export(&mut self, session_id: &str) -> bool {
         let Some(session) = self
+            .chats
             .sessions
             .iter()
             .find(|session| session.id == session_id)
         else {
             return false;
         };
-        let path = self.data_dir.join(EXPORTS_DIR).join(format!(
+        let path = self.host.data_dir.join(EXPORTS_DIR).join(format!(
             "{}-transcript.md",
             slug_for(&shareable_text(&session.title))
         ));
@@ -625,7 +638,7 @@ impl State {
 
     /// Export every selected session, one Markdown file each.
     pub fn history_export_selected(&mut self) -> usize {
-        let dir = self.data_dir.join(EXPORTS_DIR);
+        let dir = self.host.data_dir.join(EXPORTS_DIR);
         let mut files: Vec<(PathBuf, String)> = Vec::new();
         let mut unreadable = None;
         for (_, session) in self.history_selected_shown() {
@@ -747,9 +760,8 @@ impl State {
     /// Open the session history page and refresh its filters.
     pub fn open_history_page(&mut self) {
         self.exit_edit_mode();
-        self.picker = PickerKind::None;
-        self.picker_query.clear();
-        self.searching = false;
+        self.palette.close();
+        self.chats.searching = false;
         self.close_context_menu();
         self.history_refresh();
         self.route_to_page(crate::pages::PageKind::History);
@@ -762,7 +774,7 @@ impl State {
 impl State {
     pub(crate) fn scene_history(&mut self) {
         self.scene_usage_sessions();
-        if let Some(session) = self.sessions.first_mut() {
+        if let Some(session) = self.chats.sessions.first_mut() {
             session.title = "Stream reconnect fix".to_owned();
         }
         // History rows print their age against the wall clock. The usage fixtures carry fixed
@@ -770,7 +782,7 @@ impl State {
         // scene (and the regression-gate hash) with the time of day. Keep the rows ahead of the
         // clock, in the fixture order, so each one reads "now" whenever the scene is drawn.
         let ahead = now_secs() + 86_400;
-        for (index, session) in self.sessions.iter_mut().enumerate() {
+        for (index, session) in self.chats.sessions.iter_mut().enumerate() {
             session.updated = ahead - index as u64 * 60;
         }
         self.open_history_page();

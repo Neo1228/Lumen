@@ -9,7 +9,6 @@
 use std::net::{IpAddr, UdpSocket};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use rcgen::{
     BasicConstraints, CertificateParams, DistinguishedName, DnType, ExtendedKeyUsagePurpose, IsCa,
@@ -20,7 +19,6 @@ use rustls::pki_types::{
     CertificateDer, PrivateKeyDer, PrivatePkcs1KeyDer, PrivatePkcs8KeyDer, PrivateSec1KeyDer,
 };
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 
 use super::store::fsio::{read_capped, write_private_atomic};
 use super::tailscale_cert::CertFiles;
@@ -479,87 +477,18 @@ fn issue_leaf(
     })
 }
 
-/// Current Unix time in seconds; a clock before the epoch reads as zero.
-pub(crate) fn now_unix() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|duration| duration.as_secs())
-        .unwrap_or(0)
-}
+pub(crate) use lumen_core::timeutil::now_secs as now_unix;
 
-pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(64);
-    for byte in digest {
-        use std::fmt::Write as _;
-        let _ = write!(out, "{byte:02x}");
-    }
-    out
-}
+pub(crate) use lumen_common::hash::sha256_hex;
 
 /// Convert days since 1970-01-01 into a UTC calendar date (proleptic Gregorian).
 fn day_parts(days: u64) -> (i32, u8, u8) {
-    let z = days as i64 + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
+    let (y, m, d) = lumen_common::civil::civil_from_days(days as i64);
     (
         i32::try_from(y).unwrap_or(1970),
         u8::try_from(m).unwrap_or(1),
         u8::try_from(d).unwrap_or(1),
     )
-}
-
-fn base64_decode(input: &str) -> Option<Vec<u8>> {
-    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let cleaned: Vec<u8> = input
-        .bytes()
-        .filter(|byte| !byte.is_ascii_whitespace())
-        .collect();
-    if !cleaned.len().is_multiple_of(4) {
-        return None;
-    }
-    let mut out = Vec::with_capacity(cleaned.len() / 4 * 3);
-    for quad in cleaned.as_chunks::<4>().0 {
-        let mut acc = 0u32;
-        let mut padding = 0usize;
-        for (index, byte) in quad.iter().enumerate() {
-            let value = match byte {
-                b'=' => {
-                    if index < 2 {
-                        return None;
-                    }
-                    padding += 1;
-                    0
-                }
-                _ => {
-                    if padding > 0 {
-                        return None;
-                    }
-                    TABLE.iter().position(|candidate| candidate == byte)? as u32
-                }
-            };
-            acc |= value << (18 - 6 * index);
-        }
-        if padding > 2 {
-            return None;
-        }
-        let bytes = acc.to_be_bytes();
-        out.push(bytes[1]);
-        if padding < 2 {
-            out.push(bytes[2]);
-        }
-        if padding < 1 {
-            out.push(bytes[3]);
-        }
-    }
-    Some(out)
 }
 
 /// A PEM private key in PKCS #8, SEC1 (`EC PRIVATE KEY`) or PKCS #1 (`RSA PRIVATE KEY`) form.
@@ -587,7 +516,7 @@ pub(crate) fn pem_to_der(pem: &str, label: &str) -> Result<Vec<u8>, String> {
     let stop = rest
         .find(&end)
         .ok_or_else(|| format!("missing {label} PEM footer"))?;
-    base64_decode(&rest[..stop]).ok_or_else(|| format!("invalid {label} PEM body"))
+    lumen_common::base64::decode(&rest[..stop]).ok_or_else(|| format!("invalid {label} PEM body"))
 }
 
 /// Files created under `<data dir>/companion-tls/`.

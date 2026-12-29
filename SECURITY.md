@@ -11,7 +11,7 @@ Lumen is pre-1.0; security fixes land on the current `main` branch and in the ne
 
 ## Reporting a vulnerability
 
-Report vulnerabilities privately through the repository's GitHub Security Advisories ("Report a vulnerability"). Do not open a public issue, discussion, or pull request for an unfixed vulnerability.
+Report vulnerabilities privately through the repository's GitHub Security Advisories ("Report a vulnerability", <https://github.com/Neo1228/Lumen/security/advisories/new>). The maintainer who answers is [@Neo1228](https://github.com/Neo1228). Do not open a public issue, discussion, or pull request for an unfixed vulnerability.
 
 Include:
 
@@ -59,6 +59,9 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 
 - `unsafe_code = "forbid"` workspace-wide.
 - HTTP, file, and child-process reads are bounded.
+- Agent processes and terminals inherit your environment, your provider keys included, but not Lumen's own credentials. The terminal daemon's process gets only the variables it needs to run.
+- A terminal shell may set such a variable again from its startup files: a `LUMEN_GITEA_TOKEN` exported in your profile is there in a login shell (the macOS default), and elsewhere if the shell's own rc file exports it; one that only the app's environment had is not.
+- Third-party GitHub Actions are pinned to full commit SHAs; `actions/*` and `github/*` are followed by major tag. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
 - Built-in tool shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and `.git` write protection outside `Full`.
 - `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
@@ -71,4 +74,36 @@ These are known limitations, not hidden:
 - Remote `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
 - On a non-loopback bind the companion server serves HTTPS with its own local CA; phones verify the certificate fingerprint when pairing. `--insecure-http` turns this off and `--tls-proxy` leaves TLS to a reverse proxy. See [Companion TLS](docs/architecture/companion-tls.md).
 - Real-device PWA, real TLS proxy, VoiceOver, and Windows/Linux runtime paths are not fully verified.
-- The secondary agent platform uses a simulated sandbox; OS isolation is not implemented.
+- The updater trusts exactly one signing key and has no revocation list: a leaked key cannot be withdrawn from installed copies (see below).
+
+## Incident response
+
+### Advisory order
+
+Work in this order, so users never learn of a flaw before they can act on it.
+
+1. **Acknowledge** the report in its draft advisory and reproduce it. Keep every detail in the draft, not in issues, commit subjects, or branch names.
+2. **Describe** the affected versions, severity and weakness in the draft, and request a CVE there if one is wanted. GitHub usually answers within 72 hours, and the request does not publish the draft.
+3. **Fix** in the advisory's temporary private fork, with a regression test. GitHub Actions do not run on that fork, so run `scripts/check.sh` locally.
+4. **Release** the fixed, signed version and check it with `lumen update verify` (see [Updates](docs/guide/updates.md)).
+5. **Publish** the advisory with the fixed version filled in, then credit the reporter. An advisory published without a fixed version makes Dependabot alert people with nothing to upgrade to.
+
+If the flaw is already being exploited, publish early with the mitigation and add the fixed version when it exists.
+
+### Update signing key
+
+Releases are signed with the private Ed25519 key in the `LUMEN_UPDATE_KEY` repository secret. Each build embeds the matching public key from the `LUMEN_UPDATE_PUBKEY` repository variable, and installs only releases that key signed. An installed copy cannot be told to trust another key except by installing a release signed with the key it already trusts.
+
+**Planned rotation:**
+
+1. `lumen update keygen --out ./keys-new` on a trusted machine.
+2. Set `LUMEN_UPDATE_PUBKEY` to the new `.pub`, leave `LUMEN_UPDATE_KEY` as the old key, and release. This bridge release is signed with the old key and trusts the new one.
+3. Set `LUMEN_UPDATE_KEY` to the new private key before the next release, and destroy the old one.
+4. Say in the release notes that copies which skipped the bridge release must be reinstalled by hand: they refuse the newer signatures.
+
+**Leaked or suspected key.** A thief also needs to get a file into the update feed, so secure that first:
+
+1. Stop releasing. Delete the `LUMEN_UPDATE_KEY` secret, revoke the access tokens and sessions of everyone who can publish releases or edit workflows, and review recent workflow runs.
+2. Compare every published asset and `SHA256SUMS` with the workflow run that built it. Remove any that differ.
+3. Once the release channel is trustworthy again, rotate as above. The bridge release still has to be signed with the leaked key, because nothing else reaches installed copies.
+4. Publish an advisory giving the old public key, the last version signed with it, and how to reinstall by hand from the release page.

@@ -61,15 +61,15 @@ fn draft_text(pick: &DesignPick) -> String {
 impl State {
     /// Show the note card for a freshly captured element.
     pub(crate) fn browser_design_show(&mut self, pick: DesignPick) {
-        self.browser_ui.design = Some(pick);
-        self.browser_ui.page_focused = false;
-        self.browser_ui.notice = None;
+        self.preview.browser_ui.design = Some(pick);
+        self.preview.browser_ui.page_focused = false;
+        self.preview.browser_ui.notice = None;
         self.request_focus_key(DESIGN_NOTE_KEY);
     }
 
     /// The toolbar button: arm the element picker, or leave Design Mode.
     pub fn browser_toggle_design(&mut self) {
-        if self.browser_ui.design.is_some() {
+        if self.preview.browser_ui.design.is_some() {
             self.browser_design_cancel();
         } else if !self.browser_cancel_pick() {
             self.browser_start_pick(super::PickMode::Annotate);
@@ -77,23 +77,23 @@ impl State {
     }
 
     pub fn browser_design_note(&mut self, note: &str) {
-        if let Some(pick) = self.browser_ui.design.as_mut() {
+        if let Some(pick) = self.preview.browser_ui.design.as_mut() {
             pick.note = note.to_owned();
         }
     }
 
     /// Drop the picked element without adding it to the message.
     pub fn browser_design_cancel(&mut self) {
-        self.browser_ui.design = None;
-        self.fields.kb_focus = None;
+        self.preview.browser_ui.design = None;
+        self.composer.fields.kb_focus = None;
     }
 
     /// Add the picked element and its note to the composer draft.
     pub fn browser_design_submit(&mut self) {
-        let Some(pick) = self.browser_ui.design.take() else {
+        let Some(pick) = self.preview.browser_ui.design.take() else {
             return;
         };
-        self.fields.kb_focus = None;
+        self.composer.fields.kb_focus = None;
         self.browser_design_deliver(pick);
     }
 
@@ -104,9 +104,9 @@ impl State {
         let mut image_missing = true;
         if let Some(shot) = pick.shot.as_deref()
             && shot.len() <= MAX_IMAGE_BYTES
-            && self.pending_images.len() < MAX_IMAGES_PER_MESSAGE
+            && self.composer.pending_images.len() < MAX_IMAGES_PER_MESSAGE
         {
-            self.pending_images.push(ImageAttachment {
+            self.composer.pending_images.push(ImageAttachment {
                 name: "element.png".to_owned(),
                 media_type: "image/png".to_owned(),
                 data: base64_encode(shot),
@@ -115,7 +115,7 @@ impl State {
         }
         self.select_center_chat();
         self.set_focus(FocusArea::Chat);
-        if !self.draft.is_empty() {
+        if !self.composer.draft.is_empty() {
             self.insert_draft("\n");
         }
         self.insert_draft(&text);
@@ -126,7 +126,7 @@ impl State {
         }));
         self.mark_dirty();
 
-        let (cwd, data_dir) = (self.cwd.clone(), self.data_dir.clone());
+        let (cwd, data_dir) = (self.ws.cwd.clone(), self.host.data_dir.clone());
         self.spawn_task(
             "browser annotation",
             move || {
@@ -176,11 +176,15 @@ mod tests {
         });
         state.browser_design_note("make it blue");
         state.browser_design_submit();
-        assert!(state.draft.contains("main > button"), "{}", state.draft);
-        assert!(state.draft.contains("make it blue"));
-        assert!(state.draft.contains("<button>Save</button>"));
+        assert!(
+            state.composer.draft.contains("main > button"),
+            "{}",
+            state.composer.draft
+        );
+        assert!(state.composer.draft.contains("make it blue"));
+        assert!(state.composer.draft.contains("<button>Save</button>"));
         assert_eq!(state.pending_images().len(), 1);
-        assert!(state.browser_ui.design.is_none());
+        assert!(state.preview.browser_ui.design.is_none());
     }
 
     #[test]
@@ -188,7 +192,7 @@ mod tests {
         let (mut state, _dir) = state("cancel");
         state.browser_design_show(DesignPick::default());
         state.browser_design_cancel();
-        assert!(state.draft.is_empty());
+        assert!(state.composer.draft.is_empty());
         assert!(state.pending_images().is_empty());
     }
 }

@@ -127,7 +127,7 @@ impl State {
             }
             _ => {}
         }
-        let cwd = self.cwd.clone();
+        let cwd = self.ws.cwd.clone();
         self.spawn_task(
             "forge",
             move || forge_result(&cwd, &sub, &args),

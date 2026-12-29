@@ -39,6 +39,7 @@ mod task_tests;
 mod tests;
 mod tools;
 mod tracker;
+mod uninstall;
 mod worktree;
 
 use std::path::Path;
@@ -224,6 +225,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
             _ => control::run_mcp(&args[1..], data_dir),
         },
         "update" => control::run_update(&args[1..], data_dir),
+        "uninstall" => uninstall::run(&args[1..], data_dir),
         "telemetry" => control::run_telemetry(&args[1..], data_dir),
         "crash" => control::run_crash(&args[1..], data_dir),
         "worktree" => groups::run_group(args, data_dir),

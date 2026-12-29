@@ -105,19 +105,19 @@ fn agent_state(row: &super::WorkspaceRowView) -> (String, bool) {
 impl State {
     /// Open the workspace board over the window.
     pub fn open_board(&mut self) {
-        self.nav.overlay = NavOverlay::Board;
-        self.nav.board.error = None;
-        self.nav.board.rows_focus = false;
+        self.ws.nav.overlay = NavOverlay::Board;
+        self.ws.nav.board.error = None;
+        self.ws.nav.board.rows_focus = false;
         self.request_workspace_scan();
         let total = self.board_rows().len();
-        self.nav.board.cursor = self.nav.board.cursor.min(total.saturating_sub(1));
+        self.ws.nav.board.cursor = self.ws.nav.board.cursor.min(total.saturating_sub(1));
     }
 
     fn board_rows(&self) -> Vec<BoardRowView> {
         let active = self.active_worktree().map(Path::to_path_buf);
         let now = lumen_core::timeutil::now_secs();
         let mut rows = Vec::new();
-        for repo in &self.nav.list.repos {
+        for repo in &self.ws.nav.list.repos {
             let repo_name = dir_name(&repo.root);
             for item in &repo.items {
                 let row = self.row_view(repo, item, active.as_deref());
@@ -156,12 +156,12 @@ impl State {
 
     /// The board as drawn; `None` while it is closed.
     pub fn board_view(&self) -> Option<BoardView> {
-        if self.nav.overlay != NavOverlay::Board {
+        if self.ws.nav.overlay != NavOverlay::Board {
             return None;
         }
         let mut rows = self.board_rows();
         let total = rows.len();
-        let cursor = self.nav.board.cursor.min(total.saturating_sub(1));
+        let cursor = self.ws.nav.board.cursor.min(total.saturating_sub(1));
         let offset = if cursor >= BOARD_VISIBLE_ROWS {
             cursor + 1 - BOARD_VISIBLE_ROWS
         } else {
@@ -180,10 +180,10 @@ impl State {
             total,
             offset,
             cursor,
-            prompt: FieldView::of(&self.nav.board.prompt),
-            rows_focus: self.nav.board.rows_focus,
-            error: self.nav.board.error.clone(),
-            scanning: self.nav.list.scanning(),
+            prompt: FieldView::of(&self.ws.nav.board.prompt),
+            rows_focus: self.ws.nav.board.rows_focus,
+            error: self.ws.nav.board.error.clone(),
+            scanning: self.ws.nav.list.scanning(),
         })
     }
 
@@ -191,25 +191,26 @@ impl State {
     pub fn board_move(&mut self, delta: i32) {
         let total = self.board_rows().len();
         if total == 0 {
-            self.nav.board.cursor = 0;
+            self.ws.nav.board.cursor = 0;
             return;
         }
         let last = total as i32 - 1;
-        self.nav.board.cursor = (self.nav.board.cursor as i32 + delta).clamp(0, last) as usize;
-        self.nav.board.error = None;
+        self.ws.nav.board.cursor =
+            (self.ws.nav.board.cursor as i32 + delta).clamp(0, last) as usize;
+        self.ws.nav.board.error = None;
     }
 
     /// Put the board cursor on the row of `path` (a click).
     pub fn board_select_path(&mut self, path: &str) {
         if let Some(index) = self.board_rows().iter().position(|row| row.path == path) {
-            self.nav.board.cursor = index;
-            self.nav.board.error = None;
+            self.ws.nav.board.cursor = index;
+            self.ws.nav.board.error = None;
         }
     }
 
     /// Focus the prompt field (`rows = false`) or the row list (`rows = true`).
     pub fn board_focus_rows(&mut self, rows: bool) {
-        self.nav.board.rows_focus = rows;
+        self.ws.nav.board.rows_focus = rows;
     }
 
     pub(crate) fn board_path_at(&self, index: usize) -> Option<String> {
@@ -221,7 +222,7 @@ impl State {
         if path.is_empty() {
             return;
         }
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.open_workspace_row(path);
     }
 
@@ -235,11 +236,11 @@ impl State {
             .iter()
             .find(|row| row.path == path)
             .is_some_and(|row| row.archived);
-        self.nav.board.cursor = self
+        self.ws.nav.board.cursor = self
             .board_rows()
             .iter()
             .position(|row| row.path == path)
-            .unwrap_or(self.nav.board.cursor);
+            .unwrap_or(self.ws.nav.board.cursor);
         if archived {
             self.toggle_workspace_archive(path);
         } else {
@@ -250,21 +251,21 @@ impl State {
     /// Run the board prompt in the workspace at `path`: switch to it, start a new session and
     /// send the prompt. Closes the board when the prompt is sent.
     pub fn board_run_prompt_path(&mut self, path: &str) {
-        let prompt = self.nav.board.prompt.text().trim().to_owned();
+        let prompt = self.ws.nav.board.prompt.text().trim().to_owned();
         if prompt.is_empty() {
-            self.nav.board.error = Some(crate::i18n::tr("korean.msg.type_a_prompt_to_run"));
+            self.ws.nav.board.error = Some(crate::i18n::tr("korean.msg.type_a_prompt_to_run"));
             return;
         }
         let target = PathBuf::from(path);
         if !target.is_dir() {
-            self.nav.board.error = Some(format!("Folder missing: {path}"));
+            self.ws.nav.board.error = Some(format!("Folder missing: {path}"));
             return;
         }
-        self.nav.overlay = NavOverlay::None;
+        self.ws.nav.overlay = NavOverlay::None;
         self.open_workspace_row(path);
         let wanted = lumen_common::paths::canonicalize(&target).unwrap_or(target);
         let current =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         if current != wanted {
             self.status = StatusMessage::error(crate::i18n::tr_args(
                 "state.msg.could_not_switch_to_path",
@@ -278,8 +279,8 @@ impl State {
         self.new_session();
         let sent = self.send_prompt_text(&prompt);
         if sent {
-            self.nav.board.prompt.set_text("");
-            self.nav.board.prompt.move_doc_end(false);
+            self.ws.nav.board.prompt.set_text("");
+            self.ws.nav.board.prompt.move_doc_end(false);
             self.status = StatusMessage::info(crate::i18n::tr(
                 "state.msg.prompt_sent_from_the_workspace_board",
             ));
@@ -288,21 +289,21 @@ impl State {
 
     /// Run the prompt on the selected row.
     pub fn board_run_selected_prompt(&mut self) {
-        if let Some(path) = self.board_path_at(self.nav.board.cursor) {
+        if let Some(path) = self.board_path_at(self.ws.nav.board.cursor) {
             self.board_run_prompt_path(&path);
         }
     }
 
     /// Open the selected row.
     pub fn board_open_selected(&mut self) {
-        if let Some(path) = self.board_path_at(self.nav.board.cursor) {
+        if let Some(path) = self.board_path_at(self.ws.nav.board.cursor) {
             self.board_open_path(&path);
         }
     }
 
     /// Sleep or wake the selected row.
     pub fn board_sleep_selected(&mut self) {
-        if let Some(path) = self.board_path_at(self.nav.board.cursor) {
+        if let Some(path) = self.board_path_at(self.ws.nav.board.cursor) {
             self.board_sleep_path(&path);
         }
     }
@@ -312,29 +313,29 @@ impl State {
         match key {
             KeyInput::Escape => self.close_nav_overlay(),
             KeyInput::Tab | KeyInput::BackTab => {
-                self.nav.board.rows_focus = !self.nav.board.rows_focus;
+                self.ws.nav.board.rows_focus = !self.ws.nav.board.rows_focus;
             }
             KeyInput::Up => self.board_move(-1),
             KeyInput::Down => self.board_move(1),
             KeyInput::PageUp => self.board_move(-(BOARD_VISIBLE_ROWS as i32)),
             KeyInput::PageDown => self.board_move(BOARD_VISIBLE_ROWS as i32),
             KeyInput::Enter => {
-                if self.nav.board.rows_focus {
+                if self.ws.nav.board.rows_focus {
                     self.board_open_selected();
                 } else {
                     self.board_run_selected_prompt();
                 }
             }
-            KeyInput::Text(text) if self.nav.board.rows_focus && text == "s" => {
+            KeyInput::Text(text) if self.ws.nav.board.rows_focus && text == "s" => {
                 self.board_sleep_selected();
             }
-            KeyInput::Text(text) if self.nav.board.rows_focus && text == "r" => {
-                self.nav.board.rows_focus = false;
+            KeyInput::Text(text) if self.ws.nav.board.rows_focus && text == "r" => {
+                self.ws.nav.board.rows_focus = false;
             }
             _ => {
-                if !self.nav.board.rows_focus {
-                    super::dialog::edit_field(&mut self.nav.board.prompt, key);
-                    self.nav.board.error = None;
+                if !self.ws.nav.board.rows_focus {
+                    super::dialog::edit_field(&mut self.ws.nav.board.prompt, key);
+                    self.ws.nav.board.error = None;
                 }
             }
         }

@@ -18,13 +18,12 @@ impl State {
     /// Tell the user, once per version of the file, that the workspace has hooks waiting for a
     /// decision. Cheap when there is nothing to ask: the hook file is small and read directly.
     pub(crate) fn announce_pending_hooks(&mut self) {
-        let Some(pending) = hooks::pending_trust(&self.data_dir, &self.cwd) else {
+        let Some(pending) = hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) else {
             return;
         };
-        if self.hooks_announced.as_deref() == Some(pending.fingerprint.as_str()) {
+        if !self.ext.announce_hooks(&pending.fingerprint) {
             return;
         }
-        self.hooks_announced = Some(pending.fingerprint.clone());
         self.push_system(pending_note(&pending));
         self.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.workspace_hooks_need_approval_hooks_trust",
@@ -34,19 +33,19 @@ impl State {
     /// `/hooks [trust|untrust|status]`.
     pub(crate) fn slash_hooks(&mut self, rest: &str) {
         match rest.trim() {
-            "" | "status" => match hooks::pending_trust(&self.data_dir, &self.cwd) {
+            "" | "status" => match hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) {
                 Some(pending) => self.push_system(pending_note(&pending)),
                 None => self.push_system(crate::i18n::tr(
                     "korean.msg.no_workspace_hooks_are_waiting_for_appro",
                 )),
             },
-            "trust" => match hooks::pending_trust(&self.data_dir, &self.cwd) {
+            "trust" => match hooks::pending_trust(&self.host.data_dir, &self.ws.cwd) {
                 None => self.push_system(crate::i18n::tr(
                     "korean.msg.there_are_no_workspace_hooks_to_trust",
                 )),
-                Some(pending) => match hooks::trust(&self.data_dir, &pending) {
+                Some(pending) => match hooks::trust(&self.host.data_dir, &pending) {
                     Ok(()) => {
-                        self.hooks_announced = None;
+                        self.ext.forget_hooks_announcement();
                         self.push_system(crate::i18n::tr_with(
                             "korean.msg.trusted_the_hooks_in_they_run_on_the_eve",
                             &[("a1", &pending.workspace.display())],
@@ -63,9 +62,9 @@ impl State {
                     }
                 },
             },
-            "untrust" => match hooks::untrust(&self.data_dir, &self.cwd) {
+            "untrust" => match hooks::untrust(&self.host.data_dir, &self.ws.cwd) {
                 Ok(()) => {
-                    self.hooks_announced = None;
+                    self.ext.forget_hooks_announcement();
                     self.push_system(crate::i18n::tr(
                         "korean.msg.workspace_hooks_are_no_longer_trusted",
                     ));
@@ -90,41 +89,46 @@ impl State {
     /// after the user read and approved it (same flow as hooks).
     pub(crate) fn slash_mcp_trust(&mut self, sub: &str) {
         match sub {
-            "status" => match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
-                Some(pending) => self.push_system(mcp_note(&pending)),
-                None => self.push_system(crate::i18n::tr(
-                    "korean.msg.no_workspace_mcp_servers_are_waiting_for",
-                )),
-            },
-            "trust" => match lumen_provider::pending_workspace_mcp_in(&self.data_dir, &self.cwd) {
-                None => self.push_system(crate::i18n::tr(
-                    "korean.msg.there_is_no_workspace_mcp_configuration",
-                )),
-                Some(pending) => {
-                    match lumen_provider::trust_workspace_mcp_in(&self.data_dir, &pending) {
-                        Ok(()) => {
-                            self.mcp_announced = None;
-                            self.push_system(crate::i18n::tr_with(
-                                "korean.msg.trusted_the_mcp_servers_in_they_start_wh",
-                                &[("a1", &pending.workspace.display())],
-                            ));
-                        }
-                        Err(err) => {
-                            self.status = StatusMessage::error(crate::i18n::tr_args(
-                                "state.msg.could_not_trust_the_mcp_servers_err",
-                                &[(
-                                    "err",
-                                    crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
-                                )],
-                            ));
+            "status" => {
+                match lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
+                    Some(pending) => self.push_system(mcp_note(&pending)),
+                    None => self.push_system(crate::i18n::tr(
+                        "korean.msg.no_workspace_mcp_servers_are_waiting_for",
+                    )),
+                }
+            }
+            "trust" => {
+                match lumen_provider::pending_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
+                    None => self.push_system(crate::i18n::tr(
+                        "korean.msg.there_is_no_workspace_mcp_configuration",
+                    )),
+                    Some(pending) => {
+                        match lumen_provider::trust_workspace_mcp_in(&self.host.data_dir, &pending)
+                        {
+                            Ok(()) => {
+                                self.ext.forget_mcp_announcement();
+                                self.push_system(crate::i18n::tr_with(
+                                    "korean.msg.trusted_the_mcp_servers_in_they_start_wh",
+                                    &[("a1", &pending.workspace.display())],
+                                ));
+                            }
+                            Err(err) => {
+                                self.status = StatusMessage::error(crate::i18n::tr_args(
+                                    "state.msg.could_not_trust_the_mcp_servers_err",
+                                    &[(
+                                        "err",
+                                        crate::i18n::Arg::Str(&crate::i18n::display_arg(&err)),
+                                    )],
+                                ));
+                            }
                         }
                     }
                 }
-            },
+            }
             "untrust" => {
-                match lumen_provider::untrust_workspace_mcp_in(&self.data_dir, &self.cwd) {
+                match lumen_provider::untrust_workspace_mcp_in(&self.host.data_dir, &self.ws.cwd) {
                     Ok(()) => {
-                        self.mcp_announced = None;
+                        self.ext.forget_mcp_announcement();
                         self.push_system(crate::i18n::tr(
                             "korean.msg.workspace_mcp_servers_are_no_longer_trus",
                         ));
@@ -146,13 +150,12 @@ impl State {
 
     /// Tell the user, once per version of the file, that `mcp.json` waits for approval.
     pub(crate) fn announce_pending_mcp(&mut self) {
-        let Some(pending) = lumen_provider::pending_workspace_mcp(&self.cwd) else {
+        let Some(pending) = lumen_provider::pending_workspace_mcp(&self.ws.cwd) else {
             return;
         };
-        if self.mcp_announced.as_deref() == Some(pending.fingerprint.as_str()) {
+        if !self.ext.announce_mcp(&pending.fingerprint) {
             return;
         }
-        self.mcp_announced = Some(pending.fingerprint.clone());
         self.status = StatusMessage::info(crate::i18n::tr(
             "state.msg.workspace_mcp_servers_need_approval_mcp_trust",
         ));

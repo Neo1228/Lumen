@@ -69,8 +69,8 @@ fn an_agent_added_from_the_registry_is_saved_and_can_be_removed() {
         std::fs::set_permissions(bin.join("npx"), std::fs::Permissions::from_mode(0o755))
             .expect("mode");
     }
-    state.agent_launch.registry.url = format!("http://127.0.0.1:{port}/registry.json");
-    state.agent_launch.registry.path_var = Some(bin.to_string_lossy().into_owned());
+    state.fleet.agent_launch.registry.url = format!("http://127.0.0.1:{port}/registry.json");
+    state.fleet.agent_launch.registry.path_var = Some(bin.to_string_lossy().into_owned());
     state.browse_agent_registry();
     wait_for(&mut state, |s| !s.agent_registry_loading());
     assert_eq!(state.agent_registry_error(), None);

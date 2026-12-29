@@ -124,6 +124,6 @@ at your option. Unless you explicitly state otherwise, any contribution intentio
 
 Bundled assets keep their own licenses, and every package ships the notices:
 
-- Fonts (SIL Open Font License 1.1) under `assets/fonts/`: Geist, JetBrains Mono, Pretendard and a Noto Sans SC Han subset.
+- Fonts (SIL Open Font License 1.1) under `assets/fonts/`: Geist, JetBrains Mono, Lumen Sans KR (a Pretendard subset) and a Noto Sans SC Han subset.
 - Lucide icons (ISC, with MIT portions from Feather) under `assets/icons/`.
 - Provider brand marks (MIT, from LobeHub icons) under `assets/brand-icons/`. The marks are trademarks of their owners.

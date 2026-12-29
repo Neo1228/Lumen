@@ -45,7 +45,7 @@ fn fixture(tag: &str, content: &str) -> Fixture {
     git(&repo, &["commit", "-q", "-m", "init"]);
     let mut state = State::new_with_data_dir(data.to_path_buf());
     state.set_workspace(&repo);
-    state.shell_timeout = Duration::from_secs(300);
+    state.ws.shell_timeout = Duration::from_secs(300);
     state.store.save_debounce = Duration::from_secs(60);
     Fixture { state, repo, data }
 }
@@ -80,9 +80,14 @@ impl Fixture {
     /// The user types in the editor and saves.
     fn user_saves(&mut self, path: &str, content: &str) {
         self.state.open_file(path);
-        self.wait(|s| s.viewer.as_ref().is_some_and(|v| !v.lines.is_empty()));
+        self.wait(|s| {
+            s.preview
+                .viewer
+                .as_ref()
+                .is_some_and(|v| !v.lines.is_empty())
+        });
         self.state.enter_edit_mode();
-        if let Some(editor) = self.state.editor.as_mut() {
+        if let Some(editor) = self.state.code.editor.as_mut() {
             editor.text = content.into();
             editor.dirty = true;
         }
@@ -103,7 +108,7 @@ impl Fixture {
                 Instant::now() < end,
                 "timed out: {:?} viewer={} status={:?}",
                 self.state.diff(),
-                self.state.viewer.is_some(),
+                self.state.preview.viewer.is_some(),
                 self.state.status
             );
             std::thread::sleep(Duration::from_millis(2));
@@ -269,14 +274,11 @@ fn a_checkpoint_restore_brings_back_the_authors_of_that_turn() {
         .active_session()
         .map(|session| session.id.clone())
         .unwrap_or_default();
-    let turn = f
-        .state
-        .checkpoint_commit_turn(&session)
-        .map(|turn| turn.id)
-        .unwrap_or_default();
+    assert!(f.state.checkpoint_commit_turn(&session).is_some());
     f.outside_writes("a.txt", "rewritten\n");
-    assert!(f.state.request_restore_turn_files(turn));
-    f.state.confirm_file_rewind();
+    f.state.slash_rewind_files("1");
+    assert!(f.state.pending_file_rewind().is_some());
+    assert!(f.state.confirm_file_rewind());
     assert_eq!(f.unstaged("a.txt"), marks(&[("+four", Agent)]));
 }
 

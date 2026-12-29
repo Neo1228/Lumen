@@ -60,6 +60,10 @@ pub struct Decision {
     pub tool: String,
     pub detail: String,
     pub allowed: bool,
+    /// What allowed a call nobody was asked about (`accept_edits`, `auto_mode`, `saved_rule`);
+    /// `None` for an answer to a card.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +113,10 @@ pub struct Msg {
     pub cache_write_tokens: u64,
     #[serde(default)]
     pub cost_usd: f64,
+    /// What the turn's model calls were made of. Not written for turns that reported none, so
+    /// earlier files keep their exact bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage_detail: Option<Box<UsageDetail>>,
     /// When the message was created, in Unix seconds. `0` means unknown (sessions saved by
     /// earlier builds); an unknown time is not written, so old files keep their exact bytes.
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -132,6 +140,51 @@ pub struct Msg {
     /// Estimated tokens taken out of `attached` when its files left the session.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub attached_cut_tokens: u64,
+    /// Who was answering when this reply failed, so its buttons act there. Boxed: rare.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed_on: Option<Box<FailedOn>>,
+}
+
+/// The provider and model of a turn that failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FailedOn {
+    pub provider: String,
+    pub model: String,
+}
+
+/// The parts of a turn's usage that [`Msg::tokens`] and the cache counters do not say.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct UsageDetail {
+    /// Completion tokens (included in [`Msg::tokens`]).
+    #[serde(default)]
+    pub output_tokens: u64,
+    /// Model calls made beside the conversation: side requests and compaction summaries.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub aux_calls: u32,
+    /// Requests of this turn that could not reuse the prompt cache.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub cache_breaks: Vec<CacheBreakNote>,
+}
+
+/// One request that could not reuse the prompt cache.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct CacheBreakNote {
+    /// The provider's name for the cause (`model`, `tools`, `history`, ...).
+    pub cause: String,
+    /// Prompt tokens written to the cache after it; 0 when the provider does not report them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub write_tokens: u64,
+    /// Estimated price of writing those tokens over reading them from the cache.
+    #[serde(default)]
+    pub extra_usd: f64,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn is_zero_u32(value: &u32) -> bool {
+    *value == 0
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -155,12 +208,14 @@ impl Msg {
             cached_tokens: 0,
             cache_write_tokens: 0,
             cost_usd: 0.0,
+            usage_detail: None,
             timestamp: 0,
             omitted: 0,
             shake: ShakeMark::default(),
             attached: None,
             attached_ref: None,
             attached_cut_tokens: 0,
+            failed_on: None,
         }
     }
 
@@ -328,6 +383,15 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix(&mut hash, msg.cache_write_tokens);
     }
     fp_mix(&mut hash, msg.cost_usd.to_bits());
+    if let Some(detail) = &msg.usage_detail {
+        fp_mix(&mut hash, detail.output_tokens);
+        fp_mix(&mut hash, u64::from(detail.aux_calls));
+        for note in &detail.cache_breaks {
+            fp_mix_text(&mut hash, &note.cause);
+            fp_mix(&mut hash, note.write_tokens);
+            fp_mix(&mut hash, note.extra_usd.to_bits());
+        }
+    }
     // Mixed only when set, so a message without a time keeps its earlier fingerprint.
     if msg.timestamp != 0 {
         fp_mix(&mut hash, msg.timestamp);
@@ -344,6 +408,9 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
         fp_mix_text(&mut hash, &decision.tool);
         fp_mix_text(&mut hash, &decision.detail);
         fp_mix(&mut hash, u64::from(decision.allowed));
+        if let Some(by) = &decision.by {
+            fp_mix_text(&mut hash, by);
+        }
     }
     fp_mix(&mut hash, msg.images.len() as u64);
     for image in &msg.images {
@@ -364,6 +431,10 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     if let Some(id) = &msg.attached_ref {
         fp_mix_text(&mut hash, id);
         fp_mix(&mut hash, msg.attached_cut_tokens);
+    }
+    if let Some(failed) = &msg.failed_on {
+        fp_mix_text(&mut hash, &failed.provider);
+        fp_mix_text(&mut hash, &failed.model);
     }
     hash
 }
@@ -541,6 +612,64 @@ pub fn fresh_session_id(counter: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_message_without_usage_detail_keeps_its_bytes_and_fingerprint() {
+        let old = r#"{"role":"Assistant","text":"hi","tokens":7,"cost_usd":0.5}"#;
+        let msg: Msg = serde_json::from_str(old).expect("old message loads");
+        assert!(msg.usage_detail.is_none());
+        assert!(
+            !serde_json::to_string(&msg)
+                .expect("encodes")
+                .contains("usage_detail")
+        );
+        let mut detailed = msg.clone();
+        detailed.usage_detail = Some(Box::default());
+        assert_ne!(message_fingerprint(&msg), message_fingerprint(&detailed));
+    }
+
+    #[test]
+    fn a_failed_reply_without_a_recorded_provider_keeps_its_bytes_and_fingerprint() {
+        let old = r#"{"role":"Assistant","text":"no","error":true}"#;
+        let msg: Msg = serde_json::from_str(old).expect("old message loads");
+        assert!(msg.failed_on.is_none());
+        assert!(
+            !serde_json::to_string(&msg)
+                .expect("encodes")
+                .contains("failed_on")
+        );
+        // Pinned: the value a build without the field computed.
+        assert_eq!(message_fingerprint(&msg), 1_595_301_979_175_492_873);
+        let mut recorded = msg.clone();
+        recorded.failed_on = Some(Box::new(FailedOn {
+            provider: "claude-cli".into(),
+            model: "sonnet".into(),
+        }));
+        assert_ne!(message_fingerprint(&msg), message_fingerprint(&recorded));
+        let saved = serde_json::to_string(&recorded).expect("encodes");
+        let loaded: Msg = serde_json::from_str(&saved).expect("loads");
+        assert_eq!(loaded.failed_on, recorded.failed_on);
+        assert_eq!(size_of_val(&recorded.failed_on), size_of::<usize>());
+    }
+
+    #[test]
+    fn a_decision_without_a_reason_keeps_its_bytes_and_fingerprint() {
+        let old = r#"{"role":"Assistant","text":"hi","decisions":[{"tool":"run_command","detail":"ls","allowed":true}]}"#;
+        let msg: Msg = serde_json::from_str(old).expect("old message loads");
+        assert!(
+            !serde_json::to_string(&msg)
+                .expect("encodes")
+                .contains("\"by\"")
+        );
+        // Pinned: the value a build without the field computed.
+        assert_eq!(message_fingerprint(&msg), 5_605_233_354_155_332_366);
+        let mut automatic = msg.clone();
+        automatic.decisions[0].by = Some("auto_mode".into());
+        assert_ne!(message_fingerprint(&msg), message_fingerprint(&automatic));
+        let saved = serde_json::to_string(&automatic).expect("encodes");
+        let loaded: Msg = serde_json::from_str(&saved).expect("loads");
+        assert_eq!(loaded.decisions, automatic.decisions);
+    }
 
     fn base(n: usize) -> Session {
         Session {

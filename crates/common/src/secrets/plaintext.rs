@@ -165,7 +165,7 @@ pub fn apply_migration(
     if report.moved > 0 {
         let out =
             serde_json::to_string_pretty(&root).map_err(|err| SecretError::Io(err.to_string()))?;
-        super::file::write_private(path, out.as_bytes())
+        crate::fs_atomic::write_private(path, out.as_bytes())
             .map_err(|err| SecretError::Io(err.to_string()))?;
     }
     Ok(report)

@@ -177,13 +177,26 @@ fn rememberable(request: &ApprovalRequest) -> Option<String> {
     (plain && safe).then(|| command.to_owned())
 }
 
-/// `ask`, answered from the rules of the project at `cwd` first. `label` names the choice that
-/// saves a new rule. A request a person has to decide never touches the rules.
+/// [`wrap_noting`] with nothing to tell.
+#[cfg(test)]
 pub(crate) fn wrap(
     ask: ApprovalHook,
     data_dir: PathBuf,
     cwd: &Path,
     label: String,
+) -> ApprovalHook {
+    wrap_noting(ask, data_dir, cwd, label, |_, _| {})
+}
+
+/// `ask`, answered from the rules of the project at `cwd` first. `label` names the choice that
+/// saves a new rule; `allowed` hears of each call a saved rule answered, with the folder. A
+/// request a person has to decide never touches the rules.
+pub(crate) fn wrap_noting(
+    ask: ApprovalHook,
+    data_dir: PathBuf,
+    cwd: &Path,
+    label: String,
+    allowed: impl Fn(&ApprovalRequest, &Path) + Send + Sync + 'static,
 ) -> ApprovalHook {
     let project = project_key(cwd);
     let folder = cwd.to_path_buf();
@@ -202,7 +215,10 @@ pub(crate) fn wrap(
                 .and_then(|rules| rules.iter().find(|known| known.command() == rule.command))
                 .map(Entry::rule);
             match saved {
-                Some(saved) if saved.binding == rule.binding => return ApprovalDecision::Approve,
+                Some(saved) if saved.binding == rule.binding => {
+                    allowed(&request, &folder);
+                    return ApprovalDecision::Approve;
+                }
                 Some(saved) => {
                     request.context.reason =
                         Some(stale_reason(&saved.binding.changes(&rule.binding)));
@@ -230,13 +246,24 @@ impl crate::State {
         provider: &str,
         cwd: &Path,
     ) -> Option<ApprovalHook> {
-        if self.approval_mode != crate::approvals::ApprovalMode::Ask
+        if self.chat.approval_mode != crate::approvals::ApprovalMode::Ask
             || crate::agent_backend::is_external_agent(provider)
         {
             return approval;
         }
         let label = crate::i18n::tr("chat_agents.approval.always_command");
-        approval.map(|ask| wrap(ask, self.data_dir.clone(), cwd, label))
+        let gate = Arc::clone(&self.chat.approval.gate);
+        approval.map(|ask| {
+            wrap_noting(
+                ask,
+                self.host.data_dir.clone(),
+                cwd,
+                label,
+                move |request, folder| {
+                    gate.note_auto(None, Some(folder.to_path_buf()), request, "saved_rule");
+                },
+            )
+        })
     }
 }
 

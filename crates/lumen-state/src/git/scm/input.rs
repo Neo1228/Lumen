@@ -14,10 +14,10 @@ use crate::status::StatusMessage;
 impl State {
     /// The text field that has keyboard focus, when the panel shows it.
     pub(crate) fn scm_field_focused(&self) -> Option<ScmField> {
-        if !self.inspector_open || self.inspector_tab() != InspectorTab::SourceControl {
+        if !self.layout.inspector_open || self.inspector_tab() != InspectorTab::SourceControl {
             return None;
         }
-        let key = self.fields.kb_focus.as_deref()?;
+        let key = self.composer.fields.kb_focus.as_deref()?;
         ScmField::KEYS
             .iter()
             .find(|(name, _)| *name == key)
@@ -59,13 +59,13 @@ impl State {
         for other in [ScmField::Message, ScmField::Note, ScmField::Filter] {
             self.scm_field_mut(other).set_preedit("");
         }
-        self.fields.kb_focus = Some(field.key().to_owned());
+        self.composer.fields.kb_focus = Some(field.key().to_owned());
         self.scm.menu = self.scm.menu.filter(|menu| {
             // Typing into the filter keeps its picker open; focusing the message closes it.
             field == ScmField::Filter && *menu == ScmMenu::BaseRef
         });
         if self.scm_pointer_in_field(field).is_some() {
-            let (x, y) = self.pointer;
+            let (x, y) = self.frame.pointer;
             self.scm_place_caret(field, x, y);
         }
     }
@@ -81,9 +81,9 @@ impl State {
             return None;
         }
         // The Source Control body starts under the 35px tab strip and its 1px divider.
-        let origin_x = self.viewport.0.max(900.0) - widths.inspector;
-        let lx = self.pointer.0 - origin_x - rx;
-        let ly = self.pointer.1 - 36.0 - ry;
+        let origin_x = self.layout.viewport.0.max(900.0) - widths.inspector;
+        let lx = self.frame.pointer.0 - origin_x - rx;
+        let ly = self.frame.pointer.1 - 36.0 - ry;
         (lx >= 0.0 && lx <= rw && ly >= 0.0 && ly <= rh).then_some((lx, ly))
     }
 
@@ -97,7 +97,7 @@ impl State {
         if widths.inspector <= 0.0 {
             return None;
         }
-        let origin_x = self.viewport.0.max(900.0) - widths.inspector;
+        let origin_x = self.layout.viewport.0.max(900.0) - widths.inspector;
         let x = px - origin_x - rx;
         let y = py - 36.0 - ry;
         if x < 0.0 || x > rw || y < 0.0 || y > rh {
@@ -147,9 +147,10 @@ impl State {
     /// A press on a panel field: focus, move the caret, double-click a word, triple-click a line,
     /// and start a drag selection.
     pub(crate) fn scm_pointer_down(&mut self, field: ScmField, shift: bool, clicks: u8) {
-        self.fields.drag_scm = None;
+        self.composer.fields.drag_scm = None;
         self.scm_focus_field(field);
-        let Some(index) = self.scm_index_at(field, self.pointer.0, self.pointer.1) else {
+        let Some(index) = self.scm_index_at(field, self.frame.pointer.0, self.frame.pointer.1)
+        else {
             return;
         };
         match clicks {
@@ -173,7 +174,7 @@ impl State {
                     f.set_preedit("");
                     f.move_to(index, shift);
                 });
-                self.fields.drag_scm = Some(field);
+                self.composer.fields.drag_scm = Some(field);
             }
         }
         if field == ScmField::Filter {
@@ -209,7 +210,7 @@ impl State {
         if widths.inspector <= 0.0 {
             return None;
         }
-        let origin_x = self.viewport.0.max(900.0) - widths.inspector;
+        let origin_x = self.layout.viewport.0.max(900.0) - widths.inspector;
         let (pad_x, pad_y, max_rows) = match field {
             ScmField::Message => (8.0, 6.0, 8),
             ScmField::Note => (8.0, 6.0, 2),
@@ -271,7 +272,7 @@ impl State {
             }
             if self.scm.depth.branch_edit.is_some() {
                 self.scm_branch_cancel_edit();
-                self.fields.kb_focus = None;
+                self.composer.fields.kb_focus = None;
                 return true;
             }
             if self.scm.menu.is_some() && self.scm_field_focused().is_none() {
@@ -398,14 +399,14 @@ impl State {
 
     fn scm_escape(&mut self, field: ScmField) {
         match field {
-            ScmField::Message => self.fields.kb_focus = None,
+            ScmField::Message => self.composer.fields.kb_focus = None,
             ScmField::Note => self.note_cancel(),
             ScmField::Filter if self.scm.depth.pr.is_some() => self.scm_pr_cancel(),
             ScmField::Filter => {
                 if self.scm.filter.is_empty() {
                     self.scm.menu = None;
                     self.scm.filter_open = false;
-                    self.fields.kb_focus = None;
+                    self.composer.fields.kb_focus = None;
                 } else {
                     self.scm.filter.set_text("");
                     self.scm.scroll = 0.0;

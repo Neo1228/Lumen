@@ -87,6 +87,7 @@ mod platform_cli_parts;
 mod plugin_page;
 mod prelude;
 mod queue_panel;
+mod safe_mode;
 mod settings;
 mod settings_a_parts;
 mod settings_b_parts;
@@ -364,6 +365,10 @@ fn window_overlays(state: &State, width: f32, height: f32) -> Vec<(Option<El>, u
             lift::PANEL,
         ),
         (skills::skills_overlay(state, width, height), lift::PANEL),
+        (
+            safe_mode::safe_mode_overlay(state, width, height),
+            lift::TOAST,
+        ),
         (toasts::toast_overlay(state, width, height), lift::TOAST),
         (
             floating_terminal::floating_terminal_overlay(state, width, height),

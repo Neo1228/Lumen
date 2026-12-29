@@ -4,7 +4,7 @@ use crate::*;
 #[test]
 fn close_asks_about_unsaved_text_and_save_all_writes_it() {
     let (mut state, dir) = editing_state("exit-safety", "old\n");
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.text = "new\n".to_owned();
     editor.dirty = true;
 
@@ -44,7 +44,7 @@ fn switching_workspace_asks_about_a_dirty_background_tab() {
     state.open_file("other.rs");
     settle(&mut state);
     state.switch_editor_tab(0);
-    let editor = state.editor.as_mut().expect("editor");
+    let editor = state.code.editor.as_mut().expect("editor");
     editor.text = "new\n".to_owned();
     editor.dirty = true;
     state.switch_editor_tab(1);
@@ -56,16 +56,16 @@ fn switching_workspace_asks_about_a_dirty_background_tab() {
     );
     let other = dir.join("elsewhere");
     std::fs::create_dir_all(&other).expect("dir");
-    let before = state.cwd.clone();
+    let before = state.ws.cwd.clone();
 
     state.set_workspace(&other);
-    assert_eq!(state.cwd, before, "the switch must wait for an answer");
+    assert_eq!(state.ws.cwd, before, "the switch must wait for an answer");
     assert!(matches!(
         state.confirm_state().map(|confirm| &confirm.kind),
         Some(ConfirmKind::SwitchUnsaved { .. })
     ));
     state.switch_saving_all();
-    assert_ne!(state.cwd, before);
+    assert_ne!(state.ws.cwd, before);
     let saved = std::fs::read_to_string(dir.join("workspace/note.rs")).expect("read");
     assert_eq!(saved, "new\n");
 }

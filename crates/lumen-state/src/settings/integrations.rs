@@ -277,18 +277,18 @@ fn open_store(existing: Option<Arc<SecretStore>>, dir: &std::path::Path) -> Arc<
 impl State {
     /// Install the credential source that lets forge clients read stored tokens.
     pub(crate) fn install_integration_credentials(&self) {
-        install_source(Arc::new(StoredCredentials::lazy(&self.data_dir)));
+        install_source(Arc::new(StoredCredentials::lazy(&self.host.data_dir)));
     }
 
     /// Read-only view of the pane state.
     #[must_use]
     pub fn integrations(&self) -> &IntegrationsUi {
-        &self.settings_ui.integrations
+        &self.app.settings_ui.integrations
     }
 
     pub(crate) fn integrations_open(&mut self) {
-        let dir = self.data_dir.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let dir = self.host.data_dir.clone();
+        let ui = &mut self.app.settings_ui.integrations;
         if ui.loaded {
             return;
         }
@@ -330,7 +330,7 @@ impl State {
                 (store, found, checks)
             },
             |state, (store, found, checks)| {
-                let ui = &mut state.settings_ui.integrations;
+                let ui = &mut state.app.settings_ui.integrations;
                 ui.store = Some(store);
                 for (provider, probe) in found {
                     ui.providers.insert(provider, probe);
@@ -349,7 +349,7 @@ impl State {
 
     /// Expand or collapse a provider's setup form, prefilled from its selected account.
     pub fn integrations_toggle(&mut self, provider: Provider) {
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         if ui.expanded == Some(provider) {
             ui.expanded = None;
             return;
@@ -390,15 +390,15 @@ impl State {
 
     /// Start adding another account to the open provider.
     pub fn integrations_add_another(&mut self, provider: Provider) {
-        self.settings_ui.integrations.editing = None;
-        self.settings_ui.integrations.note.clear();
+        self.app.settings_ui.integrations.editing = None;
+        self.app.settings_ui.integrations.note.clear();
         self.integrations_fill_form(provider, None);
     }
 
     /// Use the saved account `id` for requests and show it in the form.
     pub fn integrations_select(&mut self, provider: Provider, id: &str) {
-        let dir = self.data_dir.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let dir = self.host.data_dir.clone();
+        let ui = &mut self.app.settings_ui.integrations;
         ui.book.select(provider, id);
         let saved = ui.book.save(&dir);
         ui.editing = Some(id.to_owned());
@@ -409,7 +409,7 @@ impl State {
     }
 
     fn integrations_form_account(&self, provider: Provider) -> Account {
-        let ui = &self.settings_ui;
+        let ui = &self.app.settings_ui;
         let text = |field| ui.text(field).trim().to_owned();
         let url = text(SettingsField::IntegrationUrl);
         let user = text(SettingsField::IntegrationUser);
@@ -463,11 +463,12 @@ impl State {
     pub fn integrations_save(&mut self, provider: Provider) {
         let account = self.integrations_form_account(provider);
         let typed = self
+            .app
             .settings_ui
             .text(SettingsField::IntegrationToken)
             .trim()
             .to_owned();
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         let editing = ui.editing.is_some();
         if typed.is_empty() && !editing {
             ui.note =
@@ -485,7 +486,7 @@ impl State {
         }
         ui.busy = Some(provider);
         ui.note.clear();
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         let store = ui.store.clone();
         let mut book = ui.book.clone();
         self.spawn_task(
@@ -553,7 +554,7 @@ impl State {
     fn integrations_apply(&mut self, outcome: Outcome) {
         let provider = outcome.provider;
         let (chip, mut next) = status_to_state(&outcome.status);
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         ui.busy = None;
         ui.store = Some(outcome.store);
         if let Some(old) = ui.providers.get(&provider) {
@@ -594,8 +595,8 @@ impl State {
 
     /// Re-test the selected account of `provider`.
     pub fn integrations_test(&mut self, provider: Provider) {
-        let dir = self.data_dir.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let dir = self.host.data_dir.clone();
+        let ui = &mut self.app.settings_ui.integrations;
         let Some(account) = ui.book.selected(provider).cloned() else {
             ui.note = crate::i18n::tr_with(
                 "korean.msg.has_no_saved_account",
@@ -638,8 +639,8 @@ impl State {
 
     /// Remove the selected account of `provider` and its stored token.
     pub fn integrations_disconnect(&mut self, provider: Provider) {
-        let dir = self.data_dir.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let dir = self.host.data_dir.clone();
+        let ui = &mut self.app.settings_ui.integrations;
         let Some(account) = ui.book.selected(provider).cloned() else {
             return;
         };
@@ -675,15 +676,18 @@ impl State {
             return;
         };
         if provider != Provider::GitHub {
-            self.settings_ui.integrations.note =
+            self.app.settings_ui.integrations.note =
                 crate::i18n::tr("korean.msg.glab_keeps_its_own_token_paste_a_persona").to_owned();
             return;
         }
         let host = lumen_integrations::accounts::host_of(
-            self.settings_ui.text(SettingsField::IntegrationUrl).trim(),
+            self.app
+                .settings_ui
+                .text(SettingsField::IntegrationUrl)
+                .trim(),
         );
-        let dir = self.data_dir.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let dir = self.host.data_dir.clone();
+        let ui = &mut self.app.settings_ui.integrations;
         if ui.busy.is_some() {
             return;
         }
@@ -691,6 +695,7 @@ impl State {
         let store = ui.store.clone();
         let mut book = ui.book.clone();
         let base = self
+            .app
             .settings_ui
             .text(SettingsField::IntegrationUrl)
             .trim()
@@ -772,17 +777,19 @@ impl State {
             _ => return,
         };
         let client_id = self
+            .app
             .settings_ui
             .text(SettingsField::IntegrationClientId)
             .trim()
             .to_owned();
         let url = self
+            .app
             .settings_ui
             .text(SettingsField::IntegrationUrl)
             .trim()
             .trim_end_matches('/')
             .to_owned();
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         if client_id.is_empty() {
             ui.note = crate::i18n::tr("korean.msg.enter_the_oauth_app_s_client_id_first_th");
             return;
@@ -818,7 +825,7 @@ impl State {
                     state.integrations_device_wait(provider, flow, code, url, client_id)
                 }
                 Err(message) => {
-                    let ui = &mut state.settings_ui.integrations;
+                    let ui = &mut state.app.settings_ui.integrations;
                     ui.busy = None;
                     ui.note = message;
                 }
@@ -839,7 +846,7 @@ impl State {
             .verification_uri_complete
             .clone()
             .unwrap_or_else(|| code.verification_uri.clone());
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         ui.device = Some(DeviceUi {
             provider,
             user_code: code.user_code.clone(),
@@ -853,7 +860,7 @@ impl State {
         let store = ui.store.clone();
         let mut book = ui.book.clone();
         self.integrations_open_url(&target);
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         self.spawn_task(
             crate::i18n::tr_with(
                 "korean.msg.waiting_for_sign_in",
@@ -933,7 +940,7 @@ impl State {
                 }
             },
             |state, outcome| {
-                state.settings_ui.integrations.device = None;
+                state.app.settings_ui.integrations.device = None;
                 state.integrations_apply(outcome);
             },
         );
@@ -941,7 +948,7 @@ impl State {
 
     /// Stop a device or browser sign-in in progress.
     pub fn integrations_cancel_signin(&mut self) {
-        if let Some(device) = &self.settings_ui.integrations.device {
+        if let Some(device) = &self.app.settings_ui.integrations.device {
             device.cancel.store(true, Ordering::SeqCst);
         }
     }
@@ -949,6 +956,7 @@ impl State {
     /// Open the device verification page again.
     pub fn integrations_open_verification(&mut self) {
         if let Some(uri) = self
+            .app
             .settings_ui
             .integrations
             .device
@@ -960,7 +968,11 @@ impl State {
     }
 
     fn integrations_open_url(&mut self, url: &str) {
-        self.settings_ui.integrations.opened.push(url.to_owned());
+        self.app
+            .settings_ui
+            .integrations
+            .opened
+            .push(url.to_owned());
         #[cfg(not(test))]
         {
             let _ = crate::os::open_in_browser(url);
@@ -970,12 +982,13 @@ impl State {
     /// Linear OAuth (authorization code with PKCE) using the client id in the form.
     pub fn integrations_linear_oauth(&mut self) {
         let client_id = self
+            .app
             .settings_ui
             .text(SettingsField::IntegrationClientId)
             .trim()
             .to_owned();
         if client_id.is_empty() {
-            self.settings_ui.integrations.note =
+            self.app.settings_ui.integrations.note =
                 crate::i18n::tr("korean.msg.enter_the_linear_oauth_app_s_client_id_f");
             return;
         }
@@ -985,7 +998,7 @@ impl State {
     /// Browser sign-in against explicit endpoints (production uses Linear's; tests use a stub).
     pub(crate) fn integrations_oauth_with(&mut self, flow: CodeFlow, api_base: String) {
         let client_id = flow.client_id.clone();
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         if ui.busy.is_some() {
             return;
         }
@@ -1004,7 +1017,7 @@ impl State {
                 .to_owned();
         let url = flow.authorize(&redirect, &state_token, &pkce);
         self.integrations_open_url(&url);
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         ui.busy = Some(Provider::Linear);
         ui.note = crate::i18n::tr("korean.msg.finish_signing_in_to_linear_in_your_brow");
         let cancel = Arc::new(AtomicBool::new(false));
@@ -1014,7 +1027,7 @@ impl State {
             uri: url,
             cancel: Arc::clone(&cancel),
         });
-        let dir = self.data_dir.clone();
+        let dir = self.host.data_dir.clone();
         let store = ui.store.clone();
         let mut book = ui.book.clone();
         self.spawn_task(
@@ -1088,7 +1101,7 @@ impl State {
                 }
             },
             |state, outcome| {
-                state.settings_ui.integrations.device = None;
+                state.app.settings_ui.integrations.device = None;
                 state.integrations_apply(outcome);
             },
         );
@@ -1096,7 +1109,7 @@ impl State {
 
     /// Enter in one of the setup fields saves the open form.
     pub(crate) fn integrations_submit_field(&mut self) {
-        if let Some(provider) = self.settings_ui.integrations.expanded {
+        if let Some(provider) = self.app.settings_ui.integrations.expanded {
             self.integrations_save(provider);
         }
     }
@@ -1105,9 +1118,9 @@ impl State {
     /// scene is the pane as a first run shows it (nothing installed, nothing connected).
     pub(crate) fn scene_settings_integrations(&mut self) {
         // Loaded first, so entering the pane does not probe the machine's own `gh` and `glab`.
-        self.settings_ui.integrations.loaded = true;
+        self.app.settings_ui.integrations.loaded = true;
         self.show_settings_pane(super::SettingsPane::Integrations);
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         for provider in [Provider::GitHub, Provider::GitLab] {
             ui.providers.insert(
                 provider,
@@ -1122,7 +1135,7 @@ impl State {
     /// The pane with a connected Linear workspace, a connected GitHub CLI and the Gitea form open.
     pub(crate) fn scene_settings_integrations_open(&mut self) {
         self.scene_settings_integrations();
-        let ui = &mut self.settings_ui.integrations;
+        let ui = &mut self.app.settings_ui.integrations;
         ui.providers.insert(
             Provider::GitHub,
             ProviderState {

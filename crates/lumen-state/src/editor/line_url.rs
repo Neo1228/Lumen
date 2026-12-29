@@ -8,7 +8,7 @@ use crate::status::StatusMessage;
 impl State {
     /// Put the web address of the caret line (or the selected lines) on the clipboard.
     pub fn copy_remote_line_url(&mut self) {
-        let Some(viewer) = self.viewer.as_ref() else {
+        let Some(viewer) = self.preview.viewer.as_ref() else {
             return;
         };
         let file = shell_quote(&viewer.path);

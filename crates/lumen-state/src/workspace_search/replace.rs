@@ -301,6 +301,7 @@ impl State {
     /// Replace the one match at `path:line:column` (its length comes from the results).
     pub fn search_apply_match(&mut self, path: &str, line: u32, column: u32) {
         let shown = self
+            .files
             .search_panel
             .results
             .iter()
@@ -334,6 +335,7 @@ impl State {
     /// Replace every match in every result file.
     pub fn search_apply_all(&mut self) {
         let paths: Vec<String> = self
+            .files
             .search_panel
             .results
             .iter()
@@ -348,19 +350,19 @@ impl State {
 
     /// Put back every file the last apply wrote. Uses the checkpoint before the replace.
     pub fn search_undo_replace(&mut self) {
-        if self.search_panel.replace_job.is_some() {
+        if self.files.search_panel.replace_job.is_some() {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
-        let Some(checkpoint) = self.search_panel.checkpoint.clone() else {
+        let Some(checkpoint) = self.files.search_panel.checkpoint.clone() else {
             self.status = StatusMessage::info(crate::status::nothing_to_undo());
             return;
         };
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let files = checkpoint.files.clone();
-        self.search_panel.replace_job = Some(ReplaceJob {
+        self.files.search_panel.replace_job = Some(ReplaceJob {
             job: Job::spawn(crate::i18n::inherit(move || run_undo(root, files))),
             kind: ReplaceKind::Undo,
         });
@@ -368,7 +370,7 @@ impl State {
     }
 
     fn spawn_replace(&mut self, target: ReplaceTarget) {
-        if self.search_panel.replace_job.is_some() {
+        if self.files.search_panel.replace_job.is_some() {
             self.status =
                 StatusMessage::info(crate::i18n::tr("state.msg.replace_is_already_running"));
             return;
@@ -382,21 +384,22 @@ impl State {
             self.report_invalid_pattern(&error);
             return;
         }
-        let replacement = self.search_panel.replacement.text().to_owned();
+        let replacement = self.files.search_panel.replacement.text().to_owned();
         let root =
-            lumen_common::paths::canonicalize(&self.cwd).unwrap_or_else(|_| self.cwd.clone());
+            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
         let count = match &target {
             ReplaceTarget::Match { .. } => 1,
             ReplaceTarget::File(path) => self
+                .files
                 .search_panel
                 .results
                 .iter()
                 .find(|file| file.path == *path)
                 .map_or(0, |file| file.matches.len()),
-            ReplaceTarget::Paths(_) => self.search_panel.match_count(),
+            ReplaceTarget::Paths(_) => self.files.search_panel.match_count(),
         };
         let tracker = self.authorship_tracker();
-        self.search_panel.replace_job = Some(ReplaceJob {
+        self.files.search_panel.replace_job = Some(ReplaceJob {
             job: Job::spawn(crate::i18n::inherit(move || {
                 let outcome = run_apply(root.clone(), options, target, replacement);
                 if let Some(tracker) = tracker {
@@ -419,7 +422,7 @@ impl State {
 
     /// Drain the replacement job; `true` when it finished.
     pub(crate) fn poll_search_replace(&mut self) -> bool {
-        let Some(job) = self.search_panel.replace_job.as_ref() else {
+        let Some(job) = self.files.search_panel.replace_job.as_ref() else {
             return false;
         };
         let outcome = match job.job.poll() {
@@ -427,7 +430,7 @@ impl State {
             JobPoll::Done(outcome) => Some(outcome),
             JobPoll::Lost => None,
         };
-        let Some(job) = self.search_panel.replace_job.take() else {
+        let Some(job) = self.files.search_panel.replace_job.take() else {
             return false;
         };
         let Some(outcome) = outcome else {
@@ -445,7 +448,7 @@ impl State {
     fn finish_apply(&mut self, outcome: ReplaceOutcome) {
         let changed = outcome.changed.len();
         if !outcome.changed.is_empty() {
-            self.search_panel.checkpoint = Some(ReplaceCheckpoint {
+            self.files.search_panel.checkpoint = Some(ReplaceCheckpoint {
                 files: outcome.changed,
                 replacements: outcome.replacements,
             });
@@ -548,7 +551,7 @@ impl State {
 
     fn finish_undo(&mut self, outcome: ReplaceOutcome) {
         if outcome.restored > 0 {
-            self.search_panel.checkpoint = None;
+            self.files.search_panel.checkpoint = None;
         }
         let mut text = if outcome.restored == 0 {
             crate::i18n::tr("state.msg.nothing_restored")
@@ -600,7 +603,7 @@ impl State {
     /// The preview line for a match when preview is on: the displayed line with that match
     /// replaced. `None` when preview is off, replace is closed, or the match no longer matches.
     pub fn search_preview_for(&self, m: &SearchMatch) -> Option<String> {
-        if !self.search_panel.preview || !self.search_panel.replace_open {
+        if !self.files.search_panel.preview || !self.files.search_panel.replace_open {
             return None;
         }
         let options = self.search_options();
@@ -610,9 +613,9 @@ impl State {
         if options.structural {
             return structural_preview(m);
         }
-        let replacement = self.search_panel.replacement.text();
+        let replacement = self.files.search_panel.replacement.text();
         // Every listed row asks, so the pattern is compiled once per set of options.
-        let mut cache = self.search_panel.preview_pattern.borrow_mut();
+        let mut cache = self.files.search_panel.preview_pattern.borrow_mut();
         if cache.as_ref().is_none_or(|(known, _)| *known != options) {
             let pattern = LinePattern::new(&options).ok();
             *cache = Some((options, pattern));

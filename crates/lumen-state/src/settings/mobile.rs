@@ -347,36 +347,37 @@ impl MobileUi {
 impl State {
     /// Override the tailscale executable (tests and custom installs); `None` searches PATH.
     pub fn mobile_set_tailscale_bin(&mut self, bin: Option<PathBuf>) {
-        self.settings_ui.mobile.tailscale_bin = bin;
-        self.settings_ui.mobile.tailscale = None;
+        self.app.settings_ui.mobile.tailscale_bin = bin;
+        self.app.settings_ui.mobile.tailscale = None;
     }
 
     /// Override the mDNS publisher (tests); `None` uses the platform tool on PATH.
     pub fn mobile_set_mdns_tool(&mut self, tool: Option<(MdnsTool, PathBuf)>) {
-        self.settings_ui.mobile.mdns_tool = tool;
+        self.app.settings_ui.mobile.mdns_tool = tool;
     }
 
     /// Open the page that fixes what the last probe found.
     pub fn mobile_tailscale_open_help(&mut self) {
-        if let Some(url) = self.settings_ui.mobile.tailnet_help_url() {
+        if let Some(url) = self.app.settings_ui.mobile.tailnet_help_url() {
             self.open_local_url(&url);
         }
     }
 
     /// Let every tailnet account through `tailscale serve`, or only this computer's.
     pub fn mobile_set_tailnet_any_user(&mut self, any_user: bool) {
-        if self.settings_ui.mobile.tailnet_any_user == any_user {
+        if self.app.settings_ui.mobile.tailnet_any_user == any_user {
             return;
         }
-        self.settings_ui.mobile.tailnet_any_user = any_user;
-        if self.settings_ui.mobile.server.is_some() {
-            let network = self.settings_ui.mobile.network;
+        self.app.settings_ui.mobile.tailnet_any_user = any_user;
+        if self.app.settings_ui.mobile.server.is_some() {
+            let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
     }
 
     pub(crate) fn tailscale_bin(&self) -> Option<PathBuf> {
-        self.settings_ui
+        self.app
+            .settings_ui
             .mobile
             .tailscale_bin
             .clone()
@@ -385,10 +386,10 @@ impl State {
 
     /// Advertise `_lumen._tcp` for the running companion when a publisher is available.
     fn mobile_spawn_mdns(&mut self) {
-        self.settings_ui.mobile.mdns = None;
-        self.settings_ui.mobile.mdns_error = None;
+        self.app.settings_ui.mobile.mdns = None;
+        self.app.settings_ui.mobile.mdns_error = None;
         let (port, tls_mode, fingerprint, tls_proxy, override_tool) = {
-            let mobile = &self.settings_ui.mobile;
+            let mobile = &self.app.settings_ui.mobile;
             let Some(server) = mobile.server.as_ref() else {
                 return;
             };
@@ -414,9 +415,9 @@ impl State {
             record.name = machine.to_owned();
         }
         match Advertiser::spawn_with(&program, kind, record) {
-            Ok(advertiser) => self.settings_ui.mobile.mdns = Some(advertiser),
+            Ok(advertiser) => self.app.settings_ui.mobile.mdns = Some(advertiser),
             Err(err) => {
-                self.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
+                self.app.settings_ui.mobile.mdns_error = Some(crate::error_text::localize(&err))
             }
         }
     }
@@ -424,7 +425,7 @@ impl State {
     /// Name this computer is shown under on phones and in network discovery.
     pub fn mobile_rename_machine(&mut self, name: String) {
         self.set_mobile_machine_name(name);
-        if self.settings_ui.mobile.server.is_some() {
+        if self.app.settings_ui.mobile.server.is_some() {
             self.mobile_spawn_mdns();
         }
         self.save();
@@ -433,7 +434,7 @@ impl State {
     /// The one "Pair a phone" action. A server only this computer can reach is useless to a
     /// phone, so it is opened to the local network, after a second press that says so.
     pub fn mobile_pair_phone(&mut self) {
-        let mobile = &self.settings_ui.mobile;
+        let mobile = &self.app.settings_ui.mobile;
         if mobile.tailscale_serving || (mobile.server.is_some() && mobile.network) {
             self.mobile_new_code();
         } else if mobile.network || self.settings_confirm(Confirm::MobileNetwork) {
@@ -446,42 +447,42 @@ impl State {
     /// Ask for the companion to be turned on again, if the last run left it on. The desktop
     /// app only: tools, snapshots and tests never start a server by themselves.
     pub(crate) fn mobile_arm_restore(&mut self) {
-        self.settings_ui.mobile.restore_pending = true;
+        self.app.settings_ui.mobile.restore_pending = true;
     }
 
     /// Start the companion the way the last run left it. A second window finds the port taken
     /// and stays quiet.
     pub fn mobile_restore(&mut self) {
-        self.settings_ui.mobile.restore_pending = false;
-        let choice: ServerChoice = std::fs::read(self.data_dir.join(SERVER_FILE))
+        self.app.settings_ui.mobile.restore_pending = false;
+        let choice: ServerChoice = std::fs::read(self.host.data_dir.join(SERVER_FILE))
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
         if !choice.running
-            || self.settings_ui.mobile.server.is_some()
-            || companion_owned_elsewhere(&self.data_dir)
+            || self.app.settings_ui.mobile.server.is_some()
+            || companion_owned_elsewhere(&self.host.data_dir)
         {
             return;
         }
         // The probe runs the Tailscale CLI; keep it off this thread.
-        if self.settings_ui.mobile.tailscale.is_none() {
+        if self.app.settings_ui.mobile.tailscale.is_none() {
             let (tx, rx) = mpsc::channel();
-            let bin = self.settings_ui.mobile.tailscale_bin.clone();
+            let bin = self.app.settings_ui.mobile.tailscale_bin.clone();
             std::thread::spawn(crate::i18n::inherit(move || {
                 let status = bin
                     .or_else(tailscale::find_bin)
                     .map_or_else(TailscaleStatus::missing, |bin| tailscale::probe_with(&bin));
                 let _ = tx.send(status);
             }));
-            self.settings_ui.mobile.tailscale_rx = Some(rx);
-            self.settings_ui.mobile.tailscale = Some(TailscaleStatus::missing());
+            self.app.settings_ui.mobile.tailscale_rx = Some(rx);
+            self.app.settings_ui.mobile.tailscale = Some(TailscaleStatus::missing());
         }
         // `tailscale serve --bg` outlives the app, so the listener goes back behind it.
-        self.settings_ui.mobile.tailscale_serving = choice.tailscale_serve;
-        self.settings_ui.mobile.tailnet_login = choice.tailnet_login;
-        self.settings_ui.mobile.tailnet_any_user = choice.tailnet_any_user;
-        self.settings_ui.mobile.tailscale_cert =
-            !choice.tailscale_serve && tailscale::has_cert(&self.data_dir);
+        self.app.settings_ui.mobile.tailscale_serving = choice.tailscale_serve;
+        self.app.settings_ui.mobile.tailnet_login = choice.tailnet_login;
+        self.app.settings_ui.mobile.tailnet_any_user = choice.tailnet_any_user;
+        self.app.settings_ui.mobile.tailscale_cert =
+            !choice.tailscale_serve && tailscale::has_cert(&self.host.data_dir);
         let status = self.status.clone();
         self.mobile_start(choice.network);
         self.status = status;
@@ -491,29 +492,29 @@ impl State {
     fn mobile_remember(&mut self, running: bool) {
         let choice = ServerChoice {
             running,
-            network: self.settings_ui.mobile.network,
-            tailscale_serve: self.settings_ui.mobile.tailscale_serving,
-            tailnet_login: self.settings_ui.mobile.tailnet_login.clone(),
-            tailnet_any_user: self.settings_ui.mobile.tailnet_any_user,
+            network: self.app.settings_ui.mobile.network,
+            tailscale_serve: self.app.settings_ui.mobile.tailscale_serving,
+            tailnet_login: self.app.settings_ui.mobile.tailnet_login.clone(),
+            tailnet_any_user: self.app.settings_ui.mobile.tailnet_any_user,
         };
         let written = serde_json::to_vec(&choice)
             .map_err(|err| err.to_string())
             .and_then(|bytes| {
-                lumen_core::fsutil::write_private(&self.data_dir.join(SERVER_FILE), &bytes)
+                lumen_core::fsutil::write_private(&self.host.data_dir.join(SERVER_FILE), &bytes)
                     .map_err(|err| err.to_string())
             });
         if let Err(err) = written {
-            self.notices.push(err);
+            self.host.note(err);
         }
     }
 
     /// Start (or restart, for a fresh code) the companion server.
     pub fn mobile_start(&mut self, network: bool) {
-        if let Some(server) = self.settings_ui.mobile.server.take() {
+        if let Some(server) = self.app.settings_ui.mobile.server.take() {
             server.stop();
         }
-        self.settings_ui.mobile.mdns = None;
-        let serving = self.settings_ui.mobile.tailscale_serving;
+        self.app.settings_ui.mobile.mdns = None;
+        let serving = self.app.settings_ui.mobile.tailscale_serving;
         let host = if serving || !network {
             "127.0.0.1"
         } else {
@@ -521,7 +522,7 @@ impl State {
         };
         // Behind Serve, only this computer's Tailscale account is answered unless the user
         // opened it to the tailnet.
-        let mobile = &self.settings_ui.mobile;
+        let mobile = &self.app.settings_ui.mobile;
         let logins: Vec<String> = mobile
             .tailnet_login
             .iter()
@@ -529,18 +530,18 @@ impl State {
             .cloned()
             .collect();
         let config = CompanionConfig {
-            bind: format!("{host}:{}", self.settings_ui.mobile.port),
-            data_dir: self.data_dir.clone(),
-            workspace: self.cwd.clone(),
+            bind: format!("{host}:{}", self.app.settings_ui.mobile.port),
+            data_dir: self.host.data_dir.clone(),
+            workspace: self.ws.cwd.clone(),
             insecure_http: false,
             tls_proxy: serving,
         };
         match start_for_tailnet(config, logins) {
             Ok(server) => {
-                if self.settings_ui.mobile.owner.is_none() {
-                    self.settings_ui.mobile.owner = companion_lock(&self.data_dir).ok();
+                if self.app.settings_ui.mobile.owner.is_none() {
+                    self.app.settings_ui.mobile.owner = companion_lock(&self.host.data_dir).ok();
                 }
-                let mobile = &mut self.settings_ui.mobile;
+                let mobile = &mut self.app.settings_ui.mobile;
                 mobile.server = Some(server);
                 mobile.started = Some(self.store.clock.now());
                 mobile.network = network && !serving;
@@ -556,17 +557,17 @@ impl State {
                 ));
             }
             Err(err) => {
-                self.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
+                self.app.settings_ui.mobile.error = Some(crate::error_text::localize(&err));
                 if serving {
                     // A port that is taken has a listener: Serve is someone's way to it.
-                    let port = self.settings_ui.mobile.port;
+                    let port = self.app.settings_ui.mobile.port;
                     if std::net::TcpListener::bind(("127.0.0.1", port)).is_ok() {
                         self.stop_tailscale_serve();
                     } else {
-                        self.settings_ui.mobile.tailscale_serving = false;
+                        self.app.settings_ui.mobile.tailscale_serving = false;
                     }
                 }
-                self.settings_ui.mobile.owner = None;
+                self.app.settings_ui.mobile.owner = None;
                 self.status = StatusMessage::error(crate::i18n::tr_args(
                     "state.msg.companion_did_not_start_err",
                     &[(
@@ -579,28 +580,28 @@ impl State {
     }
 
     pub fn mobile_stop(&mut self) {
-        self.settings_ui.mobile.tailscale_job = None;
-        self.settings_ui.mobile.mdns = None;
-        if let Some(server) = self.settings_ui.mobile.server.take() {
+        self.app.settings_ui.mobile.tailscale_job = None;
+        self.app.settings_ui.mobile.mdns = None;
+        if let Some(server) = self.app.settings_ui.mobile.server.take() {
             server.stop();
             self.settings_note(crate::i18n::tr("state.msg.companion_stopped"));
         }
-        self.settings_ui.mobile.started = None;
-        if self.settings_ui.mobile.tailscale_serving {
+        self.app.settings_ui.mobile.started = None;
+        if self.app.settings_ui.mobile.tailscale_serving {
             self.stop_tailscale_serve();
         }
-        self.settings_ui.mobile.owner = None;
+        self.app.settings_ui.mobile.owner = None;
         self.mobile_remember(false);
     }
 
     /// Turn off `tailscale serve`, unless another process's companion is behind it.
     fn stop_tailscale_serve(&mut self) {
-        let theirs =
-            self.settings_ui.mobile.owner.is_none() && companion_owned_elsewhere(&self.data_dir);
+        let theirs = self.app.settings_ui.mobile.owner.is_none()
+            && companion_owned_elsewhere(&self.host.data_dir);
         if !theirs && let Some(bin) = self.tailscale_bin() {
-            let _ = tailscale::serve_off(&bin, self.settings_ui.mobile.port);
+            let _ = tailscale::serve_off(&bin, self.app.settings_ui.mobile.port);
         }
-        self.settings_ui.mobile.tailscale_serving = false;
+        self.app.settings_ui.mobile.tailscale_serving = false;
     }
 
     /// Probe the Tailscale CLI (`tailscale status --json`) and remember the result.
@@ -611,12 +612,12 @@ impl State {
     /// Probe and then run `task` on a worker: the CLI may take as long as a certificate
     /// authority does. [`State::poll_settings_mobile`] applies the result.
     fn mobile_tailscale_run(&mut self, task: TailscaleTask) {
-        if self.settings_ui.mobile.tailscale_job.is_some() {
+        if self.app.settings_ui.mobile.tailscale_job.is_some() {
             return;
         }
-        let bin = self.settings_ui.mobile.tailscale_bin.clone();
-        let port = self.settings_ui.mobile.port;
-        let data_dir = self.data_dir.clone();
+        let bin = self.app.settings_ui.mobile.tailscale_bin.clone();
+        let port = self.app.settings_ui.mobile.port;
+        let data_dir = self.host.data_dir.clone();
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(crate::i18n::inherit(move || {
             let bin = bin.or_else(tailscale::find_bin);
@@ -644,7 +645,7 @@ impl State {
                 let _ = tailscale::serve_off(&bin, port);
             }
         }));
-        self.settings_ui.mobile.tailscale_job = Some(rx);
+        self.app.settings_ui.mobile.tailscale_job = Some(rx);
     }
 
     fn mobile_tailscale_finish(&mut self, (task, mut status, outcome): TailscaleDone) {
@@ -652,7 +653,7 @@ impl State {
             // What the probe saw on port 443 is out of date now.
             status.serve_config = None;
         }
-        self.settings_ui.mobile.tailscale = Some(status);
+        self.app.settings_ui.mobile.tailscale = Some(status);
         if matches!(task, TailscaleTask::Probe) {
             self.mobile_adopt_owner();
             return;
@@ -674,7 +675,7 @@ impl State {
             return;
         }
         let serving = matches!(task, TailscaleTask::Serve);
-        let mobile = &mut self.settings_ui.mobile;
+        let mobile = &mut self.app.settings_ui.mobile;
         mobile.tailscale_serving = serving;
         mobile.tailscale_cert = !serving;
         mobile.tailnet_login = mobile
@@ -691,7 +692,7 @@ impl State {
 
     /// Why `task` cannot run right now, if it cannot.
     fn tailscale_blocker(&self, task: TailscaleTask) -> Option<String> {
-        let found = self.settings_ui.mobile.tailnet_diagnosis()?;
+        let found = self.app.settings_ui.mobile.tailnet_diagnosis()?;
         let taken =
             matches!(task, TailscaleTask::Serve) && matches!(found, Diagnosis::PortTaken { .. });
         (found.blocks_tailnet() || taken)
@@ -702,7 +703,7 @@ impl State {
     /// Follow the account of this computer: a companion restored behind Serve learns it here,
     /// and a sign-in with another account moves the check to that one.
     fn mobile_adopt_owner(&mut self) {
-        let mobile = &mut self.settings_ui.mobile;
+        let mobile = &mut self.app.settings_ui.mobile;
         let Some(status) = mobile.tailscale.as_ref().filter(|status| status.running) else {
             return;
         };
@@ -729,8 +730,8 @@ impl State {
     /// Remove the `tailscale serve` configuration and return to the previous listener.
     pub fn mobile_tailscale_stop_serve(&mut self) {
         self.stop_tailscale_serve();
-        if self.settings_ui.mobile.server.is_some() {
-            let network = self.settings_ui.mobile.network;
+        if self.app.settings_ui.mobile.server.is_some() {
+            let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
         self.settings_note(crate::i18n::tr("korean.msg.tailscale_serving_stopped"));
@@ -744,13 +745,13 @@ impl State {
 
     /// Remove the certificate fetched with `tailscale cert` (returns to the local CA / plain HTTP).
     pub fn mobile_tailscale_clear_cert(&mut self) {
-        if let Err(err) = tailscale::clear_cert(&self.data_dir) {
+        if let Err(err) = tailscale::clear_cert(&self.host.data_dir) {
             self.status = StatusMessage::error(err);
             return;
         }
-        self.settings_ui.mobile.tailscale_cert = false;
-        if self.settings_ui.mobile.server.is_some() {
-            let network = self.settings_ui.mobile.network;
+        self.app.settings_ui.mobile.tailscale_cert = false;
+        if self.app.settings_ui.mobile.server.is_some() {
+            let network = self.app.settings_ui.mobile.network;
             self.mobile_start(network);
         }
         self.settings_note(crate::i18n::tr("korean.msg.tailscale_certificate_removed"));
@@ -758,62 +759,64 @@ impl State {
 
     /// Copy the tailnet pairing URL shown in the pane.
     pub fn mobile_tailscale_copy_url(&mut self) {
-        if let Some(url) = self.settings_ui.mobile.tailscale_url() {
+        if let Some(url) = self.app.settings_ui.mobile.tailscale_url() {
             self.copy_text(&url, "pairing address");
         }
     }
 
     /// Same address, a new one-time code.
     pub fn mobile_new_code(&mut self) {
-        let network = self.settings_ui.mobile.network;
+        let network = self.app.settings_ui.mobile.network;
         self.mobile_start(network);
     }
 
     pub fn mobile_set_network(&mut self, network: bool) {
-        if self.settings_ui.mobile.tailscale_serving {
+        if self.app.settings_ui.mobile.tailscale_serving {
             self.stop_tailscale_serve();
         }
         if !network {
-            self.settings_ui.mobile.tailscale_cert = false;
+            self.app.settings_ui.mobile.tailscale_cert = false;
         }
-        if self.settings_ui.mobile.server.is_some() {
+        if self.app.settings_ui.mobile.server.is_some() {
             self.mobile_start(network);
         } else {
-            self.settings_ui.mobile.network = network;
+            self.app.settings_ui.mobile.network = network;
         }
     }
 
     pub(crate) fn mobile_refresh_devices(&mut self) {
-        let devices = match self.settings_ui.mobile.server.as_ref() {
+        let devices = match self.app.settings_ui.mobile.server.as_ref() {
             Some(server) => server.paired_devices(),
-            None => list_paired_devices(&self.data_dir),
+            None => list_paired_devices(&self.host.data_dir),
         };
-        let evicted = if self.settings_ui.mobile.server.is_some() {
+        let evicted = if self.app.settings_ui.mobile.server.is_some() {
             signed_out(
-                &self.settings_ui.mobile.devices,
+                &self.app.settings_ui.mobile.devices,
                 &devices,
                 lumen_core::timeutil::now_secs(),
             )
         } else {
             Vec::new()
         };
-        self.settings_ui.mobile.devices = devices;
+        self.app.settings_ui.mobile.devices = devices;
         for name in evicted {
             let body = crate::i18n::tr_with("state_fix.phone.signed_out", &[("name", &name)]);
             self.mobile_notice(StatusMessage::info(body.clone()), &body);
         }
-        if self.settings_ui.mobile.tailscale.is_none() {
+        if self.app.settings_ui.mobile.tailscale.is_none() {
             self.mobile_tailscale_probe();
         }
-        if self.settings_ui.mobile.server.is_some() && self.settings_ui.mobile.tailscale_cert {
-            self.settings_ui.mobile.tailscale_cert = tailscale::has_cert(&self.data_dir);
+        if self.app.settings_ui.mobile.server.is_some()
+            && self.app.settings_ui.mobile.tailscale_cert
+        {
+            self.app.settings_ui.mobile.tailscale_cert = tailscale::has_cert(&self.host.data_dir);
         }
     }
 
     pub fn mobile_revoke(&mut self, id: &str) {
-        let result = match self.settings_ui.mobile.server.as_ref() {
+        let result = match self.app.settings_ui.mobile.server.as_ref() {
             Some(server) => server.revoke_device(id),
-            None => revoke_paired_device(&self.data_dir, id),
+            None => revoke_paired_device(&self.host.data_dir, id),
         };
         match result {
             Ok(true) => self.settings_note(crate::i18n::tr("state.msg.device_revoked")),
@@ -836,72 +839,72 @@ impl State {
     /// App-level Mobile page: current step (0 intro, 1 pair).
     #[must_use]
     pub const fn mobile_page_step(&self) -> u8 {
-        self.settings_ui.mobile.page_step
+        self.app.settings_ui.mobile.page_step
     }
 
     /// Set the Mobile page step (0 or 1).
     pub fn mobile_page_set_step(&mut self, step: u8) {
-        self.settings_ui.mobile.page_step = step.min(1);
+        self.app.settings_ui.mobile.page_step = step.min(1);
     }
 
     pub fn mobile_copy_pair_url(&mut self) {
-        let mobile = &self.settings_ui.mobile;
+        let mobile = &self.app.settings_ui.mobile;
         if let Some(url) = mobile.tailscale_url().or_else(|| mobile.pair_url()) {
             self.copy_text(&url, &crate::i18n::tr("korean.msg.pairing_address"));
         }
     }
 
     pub fn mobile_copy_code(&mut self) {
-        if let Some(code) = self.settings_ui.mobile.code().map(str::to_owned) {
+        if let Some(code) = self.app.settings_ui.mobile.code().map(str::to_owned) {
             self.copy_text(&code, &crate::i18n::tr("korean.msg.pairing_code"));
         }
     }
 
     /// A Tailscale probe is still running on its worker.
     pub(crate) fn mobile_probe_pending(&self) -> bool {
-        self.settings_ui.mobile.tailscale_rx.is_some()
-            || self.settings_ui.mobile.tailscale_job.is_some()
+        self.app.settings_ui.mobile.tailscale_rx.is_some()
+            || self.app.settings_ui.mobile.tailscale_job.is_some()
     }
 
     /// Keep the pairing countdown and the device list current while a server runs.
     pub(crate) fn poll_settings_mobile(&mut self) -> bool {
-        if self.settings_ui.mobile.restore_pending {
+        if self.app.settings_ui.mobile.restore_pending {
             self.mobile_restore();
             return true;
         }
-        if let Some(rx) = &self.settings_ui.mobile.tailscale_rx {
+        if let Some(rx) = &self.app.settings_ui.mobile.tailscale_rx {
             match rx.try_recv() {
                 Ok(status) => {
-                    self.settings_ui.mobile.tailscale = Some(status);
-                    self.settings_ui.mobile.tailscale_rx = None;
+                    self.app.settings_ui.mobile.tailscale = Some(status);
+                    self.app.settings_ui.mobile.tailscale_rx = None;
                     self.mobile_adopt_owner();
                     return true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.settings_ui.mobile.tailscale_rx = None;
+                    self.app.settings_ui.mobile.tailscale_rx = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
-        if let Some(rx) = &self.settings_ui.mobile.tailscale_job {
+        if let Some(rx) = &self.app.settings_ui.mobile.tailscale_job {
             match rx.try_recv() {
                 Ok(done) => {
-                    self.settings_ui.mobile.tailscale_job = None;
+                    self.app.settings_ui.mobile.tailscale_job = None;
                     self.mobile_tailscale_finish(done);
                     return true;
                 }
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.settings_ui.mobile.tailscale_job = None;
+                    self.app.settings_ui.mobile.tailscale_job = None;
                 }
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
         let now = self.store.clock.now();
-        if self.settings_ui.mobile.server.is_none() {
+        if self.app.settings_ui.mobile.server.is_none() {
             return false;
         }
         let watched = self.mobile_watch(now);
-        let mobile = &self.settings_ui.mobile;
+        let mobile = &self.app.settings_ui.mobile;
         let state = (
             mobile.code().is_some(),
             mobile.minutes_left(now).unwrap_or(0),
@@ -910,7 +913,7 @@ impl State {
             return watched;
         }
         let was_open = mobile.shown.0;
-        self.settings_ui.mobile.shown = state;
+        self.app.settings_ui.mobile.shown = state;
         if was_open && !state.0 {
             // The code was used or ran out: a paired device may have appeared.
             self.mobile_refresh_devices();
@@ -922,23 +925,25 @@ impl State {
     /// and about a certificate that could not be renewed. True when something was said.
     fn mobile_watch(&mut self, now: Instant) -> bool {
         let due = self
+            .app
             .settings_ui
             .mobile
             .watched
             .is_none_or(|at| now.saturating_duration_since(at) >= WATCH_EVERY);
-        if !due || self.scene_fixed {
+        if !due || self.host.scene_fixed {
             return false;
         }
-        self.settings_ui.mobile.watched = Some(now);
+        self.app.settings_ui.mobile.watched = Some(now);
         let status = self.status.clone();
         self.mobile_refresh_devices();
         // The companion writes this file while a renewal keeps failing (`renewal-failed`).
-        let failure = std::fs::read(tailscale::cert_dir(&self.data_dir).join(CERT_FAILED_FILE))
-            .ok()
-            .filter(|_| self.settings_ui.mobile.tailscale_cert);
-        if failure != self.settings_ui.mobile.cert_failure {
+        let failure =
+            std::fs::read(tailscale::cert_dir(&self.host.data_dir).join(CERT_FAILED_FILE))
+                .ok()
+                .filter(|_| self.app.settings_ui.mobile.tailscale_cert);
+        if failure != self.app.settings_ui.mobile.cert_failure {
             let failed = failure.is_some();
-            self.settings_ui.mobile.cert_failure = failure;
+            self.app.settings_ui.mobile.cert_failure = failure;
             if failed {
                 let body = crate::i18n::tr("state_fix.cert.renewal_failed");
                 self.mobile_notice(StatusMessage::error(body.clone()), &body);
@@ -949,7 +954,10 @@ impl State {
 
     /// Say `body` in the window and, unless notifications are off or quiet, on the desktop.
     fn mobile_notice(&mut self, status: StatusMessage, body: &str) {
-        if self.notifications && !self.settings_ui.prefs.dnd && !self.quiet_hours_active() {
+        if self.attention.notifications
+            && !self.app.settings_ui.prefs.dnd
+            && !self.quiet_hours_active()
+        {
             crate::os::notify_desktop(&crate::i18n::tr("state_fix.phone.title"), body);
         }
         self.status = status;
@@ -1103,7 +1111,7 @@ esac"#,
         let mut state = State::headless_with_data_dir(dir.join("data"));
         state.mobile_set_tailscale_bin(Some(dir.join("no-tailscale")));
         state.mobile_set_mdns_tool(Some((MdnsTool::DnsSd, dir.join("no-dns-sd"))));
-        state.settings_ui.mobile.port = 0;
+        state.app.settings_ui.mobile.port = 0;
         state
     }
 
@@ -1145,8 +1153,8 @@ esac"#,
     fn tailscale_serve_fronts_the_companion_and_mdns_advertises() {
         let dir = TestDir::with_prefix("lumen-mobile-ts", "serve");
         let mut state = state_in(&dir);
-        state.settings_ui.mobile.port = free_port();
-        let port = state.settings_ui.mobile.port;
+        state.app.settings_ui.mobile.port = free_port();
+        let port = state.app.settings_ui.mobile.port;
         state.mobile_tailscale_probe();
         settle(&mut state);
         let status = state.settings_ui().mobile().tailscale().expect("probed");
@@ -1238,8 +1246,8 @@ esac"#,
         let dir = TestDir::with_prefix("lumen-mobile-ts", "owner");
         let mut state = hermetic(&dir);
         state.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
-        state.settings_ui.mobile.port = free_port();
-        let port = state.settings_ui.mobile.port;
+        state.app.settings_ui.mobile.port = free_port();
+        let port = state.app.settings_ui.mobile.port;
         state.mobile_tailscale_serve();
         settle(&mut state);
         let mobile = state.settings_ui().mobile();
@@ -1252,7 +1260,7 @@ esac"#,
         drop(state);
         let mut state = hermetic(&dir);
         state.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
-        state.settings_ui.mobile.port = port;
+        state.app.settings_ui.mobile.port = port;
         state.mobile_restore();
         settle(&mut state);
         let mobile = state.settings_ui().mobile();
@@ -1264,7 +1272,7 @@ esac"#,
 
         // A companion remembered without an owner (or with another one) catches up.
         state.mobile_set_tailnet_any_user(false);
-        state.settings_ui.mobile.tailnet_login = Some("former@mail.test".to_owned());
+        state.app.settings_ui.mobile.tailnet_login = Some("former@mail.test".to_owned());
         state.mobile_tailscale_probe();
         settle(&mut state);
         assert!(pair_as(port, "owner@mail.test").contains("200"));
@@ -1294,8 +1302,8 @@ esac"#,
         let dir = TestDir::with_prefix("lumen-mobile-ts", "second");
         let mut first = hermetic(&dir);
         first.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
-        first.settings_ui.mobile.port = free_port();
-        let port = first.settings_ui.mobile.port;
+        first.app.settings_ui.mobile.port = free_port();
+        let port = first.app.settings_ui.mobile.port;
         first.mobile_tailscale_serve();
         settle(&mut first);
         assert!(first.settings_ui().mobile().tailscale_serving());
@@ -1303,7 +1311,7 @@ esac"#,
         // A second window restores, and then tries to serve the same port itself.
         let mut second = hermetic(&dir);
         second.mobile_set_tailscale_bin(Some(owned_tailscale(&dir, "{}")));
-        second.settings_ui.mobile.port = port;
+        second.app.settings_ui.mobile.port = port;
         second.mobile_restore();
         settle(&mut second);
         assert!(!second.settings_ui().mobile().running());
@@ -1346,13 +1354,13 @@ esac"#,
         state.mobile_start(false);
         assert!(state.settings_ui().mobile().running());
         // A certificate pair fetched with `tailscale cert`, and the companion's failure mark.
-        let certs = tailscale::cert_dir(&state.data_dir);
+        let certs = tailscale::cert_dir(&state.host.data_dir);
         std::fs::create_dir_all(&certs).expect("certs");
         for name in ["cert.pem", "key.pem", CERT_FAILED_FILE] {
             std::fs::write(certs.join(name), "7").expect("file");
         }
-        state.settings_ui.mobile.tailscale_cert = true;
-        state.settings_ui.mobile.watched = None;
+        state.app.settings_ui.mobile.tailscale_cert = true;
+        state.app.settings_ui.mobile.watched = None;
         let now = Instant::now();
         assert!(state.mobile_watch(now));
         assert_eq!(
