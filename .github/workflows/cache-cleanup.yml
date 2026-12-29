@@ -34,9 +34,4 @@ jobs:
       - name: Delete unusable caches
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -x scripts/ci/cache_sweep.sh ]; then
-            scripts/ci/cache_sweep.sh
-          else
-            echo "scripts/ci/cache_sweep.sh is not on the default branch yet"
-          fi
+        run: scripts/ci/cache_sweep.sh

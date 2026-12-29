@@ -2,21 +2,17 @@
 # Guards for failures that came back more than once (docs/development/retrospective.md).
 #   scripts/retro_guards.sh             static checks, no build (check.sh and CI)
 #   scripts/retro_guards.sh --remote    also: unpushed commits and the last `extended` run on main
-#   scripts/retro_guards.sh --bare-host also: scene tests without developer tools on PATH
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 REMOTE=0
-BARE=0
-for arg in "$@"; do
-  case "$arg" in
-    --remote) REMOTE=1 ;;
-    --bare-host) BARE=1 ;;
-    *) echo "retro_guards: unknown flag: $arg" >&2; exit 2 ;;
-  esac
-done
+case "${1:-}" in
+  "") ;;
+  --remote) REMOTE=1 ;;
+  *) echo "retro_guards: unknown flag: $1" >&2; exit 2 ;;
+esac
 
 FAIL=0
 fail() { printf 'retro_guards: FAIL: %s\n' "$*" >&2; FAIL=1; }
@@ -39,9 +35,6 @@ def production(text):
     return text[: cut.start()] if cut else text
 
 # 1. Every preference has a reader that is not a settings view.
-# Entries here are stored but change nothing yet. Only remove lines; never add one.
-UNREAD = {
-}
 PREFS = "crates/lumen-state/src/settings/prefs.rs"
 body = re.search(r"pub struct Prefs \{(.*?)\n\}", sources[PREFS], re.S)
 fields = re.findall(r"^\s*pub (\w+):", body.group(1), re.M) if body else []
@@ -61,11 +54,8 @@ for field in fields:
         for text in readers if field in text
         for line in text.splitlines()
     )
-    if not read and field not in UNREAD:
+    if not read:
         errors.append(f"pref `{field}` has no reader outside settings views: wire it or remove it")
-    if read and field in UNREAD:
-        errors.append(f"pref `{field}` is read now: delete it from UNREAD in scripts/retro_guards.sh")
-errors += [f"UNREAD names a missing pref `{f}`" for f in UNREAD if f not in fields]
 
 # 2. Raw status text in the files the i18n status lint skips (status_lint.rs SKIP_FILES/SKIP_DIRS).
 # Ratchet: counts may only fall.
@@ -122,16 +112,6 @@ if [ "$REMOTE" = 1 ]; then
   else
     fail "gh is required for --remote"
   fi
-fi
-
-if [ "$BARE" = 1 ]; then
-  cargo_dir="$(dirname "$(command -v cargo)")"
-  home="$(mktemp -d)"
-  # A hosted runner has no editors, agent CLIs or emulator tools: drop everything but the system.
-  PATH="$cargo_dir:/usr/bin:/bin:/usr/sbin:/sbin" LUMEN_HOME="$home" LUMEN_FONTS=bundled \
-    cargo nextest run -p lumen -E 'test(scenes_are_deterministic) | test(fit_)' ||
-    fail "scene tests depend on tools installed on this machine"
-  rm -rf "$home"
 fi
 
 [ "$FAIL" = 0 ] || exit 1

@@ -14,33 +14,19 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 is required for scripts/check_docs.sh" >&2
-  exit 2
-fi
-
 python3 - "$ROOT" <<'PY'
-import os, re, subprocess, sys
+import re, subprocess, sys
 from pathlib import Path
 from urllib.parse import unquote
 
 root = Path(sys.argv[1]).resolve()
 errors = []
 
-# ---- file list: tracked + untracked non-ignored files (falls back to a walk outside git)
-try:
-    out = subprocess.check_output(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-        cwd=root, stderr=subprocess.DEVNULL)
-    files = [root / p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
-    files = [p for p in files if p.is_file()]
-except Exception:
-    files = []
-    skip = {"target", ".git", ".local", "node_modules"}
-    for dirpath, dirnames, filenames in os.walk(root):
-        dirnames[:] = [d for d in dirnames if d not in skip]
-        for name in filenames:
-            files.append(Path(dirpath) / name)
+# ---- file list: tracked + untracked non-ignored files
+out = subprocess.check_output(
+    ["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root)
+files = [root / p for p in out.decode("utf-8", "surrogateescape").split("\0") if p]
+files = [p for p in files if p.is_file()]
 
 def rel(p):
     try:
@@ -166,12 +152,8 @@ PY
 
 # ---- 5. changelog fragments and 6. ownership table (parallel-work layout)
 "$ROOT/scripts/changelog_assemble.sh" --check
-"$ROOT/scripts/ownership_check.sh" --lint
+"$ROOT/scripts/ownership_check.sh"
 "$ROOT/scripts/check_licenses.sh"
 
 # ---- 8. Korean site pages pin the English source they translate (website/scripts/check-ko.mjs)
-if ! command -v node >/dev/null 2>&1; then
-  echo "node is required for the Korean docs drift check" >&2
-  exit 2
-fi
 node "$ROOT/website/scripts/check-ko.mjs"

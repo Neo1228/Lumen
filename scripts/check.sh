@@ -7,22 +7,15 @@
 #   scripts/check.sh --flaky [N]  only the flaky-test hunt: N (default 20) stress iterations of the suite
 #                               under the `flaky-hunt` nextest profile (retries + flaky-result=fail)
 # Env: LOCKED=1 adds --locked (CI), OFFLINE=1 adds --offline (default when .local/toolchain exists),
-#      GATE_BASELINE=path (default tests/pixel-gate-baseline.txt),
-#      NEXTEST_PROFILE=name (default: `ci` when $CI is set, else `default`; see .config/nextest.toml).
+# Tests use the nextest profile `ci` when $CI is set, else `default` (.config/nextest.toml).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
-  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
-  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-fi
-
-FLAGS=()
-[ "${LOCKED:-0}" = 1 ] && FLAGS+=(--locked)
-# Default to --offline when the project-local toolchain (sandbox) is present.
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then OFFLINE="${OFFLINE:-1}"; fi
-[ "${OFFLINE:-0}" = 1 ] && FLAGS+=(--offline)
+use_local_toolchain
+cargo_flags
 
 QUICK=0; GATE=0; DOC=0; FLAKY=0; FLAKY_COUNT=20
 while [ $# -gt 0 ]; do
@@ -41,24 +34,17 @@ done
 
 step() { printf '\n==> %s\n' "$*"; }
 
-# Several tests run git in their temp dir and expect "not a repository". A TMPDIR inside any work tree
-# (this checkout, or a home directory under version control) makes git find that repository instead, so
-# fall back to /tmp (docs/refactor/07-flaky-tests.md, "git / temp dir inside a repository").
-if git -C "${TMPDIR:-/tmp}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  echo "TMPDIR (${TMPDIR:-/tmp}) is inside a git work tree; using /tmp for tests" >&2
-  export TMPDIR=/tmp
-fi
+fix_tmpdir
 
 if [ "$DOC" = 1 ]; then
   step "rustdoc (warnings denied)"
-  RUSTDOCFLAGS="-D warnings" cargo doc "${FLAGS[@]}" --workspace --no-deps
+  RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps
   exit 0
 fi
 
 if [ "$FLAKY" = 1 ]; then
   step "flaky-test hunt ($FLAKY_COUNT iterations, nextest profile flaky-hunt)"
-  cargo nextest --version >/dev/null 2>&1 || { echo "cargo-nextest is required for --flaky" >&2; exit 2; }
-  cargo nextest run "${FLAGS[@]}" --workspace --profile flaky-hunt --stress-count "$FLAKY_COUNT"
+  cargo nextest run ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile flaky-hunt --stress-count "$FLAKY_COUNT"
   exit 0
 fi
 
@@ -71,23 +57,18 @@ scripts/ci/ui_guards.sh --static
 scripts/retro_guards.sh
 
 step "clippy (-D warnings)"
-cargo clippy "${FLAGS[@]}" --workspace --all-targets -- -D warnings
+cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings
 [ "$QUICK" = 1 ] && exit 0
 
-step "tests"
-if cargo nextest --version >/dev/null 2>&1; then
-  PROFILE="${NEXTEST_PROFILE:-$([ -n "${CI:-}" ] && echo ci || echo default)}"
-  echo "nextest profile: $PROFILE (.config/nextest.toml)"
-  # Under the host guard: no writes into HOME, no calls to installed tools (bash on Unix only).
-  RUN=(cargo nextest run)
-  case "$(uname -s)" in Linux | Darwin) RUN=(scripts/ci/host_guard.sh) ;; esac
-  "${RUN[@]}" "${FLAGS[@]}" --workspace --profile "$PROFILE" --no-fail-fast
-  # nextest does not run doctests.
-  cargo test "${FLAGS[@]}" --workspace --doc
-else
-  echo "cargo-nextest not installed: falling back to cargo test (no per-test timeouts or test groups)"
-  cargo test "${FLAGS[@]}" --workspace --no-fail-fast
-fi
+PROFILE=default
+[ -z "${CI:-}" ] || PROFILE=ci
+step "tests (nextest profile $PROFILE)"
+# Under the host guard: no writes into HOME, no calls to installed tools (bash on Unix only).
+RUN=(cargo nextest run)
+case "$(uname -s)" in Linux | Darwin) RUN=(scripts/ci/host_guard.sh) ;; esac
+"${RUN[@]}" ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile "$PROFILE" --no-fail-fast
+# nextest does not run doctests.
+cargo test ${FLAGS[@]+"${FLAGS[@]}"} --workspace --doc
 
 step "machete (unused deps)"
 if command -v cargo-machete >/dev/null 2>&1; then
@@ -100,9 +81,9 @@ step "deny (licenses, bans, advisories)"
 if command -v cargo-deny >/dev/null 2>&1; then
   # Advisories need the network; offline runs check licenses/bans/sources only.
   if [[ " ${FLAGS[*]} " == *" --offline "* ]]; then
-    cargo deny "${FLAGS[@]}" check licenses bans sources
+    cargo deny ${FLAGS[@]+"${FLAGS[@]}"} check licenses bans sources
   else
-    cargo deny "${FLAGS[@]}" check
+    cargo deny ${FLAGS[@]+"${FLAGS[@]}"} check
   fi
 else
   echo "cargo-deny not installed: skipped"
@@ -110,12 +91,7 @@ fi
 
 if [ "$GATE" = 1 ]; then
   step "pixel regression gate"
-  baseline="${GATE_BASELINE:-$ROOT/tests/pixel-gate-baseline.txt}"
-  if [ -s "$baseline" ]; then
-    scripts/regression_gate.sh check "$baseline"
-  else
-    echo "no local pixel baseline: run scripts/regression_gate.sh record $baseline on a clean main first"
-    exit 1
-  fi
+  # The baseline is local: record it on a clean main first.
+  scripts/regression_gate.sh check
 fi
 printf '\nall checks passed\n'

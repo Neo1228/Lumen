@@ -5,29 +5,24 @@
 #   scripts/ci/preflight.sh clippy windows  only the named steps
 #   scripts/ci/preflight.sh --list          the step names
 #
-# Steps: fmt docs guards portability clippy rustdoc tests doctests deny machete structure
+# Steps: fmt guards portability clippy rustdoc tests doctests deny machete structure
 # windows linux (docs/development/testing.md says what each one stands in for).
 #
 # Env: LOCKED=0 drops --locked, OFFLINE=0 drops --offline (default when .local/toolchain
 # exists; `cargo deny` then also refreshes the advisory database).
+# shellcheck disable=SC2329 # the step_ functions and their helpers are called by name
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd -P)"
 cd "$ROOT" || exit 2
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
 
-FLAGS=()
-[ "${LOCKED:-1}" = 1 ] && FLAGS+=(--locked)
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
-  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
-  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-  OFFLINE="${OFFLINE:-1}"
-fi
-[ "${OFFLINE:-0}" = 1 ] && FLAGS+=(--offline)
-# Tests run git in their temp folder and expect no repository around it.
-if git -C "${TMPDIR:-/tmp}" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  export TMPDIR=/tmp
-fi
+use_local_toolchain
+LOCKED="${LOCKED:-1}"
+cargo_flags
+fix_tmpdir
 
-ALL=(fmt docs guards portability clippy rustdoc tests doctests deny machete structure windows linux)
+ALL=(fmt guards portability clippy rustdoc tests doctests deny machete structure windows linux)
 CROSS="$ROOT/target/preflight"
 WINDOWS=x86_64-pc-windows-msvc
 LINUX=x86_64-unknown-linux-gnu
@@ -70,6 +65,7 @@ for a in "$@"; do
 done
 exit 0
 EOF
+  # shellcheck disable=SC2016
   printf '#!/bin/sh\nprev=\nfor a in "$@"; do [ "$prev" = -o ] && : >"$a"; prev=$a; done\n' >"$CROSS/stub/nasm"
   chmod +x "$CROSS/stub/stub-cc" "$CROSS/stub/stub-ar" "$CROSS/stub/nasm"
 }
@@ -85,30 +81,27 @@ cross_clippy() {
   fi
   stubs || return 1
   case "$triple" in *-msvc) msvc=1 ;; *) msvc=0 ;; esac
-  env PATH="$CROSS/stub:$PATH" PREFLIGHT_MSVC=$msvc \
+  env PATH="$CROSS/stub:$PATH" PREFLIGHT_MSVC="$msvc" \
     "CC_$under=$CROSS/stub/stub-cc" "CXX_$under=$CROSS/stub/stub-cc" "AR_$under=$CROSS/stub/stub-ar" \
     CARGO_TARGET_DIR="$CROSS" \
-    cargo clippy "${FLAGS[@]}" --target "$triple" --all-targets "$@" -- -D warnings
+    cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --target "$triple" --all-targets "$@" -- -D warnings
 }
 
 step_fmt() { cargo fmt --all --check; }
-step_docs() { scripts/check_docs.sh; }
+# ui_guards.sh runs scripts/check_docs.sh.
 step_guards() { scripts/ci/ui_guards.sh --static && scripts/retro_guards.sh; }
 step_portability() { scripts/ci/test_portability.py; }
-step_clippy() { cargo clippy "${FLAGS[@]}" --workspace --all-targets -- -D warnings; }
-step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc "${FLAGS[@]}" --workspace --no-deps; }
+step_clippy() { cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings; }
+step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps; }
 step_tests() {
   need cargo-nextest &&
-    LUMEN_FONTS=bundled scripts/ci/host_guard.sh "${FLAGS[@]}" --workspace --profile ci --no-fail-fast
+    LUMEN_FONTS=bundled scripts/ci/host_guard.sh ${FLAGS[@]+"${FLAGS[@]}"} --workspace --profile ci --no-fail-fast
 }
-step_doctests() { cargo test "${FLAGS[@]}" --workspace --doc; }
+step_doctests() { cargo test ${FLAGS[@]+"${FLAGS[@]}"} --workspace --doc; }
 step_deny() {
-  need cargo-deny || return 1
-  if [ "${OFFLINE:-0}" = 1 ]; then
-    cargo deny --offline -L error check
-  else
-    cargo deny -L error check
-  fi
+  local offline=()
+  [ "${OFFLINE:-0}" = 1 ] && offline=(--offline)
+  need cargo-deny && cargo deny ${offline[@]+"${offline[@]}"} -L error check
 }
 step_machete() { need cargo-machete && cargo machete; }
 step_structure() { scripts/regression_gate.sh check-structure; }
@@ -134,13 +127,13 @@ step_linux() {
   while IFS= read -r name; do
     # Captured first: `grep -q` would close the pipe and fail the whole pipeline.
     local tree
-    tree=$(cargo tree "${FLAGS[@]}" -p "$name" --target "$LINUX" -e normal,build,dev --prefix none) || return 1
+    tree=$(cargo tree ${FLAGS[@]+"${FLAGS[@]}"} -p "$name" --target "$LINUX" -e normal,build,dev --prefix none) || return 1
     if grep -Eq "^($LINUX_BLOCKERS) " <<<"$tree"; then
       skipped+=("$name")
     else
       checked+=(-p "$name")
     fi
-  done < <(cargo metadata "${FLAGS[@]}" --no-deps --format-version 1 |
+  done < <(cargo metadata ${FLAGS[@]+"${FLAGS[@]}"} --no-deps --format-version 1 |
     python3 -c 'import json,sys; print("\n".join(p["name"] for p in json.load(sys.stdin)["packages"]))')
   [ ${#checked[@]} -gt 0 ] || { echo "no crate to check" >&2; return 1; }
   echo "not checked for Linux here (need $LINUX_BLOCKERS headers): ${skipped[*]:-none}"
@@ -151,7 +144,7 @@ STEPS=()
 for arg in "$@"; do
   case "$arg" in
     --list) printf '%s\n' "${ALL[@]}"; exit 0 ;;
-    -h | --help) sed -n '2,13p' "$0"; exit 0 ;;
+    -h | --help) sed -n '2,12p' "$0"; exit 0 ;;
     *)
       declare -F "step_$arg" >/dev/null || { echo "unknown step: $arg" >&2; exit 2; }
       STEPS+=("$arg")

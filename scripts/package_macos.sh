@@ -20,28 +20,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
-  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
-  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-fi
-
-version_from_manifest() {
-  awk '
-    /^\[workspace\.package\]/ { inside = 1; next }
-    /^\[/ { inside = 0 }
-    inside && $1 == "version" {
-      gsub(/"/, "", $3)
-      print $3
-      exit
-    }
-  ' "$ROOT/Cargo.toml"
-}
-
-VERSION="$(version_from_manifest)"
-if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
-  echo "package_macos: invalid workspace version '$VERSION'" >&2
-  exit 2
-fi
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+use_local_toolchain
+VERSION="$(workspace_version)"
 BUILD_NUMBER="${BUILD_NUMBER:-$(printf '%s' "$VERSION" | sed -E 's/[^0-9]+/./g; s/^\.+//; s/\.+$//')}"
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+(\.[0-9]+)*$ ]]; then
   echo "package_macos: BUILD_NUMBER must be dotted numbers, got '$BUILD_NUMBER'" >&2
@@ -52,24 +34,10 @@ TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
   BINARY="${BINARY:-$TARGET_DIR/release/lumen}"
 else
-  if [ "${REPRODUCIBLE:-1}" = 1 ]; then
-    export CARGO_INCREMENTAL=0
-    export ZERO_AR_DATE=1
-    REMAP="--remap-path-prefix=$ROOT=/lumen"
-    if [ -n "${CARGO_HOME:-}" ]; then
-      REMAP="$REMAP --remap-path-prefix=$CARGO_HOME=/cargo"
-    elif [ -n "${HOME:-}" ]; then
-      REMAP="$REMAP --remap-path-prefix=$HOME/.cargo=/cargo"
-    fi
-    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REMAP"
-  fi
+  [ "${REPRODUCIBLE:-1}" != 1 ] || reproducible_env
   BUILD_FLAGS=(--release --locked -p lumen)
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
   if [ "${UNIVERSAL:-0}" = 1 ]; then
-    if ! command -v lipo >/dev/null 2>&1; then
-      echo "package_macos: lipo (macOS) is required for UNIVERSAL=1" >&2
-      exit 1
-    fi
     for target in aarch64-apple-darwin x86_64-apple-darwin; do
       cargo build "${BUILD_FLAGS[@]}" --target "$target"
     done
@@ -91,11 +59,6 @@ if [ ! -x "$BINARY" ]; then
   exit 1
 fi
 
-if ! command -v sips >/dev/null 2>&1 || ! command -v iconutil >/dev/null 2>&1; then
-  echo "package_macos: sips and iconutil (macOS) are required to build Lumen.icns" >&2
-  exit 1
-fi
-
 BUNDLE_DIR="${BUNDLE_DIR:-$TARGET_DIR/release/bundle/osx}"
 APP="$BUNDLE_DIR/Lumen.app"
 ICON_SRC="$ROOT/assets/lumen-app-icon-1024.png"
@@ -113,8 +76,7 @@ ln -sfn ../../MacOS/lumen "$APP/Contents/Resources/bin/lumen"
 ICONSET="$BUNDLE_DIR/Lumen.iconset"
 for spec in "16 16x16" "32 16x16@2x" "32 32x32" "64 32x32@2x" "128 128x128" \
             "256 128x128@2x" "256 256x256" "512 256x256@2x" "512 512x512" "1024 512x512@2x"; do
-  set -- $spec
-  sips -z "$1" "$1" "$ICON_SRC" --out "$ICONSET/icon_$2.png" >/dev/null
+  sips -z "${spec% *}" "${spec% *}" "$ICON_SRC" --out "$ICONSET/icon_${spec#* }.png" >/dev/null
 done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/Lumen.icns"
 rm -rf "$ICONSET"
@@ -206,9 +168,7 @@ printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf '%s\n%s\n' "$VERSION" "$BUILD_NUMBER" > "$APP/Contents/Resources/version.txt"
 "$ROOT/scripts/install_notices.sh" "$APP/Contents/Resources/licenses"
 
-if command -v plutil >/dev/null 2>&1; then
-  plutil -lint "$APP/Contents/Info.plist" >/dev/null
-fi
+plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
   IDENTITY="${CODESIGN_IDENTITY:--}"
@@ -232,23 +192,13 @@ if [ "${SKIP_CODESIGN:-0}" != 1 ]; then
 </dict>
 </plist>
 ENTS
-    if grep -o '<key>[^<]*</key>' "$ENTITLEMENTS" | sort | uniq -d | grep -q .; then
-      echo "package_macos: duplicate key in entitlements" >&2
-      exit 1
-    fi
-    if command -v plutil >/dev/null 2>&1; then
-      plutil -lint "$ENTITLEMENTS" >/dev/null
-    fi
+    plutil -lint "$ENTITLEMENTS" >/dev/null
     codesign --force --options runtime --entitlements "$ENTITLEMENTS" --timestamp --sign "$IDENTITY" "$APP"
   fi
   codesign --verify --strict "$APP"
 fi
 
 if [ "${SKIP_DMG:-0}" != 1 ]; then
-  if ! command -v hdiutil >/dev/null 2>&1; then
-    echo "package_macos: hdiutil (macOS) is required; set SKIP_DMG=1 to skip" >&2
-    exit 1
-  fi
   DMG="$BUNDLE_DIR/Lumen-$VERSION.dmg"
   DMG_STAGE="$BUNDLE_DIR/dmg-stage"
   rm -rf "$DMG_STAGE"

@@ -10,16 +10,19 @@ event="${EVENT_NAME:-}"
 base="${BASE_SHA:-}"
 head="${HEAD_SHA:-}"
 
+emit() {
+  echo "code=$1"
+  echo "code=$1" >>"${GITHUB_OUTPUT:-/dev/null}"
+  exit 0
+}
+
 if [ "$event" = "workflow_dispatch" ]; then
   echo "manual dispatch: run all jobs"
-  echo "code=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"
-  exit 0
+  emit true
 fi
-
 if [ -z "$base" ] || [ -z "$head" ] || [[ "$base" =~ ^0+$ ]]; then
   echo "no base revision: run all jobs"
-  echo "code=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"
-  exit 0
+  emit true
 fi
 
 # A pull request is judged by its own changes (merge base to head), not by what the
@@ -30,8 +33,7 @@ range=("$base" "$head")
 changed="$(git diff --name-only --no-renames "${range[@]}" 2>/dev/null || true)"
 if [ -z "$changed" ]; then
   echo "empty diff: run all jobs"
-  echo "code=true" >>"${GITHUB_OUTPUT:-/dev/stdout}"
-  exit 0
+  emit true
 fi
 
 code=false
@@ -49,5 +51,4 @@ done <<<"$changed"
 
 echo "changed files:"
 printf '%s\n' "$changed" | sed 's/^/  /'
-echo "code=$code"
-echo "code=$code" >>"${GITHUB_OUTPUT:-/dev/stdout}"
+emit "$code"

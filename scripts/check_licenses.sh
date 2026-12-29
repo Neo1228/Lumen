@@ -15,9 +15,12 @@ fail() {
 }
 
 # A notice must be present and carry a copyright line and the licence's closing terms.
+checked="|"
 need_notice() {
   local asset="$1" notice="$2" marker
   shift 2
+  case "$checked" in *"|$notice|"*) return ;; esac
+  checked+="$notice|"
   if [ ! -s "$notice" ]; then
     fail "$asset: missing notice $notice"
     return

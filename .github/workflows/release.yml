@@ -58,11 +58,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(awk '
-            /^\[workspace\.package\]/ { inside = 1; next }
-            /^\[/ { inside = 0 }
-            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-          ' Cargo.toml)"
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
             TAG="${GITHUB_REF_NAME#v}"
             if [ "$TAG" != "$VERSION" ]; then
@@ -192,11 +188,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(awk '
-            /^\[workspace\.package\]/ { inside = 1; next }
-            /^\[/ { inside = 0 }
-            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-          ' Cargo.toml)"
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
           SIGNED=0
           if [ -n "${APPLE_CERTIFICATE_P12:-}" ] && [ -n "${APPLE_SIGNING_IDENTITY:-}" ]; then
             SIGNED=1
@@ -264,11 +256,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(awk '
-            /^\[workspace\.package\]/ { inside = 1; next }
-            /^\[/ { inside = 0 }
-            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-          ' Cargo.toml)"
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
           ARCH="$(uname -m)"
           APPIMAGE_TOOL="${APPIMAGE_TOOL:-}" APPIMAGE_EXTRACT_AND_RUN=1 scripts/package_linux.sh
           mkdir -p dist
@@ -282,11 +270,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(awk '
-            /^\[workspace\.package\]/ { inside = 1; next }
-            /^\[/ { inside = 0 }
-            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-          ' Cargo.toml)"
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
           ARCH="$(uname -m)"
           CHECK="$(mktemp -d)"
           tar -xzf "dist/Lumen-${ARCH}-${VERSION}.tar.gz" -C "$CHECK"
@@ -327,11 +311,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="$(awk '
-            /^\[workspace\.package\]/ { inside = 1; next }
-            /^\[/ { inside = 0 }
-            inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-          ' Cargo.toml)"
+          VERSION="$(ROOT=. && . scripts/lib.sh && workspace_version)"
           mkdir -p dist
           ZIP="dist/Lumen-$VERSION-windows-x86_64.zip"
           powershell -NoProfile -Command "Compress-Archive -Path 'target/release/bundle/windows/Lumen/*' -DestinationPath '$ZIP' -Force"

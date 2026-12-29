@@ -15,8 +15,7 @@
 #   https://github.com/gfx-rs/wgpu/blob/trunk/.github/workflows/ci.yml (accessed 2026-12-29)
 #
 # Usage: scripts/ci/render_smoke.sh
-# Env: LUMEN_BIN (default the dev build), SMOKE_OUT (default <target>/render-smoke),
-#      SMOKE_TIMEOUT (seconds per scene, default 180).
+# Env: LUMEN_BIN (default the dev build). Outputs go to <target>/render-smoke.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -28,7 +27,7 @@ BIN="${LUMEN_BIN:-$TARGET/debug/lumen$EXE}"
   echo "render-smoke: no binary at $BIN (cargo build -p lumen)" >&2
   exit 2
 }
-OUT="${SMOKE_OUT:-$TARGET/render-smoke}"
+OUT="$TARGET/render-smoke"
 WIDTH=1512
 HEIGHT=948
 
@@ -125,7 +124,7 @@ render() {
   local scene="$1" home="$SCRATCH/home-$1" limit=()
   shift
   mkdir -p "$home"
-  command -v timeout >/dev/null 2>&1 && limit=(timeout "${SMOKE_TIMEOUT:-180}")
+  command -v timeout >/dev/null 2>&1 && limit=(timeout 180)
   (
     cd "$SCRATCH/workspace"
     unset LUMEN_FONTS

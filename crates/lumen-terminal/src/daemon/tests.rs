@@ -441,6 +441,21 @@ fn an_agent_session_replays_to_one_holder_at_a_time() {
     stop_daemon(&dir, server);
 }
 
+/// The pid an `echo $$` agent printed, once the stream is live. The line is replayed before
+/// `Live` when the agent printed it before the attach finished, and streamed after it otherwise.
+fn live_pid(held: &mut AgentSession) -> u32 {
+    let mut pid = None;
+    let mut live = false;
+    while pid.is_none() || !live {
+        match next(held) {
+            AgentEvent::Live => live = true,
+            AgentEvent::Line { text, .. } => pid = Some(text),
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    pid.unwrap_or_default().parse().expect("pid")
+}
+
 #[test]
 fn a_quiet_detached_agent_is_ended_and_its_log_is_kept_until_the_detached_limit() {
     let dir = short_temp_dir();
@@ -450,11 +465,7 @@ fn a_quiet_detached_agent_is_ended_and_its_log_is_kept_until_the_detached_limit(
     };
     let server = daemon(&dir, config);
     let mut held = start_agent(&dir, "acp-idle", "echo $$; exec cat", &[]);
-    assert_eq!(next(&mut held), AgentEvent::Live);
-    let AgentEvent::Line { text, .. } = next(&mut held) else {
-        panic!("the pid line");
-    };
-    let pid: u32 = text.parse().expect("pid");
+    let pid = live_pid(&mut held);
     // A held session is never idle.
     std::thread::sleep(Duration::from_millis(500));
     assert!(is_pid_alive(pid));
@@ -464,7 +475,7 @@ fn a_quiet_detached_agent_is_ended_and_its_log_is_kept_until_the_detached_limit(
         agent::list(&dir).is_ok_and(|all| all.len() == 1 && all[0].exited)
     });
     let mut again = agent::attach(&dir, "acp-idle").expect("reattach");
-    assert_eq!(next(&mut again), said(&text));
+    assert_eq!(next(&mut again), said(&pid.to_string()));
     assert_eq!(next(&mut again), AgentEvent::Live);
     assert!(matches!(next(&mut again), AgentEvent::Exit { .. }));
     again.control.stop();
@@ -481,11 +492,7 @@ fn a_detached_agent_past_the_limit_is_dropped_and_the_daemon_idles_out() {
     };
     let server = daemon(&dir, config);
     let mut held = start_agent(&dir, "acp-ttl", "echo $$; exec cat", &[]);
-    assert_eq!(next(&mut held), AgentEvent::Live);
-    let AgentEvent::Line { text, .. } = next(&mut held) else {
-        panic!("the pid line");
-    };
-    let pid: u32 = text.parse().expect("pid");
+    let pid = live_pid(&mut held);
     held.control.close();
     wait_for("agent ended", || !is_pid_alive(pid));
     assert!(server.join().expect("daemon thread").is_ok());

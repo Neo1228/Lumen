@@ -3,10 +3,10 @@
 #
 # Usage:
 #   scripts/changelog_assemble.sh --check                         validate the fragments only
-#   scripts/changelog_assemble.sh --version 0.2.0 [--date D] [--dry-run]
+#   scripts/changelog_assemble.sh --version 0.2.0 [--dry-run]
 #                                                               write a `## [0.2.0] - D` section above
 #                                                               the newest release and delete the
-#                                                               fragments (D defaults to today, UTC)
+#                                                               fragments (D is today, UTC)
 #
 # A fragment's first line is `section: Added|Changed|Fixed|Removed|Security`; the rest are Markdown
 # bullets. A further `section:` line starts another block in the same fragment. Owner order and valid owners come from docs/development/ownership.tsv.
@@ -14,20 +14,13 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if ! command -v python3 >/dev/null 2>&1; then
-  echo "python3 is required for scripts/changelog_assemble.sh" >&2
-  exit 2
-fi
-
 MODE=""
 VERSION=""
-DATE="$(date -u +%Y-%m-%d)"
 DRY=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) MODE=check ;;
     --version) MODE=assemble; VERSION="${2:?--version needs a value}"; shift ;;
-    --date) DATE="${2:?--date needs a value}"; shift ;;
     --dry-run) DRY=1 ;;
     -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
@@ -36,7 +29,7 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$MODE" ] || { sed -n '2,14p' "$0" >&2; exit 2; }
 
-python3 - "$ROOT" "$MODE" "$VERSION" "$DATE" "$DRY" <<'PY'
+python3 - "$ROOT" "$MODE" "$VERSION" "$(date -u +%Y-%m-%d)" "$DRY" <<'PY'
 import re, sys
 from pathlib import Path
 

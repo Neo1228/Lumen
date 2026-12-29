@@ -20,44 +20,16 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
-  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
-  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-fi
-
-version_from_manifest() {
-  awk '
-    /^\[workspace\.package\]/ { inside = 1; next }
-    /^\[/ { inside = 0 }
-    inside && $1 == "version" {
-      gsub(/"/, "", $3)
-      print $3
-      exit
-    }
-  ' "$ROOT/Cargo.toml"
-}
-
-VERSION="$(version_from_manifest)"
-if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
-  echo "package_linux: invalid workspace version '$VERSION'" >&2
-  exit 2
-fi
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+use_local_toolchain
+VERSION="$(workspace_version)"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then
   BINARY="${BINARY:-$TARGET_DIR/release/lumen}"
 else
-  if [ "${REPRODUCIBLE:-1}" = 1 ]; then
-    export CARGO_INCREMENTAL=0
-    export ZERO_AR_DATE=1
-    REMAP="--remap-path-prefix=$ROOT=/lumen"
-    if [ -n "${CARGO_HOME:-}" ]; then
-      REMAP="$REMAP --remap-path-prefix=$CARGO_HOME=/cargo"
-    elif [ -n "${HOME:-}" ]; then
-      REMAP="$REMAP --remap-path-prefix=$HOME/.cargo=/cargo"
-    fi
-    export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }$REMAP"
-  fi
+  [ "${REPRODUCIBLE:-1}" != 1 ] || reproducible_env
   BUILD_FLAGS=(--release --locked -p lumen)
   [ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS+=(--offline)
   cargo build "${BUILD_FLAGS[@]}"
@@ -178,7 +150,7 @@ if [ "${SKIP_DEB:-0}" != 1 ]; then
     install -m 644 "$APPDIR/lumen.desktop" "$DEB_ROOT/usr/share/applications/lumen.desktop"
     install -m 644 "$APPDIR/usr/share/metainfo/lumen.metainfo.xml" "$DEB_ROOT/usr/share/metainfo/lumen.metainfo.xml"
     printf '%s\n' "$VERSION" > "$DEB_ROOT/usr/share/lumen/version.txt"
-"$ROOT/scripts/install_notices.sh" "$DEB_ROOT/usr/share/doc/lumen/licenses"
+    "$ROOT/scripts/install_notices.sh" "$DEB_ROOT/usr/share/doc/lumen/licenses"
     INSTALLED_KB="$(du -sk "$DEB_ROOT/usr" | cut -f1)"
     cat > "$DEB_ROOT/DEBIAN/control" <<CONTROL
 Package: lumen
@@ -205,16 +177,7 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
   gtk-update-icon-cache -q /usr/share/icons/hicolor >/dev/null 2>&1 || true
 fi
 POSTINST
-    cat > "$DEB_ROOT/DEBIAN/postrm" <<'POSTRM'
-#!/bin/sh
-set -e
-if command -v update-desktop-database >/dev/null 2>&1; then
-  update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
-fi
-if command -v gtk-update-icon-cache >/dev/null 2>&1; then
-  gtk-update-icon-cache -q /usr/share/icons/hicolor >/dev/null 2>&1 || true
-fi
-POSTRM
+    cp "$DEB_ROOT/DEBIAN/postinst" "$DEB_ROOT/DEBIAN/postrm"
     chmod 755 "$DEB_ROOT/DEBIAN/postinst" "$DEB_ROOT/DEBIAN/postrm"
     dpkg-deb --root-owner-group --build "$DEB_ROOT" "$DEB_OUT" >/dev/null
     rm -rf "$DEB_ROOT"
@@ -223,20 +186,14 @@ POSTRM
   fi
 fi
 
-BUILT="$APPDIR, $TARBALL and $DESKTOP_OUT"
-if [ -n "$DEB_OUT" ]; then
-  BUILT="$BUILT, $DEB_OUT"
-fi
+BUILT="$APPDIR, $TARBALL, $DESKTOP_OUT${DEB_OUT:+, $DEB_OUT}"
 
 if [ "${SKIP_APPIMAGE:-0}" = 1 ]; then
   echo "built $BUILT"
   exit 0
 fi
 
-TOOL="${APPIMAGE_TOOL:-}"
-if [ -z "$TOOL" ] && command -v appimagetool >/dev/null 2>&1; then
-  TOOL="$(command -v appimagetool)"
-fi
+TOOL="${APPIMAGE_TOOL:-$(command -v appimagetool || true)}"
 if [ -z "$TOOL" ]; then
   echo "built $BUILT (appimagetool not found; install it and rerun, or set APPIMAGE_TOOL)"
   exit 0
