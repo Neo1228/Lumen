@@ -59,7 +59,7 @@ jobs:
       - run: cargo fmt --all --check
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
-  # On documentation-only PRs only the link check runs.
+  # On documentation-only PRs only the static guards run, which include the link check.
   clippy:
     needs: changes
     if: ${{ !cancelled() }}
@@ -67,9 +67,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - name: Documentation links
-        run: scripts/check_docs.sh
-      - name: UI guards (static)
+      # ui_guards.sh runs scripts/check_docs.sh (links, naming, ownership, licences).
+      - name: Documentation links and UI guards (static)
         run: scripts/ci/ui_guards.sh --static
       - name: Retro guards (static)
         run: scripts/retro_guards.sh

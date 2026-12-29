@@ -3,7 +3,7 @@
 #   scripts/check.sh            fmt, docs, clippy -D warnings, tests, machete, deny (if installed)
 #   scripts/check.sh --gate     ... plus the pixel regression gate (needs a recorded baseline)
 #   scripts/check.sh --quick    fmt + clippy only
-#   scripts/check.sh --doc      only: `cargo doc --workspace --no-deps` with rustdoc warnings denied (run by CI)
+#   scripts/check.sh --doc      only: `cargo doc --workspace --no-deps` with rustdoc warnings denied
 #   scripts/check.sh --flaky [N]  only the flaky-test hunt: N (default 20) stress iterations of the suite
 #                               under the `flaky-hunt` nextest profile (retries + flaky-result=fail)
 # Env: LOCKED=1 adds --locked (CI), OFFLINE=1 adds --offline (default when .local/toolchain exists),
@@ -65,10 +65,8 @@ fi
 step "fmt"
 cargo fmt --all --check
 
-step "docs (links, naming, crate READMEs)"
-scripts/check_docs.sh
-
-step "UI guards (static)"
+# ui_guards.sh runs scripts/check_docs.sh (links, naming, ownership, licences).
+step "docs (links, naming, crate READMEs) and UI guards (static)"
 scripts/ci/ui_guards.sh --static
 scripts/retro_guards.sh
 

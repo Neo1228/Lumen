@@ -9,7 +9,17 @@ name: extended
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "website/**", "**/*.md", "LICENSE*", ".github/ISSUE_TEMPLATE/**"]
+    # Documentation is skipped, except what Rust tests read (as in scripts/ci/changed-paths.sh).
+    # `paths-ignore` cannot re-include, so this uses `paths`; the last matching pattern wins.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!website/**"
+      - "!**/*.md"
+      - "!LICENSE*"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - docs/reference/telemetry.md
+      - docs/schemas/**
   schedule:
     - cron: "41 18 * * *"
   workflow_dispatch:

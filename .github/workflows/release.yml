@@ -38,6 +38,9 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    env:
+      # As in ci.yml: the value is part of the rust-cache key.
+      CARGO_PROFILE_DEV_DEBUG: "0"
     steps:
       - uses: actions/checkout@v7
       - name: Require the update signing key on tags
@@ -74,19 +77,19 @@ jobs:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-preflight
-          # A cache saved on a tag is never restored: tags cannot read each other's caches.
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          # Restores the test build that ci.yml saves on main. This workflow does not
+          # run on main, so a key of its own was never written.
+          shared-key: linux-nextest
+          save-if: false
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest@0.9.154
       - name: Docs and quick checks
         run: |
           set -euo pipefail
-          scripts/check_docs.sh
+          scripts/check_docs.sh # includes changelog_assemble.sh --check
           cargo fmt --all --check
           cargo clippy --locked --workspace --all-targets -- -D warnings
-          scripts/changelog_assemble.sh --check
       - name: Workspace tests
         run: cargo nextest run --locked --workspace --no-fail-fast
         env:

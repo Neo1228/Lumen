@@ -229,7 +229,7 @@ macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos
 
 ### Keeping CI fast
 
-- **Documentation-only changes** skip the Rust jobs (`scripts/ci/changed-paths.sh`). Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
+- **Documentation-only changes**, and changes to workflows other than `ci.yml`, skip the Rust jobs (`scripts/ci/changed-paths.sh`). A pull request is judged by its own changes since the merge base. Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
 - **Slices** use nextest `slice:` partitioning, which deals the tests round-robin over all binaries. Each slice compiles for itself. A build job that hands a nextest archive to the slices saves runner minutes but not wall time, because the compile then runs before the tests instead of beside them.
 - **Add a slice** when the test step of a slice takes more than about twice its compile step. Change the matrix list and the `slice:n/N` argument together; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.
 - **Every test binary is compiled and run for every code change.** Selecting only the affected crates (`rdeps()`) is not used: most of the test time is in the app crate, which depends on all others, and a skipped test would first run after the merge.
