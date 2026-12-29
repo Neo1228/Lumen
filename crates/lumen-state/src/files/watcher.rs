@@ -126,12 +126,45 @@ fn stamp_at(path: &Path) -> Option<FileStamp> {
     fs::metadata(path).ok().map(|meta| stamp_of(&meta))
 }
 
+/// Largest file whose bytes a ref listing compares: a loose ref is one object id and a newline.
+const REF_CONTENT_MAX: u64 = 256;
+
+/// A ref folder entry. Windows stamps file times from a clock that moves about every 15 ms, so
+/// two same-length refs written inside one tick have equal stamps; their bytes still differ.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct RefEntry {
+    stamp: FileStamp,
+    content: Option<u64>,
+}
+
+impl RefEntry {
+    fn read(path: &Path, meta: &fs::Metadata) -> Self {
+        let content = (meta.is_file() && meta.len() <= REF_CONTENT_MAX)
+            .then(|| fs::read(path).ok())
+            .flatten()
+            .map(|bytes| {
+                use std::hash::{Hash, Hasher};
+                let mut hasher = std::collections::hash_map::DefaultHasher::new();
+                bytes.hash(&mut hasher);
+                hasher.finish()
+            });
+        Self {
+            stamp: stamp_of(meta),
+            content,
+        }
+    }
+
+    fn at(path: &Path) -> Option<Self> {
+        fs::metadata(path).ok().map(|meta| Self::read(path, &meta))
+    }
+}
+
 #[derive(Debug, Default)]
 struct RefDir {
     mtime: Option<SystemTime>,
     /// See [`DirRecord::settled`].
     settled: bool,
-    entries: BTreeMap<OsString, FileStamp>,
+    entries: BTreeMap<OsString, RefEntry>,
 }
 
 impl RefDir {
@@ -152,8 +185,9 @@ impl RefDir {
             })
             .take(MAX_ENTRIES_PER_DIR)
             .filter_map(|entry| {
-                let meta = fs::symlink_metadata(entry.path()).ok()?;
-                (!meta.is_symlink()).then(|| (entry.file_name(), stamp_of(&meta)))
+                let path = entry.path();
+                let meta = fs::symlink_metadata(&path).ok()?;
+                (!meta.is_symlink()).then(|| (entry.file_name(), RefEntry::read(&path, &meta)))
             })
             .collect();
         Self {
@@ -166,7 +200,7 @@ impl RefDir {
     fn folders<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
         self.entries
             .iter()
-            .filter(|(_, stamp)| stamp.is_dir)
+            .filter(|(_, entry)| entry.stamp.is_dir)
             .map(move |(name, _)| dir.join(name))
     }
 }
@@ -208,7 +242,7 @@ struct RefWatch {
     /// Stamps of `HEAD` and `config` that `named` was worked out from.
     named_from: (Option<FileStamp>, Option<FileStamp>),
     /// The current branch's ref and its upstream's, checked by name after an overflow.
-    named: Vec<(PathBuf, Option<FileStamp>)>,
+    named: Vec<(PathBuf, Option<RefEntry>)>,
 }
 
 impl RefWatch {
@@ -307,14 +341,14 @@ impl RefWatch {
                     let stamp = known
                         .iter()
                         .find(|(old, _)| *old == path)
-                        .map_or_else(|| stamp_at(&path), |(_, stamp)| stamp.clone());
+                        .map_or_else(|| RefEntry::at(&path), |(_, stamp)| stamp.clone());
                     (path, stamp)
                 })
                 .collect();
         }
         let mut changed = None;
         for (path, stamp) in &mut self.named {
-            let now = stamp_at(path);
+            let now = RefEntry::at(path);
             if now != *stamp {
                 *stamp = now;
                 changed = Some(path.clone());

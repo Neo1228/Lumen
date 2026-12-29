@@ -12,6 +12,7 @@
 //!
 //! Secrets are never logged: [`SecretError`] texts carry tool names and exit codes only.
 
+mod compare;
 mod file;
 mod native;
 mod plaintext;
@@ -21,6 +22,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 
+pub use compare::constant_time_eq;
 pub use file::FileBackend;
 pub use native::{
     CommandOutput, CommandRunner, KeychainBackend, SecretToolBackend, SystemRunner,

@@ -2921,6 +2921,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "lumen-i18n"
+version = "0.1.0"
+
+[[package]]
 name = "lumen-input"
 version = "0.1.0"
 
