@@ -141,20 +141,22 @@ pub(super) fn set_badge(count: usize) -> bool {
         };
         let visible = if count > 0 { "true" } else { "false" };
         let status = if helper == "gdbus" {
-            run(Command::new(lumen_common::host::program("gdbus")).args([
-                "call",
-                "--session",
-                "--dest",
-                "com.canonical.Unity.LauncherEntry",
-                "--object-path",
-                "/com/canonical/Unity/LauncherEntry",
-                "--method",
-                "com.canonical.Unity.LauncherEntry.Update",
-                "application://lumen.desktop",
-                &format!("{{'count': <int64 {count}>, 'count-visible': <{visible}>}}"),
-            ]))
+            run(
+                lumen_common::proc::command(lumen_common::host::program("gdbus")).args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "com.canonical.Unity.LauncherEntry",
+                    "--object-path",
+                    "/com/canonical/Unity/LauncherEntry",
+                    "--method",
+                    "com.canonical.Unity.LauncherEntry.Update",
+                    "application://lumen.desktop",
+                    &format!("{{'count': <int64 {count}>, 'count-visible': <{visible}>}}"),
+                ]),
+            )
         } else {
-            run(Command::new(lumen_common::host::program("dbus-send")).args([
+            run(lumen_common::proc::command(lumen_common::host::program("dbus-send")).args([
                 "--session",
                 "--type=method_call",
                 "--dest=com.canonical.Unity.LauncherEntry",
@@ -191,8 +193,11 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> b
         if let Some(name) = sound.filter(|name| !name.is_empty()) {
             script.push_str(&format!(" sound name {}", apple_script_string(name)));
         }
-        run(Command::new(lumen_common::host::program("osascript")).args(["-e", &script]))
-            .is_ok_and(|status| status.success())
+        run(
+            lumen_common::proc::command(lumen_common::host::program("osascript"))
+                .args(["-e", &script]),
+        )
+        .is_ok_and(|status| status.success())
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
@@ -200,8 +205,10 @@ pub(super) fn deliver_desktop(title: &str, body: &str, sound: Option<&str>) -> b
         if !linux_notification_service_ready() {
             return false;
         }
-        run(Command::new(lumen_common::host::program("notify-send"))
-            .args([title.as_str(), body.as_str()]))
+        run(
+            lumen_common::proc::command(lumen_common::host::program("notify-send"))
+                .args([title.as_str(), body.as_str()]),
+        )
         .is_ok_and(|status| status.success())
     }
     #[cfg(windows)]
@@ -229,7 +236,7 @@ fn linux_notification_service_ready() -> bool {
             continue;
         }
         let mut command = if program == "gdbus" {
-            let mut command = Command::new(lumen_common::host::program("gdbus"));
+            let mut command = lumen_common::proc::command(lumen_common::host::program("gdbus"));
             command.args([
                 "call",
                 "--session",
@@ -242,7 +249,7 @@ fn linux_notification_service_ready() -> bool {
             ]);
             command
         } else {
-            let mut command = Command::new(lumen_common::host::program("dbus-send"));
+            let mut command = lumen_common::proc::command(lumen_common::host::program("dbus-send"));
             command.args([
                 "--session",
                 "--dest=org.freedesktop.Notifications",
@@ -328,7 +335,11 @@ fn system_zone() -> Option<LocalZone> {
     // On Windows `LocalZone::system` also falls back to the registry's current offset.
     LocalZone::system()
         // A plain `TZ=+09:00`, which names no zone.
-        .or_else(|| fixed_zone(parse_fixed_offset(&std::env::var("TZ").ok()?)?))
+        .or_else(|| {
+            fixed_zone(parse_fixed_offset(
+                &lumen_common::proc::login_env::var("TZ").ok()?,
+            )?)
+        })
 }
 
 /// A zone that is always `minutes` east of UTC.

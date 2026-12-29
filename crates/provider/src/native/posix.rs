@@ -38,7 +38,7 @@ fn shell_beside(git: &Path) -> Option<std::path::PathBuf> {
 mod windows {
     use std::io::Write as _;
     use std::path::Path;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
 
     use lumen_common::proc::{CaptureLimits, WaitOutcome};
@@ -51,13 +51,13 @@ mod windows {
         script: &str,
         timeout: Duration,
     ) -> Result<(Option<i32>, String, String), String> {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = lumen_common::proc::login_env::var_os("PATH").unwrap_or_default();
         let sh = lumen_common::proc::find_on_path("git", &path)
             .and_then(|git| super::shell_beside(&git))
             .ok_or_else(|| "sh.exe of Git for Windows was not found on PATH".to_owned())?;
         let cwd = lumen_common::paths::canonicalize(cwd)
             .map_err(|err| format!("could not resolve cwd: {err}"))?;
-        let mut command = Command::new(sh);
+        let mut command = lumen_common::proc::command(sh);
         command
             .arg("-s")
             .current_dir(cwd)

@@ -7,7 +7,6 @@
 //! transcript: gateway adapters do not expose response headers to the app, so no header figures
 //! are shown when none were returned.
 
-use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -147,7 +146,7 @@ pub(crate) struct AccountsState {
 }
 
 fn provider_config_path(data_dir: &Path) -> PathBuf {
-    env::var_os("LUMEN_PROVIDER_CONFIG")
+    lumen_common::proc::login_env::var_os("LUMEN_PROVIDER_CONFIG")
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(|| data_dir.join(PROVIDER_FILE))
@@ -839,7 +838,7 @@ impl State {
         }
     }
 
-    fn accounts_rediscover(&mut self) {
+    pub(crate) fn accounts_rediscover(&mut self) {
         self.providers = Arc::new(ProviderRegistry::discover_in(&self.data_dir));
         self.ensure_valid_model();
         self.refresh_model_catalog();

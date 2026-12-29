@@ -5,7 +5,7 @@ use crate::error::IntegrationsError;
 use std::fs;
 use std::io::Read;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 #[cfg(target_os = "macos")]
 fn escape_applescript(path: &str) -> String {
@@ -43,7 +43,7 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
         "set the clipboard to (read (POSIX file \"{}\") as «class PNGf»)",
         escape_applescript(path)
     );
-    let status = Command::new(lumen_common::host::program("osascript"))
+    let status = lumen_common::proc::command(lumen_common::host::program("osascript"))
         .arg("-e")
         .arg(script)
         .stdin(Stdio::null())
@@ -59,7 +59,7 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
 #[cfg(target_os = "linux")]
 fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
     // Try wl-copy with the file on stdin, then xclip with a file argument.
-    let wl = Command::new("sh")
+    let wl = lumen_common::proc::command("sh")
         .arg("-c")
         .arg(format!(
             "wl-copy --type image/png < '{}'",
@@ -70,7 +70,7 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
     if wl.is_ok_and(|status| status.success()) {
         return Ok(());
     }
-    let xclip = Command::new(lumen_common::host::program("xclip"))
+    let xclip = lumen_common::proc::command(lumen_common::host::program("xclip"))
         .args(["-selection", "clipboard", "-t", "image/png", "-i", path])
         .stdin(Stdio::null())
         .status()
@@ -88,7 +88,7 @@ fn platform_copy(path: &str) -> Result<(), IntegrationsError> {
         "Add-Type -AssemblyName System.Windows.Forms; Add-Type -AssemblyName System.Drawing; $img = [System.Drawing.Image]::FromFile('{}'); [System.Windows.Forms.Clipboard]::SetImage($img); $img.Dispose()",
         escape_powershell(path)
     );
-    let status = Command::new(lumen_common::host::program("powershell"))
+    let status = lumen_common::proc::command(lumen_common::host::program("powershell"))
         .args(["-NoProfile", "-STA", "-Command", &script])
         .stdin(Stdio::null())
         .status()

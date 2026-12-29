@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
@@ -450,7 +450,7 @@ impl Client {
         } else {
             None
         };
-        let mut adapter = Command::new(command);
+        let mut adapter = proc::command(command);
         adapter
             .args(args.iter().map(|arg| match port {
                 Some(port) => arg.replace(PORT_PLACEHOLDER, &port.to_string()),

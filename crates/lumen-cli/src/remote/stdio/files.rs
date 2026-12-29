@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf, Prefix};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use lumen_common::hash::sha256_hex;
 use lumen_state::State;
@@ -271,7 +271,7 @@ pub(super) fn write_file(
 
 /// Run git in the workspace without the repository's own helpers (monitor, external diff).
 pub(super) fn git(state: &State, args: &[&str]) -> Result<std::process::Output, String> {
-    Command::new("git")
+    lumen_common::proc::command("git")
         .arg("-C")
         .arg(state.cwd())
         .args(["-c", "core.fsmonitor=false", "-c", "core.quotePath=false"])

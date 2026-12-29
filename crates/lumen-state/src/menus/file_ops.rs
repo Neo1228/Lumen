@@ -575,22 +575,22 @@ pub(crate) fn reveal_label() -> &'static str {
 }
 
 pub(crate) fn reveal_in_file_manager(path: &Path) -> bool {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     #[cfg(target_os = "macos")]
     let mut command = {
-        let mut c = Command::new(lumen_common::host::program("open"));
+        let mut c = lumen_common::proc::command(lumen_common::host::program("open"));
         c.arg("-R").arg(path);
         c
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
-        let mut c = Command::new(lumen_common::host::program("xdg-open"));
+        let mut c = lumen_common::proc::command(lumen_common::host::program("xdg-open"));
         c.arg(path.parent().unwrap_or(path));
         c
     };
     #[cfg(windows)]
     let mut command = {
-        let mut c = Command::new(lumen_common::host::program("explorer"));
+        let mut c = lumen_common::proc::command(lumen_common::host::program("explorer"));
         c.arg(format!("/select,{}", path.display()));
         c
     };

@@ -154,6 +154,32 @@ fn walker_finds_literal_matches_with_lines_and_columns() {
 }
 
 #[test]
+fn walker_searches_marked_text_as_it_reads() {
+    use lumen_common::text_encoding::{Encoding, encode};
+    let root = TestDir::new("search-walk-marked");
+    for (name, encoding) in [
+        ("be.txt", Encoding::Utf16Be),
+        ("bom.txt", Encoding::Utf8Bom),
+        ("le.txt", Encoding::Utf16Le),
+    ] {
+        let _ = fs::write(
+            root.join(name),
+            encode("needle 😀\r\nno\r\nneedle\r\n", encoding),
+        );
+    }
+    let _ = fs::write(root.join("nul.txt"), encode("needle\0", Encoding::Utf16Le));
+    let cancel = AtomicBool::new(false);
+    let mut options = SearchOptions::new("^needle");
+    options.use_regex = true;
+    let (_, files) = collect(&root, &options, SearchBackend::Walker, &cancel);
+    let expected: Vec<(String, u32, u32)> = ["be.txt", "bom.txt", "le.txt"]
+        .into_iter()
+        .flat_map(|name| [(name.to_owned(), 1, 1), (name.to_owned(), 3, 1)])
+        .collect();
+    assert_eq!(lines_of(&files), expected);
+}
+
+#[test]
 fn invalid_regex_reports_error_instead_of_panicking() {
     let root = TestDir::new("search-bad-regex");
     write(&root, "a.txt", "x\n");

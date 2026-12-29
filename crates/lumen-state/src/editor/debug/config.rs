@@ -196,7 +196,7 @@ pub(crate) fn substitute(text: &str, vars: &Variables) -> String {
 
 fn resolve(name: &str, vars: &Variables) -> Option<String> {
     if let Some(env) = name.strip_prefix("env:") {
-        return Some(std::env::var(env).unwrap_or_default());
+        return Some(lumen_common::proc::login_env::var(env).unwrap_or_default());
     }
     let workspace = vars.workspace.to_string_lossy().into_owned();
     let file = vars.file.as_deref();

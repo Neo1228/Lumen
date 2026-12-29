@@ -188,7 +188,9 @@ fn report(label: &str, findings: &[String]) {
         unique.len(),
         unique.join("\n")
     );
-    if cfg!(target_os = "macos") || std::env::var_os("LUMEN_STRICT_FIT").is_some() {
+    if cfg!(target_os = "macos")
+        || lumen_common::proc::login_env::var_os("LUMEN_STRICT_FIT").is_some()
+    {
         panic!("{report}");
     }
     eprintln!("robustness (non-macOS, informational): {report}");

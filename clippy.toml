@@ -8,3 +8,14 @@ allow-print-in-tests = true
 
 # Long functions: split anything over 120 lines (lint `clippy::too_many_lines`).
 too-many-lines-threshold = 120
+
+# A desktop start reads the login shell's environment as an overlay instead of waiting for it
+# (`crates/common/src/proc/login_env.rs`). Children and variable reads go through the overlay.
+disallowed-methods = [
+    { path = "std::process::Command::new", reason = "use lumen_common::proc::command, which adds the login shell's environment" },
+    { path = "std::env::var", reason = "use lumen_common::proc::login_env::var" },
+    { path = "std::env::var_os", reason = "use lumen_common::proc::login_env::var_os" },
+    { path = "std::env::vars", reason = "use lumen_common::proc::login_env::vars" },
+    { path = "std::env::vars_os", reason = "use lumen_common::proc::login_env::vars_os" },
+    { path = "portable_pty::CommandBuilder::new", reason = "add lumen_common::proc::login_env::overlay_vars to the builder, then allow it at that one site" },
+]

@@ -10,7 +10,6 @@ mod changes;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use serde_json::{Value, json};
@@ -106,7 +105,7 @@ pub(crate) fn send_claude_stream(
         None => None,
     };
     loop {
-        let mut cmd = Command::new(executable);
+        let mut cmd = lumen_common::proc::command(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
         // The workspace's gates are applied through the hook protocol: the CLI's own gate hook
@@ -227,6 +226,8 @@ struct EditPlan {
     path: String,
     before: Option<String>,
     after: String,
+    /// The file starts with a byte order mark, which `before` and `after` leave out.
+    marked: bool,
 }
 
 struct Turn<'a> {
@@ -293,7 +294,7 @@ pub(crate) fn run(
             .map(|root| root.join(".claude/settings.local.json"))
             .chain([request.cwd.join(".claude/settings.json")])
             .map(|path| {
-                let text = std::fs::read_to_string(&path).ok();
+                let text = settings_text(&path);
                 (path, text)
             })
             .collect(),
@@ -1187,12 +1188,17 @@ impl Turn<'_> {
     }
 }
 
+/// The text of a settings file as it is now, `None` when it cannot be read as text.
+fn settings_text(path: &Path) -> Option<String> {
+    let bytes = std::fs::read(path).ok()?;
+    let (text, _) = lumen_common::text_encoding::decode(&bytes).ok()?;
+    Some(text)
+}
+
 /// Whether the settings file at `path` is `before` plus the allow `rules` and nothing else.
 fn only_grants(before: Option<&str>, path: &Path, rules: &[String]) -> bool {
     let parse = |text: &str| serde_json::from_str::<Value>(text).ok();
-    let now = std::fs::read_to_string(path)
-        .ok()
-        .and_then(|text| parse(&text));
+    let now = settings_text(path).and_then(|text| parse(&text));
     let before = before.map_or_else(|| Some(json!({})), parse);
     let (Some(mut now), Some(mut before)) = (now, before) else {
         return false;
@@ -1287,7 +1293,11 @@ fn tool_payload(
                 ids,
                 &edit.after,
             ) {
-                Ok(partial) => {
+                Ok(mut partial) => {
+                    // The CLI writes the content as given, so the file's mark goes back into it.
+                    if edit.tool == "Write" && edit.marked && !partial.starts_with('\u{feff}') {
+                        partial.insert(0, '\u{feff}');
+                    }
                     let mut updated = input.clone();
                     if let Some(object) = updated.as_object_mut() {
                         if edit.tool == "Write" {
@@ -1509,7 +1519,7 @@ fn edit_preview(
                 return (None, None);
             };
             let base = match &before {
-                Content::Text(text) => Some(Some(text.as_str())),
+                Content::Text(text) | Content::Encoded(text, _) => Some(Some(text.as_str())),
                 Content::Absent => Some(None),
                 Content::Opaque { .. } => None,
             };
@@ -1530,6 +1540,7 @@ fn edit_preview(
     let Some(after) = after.text().map(str::to_owned) else {
         return (None, None);
     };
+    let marked = matches!(before, Content::Encoded(..));
     let before = before.text().map(str::to_owned);
     let preview = crate::native::text_diff_preview(&display, before.as_deref(), Some(&after));
     let plan = EditPlan {
@@ -1537,6 +1548,7 @@ fn edit_preview(
         path: display,
         before,
         after,
+        marked,
     };
     (Some(plan), Some(preview))
 }
@@ -1559,7 +1571,7 @@ mod preview_tests {
     use serde_json::json;
 
     use super::{edit_preview, tool_detail};
-    use crate::types::{ApprovalPreview, ChangeKindLine, UnseenWhy};
+    use crate::types::{ApprovalDecision, ApprovalPreview, ChangeKindLine, UnseenWhy};
 
     fn preview(dir: &std::path::Path, tool: &str, input: &serde_json::Value) -> ApprovalPreview {
         edit_preview(dir, tool, input)
@@ -1627,6 +1639,43 @@ mod preview_tests {
             );
             assert_eq!(unseen.after.as_ref().map(|side| side.size), Some(9));
             assert_eq!(added(&preview), ["new text"], "what can be shown is");
+        }
+    }
+
+    #[test]
+    fn a_partial_write_over_a_marked_file_keeps_its_mark() {
+        use lumen_common::text_encoding::{Encoding, encode};
+        let dir = TestDir::with_prefix("lumen-claude-preview", "marked");
+        let text: String = (1..=12).map(|n| format!("{n}\n")).collect();
+        let content = text.replacen("1\n", "one\n", 1).replace("12\n", "twelve\n");
+        for encoding in [Encoding::Utf8Bom, Encoding::Utf16Le] {
+            let path = dir.join("a.txt");
+            std::fs::write(&path, encode(&text, encoding)).expect("write");
+            let input = json!({"file_path": path, "content": content});
+            let (plan, preview) = edit_preview(&dir, "Write", &input);
+            let pick = ApprovalDecision::ApproveHunks(vec!["f0.h0".to_owned()]);
+            let reply =
+                super::tool_payload("Write", &input, &[], plan.as_ref(), preview.as_ref(), &pick);
+            let wanted = format!("\u{feff}{}", text.replacen("1\n", "one\n", 1));
+            assert_eq!(reply["updatedInput"]["content"], wanted, "{encoding:?}");
+        }
+    }
+
+    #[test]
+    fn granted_rules_are_recognised_in_a_marked_settings_file() {
+        use lumen_common::text_encoding::{Encoding, encode};
+        let dir = TestDir::with_prefix("lumen-claude-preview", "settings");
+        let path = dir.join("settings.json");
+        let rules = ["Bash(ls)".to_owned()];
+        for encoding in [Encoding::Utf8Bom, Encoding::Utf16Le] {
+            std::fs::write(&path, encode("{}", encoding)).expect("write");
+            let before = super::settings_text(&path);
+            let now = r#"{"permissions":{"allow":["Bash(ls)"]}}"#;
+            std::fs::write(&path, encode(now, encoding)).expect("write");
+            assert!(
+                super::only_grants(before.as_deref(), &path, &rules),
+                "{encoding:?}"
+            );
         }
     }
 

@@ -13,7 +13,7 @@
 //! and nothing depends on the machine's PATH.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
@@ -242,7 +242,7 @@ fn string_array(value: Option<&serde_json::Value>) -> Vec<String> {
 /// Locate the `tailscale` CLI: `$LUMEN_TAILSCALE`, then PATH, then the usual install paths.
 #[must_use]
 pub fn find_bin() -> Option<PathBuf> {
-    if let Some(override_path) = std::env::var_os(BIN_ENV).map(PathBuf::from) {
+    if let Some(override_path) = lumen_common::proc::login_env::var_os(BIN_ENV).map(PathBuf::from) {
         return override_path.is_file().then_some(override_path);
     }
     if let Some(found) = which("tailscale") {
@@ -261,7 +261,7 @@ pub fn find_bin() -> Option<PathBuf> {
 }
 
 fn which(program: &str) -> Option<PathBuf> {
-    lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
+    lumen_common::proc::find_on_path(program, &lumen_common::proc::login_env::var_os("PATH")?)
         .filter(|path| lumen_common::host::allows(path))
 }
 
@@ -389,7 +389,7 @@ struct Finished {
 
 /// Run `bin` with `args`, killing it after `limit`.
 fn invoke(bin: &Path, args: &[String], limit: Duration) -> Result<Finished, String> {
-    let mut command = Command::new(lumen_common::host::program(bin));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(bin));
     command
         .args(args)
         .stdin(Stdio::null())

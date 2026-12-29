@@ -29,6 +29,7 @@ pub mod secret_paths;
 pub mod secrets;
 #[cfg(any(test, feature = "test-support"))]
 pub mod testutil;
+pub mod text_encoding;
 mod tool_status;
 pub mod trust;
 pub mod url_policy;

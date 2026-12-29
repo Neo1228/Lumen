@@ -93,24 +93,16 @@ fn icon_button(
     label: &str,
     on_press: impl Fn(&mut State) + 'static,
 ) -> (El, f32) {
-    let hovered = is_hovered(state, &key);
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label_w = text_width_px(label, TITLE_FS_PX, true) + 1.0;
     let width = (2.0 + 20.0 + 14.0 + 6.0 + label_w).ceil();
-    let el = crate::view::widgets::press::Pressable::new(key, label)
-        .rest(if hovered { t().accent } else { control_fill() })
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-                .border(if hovered { t().ring } else { control_border() }, 1.0)
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(10.0, 0.0))
-                .align(Align::Center)
-                .gap(6.0)
-                .child(El::icon(svg, ICON_MD, fg_text()))
-                .child(fixed_label_medium(label, TITLE_FS_PX, fg_text(), 20.0)),
-            on_press,
-        );
-    (el, width)
+    let spec = ButtonSpec::new(&key, label)
+        .variant(ButtonVariant::Control)
+        .height(BUTTON_H)
+        .width(width)
+        .font(TITLE_FS_PX);
+    let spec = spec.svg(svg).icon_size(ICON_MD);
+    (Button::new(spec).on_press(on_press).build(state), width)
 }
 
 fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -511,7 +503,10 @@ fn app_tile(app: &OpenInApp) -> El {
             1.0,
         )
         .center()
-        .child(El::icon(svg, ICON_LG, fg_text()))
+        .child(
+            crate::view::brand_marks::mark_el(&app.id, ICON_LG, fg_text())
+                .unwrap_or_else(|| El::icon(svg, ICON_LG, fg_text())),
+        )
 }
 
 fn pill(text: &str, color: Color) -> El {
@@ -632,11 +627,17 @@ fn open_in_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                         .padding(Edges::xy(8.0, 0.0))
                         .align(Align::Center)
                         .gap(8.0)
-                        .child(El::icon(
-                            crate::view::app_glyphs::open_in_glyph(preset.id),
-                            ICON_MD,
-                            if added { muted() } else { fg_text() },
-                        ))
+                        .child({
+                            let tone = if added { muted() } else { fg_text() };
+                            crate::view::brand_marks::mark_el(preset.id, ICON_MD, tone)
+                                .unwrap_or_else(|| {
+                                    El::icon(
+                                        crate::view::app_glyphs::open_in_glyph(preset.id),
+                                        ICON_MD,
+                                        tone,
+                                    )
+                                })
+                        })
                         .child(fixed_label(
                             preset.label,
                             TITLE_FS_PX,

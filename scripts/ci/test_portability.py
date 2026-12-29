@@ -9,7 +9,7 @@ A line is fine when `cfg(unix)` (or `cfg(all(unix, ...))`, or a Unix `target_os`
 on an enclosing item or statement, on the file (`#![cfg(unix)]`), or on the `mod` that
 declares the file.
 
-Usage: scripts/ci/test_portability.py [--all] [--base REF]
+Usage: scripts/ci/test_portability.py [--all]
 """
 
 import os
@@ -184,22 +184,16 @@ def added_lines(base):
 
 
 def main(argv):
-    base, everything = "main", False
-    args = iter(argv)
-    for arg in args:
-        if arg == "--all":
-            everything = True
-        elif arg == "--base":
-            base = next(args, base)
-        else:
-            print(__doc__, file=sys.stderr)
-            return 2
+    if argv not in ([], ["--all"]):
+        print(__doc__, file=sys.stderr)
+        return 2
+    everything = bool(argv)
     os.chdir(git("rev-parse", "--show-toplevel").strip())
     if everything:
         targets = {path: None for path in git("ls-files", "--", "*.rs").split("\n") if path}
         targets.update(added_lines("HEAD"))
     else:
-        targets = added_lines(base)
+        targets = added_lines("main")
     found = [hit for path, lines in sorted(targets.items()) for hit in findings(path, lines)]
     for hit in found:
         print(hit)

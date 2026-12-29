@@ -23,7 +23,7 @@ fn located(program: &str) -> Option<PathBuf> {
     if path.components().count() > 1 {
         return path.is_file().then(|| path.to_path_buf());
     }
-    lumen_common::proc::find_on_path(program, &std::env::var_os("PATH")?)
+    lumen_common::proc::find_on_path(program, &lumen_common::proc::login_env::var_os("PATH")?)
 }
 
 impl State {

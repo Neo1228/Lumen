@@ -2,7 +2,6 @@
 //! the real rust-analyzer.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
@@ -13,7 +12,7 @@ use super::*;
 const STUB: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/lsp/stub_server.py");
 
 fn python() -> Option<&'static str> {
-    let available = Command::new("python3")
+    let available = lumen_core::proc::command("python3")
         .arg("--version")
         .output()
         .is_ok_and(|out| out.status.success());
@@ -316,7 +315,7 @@ fn a_server_that_is_not_there_fails_to_start_with_a_clear_reason() {
 #[cfg(windows)]
 #[allow(dead_code, reason = "only the unix process tests ask today")]
 fn pid_alive(pid: &str) -> bool {
-    Command::new("tasklist")
+    lumen_core::proc::command("tasklist")
         .args(["/FI", &format!("PID eq {pid}"), "/NH"])
         .output()
         .is_ok_and(|out| {

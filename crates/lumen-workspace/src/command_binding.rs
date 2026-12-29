@@ -107,7 +107,7 @@ impl Binding {
 /// Bind `command` run in `root` with the variables Lumen adds there. `None`: it cannot be bound.
 #[must_use]
 pub fn bind(root: &Path, command: &str) -> Option<Binding> {
-    let mut probe = std::process::Command::new("unused");
+    let mut probe = lumen_common::proc::command("unused");
     probe.current_dir(root);
     lumen_common::proc::apply_cwd_env(&mut probe);
     let env: Vec<(String, String)> = probe

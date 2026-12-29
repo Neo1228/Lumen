@@ -45,7 +45,7 @@ pub mod webhooks;
 
 pub use claims::{ClaimCheck, Claims};
 pub use host::{BotHost, HostDeps};
-pub use hub::{AccessRequest, BotEvent, EventKind, Hub};
+pub use hub::{AccessRequest, BotEvent, EventKind, Hub, Missed};
 pub use items::{Item, ItemComment, ItemStatus, ItemsBoard};
 pub use manager::BotManager;
 pub use model::{

@@ -38,7 +38,7 @@ pub fn contain(child: &Child) -> Option<Containment> {
 
 #[cfg(test)]
 mod tests {
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
 
     use super::*;
 
@@ -58,7 +58,7 @@ mod tests {
         assert!(job.is_some());
         child.wait().expect("wait");
         drop(job);
-        let _ = Command::new("ping")
+        let _ = crate::proc::command("ping")
             .args(["-n", "5", "127.0.0.1"])
             .stdout(Stdio::null())
             .status();

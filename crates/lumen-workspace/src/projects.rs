@@ -5,7 +5,7 @@ use crate::error::WorkspaceError;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::process::{Command, ExitStatus, Stdio};
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
@@ -311,7 +311,7 @@ struct GitRun {
 /// Run `git -C path args` bounded by `GIT_TIMEOUT` with both streams capped at
 /// `MAX_STATUS_BYTES`. `what` names the command in error messages.
 fn run_git(path: &str, args: &[&str], what: &str) -> Result<GitRun, WorkspaceError> {
-    let mut command = Command::new("git");
+    let mut command = proc::command("git");
     command
         .arg("-C")
         .arg(path)

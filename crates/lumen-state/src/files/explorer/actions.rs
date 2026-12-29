@@ -1,7 +1,6 @@
 //! File-explorer actions: copy, delete, move, reveal, open-in, undo/redo and toolbar.
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
 
 use super::fs_ops::{
     DeleteOutcome, redo_in, undo_in, viewer_matches_trashed, work_delete, work_move_batch,
@@ -340,7 +339,7 @@ impl State {
             ));
             return;
         };
-        let mut command = Command::new(lumen_common::host::program(app.program()));
+        let mut command = lumen_common::proc::command(lumen_common::host::program(app.program()));
         command.args(app.launch_args(&abs));
         self.status = if crate::crash::spawn_reaped(command).is_some() {
             StatusMessage::success(crate::i18n::tr_args(

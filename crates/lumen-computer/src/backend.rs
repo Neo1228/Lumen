@@ -7,7 +7,6 @@
 use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::thread;
@@ -284,7 +283,7 @@ impl Computer {
     fn search_dirs(&self) -> Vec<PathBuf> {
         let raw = match &self.path {
             Some(path) => path.clone(),
-            None => std::env::var_os("PATH").unwrap_or_default(),
+            None => lumen_common::proc::login_env::var_os("PATH").unwrap_or_default(),
         };
         std::env::split_paths(&raw).collect()
     }
@@ -323,7 +322,7 @@ impl Computer {
             .file_name()
             .and_then(OsStr::to_str)
             .unwrap_or("helper");
-        let mut command = Command::new(program);
+        let mut command = lumen_common::proc::command(program);
         command.args(args);
         for (key, value) in env {
             command.env(key, value);
@@ -1010,7 +1009,7 @@ impl Computer {
     fn guard_target(&self) -> Result<(), String> {
         let wayland = self.os == TargetOs::Linux
             && self.path.is_none()
-            && std::env::var_os("WAYLAND_DISPLAY").is_some();
+            && lumen_common::proc::login_env::var_os("WAYLAND_DISPLAY").is_some();
         if wayland && self.front_app().is_err() {
             return Ok(());
         }

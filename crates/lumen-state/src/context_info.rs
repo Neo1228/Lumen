@@ -235,6 +235,11 @@ pub(crate) struct ContextState {
     /// theirs: a change of any of them makes the cached history unusable).
     pub(crate) sent_to: HashMap<String, (String, String, lumen_provider::Effort)>,
     shaken: RefCell<Option<ShakenCache>>,
+    /// Attached files being written to the spill store before they leave their chats.
+    pub(crate) detaching: Vec<crate::chat_shake::DetachJob>,
+    /// A test holds this to stall the writes.
+    #[cfg(test)]
+    pub(crate) detach_gate: Arc<std::sync::Mutex<()>>,
     usage: RefCell<Option<UsageCache>>,
     message_counts: RefCell<MessageCounts>,
     memory: RefCell<Option<MemoryCache>>,
@@ -249,6 +254,9 @@ impl Default for ContextState {
             compacting: false,
             sent_to: HashMap::new(),
             shaken: RefCell::new(None),
+            detaching: Vec::new(),
+            #[cfg(test)]
+            detach_gate: Arc::default(),
             usage: RefCell::new(None),
             message_counts: RefCell::default(),
             memory: RefCell::new(None),

@@ -608,7 +608,7 @@ fn shard(index: usize) {
             .or_insert_with(|| (format!("{context}; {}", finding.detail), 0))
             .1 += 1;
     }
-    if let Some(dir) = std::env::var_os("LUMEN_LAYOUT_REPORT") {
+    if let Some(dir) = lumen_common::proc::login_env::var_os("LUMEN_LAYOUT_REPORT") {
         let text: String = unique
             .iter()
             .map(|(id, (context, n))| format!("{id}\t{n}\t{context}\n"))

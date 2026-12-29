@@ -403,7 +403,7 @@ pub(crate) fn converse<T>(
 /// starting a turn (no tokens are spent).
 fn probe_claude(path: &Path, cwd: &Path) -> Option<(Vec<CliModel>, Vec<CliCommand>)> {
     let _ = std::fs::create_dir_all(cwd);
-    let mut command = Command::new(path);
+    let mut command = lumen_common::proc::command(path);
     command
         .args([
             "-p",
@@ -496,7 +496,7 @@ fn efforts_of<'a>(
 /// Codex's app server lists the account's models with `model/list`.
 fn probe_codex(path: &Path, cwd: &Path) -> Option<Vec<CliModel>> {
     let _ = std::fs::create_dir_all(cwd);
-    let mut command = Command::new(path);
+    let mut command = lumen_common::proc::command(path);
     command.arg("app-server").current_dir(cwd);
     ask(
         command,

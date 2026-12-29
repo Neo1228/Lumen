@@ -8,7 +8,7 @@
 //! Every tool call goes through [`CommandRunner`] so tests drive the backends with a fake.
 
 use std::io::Write;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use super::{SecretBackend, SecretError};
@@ -52,7 +52,7 @@ impl CommandRunner for SystemRunner {
         stdin: Option<&[u8]>,
         env: &[(&str, &str)],
     ) -> Result<CommandOutput, SecretError> {
-        let mut command = Command::new(crate::host::program(program));
+        let mut command = crate::proc::command(crate::host::program(program));
         command
             .args(args)
             .envs(env.iter().copied())

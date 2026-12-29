@@ -281,39 +281,6 @@ fn chat_preview(w: f32, h: f32) -> El {
     mini_window(w, h, canvas, std::mem::take(&mut win.children))
 }
 
-/// Claude Code's pixel mascot: nine columns by five rows of one-pixel cells scaled three times.
-const MASCOT: [&str; 5] = [
-    ".XXXXXXX.", // i18n-ignore
-    ".X.XXX.X.", // i18n-ignore
-    "XXXXXXXXX", // i18n-ignore
-    ".XXXXXXX.", // i18n-ignore
-    ".X.X.X.X.", // i18n-ignore
-];
-
-fn mascot(x: f32, y: f32) -> Vec<El> {
-    let orange = crate::view::brand::CLAUDE_ORANGE;
-    let mut cells = Vec::new();
-    for (cy, line) in MASCOT.iter().enumerate() {
-        let mut start: Option<usize> = None;
-        for (cx, cell) in line.chars().chain(std::iter::once('.')).enumerate() {
-            match (cell == 'X', start) {
-                (true, None) => start = Some(cx),
-                (false, Some(from)) => {
-                    cells.push(
-                        row()
-                            .size(Size::Fixed(3.0 * (cx - from) as f32), Size::Fixed(3.0))
-                            .absolute(x + 3.0 * from as f32, y + 3.0 * cy as f32)
-                            .fill(orange),
-                    );
-                    start = None;
-                }
-                _ => {}
-            }
-        }
-    }
-    cells
-}
-
 fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     let colors = state.terminal_colors();
     let rgb = |(r, g, b): (u8, u8, u8)| Color::rgb(r, g, b);
@@ -338,9 +305,14 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
             .absolute(x, y + 2.0);
         if bold { el.bold() } else { el }
     };
-    for cell in mascot(11.0, 44.0) {
-        win = win.child(cell);
-    }
+    win = win.child(
+        El::icon(
+            include_str!("../../../../../assets/brand-icons/claude.svg"),
+            20.0,
+            crate::view::brand::CLAUDE_ORANGE,
+        )
+        .absolute(13.0, 42.0),
+    );
     win = win
         .child(mono("Claude Code", fg, true, 48.0, 37.0)) // i18n-ignore
         .child(mono("Opus · ~/projects/acme-web", dim, false, 48.0, 52.0)) // i18n-ignore
@@ -677,22 +649,5 @@ mod tests {
         assert!(!side_by_side(629.0));
         // 678 px of card content -> two 332 px tiles around a 14 px gap.
         assert_eq!(((678.0_f32 - TILE_GAP) / 2.0).floor(), 332.0);
-    }
-
-    #[test]
-    fn mascot_cells_cover_the_pixel_art() {
-        let cells = mascot(0.0, 0.0);
-        let area: f32 = cells
-            .iter()
-            .map(|cell| match (cell.style.width, cell.style.height) {
-                (Size::Fixed(w), Size::Fixed(h)) => w * h,
-                _ => 0.0,
-            })
-            .sum();
-        let filled = MASCOT
-            .iter()
-            .map(|line| line.chars().filter(|&c| c == 'X').count())
-            .sum::<usize>() as f32;
-        assert_eq!(area, filled * 9.0);
     }
 }

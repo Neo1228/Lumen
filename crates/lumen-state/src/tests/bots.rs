@@ -235,6 +235,61 @@ fn verified_webhook_inbox_events_start_the_bot_on_tick() {
 }
 
 #[test]
+fn a_webhook_run_cut_short_by_a_crash_is_listed_as_interrupted_and_not_run_again() {
+    let (mut state, dir) = fresh_state("bots-webhook-interrupted");
+    state.bots_create("").expect("bot");
+    let bot = state.bots_selected().expect("bot").clone();
+    state.settings_set_text(SettingsField::BotWebhookSecret, "gh-secret-1234");
+    state.bots_add_webhook(bots::WebhookProvider::GitHub);
+    let hook = state.bots_selected().expect("bot").webhooks[0].clone();
+    let event = lumen_bots::webhooks::WebhookEvent {
+        at: 10,
+        bot_id: bot.id.clone(),
+        hook_id: hook.id,
+        provider: bots::WebhookProvider::GitHub,
+        event: "pull_request".into(),
+        delivery: "d-crash".into(),
+        payload: serde_json::json!({"number": 7}),
+    };
+    let root = dir.join("data/bots");
+    std::fs::create_dir_all(&root).expect("dir");
+    std::fs::write(
+        root.join("webhook-inbox.jsonl"),
+        format!("{}\n", lumen_bots::webhooks::encode_event(&event)),
+    )
+    .expect("write");
+    // An earlier process marked the run as started and died before it finished.
+    let mut held = lumen_bots::webhooks::claim_inbox(&root);
+    let claimed = root.join("webhook-claimed");
+    std::fs::write(
+        claimed.join(format!("{}.started", held[0].key())),
+        "run_1\n",
+    )
+    .expect("mark");
+    held.clear();
+    state.tick();
+    let listed = state.bots_events(&bot.id);
+    let note = i18n::tr_args(
+        "surfaces.webhook.interrupted",
+        &[("event", i18n::Arg::Str("GitHub pull_request"))],
+    );
+    assert!(
+        listed
+            .iter()
+            .any(|e| e.kind == lumen_bots::EventKind::Webhook && e.text == note),
+        "{listed:?}"
+    );
+    assert!(
+        !listed.iter().any(|e| e.text == "GitHub pull_request"),
+        "no new run: {listed:?}"
+    );
+    assert!(lumen_bots::webhooks::claim_inbox(&root).is_empty());
+    let log = std::fs::read_to_string(state.bots_home_dir(&bot).join("chats/home.jsonl"))
+        .expect("home log");
+    assert!(log.contains("GitHub pull_request"), "{log}");
+}
+
+#[test]
 fn a_bot_row_quotes_the_latest_log_line_and_is_unread_until_opened() {
     let (mut state, _dir) = fresh_state("bots-activity");
     let id = state.bots_create("").expect("bot");

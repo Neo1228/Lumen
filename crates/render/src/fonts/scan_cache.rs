@@ -94,6 +94,10 @@ impl ScanInputs {
 /// Where the cache lives: `$LUMEN_FONT_CACHE_DIR`, else the platform cache
 /// directory (`~/Library/Caches/lumen` on macOS). `LUMEN_FONT_CACHE=off`
 /// disables the cache. `None` when no usable location exists.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the renderer's own folders: nothing the login shell adds"
+)]
 pub(crate) fn cache_file() -> Option<PathBuf> {
     if std::env::var_os("LUMEN_FONT_CACHE").is_some_and(|value| value == "off" || value == "0") {
         return None;
@@ -118,6 +122,10 @@ pub(crate) fn cache_file() -> Option<PathBuf> {
 }
 
 /// Home directory used for per-user font directories.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "the renderer's own folders: nothing the login shell adds"
+)]
 pub(crate) fn home_dir() -> Option<PathBuf> {
     // This crate's own tests scan the system fonts, never the user's or their cache.
     if cfg!(test) {

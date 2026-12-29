@@ -7,12 +7,11 @@ use std::sync::Arc;
 use lumen_framework::Image;
 
 use crate::state::{BrowserClearKind, DESIGN_NOTE_KEY, DesignPick};
-use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, fg_text, muted, over};
-use crate::view::widgets::{DialogScaffold, is_hovered};
+use crate::view::widgets::DialogScaffold;
 
 /// Widest the note card grows.
 const CARD_W: f32 = 420.0;
@@ -45,29 +44,17 @@ fn decoded(png: &[u8]) -> Option<Arc<Image>> {
 
 /// A labelled button; `primary` is the filled one that commits.
 fn button(state: &State, key: &str, label: &str, primary: bool) -> El {
-    let hovered = is_hovered(state, key);
-    let width = (text_width_px(label, FS_SMALL, true) + 25.0).ceil();
-    let (fill, ink) = if primary {
-        let fill = if hovered {
-            mix_alpha(t().primary, 90.0, 255)
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(key, label)
+        .variant(if primary {
+            ButtonVariant::Primary
         } else {
-            t().primary
-        };
-        (fill, t().primary_foreground)
-    } else {
-        (if hovered { t().accent } else { t().secondary }, fg_text())
-    };
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(28.0))
-        .fill(fill)
-        .radius(RADIUS_MD)
-        .center()
-        .child(
-            El::text(label.to_owned(), FS_SMALL, ink)
-                .medium()
-                .size(Size::Fixed(width - 24.0), Size::Fixed(16.0)),
-        )
+            ButtonVariant::Secondary
+        })
+        .height(28.0)
+        .width((text_width_px(label, FS_SMALL, true) + 25.0).ceil())
+        .font(FS_SMALL);
+    Button::new(spec).build(state)
 }
 
 fn line(text: &str, size: f32, color: Color, width: f32) -> El {

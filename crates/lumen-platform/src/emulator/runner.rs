@@ -1,7 +1,7 @@
 //! Running `adb`, `xcrun` and the SDK `emulator`, bounded in time and output.
 
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, spawn_group};
@@ -54,7 +54,7 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&self, program: &str, args: &[String], timeout: Duration) -> io::Result<RunOutput> {
-        let mut command = Command::new(lumen_common::host::program(program));
+        let mut command = lumen_common::proc::command(lumen_common::host::program(program));
         command
             .args(args)
             .stdin(Stdio::null())
@@ -84,7 +84,7 @@ impl Runner for SystemRunner {
     }
 
     fn spawn_detached(&self, program: &str, args: &[String]) -> io::Result<()> {
-        let mut command = Command::new(lumen_common::host::program(program));
+        let mut command = lumen_common::proc::command(lumen_common::host::program(program));
         command
             .args(args)
             .stdin(Stdio::null())

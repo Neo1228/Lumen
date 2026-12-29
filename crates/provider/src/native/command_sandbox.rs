@@ -84,7 +84,7 @@ pub(crate) fn confined(
     )?;
     policy.seal(&sandbox::secret_root(), secrets);
     let confined = sandbox::confine(program, args, &policy)?;
-    let mut command = Command::new(confined.program);
+    let mut command = lumen_common::proc::command(confined.program);
     command.args(confined.args);
     Ok((command, policy.tmpdir))
 }

@@ -249,7 +249,7 @@ fn file_open_reads_inside_workspace_and_rejects_outside() -> Result<(), String> 
 
 #[test]
 fn worktree_create_uses_settings_include_globs_and_trust() -> Result<(), String> {
-    let probe = std::process::Command::new("git").arg("--version").output();
+    let probe = lumen_common::proc::command("git").arg("--version").output();
     assert!(probe.is_ok(), "git must be installed to run this test");
     let repo = init_repo("wt-settings")?;
     let data = TestDir::with_prefix("lumen-cli", "wt-settings-data");
@@ -471,7 +471,7 @@ fn ask_never_inherits_approvals_and_rejects_a_mode_it_cannot_honour() {
 /// `shell` from `PATH`, leaving out `System32`: its `bash.exe` starts WSL, and Windows would pick
 /// it over Git's for a bare program name.
 fn installed_shell(shell: &str) -> Option<PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    let path = lumen_common::proc::login_env::var_os("PATH")?;
     let dirs = std::env::split_paths(&path).filter(|dir| {
         !dir.file_name()
             .is_some_and(|name| name.eq_ignore_ascii_case("System32"))
@@ -518,7 +518,7 @@ fn completion_scripts_cover_every_command_and_flag_and_parse_in_their_shell() {
             continue;
         };
         // Through stdin, so no file path needs translating for an MSYS shell.
-        let mut child = std::process::Command::new(program)
+        let mut child = lumen_common::proc::command(program)
             .arg(flag)
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())

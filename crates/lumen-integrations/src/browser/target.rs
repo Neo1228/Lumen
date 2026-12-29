@@ -393,13 +393,13 @@ mod tests {
     #[test]
     #[ignore = "needs an installed Chrome and LUMEN_CHROME_E2E=1"]
     fn real_browser_creates_and_closes_tabs() {
-        if std::env::var("LUMEN_CHROME_E2E").as_deref() != Ok("1") {
+        if lumen_common::proc::login_env::var("LUMEN_CHROME_E2E").as_deref() != Ok("1") {
             return;
         }
         let browser = super::super::discover::find_browser().expect("a Chrome-family browser");
         let dir = std::env::temp_dir().join(format!("lumen-tab-e2e-{}", std::process::id()));
         let _ = std::fs::create_dir_all(&dir);
-        let mut child = std::process::Command::new(browser)
+        let mut child = lumen_common::proc::command(browser)
             .arg(format!("--user-data-dir={}", dir.display()))
             .args([
                 "--headless=new",

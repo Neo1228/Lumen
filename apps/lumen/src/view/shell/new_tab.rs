@@ -35,10 +35,8 @@ const SUB_W: f32 = 208.0;
 const CORNER: f32 = 11.0;
 
 fn agent_glyph(id: &str, size: f32, color: Color) -> El {
-    match id {
-        "claude" => El::icon(crate::view::brand::CLAUDE_GLYPH, size, rt::CLAUDE_ORANGE),
-        _ => El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color),
-    }
+    crate::view::brand_marks::mark_el(id, size, color)
+        .unwrap_or_else(|| El::icon(crate::view::shell::agent_glyphs::glyph_svg(id), size, color))
 }
 
 fn input_fill() -> Color {

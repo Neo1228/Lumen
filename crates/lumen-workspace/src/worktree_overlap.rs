@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// Most worktrees compared in one pass.
 const MAX_WORKTREES: usize = 24;
@@ -25,7 +25,7 @@ pub struct Overlap {
 
 /// Exit code and stdout of `git -C path args`; `None` when git cannot run.
 fn git(path: &Path, args: &[&str]) -> Option<(Option<i32>, String)> {
-    let mut command = Command::new("git");
+    let mut command = lumen_common::proc::command("git");
     lumen_core::git::clear_location_env(&mut command);
     let output = command
         .arg("-C")

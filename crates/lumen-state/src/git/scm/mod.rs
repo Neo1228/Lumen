@@ -373,6 +373,8 @@ pub struct ScmState {
     pub(crate) read_took: Duration,
     /// The repository or the work tree changed since the last read started.
     pub(crate) stale: bool,
+    /// Refs moved outside the app: the lists read from them are read again when shown.
+    pub(crate) refs_moved: bool,
     /// The window was focused on the last poll; a focus regain refreshes the panel.
     pub(crate) window_focused: bool,
     pub(crate) refresh: Option<RefreshJob>,
@@ -511,6 +513,7 @@ impl Default for ScmState {
             last_read: None,
             read_took: Duration::ZERO,
             stale: false,
+            refs_moved: false,
             window_focused: false,
             refresh: None,
             refresh_wanted: false,

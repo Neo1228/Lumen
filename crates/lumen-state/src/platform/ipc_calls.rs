@@ -2,7 +2,7 @@
 //! touch any state; the endpoint already authenticated the caller and checked its capability.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_companion::cli_queue::CliRequest;
@@ -590,7 +590,7 @@ impl State {
             "app.relaunch" => {
                 let exe =
                     std::env::current_exe().map_err(|err| RpcError::new("io", err.to_string()))?;
-                let mut command = Command::new(exe);
+                let mut command = lumen_common::proc::command(exe);
                 command
                     .stdin(Stdio::null())
                     .stdout(Stdio::null())
@@ -874,7 +874,7 @@ impl State {
         use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
         // An external client's request runs on the window thread: bound it, and never let git
         // prompt on a terminal that is not there.
-        let mut child = Command::new("git")
+        let mut child = lumen_common::proc::command("git")
             .current_dir(&self.cwd)
             .args(args)
             .env("GIT_TERMINAL_PROMPT", "0")
@@ -1058,7 +1058,7 @@ fn process_rss_bytes() -> u64 {
         return pages.saturating_mul(4096);
     }
     let pid = std::process::id().to_string();
-    let mut command = Command::new("ps");
+    let mut command = lumen_common::proc::command("ps");
     command
         .args(["-o", "rss=", "-p", &pid])
         .stdin(Stdio::null())

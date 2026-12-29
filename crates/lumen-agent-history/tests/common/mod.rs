@@ -65,7 +65,11 @@ pub fn normalized_meta(meta: &SessionMeta, home: &Path) -> serde_json::Value {
 pub fn assert_golden(name: &str, actual: &serde_json::Value) {
     let path = golden_dir().join(name);
     let body = serde_json::to_string_pretty(actual).expect("json serializes");
-    if std::env::var("UPDATE_GOLDEN").ok().as_deref() == Some("1") {
+    if lumen_common::proc::login_env::var("UPDATE_GOLDEN")
+        .ok()
+        .as_deref()
+        == Some("1")
+    {
         fs::create_dir_all(golden_dir()).expect("golden dir");
         fs::write(&path, body + "\n").expect("golden written");
         return;

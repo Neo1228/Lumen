@@ -314,7 +314,13 @@ fn audit_settings(runtime: &Runtime<State>, out: &mut Vec<Finding>) {
         if text.content.trim().is_empty() || text.size <= 0.0 {
             continue;
         }
-        let key = owner_key_at(text.rect, text.layer, hits);
+        // Own the text by what of it is on screen: a line cut off above the status bar does not
+        // belong to the status button under it.
+        let visible = text
+            .clip
+            .and_then(|clip| intersection(text.rect, clip))
+            .unwrap_or(text.rect);
+        let key = owner_key_at(visible, text.layer, hits);
         let node_idx = if aligned { text_nodes[ti] } else { usize::MAX };
         let node = (node_idx != usize::MAX).then(|| &nodes[node_idx]);
         let family = text.family.as_deref();

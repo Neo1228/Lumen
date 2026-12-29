@@ -1,6 +1,8 @@
 //! Discord over the Gateway: Hello, Identify, heartbeats, Resume, `MESSAGE_CREATE`; replies go
-//! through the REST `create message` endpoint.
+//! through the REST `create message` endpoint. After a new session, what was sent meanwhile is
+//! read through REST (see [`super::discord_history`]).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;
@@ -10,12 +12,13 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use lumen_integrations::browser::{WsClient, close_code};
 use serde_json::{Value, json};
 
+use super::discord_history::{CatchUp, MAX_PAGES, PAGE, Pending, Positions, snowflake};
 use super::net::{
-    ConnectorError, ErrorKind, Http, Reply, redact, validate_endpoint, validate_socket_url,
-    with_rate_limit_retry,
+    ConnectorError, ErrorKind, Http, MAX_RETRY_WAIT, Reply, redact, validate_endpoint,
+    validate_socket_url, with_rate_limit_retry,
 };
 use super::{
-    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver,
+    ConnectorEnv, ConnectorStatus, Delivery, Inbound, Poster, StatusCell, backoff, deliver_missed,
     set_status, sleep_unless_stopped,
 };
 use crate::model::ConnectorKind;
@@ -170,7 +173,13 @@ pub(super) fn spawn(
         http: Http::new(Duration::from_secs(30)),
     };
     let poster: Arc<dyn Poster> = Arc::new(DiscordPoster { rest: rest.clone() });
-    let handle = std::thread::spawn(move || run(&rest, &inbox, &status, &stop));
+    let saved: Option<PathBuf> = env
+        .state_dir
+        .as_ref()
+        .map(|dir| dir.join(format!("discord-{}.seen", env.bot_id)));
+    let handle = std::thread::spawn(move || {
+        run(&rest, &inbox, &status, &stop, &mut Positions::new(saved));
+    });
     (poster, handle)
 }
 
@@ -181,6 +190,7 @@ struct Resume {
     seq: Option<u64>,
     bot_id: String,
     name: String,
+    catch_up: CatchUp,
 }
 
 enum End {
@@ -194,7 +204,13 @@ enum End {
     Fatal(String),
 }
 
-fn run(rest: &Rest, inbox: &Sender<Delivery>, status: &StatusCell, stop: &AtomicBool) {
+fn run(
+    rest: &Rest,
+    inbox: &Sender<Delivery>,
+    status: &StatusCell,
+    stop: &AtomicBool,
+    positions: &mut Positions,
+) {
     if rest.token.is_empty() {
         set_status(
             status,
@@ -242,7 +258,7 @@ fn run(rest: &Rest, inbox: &Sender<Delivery>, status: &StatusCell, stop: &Atomic
             set_status(status, ConnectorStatus::Failed(problem));
             return;
         }
-        match gateway(rest, &url, &mut state, inbox, status, stop) {
+        match gateway(rest, &url, &mut state, inbox, status, stop, positions) {
             End::Stopped => return,
             End::Unreachable => {
                 if !sleep_unless_stopped(backoff(attempt), stop) {
@@ -295,6 +311,135 @@ fn send(ws: &mut WsClient, value: &Value) -> bool {
     ws.send_text(&value.to_string()).is_ok()
 }
 
+/// One page of a channel listing. `None` when Discord will not list it (no access, channel
+/// gone), or still not after three tries.
+fn page(rest: &Rest, path: &str, stop: &AtomicBool) -> Option<Vec<Value>> {
+    for attempt in 0..3 {
+        let wait = match rest.get(path) {
+            Ok(Value::Array(list)) => return Some(list),
+            Err(ConnectorError {
+                kind: ErrorKind::RateLimited(wait),
+                ..
+            }) if wait <= MAX_RETRY_WAIT => wait,
+            Err(err) if err.kind == ErrorKind::Transient => backoff(attempt),
+            _ => return None,
+        };
+        if attempt == 2 || !sleep_unless_stopped(wait, stop) {
+            break;
+        }
+    }
+    None
+}
+
+/// What a channel holds that was not delivered.
+struct Missed {
+    /// Oldest first.
+    messages: Vec<Value>,
+    /// How many earlier ones, at least, are left out.
+    skipped: usize,
+}
+
+/// Read `pending`'s channel backwards from its newest message until the saved position, the age
+/// limit or [`MAX_PAGES`]; one page more then only counts what is left out.
+fn missed(rest: &Rest, pending: &Pending, stop: &AtomicBool) -> Option<Missed> {
+    let mut found = Missed {
+        messages: Vec::new(),
+        skipped: 0,
+    };
+    let mut before = String::new();
+    for index in 0..=MAX_PAGES {
+        let path = format!(
+            "/channels/{}/messages?limit={PAGE}{before}",
+            pending.channel
+        );
+        let list = page(rest, &path, stop)?;
+        let full = list.len() >= PAGE;
+        let oldest = list.iter().map(|m| snowflake(message_id(m))).min();
+        for message in list {
+            let id = snowflake(message_id(&message));
+            if index < MAX_PAGES && id > pending.after {
+                found.messages.push(message);
+            } else if id > pending.stored
+                && message.pointer("/author/bot").and_then(Value::as_bool) != Some(true)
+                && !pending.done.iter().any(|done| done == message_id(&message))
+            {
+                found.skipped += 1;
+            }
+        }
+        match oldest {
+            Some(oldest) if full && oldest > pending.after => before = format!("&before={oldest}"),
+            _ => break,
+        }
+    }
+    found.messages.sort_by_key(|m| snowflake(message_id(m)));
+    Some(found)
+}
+
+fn message_id(d: &Value) -> &str {
+    d.get("id").and_then(Value::as_str).unwrap_or_default()
+}
+
+/// Pass one message on. `false` when the connector must stop.
+fn take(
+    d: &Value,
+    bot_id: &str,
+    positions: &mut Positions,
+    inbox: &Sender<Delivery>,
+    stop: &AtomicBool,
+) -> bool {
+    positions.pass(
+        d.get("channel_id")
+            .and_then(Value::as_str)
+            .unwrap_or_default(),
+        message_id(d),
+        d.get("guild_id").is_some(),
+        parse_message(d, bot_id),
+        inbox,
+        stop,
+    )
+}
+
+/// One step of the reading left after a new session: a channel, else a held live message.
+fn catch_up(
+    rest: &Rest,
+    state: &mut Resume,
+    positions: &mut Positions,
+    inbox: &Sender<Delivery>,
+    stop: &AtomicBool,
+) -> bool {
+    if let Some(pending) = state.catch_up.pending.front() {
+        if let Some(found) = missed(rest, pending, stop) {
+            // Said before delivering: the position then moves past what was left out.
+            if found.skipped > 0
+                && !deliver_missed(
+                    inbox,
+                    ConnectorKind::Discord,
+                    &pending.channel,
+                    found.skipped,
+                )
+            {
+                return false;
+            }
+            for mut d in found.messages {
+                if pending.guild {
+                    // REST leaves out what marks a server message; without it, it reads as a DM.
+                    d["guild_id"] = json!("guild");
+                }
+                if !take(&d, &state.bot_id, positions, inbox, stop) {
+                    return false;
+                }
+            }
+            positions.set_gap(&pending.channel, None, stop);
+        } else {
+            positions.set_gap(&pending.channel, Some(pending.stored), stop);
+        }
+        state.catch_up.pending.pop_front();
+    } else if let Some(d) = state.catch_up.held.pop_front() {
+        return take(&d, &state.bot_id, positions, inbox, stop);
+    }
+    true
+}
+
 fn gateway(
     rest: &Rest,
     url: &str,
@@ -302,6 +447,7 @@ fn gateway(
     inbox: &Sender<Delivery>,
     status: &StatusCell,
     stop: &AtomicBool,
+    positions: &mut Positions,
 ) -> End {
     let mut ws = match WsClient::connect(&socket_url(url)) {
         Ok(ws) => ws,
@@ -332,7 +478,16 @@ fn gateway(
             }
             next_beat = Some(Instant::now() + interval);
         }
-        let text = match ws.recv_timeout(SLICE) {
+        if state.catch_up.busy() && !catch_up(rest, state, positions, inbox, stop) {
+            return End::Stopped;
+        }
+        // Keep reading while catching up, so that heartbeats are still answered.
+        let slice = if state.catch_up.busy() {
+            Duration::from_millis(1)
+        } else {
+            SLICE
+        };
+        let text = match ws.recv_timeout(slice) {
             Ok(Some(text)) => text,
             Ok(None) => continue,
             Err(err) => return after_close(&err.to_string(), status),
@@ -406,12 +561,13 @@ fn gateway(
                             .unwrap_or("bot")
                             .to_owned();
                         set_status(status, ConnectorStatus::Connected(state.name.clone()));
+                        state.catch_up.pending = positions.pending();
                     }
                     "RESUMED" => set_status(status, ConnectorStatus::Connected(state.name.clone())),
                     "MESSAGE_CREATE" => {
-                        if let Some(message) = parse_message(&d, &state.bot_id)
-                            && !deliver(inbox, message)
-                        {
+                        if state.catch_up.busy() {
+                            state.catch_up.held.push_back(d);
+                        } else if !take(&d, &state.bot_id, positions, inbox, stop) {
                             return End::Stopped;
                         }
                     }
@@ -512,7 +668,9 @@ mod tests {
         let status = StatusCell::default();
         let worker = {
             let stop = stop.clone();
-            std::thread::spawn(move || run(&rest, &inbox, &status, &stop))
+            std::thread::spawn(move || {
+                run(&rest, &inbox, &status, &stop, &mut Positions::new(None));
+            })
         };
         std::thread::sleep(Duration::from_millis(2500));
         stop.store(true, Ordering::SeqCst);

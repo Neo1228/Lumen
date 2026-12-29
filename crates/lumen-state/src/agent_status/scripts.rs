@@ -325,7 +325,7 @@ mod tests {
         let root = tempdir("spaces");
         let dir = root.join("My Data's");
         let path = write_endpoint_file(&dir, 1, "tok", "dev").expect("endpoint");
-        let out = std::process::Command::new("/bin/sh")
+        let out = lumen_common::proc::command("/bin/sh")
             .arg("-c")
             .arg(". \"$1\" && printf %s \"$LUMEN_AGENT_HOOK_ENDPOINT\"")
             .arg("sh")

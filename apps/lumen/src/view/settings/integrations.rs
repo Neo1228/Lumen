@@ -6,7 +6,6 @@
 use crate::view::theme::{FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, RADIUS_PILL};
 use lumen_integrations::accounts::Provider;
 
-use crate::icons::{self, AppIcon};
 use crate::state::{IntegrationAccountRow, IntegrationChip as Chip, SettingsField};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, control_fill, muted_line, text_field};
@@ -21,16 +20,10 @@ use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash};
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
 
-fn icon_for(provider: Provider) -> &'static str {
-    icons::svg(match provider {
-        Provider::GitHub => AppIcon::Github,
-        Provider::GitLab => AppIcon::Gitlab,
-        Provider::Bitbucket => AppIcon::Folder,
-        Provider::AzureDevOps => AppIcon::Globe,
-        Provider::Gitea => AppIcon::Server,
-        Provider::Linear => AppIcon::ListChecks,
-        Provider::Jira => AppIcon::Plug,
-    })
+/// The provider's mark; `assets/brand-marks/SOURCES.tsv` records where each one comes from.
+fn provider_icon(provider: Provider) -> El {
+    crate::view::brand_marks::mark_el(provider.id(), ICON_XL, brand_color(provider))
+        .unwrap_or_else(|| row().size(Size::Fixed(ICON_XL), Size::Fixed(ICON_XL)))
 }
 
 fn brand_color(provider: Provider) -> Color {
@@ -136,7 +129,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
         .align(Align::Center)
         .gap(12.0)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
-        .child(El::icon(icon_for(provider), ICON_XL, brand_color(provider)))
+        .child(provider_icon(provider))
         .child(
             desc_lines.iter().fold(
                 col()
@@ -580,4 +573,20 @@ pub(super) fn integrations_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         }
     }
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use lumen_integrations::accounts::Provider;
+
+    #[test]
+    fn every_integrations_provider_has_a_brand_mark() {
+        for provider in Provider::ALL {
+            assert!(
+                crate::view::brand_marks::mark(provider.id()).is_some(),
+                "{}",
+                provider.id()
+            );
+        }
+    }
 }

@@ -13,28 +13,10 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then
-  export PATH="$ROOT/.local/toolchain/bin:$ROOT/.local/cargo/bin:$PATH"
-  export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-fi
-
-version_from_manifest() {
-  awk '
-    /^\[workspace\.package\]/ { inside = 1; next }
-    /^\[/ { inside = 0 }
-    inside && $1 == "version" {
-      gsub(/"/, "", $3)
-      print $3
-      exit
-    }
-  ' "$ROOT/Cargo.toml"
-}
-
-VERSION="$(version_from_manifest)"
-if [[ ! "$VERSION" =~ ^[0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?$ ]]; then
-  echo "package_windows: invalid workspace version '$VERSION'" >&2
-  exit 2
-fi
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+use_local_toolchain
+VERSION="$(workspace_version)"
 
 TARGET_DIR="${CARGO_TARGET_DIR:-$ROOT/target}"
 if [ "${SKIP_BUILD:-0}" = 1 ]; then

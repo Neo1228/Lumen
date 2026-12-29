@@ -6,7 +6,7 @@
 use std::fs;
 use std::io::Read as _;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::{GIT_GRACE, GIT_TIMEOUT, main_checkout};
 use crate::error::WorkspaceError;
@@ -87,7 +87,7 @@ pub fn ignored_losses(path: &Path) -> Result<Vec<String>, WorkspaceError> {
 }
 
 fn list(path: &Path) -> Result<String, WorkspaceError> {
-    let mut command = Command::new("git");
+    let mut command = proc::command("git");
     command
         .arg("-C")
         .arg(path)

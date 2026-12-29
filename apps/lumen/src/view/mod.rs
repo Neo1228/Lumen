@@ -42,6 +42,7 @@ mod automations;
 mod bot_avatar;
 mod bots_templates;
 pub(in crate::view) mod brand;
+mod brand_marks;
 mod browser;
 mod browser_design;
 mod chat;
@@ -164,17 +165,16 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .size(Size::Fixed(widths.main), Size::Fixed(content_h))
             .fill(canvas())
             .child(page);
+        // Settings takes the rail's place, so its column would only leave an empty drag strip
+        // in the tree.
+        let left = (!state.settings_fullscreen()).then(|| left_column(state, widths, content_h));
         if rtl {
             if widths.inspector > 0.0 {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
-            top = top
-                .child(centre)
-                .child(left_column(state, widths, content_h));
+            top = top.child(centre).children(left);
         } else {
-            top = top
-                .child(left_column(state, widths, content_h))
-                .child(centre);
+            top = top.children(left).child(centre);
             if widths.inspector > 0.0 {
                 top = top.child(inspector(state, widths.inspector, content_h));
             }
@@ -228,7 +228,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         }
     }
 
-    if state.rail_hidden() {
+    if state.rail_hidden() && !state.settings_fullscreen() {
         let lip_y = menu_h + crate::theme_tokens::APP_HEADER_H;
         root = root.child(
             Pressable::new("rail.edge", tr("shell.rail.auto_hide"))

@@ -15,10 +15,10 @@ mod subagents;
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::time::Instant;
 
 use lumen_common::ToolStatus;
+use lumen_common::text_encoding;
 use serde_json::{Value, json};
 
 use super::acp_host::{self, Terminals};
@@ -86,7 +86,7 @@ pub(crate) fn send_acp(
     if let Err(why) = super::pinned::verify(&agent.label, &agent.command, request) {
         return fail(emit, ProviderError::Other(why));
     }
-    let mut cmd = Command::new(lumen_common::host::program(&agent.command));
+    let mut cmd = lumen_common::proc::command(lumen_common::host::program(&agent.command));
     cmd.args(launch_args(agent, request))
         .current_dir(&request.cwd);
     for (key, value) in agent.quirks.env {
@@ -231,7 +231,7 @@ fn env_set(agent: &AcpAgent, name: &str) -> bool {
         .env
         .iter()
         .any(|(key, value)| key == name && !value.trim().is_empty())
-        || std::env::var(name).is_ok_and(|value| !value.trim().is_empty())
+        || lumen_common::proc::login_env::var(name).is_ok_and(|value| !value.trim().is_empty())
 }
 
 /// What the agent said it supports in `initialize`.
@@ -354,7 +354,7 @@ enum PendingAsk {
     HostWrite {
         rpc_id: Value,
         path: PathBuf,
-        before: Option<String>,
+        before: Option<Vec<u8>>,
         content: String,
         preview: crate::types::ApprovalPreview,
     },
@@ -1653,8 +1653,14 @@ impl Turn<'_> {
             }
         }
         for (full, edits) in files {
-            let disk = std::fs::read_to_string(&full).ok();
-            let (old, new) = whole_file(disk, &edits);
+            let disk = std::fs::read(&full)
+                .ok()
+                .and_then(|bytes| text_encoding::decode(&bytes).ok());
+            // The reported texts go into the checkpoint as the file holds them, so that a
+            // restore does not change its encoding.
+            let encoding = disk.as_ref().map(|(_, encoding)| *encoding);
+            let encoding = encoding.unwrap_or_default();
+            let (old, new) = whole_file(disk.map(|(text, _)| text), &edits);
             let rel = self.rel_path(&full);
             let preview = crate::native::text_diff_preview(&rel, old.as_deref(), Some(&new));
             let (added, removed) = preview
@@ -1663,14 +1669,21 @@ impl Turn<'_> {
                 .map_or((0, 0), |file| (file.added, file.removed));
             self.emit(ChatEvent::FileChange(FileChange {
                 path: rel,
-                before: old.map(String::into_bytes).into(),
-                after: Some(new.into_bytes()).into(),
+                before: old
+                    .map(|old| text_encoding::encode_over(&old, encoding))
+                    .into(),
+                after: Some(text_encoding::encode_over(&new, encoding)).into(),
                 added,
                 removed,
                 executable: false,
             }));
         }
     }
+}
+
+/// The text of a file's bytes, without its byte order mark; `None` when they are not text.
+fn decoded(bytes: &[u8]) -> Option<String> {
+    text_encoding::decode(bytes).ok().map(|(text, _)| text)
 }
 
 /// One reported edit: the old text (absent for a new file) and the new one.
@@ -2090,7 +2103,7 @@ impl Turn<'_> {
             } => {
                 let content = match &decision {
                     ApprovalDecision::ApproveHunks(ids) => crate::native::apply_selected_hunks(
-                        before.as_deref(),
+                        before.as_deref().and_then(decoded).as_deref(),
                         &preview,
                         ids,
                         &content,
@@ -2220,7 +2233,7 @@ impl Turn<'_> {
         if acp_host::is_protected_write(&root, &full) {
             return self.host_error(id, "writing inside .git is not allowed");
         }
-        let before = std::fs::read_to_string(&full).ok();
+        let before = std::fs::read(&full).ok();
         let (external, gate_root) = self.write_call(&full, content);
         let required = match self
             .pipeline
@@ -2247,7 +2260,9 @@ impl Turn<'_> {
             return self.do_write(id, &full, before, content);
         };
         let rel = self.rel_path(&full);
-        let mut preview = crate::native::text_diff_preview(&rel, before.as_deref(), Some(content));
+        let before_text = before.as_deref().and_then(decoded);
+        let mut preview =
+            crate::native::text_diff_preview(&rel, before_text.as_deref(), Some(content));
         for file in &mut preview.files {
             file.base_hash = None;
         }
@@ -2301,17 +2316,19 @@ impl Turn<'_> {
         &mut self,
         id: &Value,
         full: &Path,
-        before: Option<String>,
+        before: Option<Vec<u8>>,
         content: &str,
     ) -> Result<(), ProviderError> {
         if let Err(reason) = lumen_common::admin_policy::current().check_tool("write_file", None) {
             return self.host_error(id, reason);
         }
-        if let Err(reason) = acp_host::write_text(full, content) {
-            return self.host_error(id, reason);
-        }
+        let after = match acp_host::write_text(full, content) {
+            Ok(after) => after,
+            Err(reason) => return self.host_error(id, reason),
+        };
         let rel = self.rel_path(full);
-        let preview = crate::native::text_diff_preview(&rel, before.as_deref(), Some(content));
+        let before_text = before.as_deref().and_then(decoded);
+        let preview = crate::native::text_diff_preview(&rel, before_text.as_deref(), Some(content));
         let (added, removed) = preview
             .files
             .first()
@@ -2319,8 +2336,8 @@ impl Turn<'_> {
         self.written.insert(full.to_path_buf());
         self.emit(ChatEvent::FileChange(FileChange {
             path: rel,
-            before: before.map(String::into_bytes).into(),
-            after: Some(content.as_bytes().to_vec()).into(),
+            before: before.into(),
+            after: Some(after).into(),
             added,
             removed,
             executable: false,

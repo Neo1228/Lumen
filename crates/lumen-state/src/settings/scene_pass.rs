@@ -39,7 +39,7 @@ impl State {
     /// `LUMEN_SCENE_PANE` (slug), `LUMEN_SCENE_LANG` (`ko`), `LUMEN_SCENE_THEME` (`light`) and
     /// `LUMEN_SCENE_DENSITY` (`compact`) pick the combination; unset values keep the defaults.
     pub(crate) fn scene_settings_pass(&mut self) {
-        let var = |name: &str| std::env::var(name).unwrap_or_default();
+        let var = |name: &str| lumen_common::proc::login_env::var(name).unwrap_or_default();
         if var("LUMEN_SCENE_LANG") == "ko" {
             self.set_language(Lang::Ko);
         }

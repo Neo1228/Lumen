@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -78,7 +78,8 @@ impl Search {
     /// The process PATH, the login shell's PATH and the usual install folders.
     #[must_use]
     pub fn from_environment(home: Option<&Path>) -> Self {
-        let mut path_var = std::env::var(lumen_core::env::PATH).unwrap_or_default();
+        let mut path_var =
+            lumen_common::proc::login_env::var(lumen_core::env::PATH).unwrap_or_default();
         let mut extra = common_install_dirs(home);
         if let Some(login) = login_shell_path() {
             extra.extend(std::env::split_paths(&login));
@@ -243,7 +244,7 @@ fn spawn_retrying(
 #[must_use]
 pub fn probe_version(program: &Path, timeout: Duration) -> Option<String> {
     let mut child = spawn_retrying(|| {
-        Command::new(program)
+        lumen_common::proc::command(program)
             .arg("--version")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

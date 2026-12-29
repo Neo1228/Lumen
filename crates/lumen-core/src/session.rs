@@ -122,8 +122,16 @@ pub struct Msg {
     pub shake: ShakeMark,
     /// The prompt as it was sent, its `@file` attachments included, when that differs from
     /// `text`: later turns replay it, so an attachment does not vanish after one turn.
+    /// Once `attached_ref` is set this is the stand-in, without the attached files.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attached: Option<String>,
+    /// The id under which the whole prompt of `attached` is kept outside the session, set when
+    /// a shake or the size cap took the attached files out of it (see [`crate::shake`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached_ref: Option<String>,
+    /// Estimated tokens taken out of `attached` when its files left the session.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub attached_cut_tokens: u64,
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -151,6 +159,8 @@ impl Msg {
             omitted: 0,
             shake: ShakeMark::default(),
             attached: None,
+            attached_ref: None,
+            attached_cut_tokens: 0,
         }
     }
 
@@ -350,6 +360,10 @@ pub fn message_fingerprint(msg: &Msg) -> u64 {
     }
     if let Some(attached) = &msg.attached {
         fp_mix_text(&mut hash, attached);
+    }
+    if let Some(id) = &msg.attached_ref {
+        fp_mix_text(&mut hash, id);
+        fp_mix(&mut hash, msg.attached_cut_tokens);
     }
     hash
 }
@@ -611,6 +625,18 @@ mod tests {
         assert_ne!(session_fingerprint(&a), session_fingerprint(&b));
         a.messages[0].text.replace_range(10..11, "q");
         assert_ne!(session_fingerprint(&a), session_fingerprint(&long('x')));
+    }
+
+    #[test]
+    fn an_old_message_with_an_inline_attachment_round_trips_byte_for_byte() {
+        let old = concat!(
+            r#"{"role":"User","text":"see @a","images":[],"thought":"","thought_secs":null,"#,
+            r#""tools":[],"error":false,"tokens":0,"cached_tokens":0,"cost_usd":0.0,"#,
+            r#""attached":"see @a\n\n[attached file @a]\n```\nbody\n```\n"}"#
+        );
+        let msg: Msg = serde_json::from_str(old).unwrap();
+        assert_eq!(msg.attached_ref, None);
+        assert_eq!(serde_json::to_string(&msg).unwrap(), old);
     }
 
     #[test]

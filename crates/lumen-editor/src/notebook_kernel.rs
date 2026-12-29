@@ -4,7 +4,7 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::time::Duration;
 
@@ -98,7 +98,9 @@ impl KernelHost {
 
 /// `LUMEN_NOTEBOOK_PYTHON`, else the workspace's virtual environment, else Python on `PATH`.
 fn find_python(cwd: &Path) -> Option<KernelProgram> {
-    if let Some(program) = std::env::var_os("LUMEN_NOTEBOOK_PYTHON").filter(|p| !p.is_empty()) {
+    if let Some(program) =
+        proc::login_env::var_os("LUMEN_NOTEBOOK_PYTHON").filter(|p| !p.is_empty())
+    {
         return Some((PathBuf::from(program), Vec::new()));
     }
     let venv = if cfg!(windows) {
@@ -109,7 +111,7 @@ fn find_python(cwd: &Path) -> Option<KernelProgram> {
     if venv.is_file() {
         return Some((venv, Vec::new()));
     }
-    let path = std::env::var_os("PATH").unwrap_or_default();
+    let path = proc::login_env::var_os("PATH").unwrap_or_default();
     ["python3", "python"]
         .iter()
         .find_map(|name| proc::find_on_path(name, &path))
@@ -134,7 +136,7 @@ fn serve(
     requests: &Receiver<CellRequest>,
     events: &Sender<KernelEvent>,
 ) -> Result<(), String> {
-    let mut command = Command::new(&program.0);
+    let mut command = proc::command(&program.0);
     command
         .args(&program.1)
         .arg("-c")
@@ -294,7 +296,7 @@ mod size_tests {
 
     #[test]
     fn the_driver_cuts_one_huge_chunk_of_output() {
-        let path = std::env::var_os("PATH").unwrap_or_default();
+        let path = proc::login_env::var_os("PATH").unwrap_or_default();
         let Some(python) = proc::find_on_path("python3", &path) else {
             return;
         };

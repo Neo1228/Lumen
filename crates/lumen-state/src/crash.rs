@@ -122,19 +122,19 @@ pub(crate) fn open_folder(path: &Path) -> bool {
     }
     #[cfg(target_os = "macos")]
     let command = {
-        let mut command = Command::new(lumen_common::host::program("open"));
+        let mut command = lumen_common::proc::command(lumen_common::host::program("open"));
         command.arg(path);
         command
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let command = {
-        let mut command = Command::new(lumen_common::host::program("xdg-open"));
+        let mut command = lumen_common::proc::command(lumen_common::host::program("xdg-open"));
         command.arg(path);
         command
     };
     #[cfg(windows)]
     let command = {
-        let mut command = Command::new(lumen_common::host::program("explorer"));
+        let mut command = lumen_common::proc::command(lumen_common::host::program("explorer"));
         command.arg(path);
         command
     };
@@ -334,10 +334,10 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn launcher_children_are_reaped_not_left_zombies() {
-        let pid = spawn_reaped(Command::new("true")).expect("spawn true");
+        let pid = spawn_reaped(lumen_common::proc::command("true")).expect("spawn true");
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         loop {
-            let output = Command::new("ps")
+            let output = lumen_common::proc::command("ps")
                 .args(["-o", "stat=", "-p", &pid.to_string()])
                 .output();
             let stat = output

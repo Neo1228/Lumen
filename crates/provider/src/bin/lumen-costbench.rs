@@ -102,13 +102,13 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Option<Args>, String>
         if base.is_empty() || model.is_none() {
             return Err("give --fake, or --base and --model".to_owned());
         }
-        if std::env::var_os("CI").is_some() {
+        if lumen_common::proc::login_env::var_os("CI").is_some() {
             return Err("refusing to spend money in CI; use --fake".to_owned());
         }
         if !confirm {
             return Err("this calls a real model; add --confirm-spend".to_owned());
         }
-        std::env::var(&key_env).unwrap_or_default()
+        lumen_common::proc::login_env::var(&key_env).unwrap_or_default()
     };
     let model = model.unwrap_or_else(|| "fake-model".to_owned());
     let mut arms = vec![Arm {

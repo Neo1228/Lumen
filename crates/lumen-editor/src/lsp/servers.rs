@@ -380,9 +380,9 @@ pub fn common_install_dirs(home: Option<&Path>) -> Vec<PathBuf> {
 
 /// Detect the server for `language` using the process environment.
 pub fn detect(language: &str, workspace: &Path) -> Detection {
-    let path_var = std::env::var(lumen_core::env::PATH).unwrap_or_default();
-    let home = std::env::var_os(lumen_core::env::HOME)
-        .or_else(|| std::env::var_os(lumen_core::env::USERPROFILE))
+    let path_var = proc::login_env::var(lumen_core::env::PATH).unwrap_or_default();
+    let home = proc::login_env::var_os(lumen_core::env::HOME)
+        .or_else(|| proc::login_env::var_os(lumen_core::env::USERPROFILE))
         .map(PathBuf::from);
     detect_language_with(
         language,
@@ -428,7 +428,7 @@ pub fn detect_with(
 }
 
 fn answers_version(path: &Path) -> bool {
-    let mut command = std::process::Command::new(path);
+    let mut command = proc::command(path);
     command
         .arg("--version")
         .stdin(std::process::Stdio::null())

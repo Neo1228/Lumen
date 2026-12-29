@@ -700,7 +700,8 @@ pub(in crate::view) fn settings_sidebar(
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(t().worktree_sidebar)
-        .child(blank(top_inset))
+        // The strip under the macOS window buttons moves the window: no rail header is left to.
+        .child(blank(top_inset).key("titlebar.drag"))
         .child(back)
         .child(search)
         .child(viewport)

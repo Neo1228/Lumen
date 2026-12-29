@@ -23,7 +23,7 @@ cargo nextest run --offline -p lumen-state
 cargo test --doc --workspace
 ```
 
-`scripts/check.sh` uses the project-local toolchain and `--offline` when `.local/toolchain` exists. Adjust with `LOCKED=1`, `OFFLINE=0`, or `NEXTEST_PROFILE=ci`. If `$TMPDIR` is inside a git work tree, the script switches it to `/tmp` so git tests do not discover the surrounding repository.
+`scripts/check.sh` uses the project-local toolchain and `--offline` when `.local/toolchain` exists. Adjust with `LOCKED=1` or `OFFLINE=0`. If `$TMPDIR` is inside a git work tree, the script switches it to `/tmp` so git tests do not discover the surrounding repository.
 
 ## Preflight
 
@@ -31,7 +31,7 @@ cargo test --doc --workspace
 
 | Step | Stands in for |
 | --- | --- |
-| `fmt`, `docs`, `guards` | the `fmt` job, the documentation links, the UI and retro guards |
+| `fmt`, `guards` | the `fmt` job; the documentation links, UI and retro guards |
 | `portability` | a Windows test job: `scripts/ci/test_portability.py` flags test lines this branch adds that use `/bin/sh` or Unix sockets without `cfg(unix)` (`--all` judges every line, data strings included) |
 | `clippy`, `rustdoc` | the `clippy` job, warnings denied |
 | `tests`, `doctests` | the test slices, unsplit, under `host_guard.sh`, and the doctests |
@@ -83,7 +83,7 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
 | View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
 | Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
-| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings tests; `--static` runs checks only (CI clippy job), `--full` also runs the structure pixel gate |
+| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings tests; `--static` runs checks only (CI clippy job) |
 | Pixel regression | `scripts/regression_gate.sh` | Every scene at 2x PNG hashes plus normalized tree hashes for the 5 live-PTY or data-size scenes; verified locally, no CI job |
 | Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene three times in process (undisturbed; every background job started 120 ms late with uneven ticks; wall clock 1.6 s on before the first poll) and requires identical painted primitives and element tree |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
@@ -96,11 +96,11 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 - `split`, `nested`, and `nested-light` contain a live PTY prompt; `settings-privacy` and `light-settings-privacy` show the data directory size. Those 5 scenes compare a normalized tree hash (terminal body rows, session IDs, random tab suffixes, approval ids, temp paths and data sizes stripped). The remaining scenes compare the SHA-1 of a 1512×948 @2x PNG; the gate workspace includes the small files the viewer and editor scenes open so those buffers render deterministically. Each scene renders with its own fixed home directory (`/tmp/lg-<scene>`), because several panes print that path and the width of random characters would move the pixels.
 - A scene must not depend on load or the wall clock. The headless pump waits for every background job that finishes by itself (`AppSpec::settle`, `State::settle_for_snapshot`, bounded at 20 s) instead of giving up after a fixed 500 ms, so a loaded machine renders the settled state, not "Working… Reading repository". Scenes that show elapsed time or animation pin it (the worker sheet's run seconds, the dictation timer, the pet frame).
 - PNG hashes are verified locally on Apple silicon. A few +-1 channel pixels differ across GPU drivers and OS builds, so `scripts/regression_gate.sh check-structure` renders every scene as a normalised element tree and compares the hash against `tests/pixel-gate-structure-baseline.txt`. The tree hash covers every key, label, icon and layout rect while stripping the same volatile values as the 5 live scenes above. CI does not run either mode: hosted macOS renders were not deterministic (scenes needed retries), so the local gate is the pixel check.
-- Rendering runs in a parallel pool of `GATE_JOBS` workers (default 4); each render is bounded by `GATE_SCENE_TIMEOUT` seconds (default 60, via `timeout`, `gtimeout`, or perl `alarm`). A mismatching scene is retried up to `GATE_ATTEMPTS` times in total (default 3); a scene that only matches on a retry is listed as unstable.
-- Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `GATE_ARTIFACTS` (default `target/pixel-gate`) for inspection.
+- `screenshots.sh` and `capture.sh` also render `GATE_JOBS` at a time. The gate renders in a parallel pool of `GATE_JOBS` workers (default 4); each render is bounded by 60 seconds (via `timeout` or perl `alarm`). A mismatching scene is retried up to `GATE_ATTEMPTS` times in total (default 3); a scene that only matches on a retry is listed as unstable.
+- Mismatching scenes are copied with their rendered PNG/tree and `mismatches.txt` into `target/pixel-gate` for inspection.
 - Scenes render with only the system folders on `PATH`, so the agent CLIs installed on a machine neither run nor change the pictures.
 - Record: `scripts/regression_gate.sh record [baseline]`. Check: `scripts/regression_gate.sh check [baseline]`. Both default to the local, untracked hash baseline `tests/pixel-gate-baseline.txt` (hashes depend on the machine's GPU and fonts). Structure mode uses `record-structure` and `check-structure`, defaulting to `tests/pixel-gate-structure-baseline.txt`. Runs serialize on `/tmp/lumen-gate.lock` and use a fixed `/tmp/lumen-gate-ws` workspace; `GATE_LOCK`, `GATE_WORKSPACE` and `GATE_HOME_PREFIX` move the lock, the workspace and the per-scene homes for a stress run beside another gate (pixel hashes then match only a baseline recorded under the same names).
-- Re-record the baselines only after an intentional pixel or structure change; re-record both `tests/pixel-gate-baseline.txt` and `tests/pixel-gate-structure-baseline.txt` when a change affects both. `scripts/check.sh --gate` defaults to `tests/pixel-gate-baseline.txt`; override with `GATE_BASELINE`.
+- Re-record the baselines only after an intentional pixel or structure change; re-record both `tests/pixel-gate-baseline.txt` and `tests/pixel-gate-structure-baseline.txt` when a change affects both. `scripts/check.sh --gate` checks against `tests/pixel-gate-baseline.txt`.
 
 ### Hunting a flaky scene or test
 
@@ -149,8 +149,17 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 | rust-analyzer | Working `rust-analyzer` on `PATH` | `lumen-editor` `real_rust_analyzer` ignored tests, diagnostics publishing |
 | DAP (lldb-dap) | `LUMEN_DAP_BIN` executable | `lumen-state` `real_adapter` ignored tests |
 | debugpy | `debugpy` module in `python3` | `lumen-state` `real_debugpy` ignored tests |
-| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests |
+| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests; `lumen-companion` `phone_page_e2e` (the phone page's approval flow at a 390x844 touch viewport; `LUMEN_BROWSER` names a browser outside the usual places) |
 | vim, less, top | All three installed | `lumen-terminal` `tests_programs` on a real PTY |
+
+## Render smoke
+
+`scripts/ci/render_smoke.sh` draws eight representative scenes with the installed fonts and checks each PNG (size, not flat, light or dark where the scene fixes the theme) and element tree (keys and roles). The approval diff and settings scenes also check the `--a11y` dump, which is the tree the app hands to the platform adapters, not what UI Automation or AT-SPI report (see `scripts/e2e/` for that). The `render-smoke` job in `extended.yml` runs it nightly and on manual dispatch on Ubuntu (Mesa lavapipe) and Windows (WARP) and uploads the PNGs and dumps.
+
+```sh
+cargo build -p lumen
+bash scripts/ci/render_smoke.sh
+```
 
 ## Runtime end-to-end checks
 
@@ -216,11 +225,11 @@ Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
 
 Pull requests run four required checks on Linux: `fmt`, `clippy` (with rustdoc warnings denied, `scripts/check_docs.sh` and the static guards), `deps` (`cargo machete`, `cargo deny check`) and `nextest` (passes when the four `nextest-shard` slices pass; they run the tests, doctests and a launch smoke). The `windows` check passes when `windows-lint` (clippy), `windows-smoke` (launch smoke) and the ten `windows-shard` test slices pass (profile `ci-windows`, 20 minute global timeout, artifacts `junit-windows-1` to `-10`; the `fit_*` sweeps, which only report outside macOS, are skipped). It is not a required check. `macos-lint` (clippy on macOS) also runs on pull requests and is not required.
 
-macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
+macOS tests run on pushes to `main` in five slices, joined by the `nextest-macos` check (`.github/workflows/extended.yml`). The render smoke (Ubuntu and Windows) runs nightly and on manual dispatch. Release budgets (startup, memory, idle CPU) run nightly on `main` and on manual dispatch with the `perf` input. Flaky-test hunts and real-tool tests run on manual dispatch. Releases are built from `v*` tags (`release.yml`).
 
 ### Keeping CI fast
 
-- **Documentation-only changes** skip the Rust jobs (`scripts/ci/changed-paths.sh`). Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
+- **Documentation-only changes**, and changes to workflows other than `ci.yml`, skip the Rust jobs (`scripts/ci/changed-paths.sh`). A pull request is judged by its own changes since the merge base. Documents that a Rust test reads (`docs/reference/telemetry.md`, `docs/schemas/`) count as code. Add a path there when a test starts to read it.
 - **Slices** use nextest `slice:` partitioning, which deals the tests round-robin over all binaries. Each slice compiles for itself. A build job that hands a nextest archive to the slices saves runner minutes but not wall time, because the compile then runs before the tests instead of beside them.
 - **Add a slice** when the test step of a slice takes more than about twice its compile step. Change the matrix list and the `slice:n/N` argument together; the aggregate check keeps its name. The account runs at most 40 jobs at once, 5 of them on macOS.
 - **Every test binary is compiled and run for every code change.** Selecting only the affected crates (`rdeps()`) is not used: most of the test time is in the app crate, which depends on all others, and a skipped test would first run after the merge.

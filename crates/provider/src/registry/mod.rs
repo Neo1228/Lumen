@@ -32,7 +32,7 @@ pub(crate) use self::retry::{
 /// First retry delay, from `LUMEN_PROVIDER_RETRY_BASE_MS` or the default.
 pub(crate) fn retry_base_ms() -> u64 {
     parse_retry_base_ms(
-        std::env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
+        lumen_common::proc::login_env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
             .ok()
             .as_deref(),
     )
@@ -41,7 +41,7 @@ pub(crate) fn retry_base_ms() -> u64 {
 use self::retry::{DEFAULT_MAX_ATTEMPTS_PER_PAIR, RetryPlan, parse_retry_base_ms, random_unit};
 
 fn env_base(name: &str) -> Option<String> {
-    std::env::var(name)
+    lumen_common::proc::login_env::var(name)
         .ok()
         .filter(|value| !value.trim().is_empty())
 }
@@ -315,7 +315,7 @@ impl ProviderRegistry {
             preferred_key: AtomicUsize::new(0),
             rejected_keys: keys.iter().map(|_| AtomicBool::new(false)).collect(),
             retry_base_ms: parse_retry_base_ms(
-                std::env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
+                lumen_common::proc::login_env::var("LUMEN_PROVIDER_RETRY_BASE_MS")
                     .ok()
                     .as_deref(),
             ),

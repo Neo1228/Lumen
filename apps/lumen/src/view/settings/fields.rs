@@ -202,30 +202,18 @@ pub(in crate::view) fn open_pane_button(
     message: &str,
     height: f32,
 ) -> Option<(El, f32)> {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let pane = crate::state::i18n::referenced_pane(message)?;
     let label = crate::state::i18n::open_pane_label(pane);
-    let fill = if crate::view::widgets::is_hovered(state, key) {
-        t().accent
-    } else {
-        t().background
-    };
-    let label_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
-    let width = 16.0 + label_w;
-    let button = crate::view::widgets::press::Pressable::new(key.to_owned(), label.clone())
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(height))
-                .border(control_border(), 1.0)
-                .radius(RADIUS_MD)
-                .center()
-                .child(
-                    El::text(label, FS_SMALL, fg_text())
-                        .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-                ),
-            move |s: &mut State| s.show_settings_pane(pane),
-        );
+    let width = 16.0 + text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
+    let spec = ButtonSpec::new(key, &label)
+        .variant(ButtonVariant::Outline)
+        .height(height)
+        .width(width)
+        .font(FS_SMALL);
+    let button = Button::new(spec)
+        .on_press(move |s: &mut State| s.show_settings_pane(pane))
+        .build(state);
     Some((button, width))
 }
 

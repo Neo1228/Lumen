@@ -376,7 +376,7 @@ impl Server<'_> {
     }
 
     fn hello(&self) -> Value {
-        let hostname = std::env::var("HOSTNAME")
+        let hostname = lumen_common::proc::login_env::var("HOSTNAME")
             .ok()
             .filter(|name| !name.trim().is_empty())
             .or_else(|| {
@@ -385,7 +385,7 @@ impl Server<'_> {
                     .map(|text| text.trim().to_owned())
             })
             .or_else(|| {
-                std::process::Command::new("hostname")
+                lumen_common::proc::command("hostname")
                     .output()
                     .ok()
                     .and_then(|out| String::from_utf8(out.stdout).ok())

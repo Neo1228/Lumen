@@ -6,6 +6,7 @@ use std::io::Read;
 use std::path::Path;
 
 use lumen_common::hash::sha256_hex;
+use lumen_common::text_encoding::{self, Encoding};
 
 use crate::images::image_media_type;
 use crate::types::{UnseenSide, UnseenWhy};
@@ -23,6 +24,8 @@ pub(crate) enum Content {
     Absent,
     /// Text a card can page through.
     Text(String),
+    /// Text of a file that starts with a byte order mark, without the mark.
+    Encoded(String, Encoding),
     /// Content no card can draw.
     Opaque {
         why: UnseenWhy,
@@ -35,15 +38,17 @@ pub(crate) enum Content {
 impl Content {
     /// The content of `bytes`.
     pub(crate) fn of_bytes(bytes: Vec<u8>) -> Self {
-        let too_large = bytes.len() as u64 > PREVIEW_TEXT_LIMIT;
-        let why = if bytes.contains(&0) {
-            UnseenWhy::Binary
-        } else {
-            match String::from_utf8(bytes) {
-                Ok(text) if !too_large => return Self::Text(text),
-                Ok(text) => return Self::opaque(UnseenWhy::TooLarge, text.as_bytes()),
-                Err(err) => return Self::opaque(UnseenWhy::Binary, err.as_bytes()),
+        let why = match text_encoding::decode(&bytes) {
+            Ok((text, encoding)) if !text.contains('\0') => {
+                if bytes.len() as u64 > PREVIEW_TEXT_LIMIT {
+                    UnseenWhy::TooLarge
+                } else if encoding == Encoding::Utf8 {
+                    return Self::Text(text);
+                } else {
+                    return Self::Encoded(text, encoding);
+                }
             }
+            _ => UnseenWhy::Binary,
         };
         Self::opaque(why, &bytes)
     }
@@ -79,7 +84,12 @@ impl Content {
         if file.take(SNIFF_BYTES).read_to_end(&mut head).is_err() {
             return unreadable;
         }
-        let why = if head.contains(&0) {
+        // UTF-16 text has NUL bytes, so its mark has to be looked at first.
+        let utf16 = matches!(
+            text_encoding::detect(&head),
+            Encoding::Utf16Le | Encoding::Utf16Be
+        );
+        let why = if head.contains(&0) && !utf16 {
             UnseenWhy::Binary
         } else {
             UnseenWhy::TooLarge
@@ -99,8 +109,16 @@ impl Content {
     /// The text of a side that is shown; `None` for an absent or undrawable one.
     pub(crate) fn text(&self) -> Option<&str> {
         match self {
-            Self::Text(text) => Some(text),
+            Self::Text(text) | Self::Encoded(text, _) => Some(text),
             _ => None,
+        }
+    }
+
+    /// How the file of this side is encoded; UTF-8 when it has no text.
+    pub(crate) fn encoding(&self) -> Encoding {
+        match self {
+            Self::Encoded(_, encoding) => *encoding,
+            _ => Encoding::Utf8,
         }
     }
 
@@ -109,6 +127,7 @@ impl Content {
         match self {
             Self::Absent => None,
             Self::Text(text) => Some(facts(text.as_bytes())),
+            Self::Encoded(text, encoding) => Some(facts(&text_encoding::encode(text, *encoding))),
             Self::Opaque { facts, .. } => facts.clone(),
         }
     }

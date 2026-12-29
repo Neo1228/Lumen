@@ -7,7 +7,7 @@
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, UNIX_EPOCH};
 
 use lumen_core::proc::{WaitOutcome, wait_bounded};
@@ -286,7 +286,7 @@ pub fn render_plan(
 
 /// Run a plan and return the PNG bytes; the temporary output file is removed.
 pub fn run_plan(plan: &RenderPlan) -> Result<Vec<u8>, String> {
-    let mut command = Command::new(&plan.program);
+    let mut command = lumen_core::proc::command(&plan.program);
     command
         .args(&plan.args)
         .stdin(Stdio::null())

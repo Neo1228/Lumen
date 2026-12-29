@@ -133,6 +133,60 @@ impl World {
 }
 
 #[test]
+fn a_webhook_run_is_marked_started_before_the_agent_acts() {
+    let marked = Arc::new(Mutex::new(None));
+    let dir = TestDir::new("bots-e2e-webhook-mark");
+    let root = dir.join("inbox");
+    let (seen, claimed) = (marked.clone(), root.join("webhook-claimed"));
+    let runner = scripted(move |_, _| {
+        let found = std::fs::read_dir(&claimed)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| e.path().extension().is_some_and(|x| x == "started"));
+        if let Ok(mut marked) = seen.lock() {
+            *marked = Some(found);
+        }
+        Ok("done".to_owned())
+    });
+    let mut world = World::new(runner);
+    let bot = world
+        .store
+        .create(&mut world.bots, "Ada", None, 1)
+        .expect("create bot");
+    std::fs::create_dir_all(&root).expect("dir");
+    let event = crate::webhooks::WebhookEvent {
+        at: 1,
+        bot_id: bot.id.clone(),
+        hook_id: "h1".into(),
+        provider: crate::model::WebhookProvider::GitHub,
+        event: "push".into(),
+        delivery: "d1".into(),
+        payload: json!({}),
+    };
+    std::fs::write(
+        crate::webhooks::inbox_path(&root),
+        format!("{}\n", crate::webhooks::encode_event(&event)),
+    )
+    .expect("write");
+    let claim = crate::webhooks::claim_inbox(&root).remove(0);
+    world.manager.run_webhook(&bot, claim);
+    assert!(eventually(WAIT, || marked
+        .lock()
+        .is_ok_and(|m| m.is_some())));
+    assert_eq!(*marked.lock().expect("marked"), Some(true));
+    // Finished: nothing is left behind to report or rerun.
+    assert!(eventually(WAIT, || world.manager.active_runs(&bot.id) == 0));
+    assert!(crate::webhooks::claim_inbox(&root).is_empty());
+    assert_eq!(
+        std::fs::read_dir(root.join("webhook-claimed"))
+            .expect("dir")
+            .count(),
+        0
+    );
+}
+
+#[test]
 fn telegram_direct_message_runs_the_agent_in_the_bot_home_and_replies() {
     let fake = FakeTelegram::start("123:ABC");
     let runner = echo();

@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -203,7 +203,7 @@ pub(super) struct McpClient {
 pub(super) fn server_env(
     configured: &std::collections::BTreeMap<String, String>,
 ) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = std::env::vars()
+    let mut env: Vec<(String, String)> = lumen_common::proc::login_env::vars()
         .filter(|(name, _)| INHERITED_ENV.contains(&name.as_str()) || name.starts_with("LC_"))
         .collect();
     for (name, value) in configured {
@@ -216,7 +216,7 @@ pub(super) fn server_env(
 impl McpClient {
     pub(super) fn spawn(cwd: &Path, config: &McpServerConfig) -> Result<Self, McpError> {
         let program = lumen_common::proc::resolve_program(&config.command);
-        let mut cmd = Command::new(lumen_common::host::program(program));
+        let mut cmd = lumen_common::proc::command(lumen_common::host::program(program));
         cmd.args(&config.args).env_clear();
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);
@@ -888,7 +888,7 @@ mod tests {
             );
         }
         for pid in pids {
-            let alive = Command::new("kill")
+            let alive = lumen_common::proc::command("kill")
                 .args(["-0", &pid.to_string()])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

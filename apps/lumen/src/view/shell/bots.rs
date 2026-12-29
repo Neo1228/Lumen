@@ -33,7 +33,6 @@ const CHAT_INDENT: f32 = 28.0;
 /// Side of the sleep badge.
 const BADGE: f32 = 16.0;
 const MOON: &str = include_str!("../../../../../assets/icons/moon.svg");
-const HASH: &str = include_str!("../../../../../assets/icons/hash.svg");
 /// A house, for the home chat.
 const HOUSE: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1Z"/></svg>"#;
 
@@ -440,9 +439,12 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
     };
     let icon = match chat.platform {
         None => HOUSE,
-        Some(kind) if kind.slug() == "slack" => HASH,
         Some(_) => icons::svg(AppIcon::MessageSquare),
     };
+    let mark = chat
+        .platform
+        .and_then(|kind| crate::view::brand_marks::mark_el(kind.slug(), ICON_SM, muted()))
+        .unwrap_or_else(|| El::icon(icon, ICON_SM, muted()));
     let (mut trailing, mut trailing_w) = time_label(chat.last_at, now);
     if chat.working {
         trailing = working_spinner(12.0, t().warning_text);
@@ -461,7 +463,7 @@ fn chat_row(state: &State, bot: &BotRow, chat: &BotChatRow, inner: f32, now: u64
             .gap(6.0)
             .radius(RADIUS_SM)
             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
-            .child(El::icon(icon, ICON_SM, muted()))
+            .child(mark)
             .child(El::text(shown, FS_SMALL, fg_text()).size(Size::Grow(1.0), Size::Fixed(17.0)))
             .child(trailing),
         move |s: &mut State| {

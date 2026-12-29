@@ -5,7 +5,7 @@ use std::fs;
 #[cfg(unix)]
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use super::support::*;
@@ -148,7 +148,7 @@ const CHILD_DIR_VAR: &str = "LUMEN_CRASH_TEST_DIR";
 #[test]
 #[ignore = "run by a_killed_writer_leaves_the_previous_store_intact"]
 fn crash_writer_child() {
-    let Some(dir) = std::env::var_os(CHILD_DIR_VAR) else {
+    let Some(dir) = lumen_common::proc::login_env::var_os(CHILD_DIR_VAR) else {
         return;
     };
     let mut state = State::new_with_data_dir(PathBuf::from(dir));
@@ -171,7 +171,7 @@ fn a_killed_writer_leaves_the_previous_store_intact() {
     let exe = std::env::current_exe().unwrap();
     let mut seen_rounds = 0;
     for attempt in 0..6u64 {
-        let mut child = Command::new(&exe)
+        let mut child = lumen_common::proc::command(&exe)
             .args([
                 "--ignored",
                 "--exact",

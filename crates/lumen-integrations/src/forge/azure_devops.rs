@@ -268,7 +268,11 @@ fn describe(reply: &Reply) -> String {
 }
 
 fn env_credential() -> Option<Credential> {
-    let get = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
+    let get = |key: &str| {
+        lumen_common::proc::login_env::var(key)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+    };
     let secret = [
         "AZURE_DEVOPS_TOKEN",
         "AZURE_DEVOPS_PAT",

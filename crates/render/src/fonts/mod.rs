@@ -51,8 +51,12 @@ fn bundled_only() -> bool {
     *BUNDLED_ONLY.get_or_init(|| {
         // The renderer's own unit tests exercise system fonts (fallback, bidi), so the
         // feature, which the app enables for its tests, does not apply to them.
-        (cfg!(feature = "bundled-fonts-only") && !cfg!(test))
-            || std::env::var_os("LUMEN_FONTS").is_some_and(|value| value == "bundled")
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a renderer switch, not a login variable"
+        )]
+        let bundled = std::env::var_os("LUMEN_FONTS").is_some_and(|value| value == "bundled");
+        (cfg!(feature = "bundled-fonts-only") && !cfg!(test)) || bundled
     })
 }
 

@@ -63,7 +63,7 @@ impl BitbucketClient {
             .as_ref()
             .map(|c| c.account.base_url.clone())
             .filter(|b| !b.is_empty())
-            .or_else(|| std::env::var("LUMEN_BITBUCKET_API_BASE_URL").ok())
+            .or_else(|| lumen_common::proc::login_env::var("LUMEN_BITBUCKET_API_BASE_URL").ok())
             .unwrap_or_default();
         Self::new(&base, owner, repo, cred.as_ref())
     }
@@ -110,7 +110,11 @@ impl BitbucketClient {
 }
 
 fn env_credential() -> Option<Credential> {
-    let get = |key: &str| std::env::var(key).ok().filter(|v| !v.trim().is_empty());
+    let get = |key: &str| {
+        lumen_common::proc::login_env::var(key)
+            .ok()
+            .filter(|v| !v.trim().is_empty())
+    };
     let mut account = crate::accounts::Account {
         id: "env".into(),
         provider: Provider::Bitbucket.id().into(),

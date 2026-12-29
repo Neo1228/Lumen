@@ -363,6 +363,21 @@ impl BotsUi {
                 saved = true;
             }
         }
+        for missed in self.hub.take_missed() {
+            let Some(bot) = self.bots.iter().find(|bot| bot.id == missed.bot_id) else {
+                continue;
+            };
+            let note = crate::i18n::tr_args(
+                "surfaces.discord.missed",
+                &[
+                    ("count", crate::i18n::Arg::Usize(missed.count)),
+                    ("channel", crate::i18n::Arg::Str(&missed.chat)),
+                ],
+            );
+            let label = missed.connector.title();
+            self.manager
+                .note_home(bot, lumen_bots::EventKind::Limited, label, &note, now);
+        }
         for claim in lumen_bots::webhooks::claim_inbox(self.store.root()) {
             let event = &claim.event;
             let Some(bot) = self
@@ -380,11 +395,19 @@ impl BotsUi {
                 claim.finish();
                 continue;
             };
-            self.hub.note(
-                &bot.id,
-                lumen_bots::EventKind::Webhook,
-                format!("{} {}", event.provider.title(), event.event),
-            );
+            let label = format!("{} {}", event.provider.title(), event.event);
+            if claim.interrupted() {
+                // It may have acted already: list it, keep it in the home chat, never rerun.
+                let note = crate::i18n::tr_args(
+                    "surfaces.webhook.interrupted",
+                    &[("event", crate::i18n::Arg::Str(&label))],
+                );
+                self.manager
+                    .webhook_interrupted(&bot, claim, &label, &note, now);
+                continue;
+            }
+            self.hub
+                .note(&bot.id, lumen_bots::EventKind::Webhook, label);
             self.manager.run_webhook(&bot, claim);
         }
         if self.prefs.enabled

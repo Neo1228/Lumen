@@ -365,7 +365,7 @@ fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32, CliError> 
             .parse::<u32>()
             .map_err(|_| invalid("--depth needs a number"))?,
         None => {
-            let parent = std::env::var("LUMEN_ORCHESTRATION_DEPTH")
+            let parent = lumen_common::proc::login_env::var("LUMEN_ORCHESTRATION_DEPTH")
                 .ok()
                 .and_then(|raw| raw.parse::<u32>().ok())
                 .unwrap_or(0);
@@ -886,7 +886,7 @@ fn cmd_gate(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         return Err(invalid("pass --approve or --reject"));
     };
     // An agent of the run never approves its own work.
-    let role = std::env::var("LUMEN_ORCHESTRATION_ROLE").unwrap_or_default();
+    let role = lumen_common::proc::login_env::var("LUMEN_ORCHESTRATION_ROLE").unwrap_or_default();
     if approved && matches!(role.as_str(), "worker" | "reviewer") {
         return Err(invalid(format!(
             "a {role} cannot approve a gate; a person or the coordinator answers it"
@@ -960,7 +960,7 @@ fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         &["--json", "--user"],
     )?;
     let mut orchestrator = Orchestrator::open(dir);
-    let env_run = std::env::var("LUMEN_ORCHESTRATION_RUN_ID").ok();
+    let env_run = lumen_common::proc::login_env::var("LUMEN_ORCHESTRATION_RUN_ID").ok();
     let run_id = match args.value("--run").or(env_run.as_deref()) {
         Some(id) => id.to_owned(),
         None => resolve_run_id(&orchestrator, None)?,
@@ -975,7 +975,7 @@ fn cmd_permission(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     };
     match verb {
         "request" => {
-            let env_task = std::env::var("LUMEN_ORCHESTRATION_TASK_ID").ok();
+            let env_task = lumen_common::proc::login_env::var("LUMEN_ORCHESTRATION_TASK_ID").ok();
             let task = args
                 .value("--task")
                 .or(env_task.as_deref())
@@ -1492,7 +1492,7 @@ mod tests {
             Some(root.join("project")),
             "a relative --repo is relative to this shell"
         );
-        let status = std::process::Command::new("git")
+        let status = lumen_common::proc::command("git")
             .args(["init", "-q"])
             .current_dir(&root)
             .status()

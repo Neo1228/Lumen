@@ -81,7 +81,7 @@ pub struct Emulators {
 }
 
 fn find_on_path(name: &str) -> Option<PathBuf> {
-    lumen_core::proc::find_on_path(name, &std::env::var_os("PATH")?)
+    lumen_core::proc::find_on_path(name, &lumen_common::proc::login_env::var_os("PATH")?)
         .filter(|path| lumen_common::host::allows(path))
 }
 
@@ -92,7 +92,7 @@ fn home_dir() -> PathBuf {
 fn discover_system_sdk(os: &str) -> Option<Sdk> {
     let home = home_dir();
     android::discover_sdk(&SdkEnv {
-        var: &|name| std::env::var(name).ok(),
+        var: &|name| lumen_common::proc::login_env::var(name).ok(),
         home: &home,
         os,
         exists: &|path| path.is_file() && lumen_common::host::allows(path),

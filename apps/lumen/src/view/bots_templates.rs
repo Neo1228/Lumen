@@ -131,34 +131,21 @@ fn header_button(
     icon: AppIcon,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, key);
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let shown = tr(label);
-    let text_w = text_width_px(&shown, FS_BODY, true) + 1.0;
-    crate::view::widgets::press::Pressable::new(key, shown.clone())
-        .rest(if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(text_w + 14.0 + 8.0 + 24.0), Size::Fixed(36.0))
-                .border(
-                    control_border(),
-                    if label == "Blank bot" { 1.0 } else { 0.0 },
-                )
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 0.0))
-                .align(Align::Center)
-                .gap(8.0)
-                .child(El::icon(icons::svg(icon), ICON_LG, fg_text()))
-                .child(
-                    El::text(shown, FS_BODY, fg_text())
-                        .medium()
-                        .size(Size::Fixed(text_w), Size::Fixed(20.0)),
-                ),
-            press,
-        )
+    let width = text_width_px(&shown, FS_BODY, true) + 1.0 + 14.0 + 8.0 + 24.0;
+    let mut spec = ButtonSpec::new(key, &shown)
+        .variant(ButtonVariant::Ghost)
+        .ink(fg_text())
+        .icon(icon)
+        .icon_size(ICON_LG)
+        .height(36.0)
+        .width(width)
+        .font(FS_BODY);
+    if label == "Blank bot" {
+        spec = spec.border(control_border());
+    }
+    Button::new(spec).on_press(press).build(state)
 }
 
 /// New bot dialog (BUI-74): draft note, picture slot, Name and Purpose fields, setup summary,

@@ -13,8 +13,7 @@ use crate::view::chat::tools::{ToolPhase, activity_row_from_note, tool_phase};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
-use crate::view::theme::{FS_SMALL, RADIUS_MD, control_border, dim, edges, fg_text};
-use crate::view::widgets::is_hovered;
+use crate::view::theme::{FS_SMALL, control_border, dim, edges};
 
 /// Height of one tool row.
 const ROW_H: f32 = 26.0;
@@ -92,24 +91,20 @@ fn usage_label(tools: &[ToolNote], call: &str) -> Option<String> {
 }
 
 fn stop_button(state: &State, call: &str, key: &str) -> (f32, El) {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let button_key = format!("thread.subagent.stop.{key}");
     let label = tr("chat_agents.subagent.stop");
     let width = text_width_px(&label, FS_SMALL, false).ceil() + 18.0;
-    let ink = if is_hovered(state, &button_key) {
-        fg_text()
-    } else {
-        dim()
-    };
     let call = call.to_owned();
-    let button = crate::view::widgets::press::Pressable::new(button_key, label.clone()).build(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(24.0))
-            .radius(RADIUS_MD)
-            .border(control_border(), 1.0)
-            .center()
-            .child(El::text(label, FS_SMALL, ink).fit_content()),
-        move |s: &mut State| s.stop_subagent(&call),
-    );
+    let spec = ButtonSpec::new(&button_key, &label)
+        .variant(ButtonVariant::Ghost)
+        .border(control_border())
+        .height(24.0)
+        .width(width)
+        .font(FS_SMALL);
+    let button = Button::new(spec)
+        .on_press(move |s: &mut State| s.stop_subagent(&call))
+        .build(state);
     (width, button)
 }
 

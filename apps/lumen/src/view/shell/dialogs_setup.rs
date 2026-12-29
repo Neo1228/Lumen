@@ -40,7 +40,8 @@ fn glyph(svg: SetupAction) -> &'static str {
         SetupAction::ChooseModel => icons::svg(AppIcon::Bot),
         SetupAction::OpenAppearance => icons::svg(AppIcon::Eye),
         SetupAction::OpenAgentSurface => icons::svg(AppIcon::SquareTerminal),
-        SetupAction::OpenCodeHosts => icons::svg(AppIcon::Github),
+        SetupAction::OpenCodeHosts => crate::view::brand_marks::mark("github")
+            .map_or_else(|| icons::svg(AppIcon::GitFork), |(svg, _)| svg),
         SetupAction::OpenSkills => icons::svg(AppIcon::ListChecks),
         SetupAction::OpenIntegrations => icons::svg(AppIcon::Plug),
         SetupAction::OpenRepoSettings => icons::svg(AppIcon::Settings),

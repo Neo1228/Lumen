@@ -124,12 +124,12 @@ fn powershell_literal(text: &str) -> String {
 /// Run `command` with a bounded wait; returns whether the clipboard tool succeeded.
 pub(super) fn run_file_clipboard(command: &FileClipboardCommand) -> Result<(), String> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
+    use std::process::Stdio;
     use std::time::Duration;
 
     use lumen_core::proc::{WaitOutcome, wait_bounded};
 
-    let mut child = Command::new(lumen_common::host::program(&command.program))
+    let mut child = lumen_common::proc::command(lumen_common::host::program(&command.program))
         .args(&command.args)
         .stdin(if command.stdin.is_some() {
             Stdio::piped()

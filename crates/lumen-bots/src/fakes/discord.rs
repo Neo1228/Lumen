@@ -1,14 +1,19 @@
-//! Fake Discord: REST (`/gateway/bot`, `/users/@me`, create message) and a Gateway websocket
-//! speaking Hello, heartbeats with ACK, Identify, Resume, READY, MESSAGE_CREATE and close codes.
+//! Fake Discord: REST (`/gateway/bot`, `/users/@me`, create and list messages) and a Gateway
+//! websocket speaking Hello, heartbeats with ACK, Identify, Resume, READY, MESSAGE_CREATE and
+//! close codes.
 
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
 use super::http::{FakeHttp, HttpRequest, HttpResponse};
 use super::ws::FakeWs;
+
+/// Snowflake timestamps count from 2015-01-01
+/// (<https://discord.com/developers/docs/reference#snowflakes>, accessed 2026-12-29).
+const DISCORD_EPOCH_MS: u64 = 1_420_070_400_000;
 
 /// A message the bot created through REST.
 #[derive(Clone, Debug, PartialEq)]
@@ -23,6 +28,7 @@ pub struct Created {
 enum Command {
     Dispatch(Value),
     Reconnect,
+    Close,
 }
 
 #[derive(Default)]
@@ -32,6 +38,10 @@ struct State {
     received: Vec<(usize, Value)>,
     created: Vec<Created>,
     create_failures: VecDeque<(u16, Value)>,
+    /// Every message of every channel, as REST lists them (no `guild_id`).
+    history: Vec<Value>,
+    posted: u64,
+    history_failures: usize,
     seq: u64,
     session_valid: bool,
     ack_heartbeats: bool,
@@ -97,7 +107,8 @@ impl FakeDiscord {
         }
     }
 
-    /// Dispatch a `MESSAGE_CREATE` in a guild channel; `mention` adds the bot to `mentions`.
+    /// Dispatch a `MESSAGE_CREATE` (in a guild channel when `guild`); `mention` adds the bot to
+    /// `mentions`. The message is also listed in the channel's history.
     pub fn push_message(
         &self,
         channel: &str,
@@ -106,23 +117,63 @@ impl FakeDiscord {
         mention: bool,
         guild: bool,
     ) {
-        let mut d = json!({"id": format!("msg-{}", self.received_count() + 1), "channel_id": channel, "content": content,
-            "author": {"id": user, "username": "tester", "bot": false}, "mentions": []});
+        let mut d = self.store(channel, user, content, mention, Duration::ZERO);
         if guild {
             d["guild_id"] = json!("G1");
-        }
-        if mention {
-            d["mentions"] = json!([{"id": "BOT1", "username": "fakebot"}]);
-            d["content"] = json!(format!("<@BOT1> {content}"));
         }
         self.queue(Command::Dispatch(json!({"t": "MESSAGE_CREATE", "d": d})));
     }
 
-    fn received_count(&self) -> usize {
-        self.state
-            .lock()
-            .map(|s| s.received.len())
-            .unwrap_or_default()
+    /// A message posted `age` ago that the gateway never dispatched: only the channel history
+    /// has it. The user `BOT1` posts as the bot itself.
+    pub fn miss_message(&self, channel: &str, user: &str, content: &str, age: Duration) {
+        self.store(channel, user, content, false, age);
+    }
+
+    fn store(
+        &self,
+        channel: &str,
+        user: &str,
+        content: &str,
+        mention: bool,
+        age: Duration,
+    ) -> Value {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
+        let millis = u64::try_from(now.saturating_sub(age).as_millis()).unwrap_or_default();
+        let Ok(mut state) = self.state.lock() else {
+            return Value::Null;
+        };
+        state.posted += 1;
+        let id = (millis.saturating_sub(DISCORD_EPOCH_MS) << 22) | state.posted;
+        let mut d = json!({"id": id.to_string(), "channel_id": channel, "content": content,
+            "author": {"id": user, "username": "tester", "bot": user == "BOT1"}, "mentions": []});
+        if mention {
+            d["mentions"] = json!([{"id": "BOT1", "username": "fakebot"}]);
+            d["content"] = json!(format!("<@BOT1> {content}"));
+        }
+        state.history.push(d.clone());
+        d
+    }
+
+    /// Answer the next `times` history listings with a server error.
+    pub fn fail_history(&self, times: usize) {
+        if let Ok(mut state) = self.state.lock() {
+            state.history_failures = times;
+        }
+    }
+
+    /// Cut the live gateway connection; the session stays resumable.
+    pub fn disconnect(&self) {
+        self.queue(Command::Close);
+    }
+
+    /// Let the session expire: the next Resume is refused and the client identifies again.
+    pub fn expire_session(&self) {
+        if let Ok(mut state) = self.state.lock() {
+            state.session_valid = false;
+        }
     }
 
     /// Send a Reconnect (op 7).
@@ -188,8 +239,59 @@ fn rest(request: &HttpRequest, shared: &Mutex<State>, ws_url: &str, token: &str)
             });
             HttpResponse::json(&json!({"id": "created-1"}))
         }
+        ("GET", path) if path.starts_with("/channels/") && path.ends_with("/messages") => {
+            let channel = path
+                .trim_start_matches("/channels/")
+                .trim_end_matches("/messages");
+            list_messages(shared, channel, &request.query)
+        }
         _ => HttpResponse::status_json(404, &json!({"message": "404: Not Found", "code": 0})),
     }
+}
+
+/// Listed newest first: with `after`, the oldest `limit` messages newer than it; otherwise the
+/// newest `limit` ones, older than `before` when given.
+fn list_messages(shared: &Mutex<State>, channel: &str, query: &str) -> HttpResponse {
+    let param = |name: &str| {
+        query
+            .split('&')
+            .filter_map(|pair| pair.split_once('='))
+            .find(|(key, _)| *key == name)
+            .and_then(|(_, value)| value.parse::<u64>().ok())
+    };
+    let after = param("after");
+    let before = param("before").unwrap_or(u64::MAX);
+    let limit = usize::try_from(param("limit").unwrap_or(50).min(100)).unwrap_or(100);
+    let id = |m: &Value| {
+        m.get("id")
+            .and_then(Value::as_str)
+            .and_then(|id| id.parse::<u64>().ok())
+            .unwrap_or_default()
+    };
+    let Ok(mut state) = shared.lock() else {
+        return HttpResponse::status_json(500, &json!({"message": "lock"}));
+    };
+    if state.history_failures > 0 {
+        state.history_failures -= 1;
+        return HttpResponse::status_json(500, &json!({"message": "Internal Server Error"}));
+    }
+    let mut found: Vec<Value> = state
+        .history
+        .iter()
+        .filter(|m| {
+            m.get("channel_id").and_then(Value::as_str) == Some(channel)
+                && id(m) > after.unwrap_or(0)
+                && id(m) < before
+        })
+        .cloned()
+        .collect();
+    found.sort_by_key(&id);
+    if after.is_none() {
+        found.drain(..found.len().saturating_sub(limit));
+    }
+    found.truncate(limit);
+    found.reverse();
+    HttpResponse::json(&Value::Array(found))
 }
 
 fn send(conn: &mut lumen_integrations::browser::WsServerConn, value: &Value) -> bool {
@@ -211,8 +313,12 @@ fn gateway(
         return;
     }
     let deadline = Instant::now() + Duration::from_secs(60);
+    // Dispatches wait for a session, as the real gateway's do.
+    let mut identified = false;
     while Instant::now() < deadline {
-        let command = shared.lock().ok().and_then(|mut s| s.commands.pop_front());
+        let command = identified
+            .then(|| shared.lock().ok().and_then(|mut s| s.commands.pop_front()))
+            .flatten();
         if let Some(command) = command {
             let alive = match command {
                 Command::Dispatch(mut frame) => {
@@ -225,6 +331,10 @@ fn gateway(
                     send(&mut conn, &frame)
                 }
                 Command::Reconnect => send(&mut conn, &json!({"op": 7, "d": null})),
+                Command::Close => {
+                    let _ = conn.send_close(4000);
+                    false
+                }
             };
             if !alive {
                 return;
@@ -255,6 +365,7 @@ fn gateway(
                             .lock()
                             .map(|s| (s.seq, s.session_valid))
                             .unwrap_or_default();
+                        identified = op == 2 || resumable;
                         if op == 2 {
                             if let Ok(mut state) = shared.lock() {
                                 state.session_valid = true;

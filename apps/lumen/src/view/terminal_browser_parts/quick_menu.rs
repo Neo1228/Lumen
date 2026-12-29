@@ -21,7 +21,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
 use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red, wash};
 use crate::view::widgets::{
-    fixed_label, fixed_label_medium, hit_target, is_hovered, popover_surface, switch_control,
+    fixed_label, fixed_label_medium, is_hovered, popover_surface, switch_control,
 };
 
 /// `w-120`.
@@ -57,20 +57,14 @@ fn icon_button(
     hot: Color,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, &key);
-    hit_target(
-        crate::view::widgets::press::Pressable::new(key, label).build(row(), press),
-        row()
-            .size(Size::Fixed(20.0), Size::Fixed(20.0))
-            .radius(RADIUS_XS)
-            .center()
-            .fill(if hovered {
-                t().accent
-            } else {
-                Color::TRANSPARENT
-            })
-            .child(El::icon(svg, ICON_SM, if hovered { hot } else { muted() })),
-    )
+    use crate::view::widgets::controls::IconButtonSpec;
+    let spec = IconButtonSpec::new(&key, &label, svg)
+        .chip(20.0)
+        .icon_size(ICON_SM)
+        .ink(hot)
+        .rest_ink(muted())
+        .radius(RADIUS_XS);
+    crate::view::widgets::controls::icon_button(state, spec, press)
 }
 
 fn menu(state: &State, width: f32, height: f32) -> El {

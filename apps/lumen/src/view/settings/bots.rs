@@ -1,6 +1,7 @@
 //! Bots pane: the global switches and bot list, and one bot's page (identity, agent, soul,
 //! memory, connectors, schedules and activity).
 
+use crate::icons::{self, AppIcon};
 use crate::state::bots::{
     Bot, BotMode, BotScope, ConnectorKind, ConnectorStatus, EventKind, WebhookProvider,
 };
@@ -20,6 +21,7 @@ use crate::view::settings::rows::{
 use crate::view::settings::{bots_access, bots_controls, bots_home, bots_items};
 use crate::view::theme::ALPHA_SOFT;
 use crate::view::theme::RADIUS_MD;
+use crate::view::theme::{ICON_LG, fg_text, muted};
 use crate::view::widgets::is_hovered;
 
 pub(super) fn bots_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
@@ -777,7 +779,20 @@ fn connector_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &str, field_
             },
             move |s| s.bots_toggle_connector_form(kind),
         ));
-        rows.push(settings_action_row(cols, kind.title(), &text, controls));
+        let mut beside = cols;
+        beside.content_w -= ICON_LG + 10.0;
+        let line = settings_action_row(beside, kind.title(), &text, controls);
+        let mark = crate::view::brand_marks::mark_el(kind.slug(), ICON_LG, fg_text())
+            .unwrap_or_else(|| El::icon(icons::svg(AppIcon::MessageSquare), ICON_LG, muted()));
+        let height = line.style.height;
+        rows.push(
+            row()
+                .size(Size::Grow(1.0), height)
+                .align(Align::Center)
+                .gap(10.0)
+                .child(mark)
+                .child(line),
+        );
         if open {
             rows.extend(connector_form(state, bot, kind, cols, kp, field_w));
         }

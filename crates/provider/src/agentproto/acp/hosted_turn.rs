@@ -26,7 +26,7 @@ fn launch_of(command: &mut Command, cwd: &Path) -> AgentLaunch {
     lumen_common::proc::apply_cwd_env(command);
     lumen_common::proc::withhold_lumen_secrets(command);
     lumen_common::host::isolate(command);
-    let mut env: BTreeMap<String, String> = std::env::vars_os()
+    let mut env: BTreeMap<String, String> = lumen_common::proc::login_env::vars_os()
         .filter_map(|(key, value)| Some((key.into_string().ok()?, value.into_string().ok()?)))
         // Windows keeps per-drive folders in variables that start with `=`.
         .filter(|(key, _)| !key.starts_with('='))

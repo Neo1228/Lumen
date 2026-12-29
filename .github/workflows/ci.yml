@@ -59,7 +59,7 @@ jobs:
       - run: cargo fmt --all --check
 
   # Clippy, rustdoc and the documentation link check share one job and one target cache.
-  # On documentation-only PRs only the link check runs.
+  # On documentation-only PRs only the static guards run, which include the link check.
   clippy:
     needs: changes
     if: ${{ !cancelled() }}
@@ -67,9 +67,8 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - name: Documentation links
-        run: scripts/check_docs.sh
-      - name: UI guards (static)
+      # ui_guards.sh runs scripts/check_docs.sh (links, naming, ownership, licences).
+      - name: Documentation links and UI guards (static)
         run: scripts/ci/ui_guards.sh --static
       - name: Retro guards (static)
         run: scripts/retro_guards.sh
@@ -298,9 +297,14 @@ jobs:
           shared-key: windows-test
           save-if: false
       - name: Launch smoke
+        env:
+          LUMEN_REQUIRE_WINDOWS_RESOURCE: "1"
         run: |
           cargo run --locked -p lumen -- --version
           cargo run --locked -p lumen -- --help
+          # The icon and version resource a release ships (build.rs finds the SDK's rc.exe).
+          # shellcheck disable=SC2016
+          RES_EXE="$(cygpath -w target/debug/lumen.exe)" powershell -NoProfile -Command '$info = (Get-Item $env:RES_EXE).VersionInfo; if ($info.ProductName -ne "Lumen" -or -not $info.ProductVersion) { throw "lumen.exe has no version resource" }'
 
   # One stable check for all of Windows.
   windows:

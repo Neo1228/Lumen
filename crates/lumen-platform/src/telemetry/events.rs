@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn the_reference_doc_lists_exactly_the_registry() {
         let table = markdown_table();
-        if std::env::var_os("LUMEN_PRINT_TELEMETRY_TABLE").is_some() {
+        if lumen_common::proc::login_env::var_os("LUMEN_PRINT_TELEMETRY_TABLE").is_some() {
             println!("{table}");
         }
         let doc = std::fs::read_to_string(

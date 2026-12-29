@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
@@ -61,8 +61,11 @@ fn find_program_in(path_var: Option<&std::ffi::OsStr>, program: &str) -> Option<
 }
 
 fn find_program(program: &str) -> Option<PathBuf> {
-    find_program_in(std::env::var_os("PATH").as_deref(), program)
-        .filter(|path| lumen_common::host::allows(path))
+    find_program_in(
+        lumen_common::proc::login_env::var_os("PATH").as_deref(),
+        program,
+    )
+    .filter(|path| lumen_common::host::allows(path))
 }
 
 #[cfg(target_os = "macos")]
@@ -165,7 +168,7 @@ fn temp_png_path() -> PathBuf {
 
 /// Run the exporter and return image bytes, `None` when the clipboard has no image.
 fn export(program: &PasteProgram) -> Result<Option<Vec<u8>>, String> {
-    let mut command = Command::new(lumen_common::host::program(&program.program));
+    let mut command = lumen_common::proc::command(lumen_common::host::program(&program.program));
     command
         .args(&program.args)
         .stdin(Stdio::null())

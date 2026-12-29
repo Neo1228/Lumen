@@ -38,7 +38,7 @@ const WIDTHS: &[f32] = &[700.0, 1512.0];
 
 /// Matrix widths, overridable for quick narrow sweeps: LUMEN_FIT_WIDTHS=480,700,960.
 fn widths() -> Vec<f32> {
-    std::env::var("LUMEN_FIT_WIDTHS")
+    lumen_common::proc::login_env::var("LUMEN_FIT_WIDTHS")
         .ok()
         .map(|v| {
             v.split(',')
@@ -975,7 +975,9 @@ pub(super) fn chunk_test(scene_names: &[&str]) {
     );
     // Text metrics depend on the platform font stack; the strict pixel-fit gate runs on macOS.
     // Set LUMEN_STRICT_FIT=1 to enforce it on other systems too.
-    if cfg!(target_os = "macos") || std::env::var_os("LUMEN_STRICT_FIT").is_some() {
+    if cfg!(target_os = "macos")
+        || lumen_common::proc::login_env::var_os("LUMEN_STRICT_FIT").is_some()
+    {
         panic!("{report}");
     }
     eprintln!("fit-audit (non-macOS, informational): {report}");

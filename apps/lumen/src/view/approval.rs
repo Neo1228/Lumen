@@ -1244,6 +1244,7 @@ fn approval_card_preview(
         tr("chat.approval.split")
     };
     let layout_button = diff_preview::mini_button(
+        state,
         layout_key.clone(),
         &layout_label,
         false,
@@ -1359,6 +1360,7 @@ fn approval_card_preview(
                     let deny_ids = hunk_ids.clone();
                     let allow_ids = hunk_ids.clone();
                     let deny_btn = diff_preview::mini_button(
+                        state,
                         deny_key.clone(),
                         &tr("chat.approval.deny_file"),
                         all_denied,
@@ -1372,6 +1374,7 @@ fn approval_card_preview(
                     )
                     .on_press(move |s: &mut State| s.set_approval_file(id, &deny_ids, false));
                     let allow_btn = diff_preview::mini_button(
+                        state,
                         allow_key.clone(),
                         &tr("chat.approval.allow_file"),
                         !any_denied,
@@ -1408,6 +1411,7 @@ fn approval_card_preview(
                     let action_w = deny_w + allow_w + 6.0;
                     let hunk_id = hunk.id.clone();
                     let skip = diff_preview::mini_button(
+                        state,
                         skip_key.clone(),
                         &skip_label,
                         denied,
@@ -1424,6 +1428,7 @@ fn approval_card_preview(
                     });
                     let allow_id = hunk.id.clone();
                     let allow = diff_preview::mini_button(
+                        state,
                         allow_key.clone(),
                         &allow_label,
                         !denied,

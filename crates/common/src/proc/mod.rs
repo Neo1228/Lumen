@@ -3,11 +3,13 @@
 
 #[cfg(windows)]
 mod job;
+pub mod login_env;
 mod shell_env;
 mod tree;
 
 #[cfg(windows)]
 pub use job::{Containment, contain};
+pub use login_env::command;
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,
@@ -111,7 +113,7 @@ pub fn find_on_path(program: &str, path_var: &OsStr) -> Option<PathBuf> {
 pub fn resolve_program(program: &str) -> PathBuf {
     if cfg!(windows)
         && !program.contains(['/', '\\'])
-        && let Some(found) = std::env::var_os("PATH").and_then(|dirs| find_on_path(program, &dirs))
+        && let Some(found) = login_env::var_os("PATH").and_then(|dirs| find_on_path(program, &dirs))
     {
         return found;
     }
@@ -127,14 +129,14 @@ pub fn script_command(unix_flag: &str, script: &str) -> Command {
     let mut command = {
         use std::os::windows::process::CommandExt;
         let _ = unix_flag;
-        let mut command = Command::new("cmd");
+        let mut command = command("cmd");
         // `/S` strips exactly the outer quote pair and keeps the rest.
         command.raw_arg(format!("/D /S /C \"{script}\""));
         command
     };
     #[cfg(not(windows))]
     let mut command = {
-        let mut command = Command::new("/bin/sh");
+        let mut command = command("/bin/sh");
         command.arg(unix_flag).arg(script);
         command
     };
@@ -418,7 +420,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn wait_bounded_times_out_and_reaps() {
-        let mut command = Command::new("sleep");
+        let mut command = command("sleep");
         command.arg("30");
         let Ok(mut child) = spawn_group(&mut command) else {
             return;
@@ -430,7 +432,7 @@ mod tests {
     #[cfg(unix)]
     fn sh(script: &str) -> Child {
         use std::process::Stdio;
-        let mut command = Command::new("/bin/sh");
+        let mut command = command("/bin/sh");
         command
             .args(["-c", script])
             .stdin(Stdio::null())
@@ -485,7 +487,7 @@ mod tests {
     #[cfg(unix)]
     fn alive(pid: i32) -> bool {
         use std::process::Stdio;
-        Command::new("kill")
+        command("kill")
             .args(["-0", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -538,7 +540,7 @@ mod cwd_env_tests {
 
     #[test]
     fn agents_get_no_lumen_credentials_but_keep_provider_keys() {
-        let mut command = Command::new("agent");
+        let mut command = command("agent");
         command
             .env("ANTHROPIC_API_KEY", "user-key")
             .env("LUMEN_GITEA_TOKEN", "given-on-purpose");
@@ -580,11 +582,11 @@ mod cwd_env_tests {
                 .find(|(name, _)| *name == "LUMEN_PORT")
                 .and_then(|(_, value)| value.map(OsStr::to_owned))
         };
-        let mut inside = Command::new("agent");
+        let mut inside = command("agent");
         inside.current_dir(&marked).env_clear();
         apply_cwd_env(&mut inside);
         assert_eq!(value(&inside), Some("20010".into()));
-        let mut elsewhere = Command::new("agent");
+        let mut elsewhere = command("agent");
         apply_cwd_env(&mut elsewhere);
         assert_eq!(value(&elsewhere), None);
     }

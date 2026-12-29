@@ -182,7 +182,7 @@ impl State {
         if pid == 0 || pid == std::process::id() {
             return;
         }
-        let status = std::process::Command::new("kill")
+        let status = lumen_common::proc::command("kill")
             .args(["-TERM", &pid.to_string()])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())

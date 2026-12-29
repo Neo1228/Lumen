@@ -16,7 +16,7 @@ pub(super) fn nonempty(value: Option<&str>) -> Option<String> {
 }
 
 pub(super) fn env_nonempty(key: &str) -> Option<String> {
-    nonempty(std::env::var(key).ok().as_deref())
+    nonempty(lumen_common::proc::login_env::var(key).ok().as_deref())
 }
 
 pub(super) fn agent() -> ureq::Agent {

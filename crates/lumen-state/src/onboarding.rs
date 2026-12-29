@@ -79,10 +79,9 @@ const KEY_ENV: [&str; 5] = [
 ];
 
 fn env_key() -> Option<&'static str> {
-    KEY_ENV
-        .iter()
-        .copied()
-        .find(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()))
+    KEY_ENV.iter().copied().find(|name| {
+        lumen_common::proc::login_env::var_os(name).is_some_and(|value| !value.is_empty())
+    })
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

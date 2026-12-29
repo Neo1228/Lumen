@@ -26,9 +26,7 @@ use crate::view::theme::{
 use crate::view::theme::{ALPHA_TINT, RADIUS_CHIP, RADIUS_XS};
 use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, is_hovered, sized_label, spacer, workspace_reveal_glow,
-};
+use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer, workspace_reveal_glow};
 use lumen_framework::FontWeight;
 
 /// Height of the title row of a card and the hit height of a group header.
@@ -224,27 +222,16 @@ fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -> El {
 
 /// A compact text action at the trailing edge of an empty-state row.
 fn sidebar_text_button(state: &State, key: &str, label: &str, action: fn(&mut State)) -> El {
-    let hovered = is_hovered(state, key);
-    let label_w = (text_width_px(label, FS_TINY, false) + 1.0).ceil();
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .rest(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(label_w + 12.0), Size::Fixed(24.0))
-                .radius(RADIUS_SM)
-                .center()
-                .child(fixed_label_medium(
-                    label,
-                    FS_TINY,
-                    if hovered { fg_text() } else { muted() },
-                    15.0,
-                )),
-            move |s: &mut State| action(s),
-        )
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let spec = ButtonSpec::new(key, label)
+        .variant(ButtonVariant::Ghost)
+        .height(24.0)
+        .width((text_width_px(label, FS_TINY, false) + 1.0).ceil() + 12.0)
+        .font(FS_TINY)
+        .radius(RADIUS_SM);
+    Button::new(spec)
+        .on_press(move |s: &mut State| action(s))
+        .build(state)
 }
 
 /// Header and loading row while the first workspace scan runs; the list itself is still empty.
@@ -812,11 +799,11 @@ fn agent_mark(mark: &AgentMark, index: usize, row_index: usize) -> El {
         .key(format!("ws.mark.{row_index}.{index}"))
         .size(Size::Fixed(14.0), Size::Fixed(14.0))
         .center()
-        .child(El::icon(
-            agent_glyphs::glyph_svg(&mark.glyph),
-            ICON_SM,
-            glyph_ink(),
-        ));
+        .child(
+            crate::view::brand_marks::mark_el(&mark.glyph, ICON_SM, glyph_ink()).unwrap_or_else(
+                || El::icon(agent_glyphs::glyph_svg(&mark.glyph), ICON_SM, glyph_ink()),
+            ),
+        );
     if let Some(color) = mark_dot(mark.state) {
         let dot = row()
             .size(Size::Fixed(6.0), Size::Fixed(6.0))

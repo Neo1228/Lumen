@@ -10,19 +10,15 @@
 set -euo pipefail
 
 DIR="${1:?usage: release_checksums.sh <artifact-dir> [version]}"
-version_from_manifest() {
-  awk '
-    /^\[workspace\.package\]/ { inside = 1; next }
-    /^\[/ { inside = 0 }
-    inside && $1 == "version" { gsub(/"/, "", $3); print $3; exit }
-  ' "$(dirname "$0")/../Cargo.toml"
-}
-VERSION="${2:-$(version_from_manifest)}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+VERSION="${2:-$(workspace_version)}"
 ARCH="$(uname -m)"
 [ "$ARCH" = arm64 ] && ARCH=aarch64
 
 if [ -n "${MACOS_APP:-}" ]; then
-  NAME="Lumen-$VERSION-macos-${MACOS_ARCH:-$ARCH}.app.tar.gz"
+  NAME="Lumen-$VERSION-macos-$ARCH.app.tar.gz"
   COPYFILE_DISABLE=1 tar -czf "$DIR/$NAME" -C "$(dirname "$MACOS_APP")" "$(basename "$MACOS_APP")"
   echo "packed $DIR/$NAME"
 fi
@@ -30,11 +26,15 @@ fi
 cd "$DIR"
 rm -f SHA256SUMS SHA256SUMS.minisig
 if command -v sha256sum >/dev/null 2>&1; then SUM=(sha256sum); else SUM=(shasum -a 256); fi
-"${SUM[@]}" $(ls | grep -Ev '^(SHA256SUMS(\.minisig)?|.*\.part)$' | sort) > SHA256SUMS
+files=()
+for file in *; do
+  case "$file" in SHA256SUMS | SHA256SUMS.minisig | *.part) ;; *) files+=("$file") ;; esac
+done
+"${SUM[@]}" "${files[@]}" > SHA256SUMS
 echo "wrote $DIR/SHA256SUMS"
 
 if [ -n "${LUMEN_UPDATE_KEY:-}" ]; then
-  BIN="${LUMEN_BIN:-${CARGO_TARGET_DIR:-$(dirname "$0")/../target}/release/lumen}"
+  BIN="${LUMEN_BIN:-${CARGO_TARGET_DIR:-$ROOT/target}/release/lumen}"
   KEY_FILE="$LUMEN_UPDATE_KEY"
   if [ ! -f "$KEY_FILE" ]; then
     KEY_FILE="$(mktemp)"

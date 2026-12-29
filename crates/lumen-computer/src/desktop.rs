@@ -73,7 +73,7 @@ fn input<T: Send + 'static>(
 
 /// Whether input goes to a Wayland compositor rather than an X server.
 fn on_wayland() -> bool {
-    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some()
+    cfg!(target_os = "linux") && lumen_common::proc::login_env::var_os("WAYLAND_DISPLAY").is_some()
 }
 
 /// `enigo` sends every event through each backend it opened, so a Wayland session with XWayland

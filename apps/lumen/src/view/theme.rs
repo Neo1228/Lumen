@@ -420,7 +420,6 @@ pub(super) const ALPHA_MUTED: u8 = 110;
 pub(super) const ALPHA_HALF: u8 = 128;
 pub(super) const ALPHA_SECONDARY: u8 = 153;
 pub(super) const ALPHA_STRONG: u8 = 204;
-pub(super) const ALPHA_NEAR: u8 = 230;
 pub(super) const RADIUS_XXS: f32 = 2.0;
 pub(super) const RADIUS_CHIP: f32 = 3.0;
 pub(super) const RADIUS_CARD: f32 = 12.0;

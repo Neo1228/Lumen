@@ -2,7 +2,7 @@
 
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -25,7 +25,7 @@ pub(crate) fn spawn(
     options: &super::SearchOptions,
     prepared: &Prepared,
 ) -> std::io::Result<Child> {
-    let mut command = Command::new("rg");
+    let mut command = lumen_common::proc::command("rg");
     command
         .arg("--no-config")
         .arg("--json")

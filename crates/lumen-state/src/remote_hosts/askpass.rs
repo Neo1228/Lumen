@@ -143,7 +143,7 @@ pub(crate) fn ask(target: &str, prompt: &str) -> Option<String> {
 /// `args` are the process arguments after the program name.
 #[must_use]
 pub fn askpass_helper(args: &[String]) -> Option<i32> {
-    let target = std::env::var(ENV).ok()?;
+    let target = lumen_common::proc::login_env::var(ENV).ok()?;
     let [prompt] = args else {
         return None;
     };
@@ -158,7 +158,7 @@ impl State {
     /// Environment that makes `ssh` ask its questions in this window. Empty without a window,
     /// and when the user already configured an askpass program.
     pub(crate) fn askpass_env(&mut self) -> Vec<(String, String)> {
-        if self.headless || std::env::var_os("SSH_ASKPASS").is_some() {
+        if self.headless || lumen_common::proc::login_env::var_os("SSH_ASKPASS").is_some() {
             return Vec::new();
         }
         let ui = &mut self.settings_ui.remote;

@@ -499,6 +499,7 @@ pub(in crate::view) fn rollup_item(
     let restore_label = tr("chat.restore_files");
     let turn_id = turn.id;
     let review = diff_preview::mini_button(
+        state,
         review_key.clone(),
         &review_label,
         false,
@@ -510,6 +511,7 @@ pub(in crate::view) fn rollup_item(
         s.review_turn_changes(turn_id);
     });
     let restore = diff_preview::mini_button(
+        state,
         restore_key.clone(),
         &restore_label,
         false,
@@ -618,6 +620,7 @@ pub(in crate::view) fn rollup_item(
         let cancel_key = format!("msg.changes.{}.cancel", turn.id);
         let confirm_label = tr("chat.confirm_restore");
         let confirm = diff_preview::mini_button(
+            state,
             confirm_key.clone(),
             &confirm_label,
             true,
@@ -630,6 +633,7 @@ pub(in crate::view) fn rollup_item(
         });
         let cancel_label = tr("chat.cancel_restore");
         let cancel = diff_preview::mini_button(
+            state,
             cancel_key.clone(),
             &cancel_label,
             false,

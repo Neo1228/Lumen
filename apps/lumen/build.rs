@@ -1,11 +1,17 @@
 //! Compiles the Windows icon and version resource so `lumen.exe` carries the app
 //! icon and metadata in Explorer. Other targets have nothing to embed.
+#![expect(
+    clippy::disallowed_methods,
+    reason = "a build script reads Cargo's variables and runs the resource compiler; the app's \
+              login-shell overlay does not exist here"
+)]
 
 fn main() {
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-env-changed=WindowsSdkDir");
     println!("cargo:rerun-if-env-changed=WindowsSdkVerBinPath");
     println!("cargo:rerun-if-env-changed=WindowsSDKVersion");
+    println!("cargo:rerun-if-env-changed=LUMEN_REQUIRE_WINDOWS_RESOURCE");
     println!("cargo:rerun-if-changed=../../assets/lumen.ico");
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -59,12 +65,21 @@ fn main() {
             if let Some(found) = candidates.into_iter().find(|p| p.is_file()) {
                 return Some(found);
             }
-            let path = std::env::var_os("PATH")?;
-            std::env::split_paths(&path)
-                .map(|dir| dir.join("rc.exe"))
-                .find(|candidate| candidate.is_file())
+            let on_path = std::env::var_os("PATH").and_then(|path| {
+                std::env::split_paths(&path)
+                    .map(|dir| dir.join("rc.exe"))
+                    .find(|candidate| candidate.is_file())
+            });
+            // Outside a developer prompt (a plain shell, a CI runner) the SDK is installed but
+            // not on `PATH`: take the newest `Windows Kits\10\bin\<version>\x64\rc.exe`.
+            on_path.or_else(installed_sdk_rc)
         });
     let Some(rc_tool) = rc_tool else {
+        // A release must carry the icon and version; a test build may go without.
+        if std::env::var_os("LUMEN_REQUIRE_WINDOWS_RESOURCE").is_some() {
+            println!("cargo::error=rc.exe not found; the Windows resource is required");
+            return;
+        }
         // A cross-check from another system has no `rc.exe` by design; only a Windows host
         // that lacks it is missing something.
         if cfg!(windows) {
@@ -80,5 +95,30 @@ fn main() {
         .status();
     if status.is_ok_and(|s| s.success()) {
         println!("cargo:rustc-link-arg-bins={}", res.display());
+    } else if std::env::var_os("LUMEN_REQUIRE_WINDOWS_RESOURCE").is_some() {
+        println!("cargo::error=rc.exe failed; the Windows resource is required");
     }
+}
+
+/// The newest `rc.exe` of an installed Windows 10/11 SDK, by version folder name.
+fn installed_sdk_rc() -> Option<std::path::PathBuf> {
+    let program_files =
+        std::env::var_os("ProgramFiles(x86)").or_else(|| std::env::var_os("ProgramFiles"))?;
+    let bin = std::path::PathBuf::from(program_files).join("Windows Kits/10/bin");
+    let mut versions: Vec<(Vec<u32>, std::path::PathBuf)> = std::fs::read_dir(&bin)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let version: Vec<u32> = name
+                .split('.')
+                .map(str::parse)
+                .collect::<Result<_, _>>()
+                .ok()?;
+            let rc = entry.path().join("x64/rc.exe");
+            rc.is_file().then_some((version, rc))
+        })
+        .collect();
+    versions.sort();
+    versions.pop().map(|(_, rc)| rc)
 }

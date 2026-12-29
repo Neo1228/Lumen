@@ -18,7 +18,7 @@ The progress bars above the card are buttons: pick any bar to jump straight to t
 
 ## Connect a provider
 
-An app started from the Dock, Finder or a Linux launcher does not get your shell's environment. Lumen asks your login shell for it once at startup, so CLIs on your `PATH` (and `gh`, `glab`, `node`) are found and exported provider keys are used, as in a terminal.
+An app started from the Dock, Finder or a Linux launcher does not get your shell's environment. Lumen asks your login shell for it once at startup, so CLIs on your `PATH` (and `gh`, `glab`, `node`) are found and exported provider keys are used, as in a terminal. The window opens without waiting for the answer: agents, terminals and other programs Lumen starts wait for it, and the provider list is read again when it arrives. A shell that has not answered after 10 seconds (two tries of 5 seconds) is given up on, and the status bar says so; check its startup files (`.zprofile`, `.zshrc`, `.bash_profile`) for a command that waits.
 
 No model is preset. Lumen lists the Claude Code and Codex CLIs on `PATH` (and whether each is signed in), providers with an API key, and a running Ollama server. A saved choice is kept; without one, the first usable entry is used (Claude Code, then Codex, then the rest). With nothing connected, the composer and the model picker offer **Connect a provider**.
 

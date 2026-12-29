@@ -475,7 +475,7 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn emitter(lines: u32, interval_ms: u32) -> Command {
-        let mut cmd = Command::new("perl");
+        let mut cmd = lumen_common::proc::command("perl");
         cmd.arg("-MTime::HiRes=time,sleep").arg("-e").arg(format!(
             "$|=1; for (1..{lines}) {{ printf \"%.6f\\n\", time; sleep({}); }}",
             f64::from(interval_ms) / 1000.0
@@ -503,7 +503,7 @@ mod tests {
 
     #[test]
     fn cancel_kills_a_silent_child_promptly() {
-        let mut cmd = Command::new("sleep");
+        let mut cmd = lumen_common::proc::command("sleep");
         cmd.arg("600");
         let child = StreamingChild::spawn(cmd, None).unwrap();
         let cancel = AtomicBool::new(true);
@@ -585,7 +585,7 @@ mod abort_tests {
     use super::*;
 
     fn spawn_sleep() -> AbortHandle {
-        let mut cmd = Command::new("sleep");
+        let mut cmd = lumen_common::proc::command("sleep");
         cmd.arg("600");
         cmd.stdin(Stdio::null());
         cmd.stdout(Stdio::null());
@@ -609,7 +609,7 @@ mod abort_tests {
         // `kill -0` succeeds for a zombie too; the handle's `wait` must have reaped it.
         #[cfg(unix)]
         {
-            let alive = Command::new("kill")
+            let alive = lumen_common::proc::command("kill")
                 .args(["-0", &id.to_string()])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
@@ -624,12 +624,12 @@ mod abort_tests {
     #[cfg(unix)]
     #[test]
     fn dropping_a_streaming_child_does_not_leak_the_process() {
-        let mut cmd = Command::new("sleep");
+        let mut cmd = lumen_common::proc::command("sleep");
         cmd.arg("600");
         let child = StreamingChild::spawn(cmd, None).unwrap_or_else(|err| panic!("{err}"));
         let id = child.child.id();
         drop(child);
-        let alive = Command::new("kill")
+        let alive = lumen_common::proc::command("kill")
             .args(["-0", &id.to_string()])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -642,7 +642,7 @@ mod abort_tests {
     fn many_short_lived_streams_return_helper_threads_to_baseline() {
         let baseline = active_threads();
         for _ in 0..100 {
-            let mut cmd = Command::new("/bin/sh");
+            let mut cmd = lumen_common::proc::command("/bin/sh");
             cmd.args(["-c", "printf 'line\\n'"]);
             let child =
                 StreamingChild::spawn(cmd, Some("prompt")).unwrap_or_else(|err| panic!("{err}"));
@@ -658,13 +658,13 @@ mod abort_tests {
     fn dropping_a_silent_child_reaps_it_and_its_threads() {
         let baseline = active_threads();
         for _ in 0..20 {
-            let mut cmd = Command::new("sleep");
+            let mut cmd = lumen_common::proc::command("sleep");
             cmd.arg("600");
             let child = StreamingChild::spawn(cmd, Some(&"x".repeat(1024 * 1024)))
                 .unwrap_or_else(|err| panic!("{err}"));
             let id = child.child.id();
             drop(child);
-            let alive = Command::new("kill")
+            let alive = lumen_common::proc::command("kill")
                 .args(["-0", &id.to_string()])
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())

@@ -127,7 +127,7 @@ fn a_planned_launch_runs_with_hostile_prompt_text_as_plain_arguments() {
     req.permission = Permission::Yolo;
     req.model = Some("gpt-5");
     let planned = plan(&req);
-    let status = run(Command::new(&planned.program)
+    let status = run(lumen_common::proc::command(&planned.program)
         .args(&planned.args)
         .envs(planned.env.iter().cloned()));
     assert!(status.success());
@@ -152,7 +152,7 @@ fn draft_and_resume_plans_execute() {
     let (program, args_file, _) = recorder(&root, "claude");
     let run = |req: &LaunchRequest<'_>| {
         let planned = plan(req);
-        assert!(run(Command::new(&planned.program).args(&planned.args)).success());
+        assert!(run(lumen_common::proc::command(&planned.program).args(&planned.args)).success());
         std::fs::read_to_string(&args_file).unwrap()
     };
     let mut req = LaunchRequest::new(spec("claude").unwrap(), Platform::Linux);

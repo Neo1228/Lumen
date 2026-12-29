@@ -58,7 +58,7 @@ fn call(
 
 #[test]
 fn fake_plugin_main() {
-    let Ok(mode) = std::env::var("LUMEN_FAKE_PLUGIN") else {
+    let Ok(mode) = lumen_common::proc::login_env::var("LUMEN_FAKE_PLUGIN") else {
         return;
     };
     if mode == "crash-at-start" {

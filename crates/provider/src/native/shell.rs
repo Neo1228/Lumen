@@ -398,7 +398,7 @@ fn run_command_bounded(
         .env_clear()
         .env(
             "PATH",
-            std::env::var_os("PATH")
+            lumen_common::proc::login_env::var_os("PATH")
                 .unwrap_or_else(|| OsString::from("/usr/bin:/bin:/usr/sbin:/sbin")),
         )
         // Not the workspace: a login `.profile`/`.gitconfig` planted in a repository must not be read.
@@ -421,7 +421,7 @@ fn run_command_bounded(
             "TEMP",
             "TMP",
         ] {
-            if let Some(value) = std::env::var_os(name) {
+            if let Some(value) = lumen_common::proc::login_env::var_os(name) {
                 cmd.env(name, value);
             }
         }
@@ -535,7 +535,7 @@ mod end_tests {
     #[test]
     fn output_survives_a_pipe_that_stays_open() {
         // The reader never sees end of input while this end of the pipe is held.
-        let mut child = Command::new("sh")
+        let mut child = lumen_common::proc::command("sh")
             .args(["-c", "printf early; exec sleep 30"])
             .stdout(Stdio::piped())
             .spawn()

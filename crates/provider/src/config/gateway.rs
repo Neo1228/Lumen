@@ -3,7 +3,6 @@ use crate::config::paths::omp_agent_dir;
 use crate::config::provider_config::provider_config;
 use lumen_common::secrets::Secret;
 use std::collections::HashMap;
-use std::env;
 use std::fs;
 
 pub(crate) const DEFAULT_OPENGATEWAY_BASE: &str = "https://apis.opengateway.ai/v1";
@@ -74,12 +73,12 @@ where
 
 fn env_key_sources_for(many: &str, single: &str) -> Vec<Secret> {
     let mut out: Vec<Secret> = Vec::new();
-    if let Ok(raw) = env::var(many) {
+    if let Ok(raw) = lumen_common::proc::login_env::var(many) {
         for key in parse_key_list(&raw) {
             push_unique(&mut out, key.expose());
         }
     }
-    if let Ok(raw) = env::var(single) {
+    if let Ok(raw) = lumen_common::proc::login_env::var(single) {
         push_unique(&mut out, raw.trim());
     }
     out
@@ -190,11 +189,11 @@ pub(crate) fn merge_base_sources(
 /// clear) unless `LUMEN_ALLOW_INSECURE_HTTP=1`. The default
 /// base is always kept, so a rejected override never leaves the provider without an endpoint.
 pub(crate) fn opengateway_bases() -> Vec<String> {
-    let env_base = env::var(BASE_URL_ENV)
+    let env_base = lumen_common::proc::login_env::var(BASE_URL_ENV)
         .ok()
         .filter(|value| !value.trim().is_empty());
     let config_base = provider_config().opengateway.base_url;
-    let fallbacks = env::var(FALLBACK_URLS_ENV).unwrap_or_default();
+    let fallbacks = lumen_common::proc::login_env::var(FALLBACK_URLS_ENV).unwrap_or_default();
     let bases = merge_base_sources(env_base.as_deref(), config_base.as_deref(), &fallbacks);
     keep_secure(bases, lumen_common::url_policy::insecure_allowed())
 }
@@ -219,7 +218,7 @@ pub(crate) fn keep_secure(bases: Vec<String>, allow_insecure: bool) -> Vec<Strin
 /// non-loopback host is ignored unless `LUMEN_ALLOW_INSECURE_HTTP=1`.
 pub(crate) fn openai_base() -> (String, bool) {
     let var = |name: &str| {
-        env::var(name)
+        lumen_common::proc::login_env::var(name)
             .ok()
             .map(|value| value.trim().trim_end_matches('/').to_string())
             .filter(|value| !value.is_empty())
@@ -257,7 +256,7 @@ pub(crate) fn openai_chat_keys(custom_base: bool) -> Vec<Secret> {
 
 /// The Ollama server: `OLLAMA_HOST`, config `ollama.base_url`, then this computer.
 pub(crate) fn ollama_base() -> String {
-    env::var("OLLAMA_HOST")
+    lumen_common::proc::login_env::var("OLLAMA_HOST")
         .ok()
         .and_then(|value| normalize_ollama_host(&value))
         .or_else(|| {
@@ -348,7 +347,7 @@ pub(crate) fn direct_api_base(provider: &str) -> String {
         ),
         _ => return String::new(),
     };
-    let env_base = env::var(base_env)
+    let env_base = lumen_common::proc::login_env::var(base_env)
         .ok()
         .map(|value| value.trim().trim_end_matches('/').to_string())
         .filter(|value| !value.is_empty());

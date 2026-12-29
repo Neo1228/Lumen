@@ -452,7 +452,7 @@ impl State {
         self.turn_checkpoint(id, message)
             .map(|turn| turn.id)
             .and_then(|turn| self.turn_file_texts(turn, &change.path))
-            .is_some_and(|(_, after)| change.after.bytes() == Some(after.as_bytes()))
+            .is_some_and(|(_, after)| same_text(&after, change.after.bytes()))
     }
 
     fn apply_tool_event(&mut self, id: &str, tool: ToolActivity, buffered: usize) {
@@ -722,6 +722,13 @@ impl State {
     }
 }
 
+/// Whether a file holding `bytes` holds the text `recorded` of a checkpoint.
+fn same_text(recorded: &str, bytes: Option<&[u8]>) -> bool {
+    bytes
+        .and_then(|bytes| lumen_common::text_encoding::decode(bytes).ok())
+        .is_some_and(|(text, _)| text == recorded)
+}
+
 /// Add a tool event to a message's rows. A call that has an id updates its own row; one without
 /// is matched by name and arguments.
 fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) -> usize {
@@ -770,6 +777,17 @@ mod tool_row_tests {
             status,
             result: String::new(),
         }
+    }
+
+    #[test]
+    fn a_replayed_change_to_a_marked_file_matches_its_recorded_text() {
+        use lumen_common::text_encoding::{Encoding, encode};
+        for encoding in [Encoding::Utf8Bom, Encoding::Utf16Le, Encoding::Utf16Be] {
+            let bytes = encode("two\n", encoding);
+            assert!(same_text("two\n", Some(&bytes)), "{encoding:?}");
+            assert!(!same_text("one\n", Some(&bytes)), "{encoding:?}");
+        }
+        assert!(!same_text("", None));
     }
 
     #[test]

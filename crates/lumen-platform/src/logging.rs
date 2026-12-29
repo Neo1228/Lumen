@@ -41,7 +41,7 @@ pub fn log_dir(data_dir: &Path) -> PathBuf {
 /// Whether startup diagnostics are enabled for this process.
 #[must_use]
 pub fn startup_enabled() -> bool {
-    std::env::var("LUMEN_STARTUP_DIAGNOSTICS").is_ok_and(|value| {
+    lumen_common::proc::login_env::var("LUMEN_STARTUP_DIAGNOSTICS").is_ok_and(|value| {
         let value = value.trim();
         value == "1" || value.eq_ignore_ascii_case("true")
     })

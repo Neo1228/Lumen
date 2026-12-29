@@ -557,27 +557,14 @@ fn toolbar_toggle(
 /// Toolbar icon: `icon-xs` 24x24, radius md, 14px glyph; muted at rest, 8% foreground wash
 /// and full foreground on hover (`muted-field-icon`).
 fn toolbar_button(state: &State, icon: AppIcon, key: &str, label: &str, color: Color) -> El {
-    let hovered = is_hovered(state, key);
-    crate::view::widgets::press::Pressable::new(key, label)
-        .frame(row())
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .fill(if hovered {
-            fg_u8(ALPHA_HOVER_STRONG)
-        } else {
-            Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
-            icons::svg(icon),
-            ICON_MD,
-            if hovered && color != dim() {
-                fg_text()
-            } else {
-                color
-            },
-        ))
+    use crate::view::widgets::controls::{IconButtonSpec, icon_button};
+    // A disabled tool keeps its dim glyph under the pointer.
+    let lit = if color == dim() { color } else { fg_text() };
+    let spec = IconButtonSpec::new(key, label, icons::svg(icon))
+        .icon_size(ICON_MD)
+        .ink(lit)
+        .rest_ink(color);
+    icon_button(state, spec, |_: &mut State| {})
 }
 
 /// One row of the toolbar overflow menu.
@@ -2146,44 +2133,20 @@ fn action_button(
     primary: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, key);
-    let width = action_button_width(label);
-    let (fill, text) = if primary {
-        (
-            if hovered {
-                over(crate::view::brand::white(25), t().primary)
-            } else {
-                t().primary
-            },
-            t().primary_foreground,
-        )
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let mut spec = ButtonSpec::new(key, label)
+        .height(28.0)
+        .width(action_button_width(label))
+        .font(FS_SMALL)
+        .radius(RADIUS_SM);
+    spec = if primary {
+        spec.variant(ButtonVariant::Primary)
     } else {
-        (
-            if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            },
-            fg_text(),
-        )
+        spec.variant(ButtonVariant::Ghost)
+            .ink(fg_text())
+            .border(over(t().border, canvas()))
     };
-    let mut button = crate::view::widgets::press::Pressable::new(key, label)
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
-                .radius(RADIUS_SM)
-                .center()
-                .child(El::text(label, FS_SMALL, text).medium().size(
-                    Size::Fixed((text_width_px(label, FS_SMALL, true) + 2.0).min(width - 8.0)),
-                    Size::Fixed(16.0),
-                )),
-            on_press,
-        );
-    if !primary {
-        button = button.border(over(t().border, canvas()), 1.0);
-    }
-    button
+    Button::new(spec).on_press(on_press).build(state)
 }
 
 /// Scrim plus a card for the prompt the page is parked on.

@@ -339,6 +339,10 @@ fn source_tabs(state: &State, active: SourceTab) -> El {
         };
     let tone = |on: bool| if on { fg_text() } else { muted() };
     let icon = |app: AppIcon, on: bool| El::icon(icons::svg(app), ICON_MD, tone(on));
+    let github_icon = |on: bool| {
+        crate::view::brand_marks::mark_el("github", ICON_MD, tone(on))
+            .unwrap_or_else(|| icon(AppIcon::GitFork, on))
+    };
     let name_on = active == SourceTab::Name;
     let name_glyph = El::text("Aa", FS_SMALL, tone(name_on)).semibold().size(
         Size::Fixed(text_width_px("Aa", FS_SMALL, true) + 1.0),
@@ -362,7 +366,7 @@ fn source_tabs(state: &State, active: SourceTab) -> El {
                     "newws.tab.link",
                     tr("newws.tab_github"),
                     active == SourceTab::Github,
-                    icon(AppIcon::Github, active == SourceTab::Github),
+                    github_icon(active == SourceTab::Github),
                     SourceTab::Github,
                 ))
                 .child(tab(

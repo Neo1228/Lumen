@@ -15,6 +15,7 @@ fn spawn_shell(rows: u16, cols: u16) -> TerminalSession {
 
 #[test]
 fn a_pane_keeps_the_users_environment_but_not_an_outer_lumens_token() {
+    #[expect(clippy::disallowed_methods, reason = "a builder that is never spawned")]
     let mut cmd = CommandBuilder::new("shell");
     // What this process might have inherited: the user's own keys, and an outer Lumen's tokens.
     cmd.env("ANTHROPIC_API_KEY", "user-key");

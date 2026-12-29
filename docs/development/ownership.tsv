@@ -5,7 +5,7 @@
 # including `/` (bash `[[ == ]]` pattern semantics), so `dir/*` is the whole subtree and `dir/*.rs`
 # every .rs file below `dir`. No glob may contain spaces or `[`.
 #
-# Rules enforced by `scripts/ownership_check.sh --lint`:
+# Rules enforced by `scripts/ownership_check.sh`:
 #   * the globs of two owners never match the same tracked file (disjoint),
 #   * every tracked file belongs to exactly one owner,
 #   * every Cargo.toml and Cargo.lock belongs to Fixup, whatever the globs say.
@@ -645,6 +645,7 @@ PlatformCli	scripts/package_windows.sh
 PlatformCli	scripts/release_checksums.sh
 PlatformCli	scripts/ci/*
 PlatformCli	scripts/ci/preflight.sh
+PlatformCli	scripts/lib.sh
 PlatformCli	scripts/e2e/*
 PlatformCli	scripts/linux_computer_live.sh
 PlatformCli	scripts/real-tools.sh
@@ -750,6 +751,7 @@ Pixel	apps/lumen/src/view/tests/pressables_allow.txt
 Pixel	apps/lumen/src/view/tests/min_window.rs
 Pixel	apps/lumen/src/view/tests/visual_regressions.rs
 Pixel	apps/lumen/src/view/brand.rs
+Pixel	apps/lumen/src/view/brand_marks.rs
 Pixel	apps/lumen/src/view/tests/token_guard.rs
 Pixel	apps/lumen/src/view/tests/token_ratchet.txt
 Pixel	apps/lumen/src/theme_tokens.rs
@@ -771,13 +773,14 @@ Pixel	!crates/framework/src/window/ime.rs
 Pixel	!crates/render/src/fonts/*
 Pixel	assets/icons/*
 Pixel	assets/brand-icons/*
+Pixel	assets/brand-marks/*
 Pixel	assets/lumen-*
 Pixel	tests/*
 Pixel	scripts/regression_gate.sh
 Pixel	scripts/capture.sh
 Pixel	scripts/screenshots.sh
 Pixel	scripts/verify_icons.sh
-Pixel	scripts/glass_preview.py
+Pixel	scripts/verify_brand_marks.sh
 Pixel	scripts/window_shape_check.sh
 Pixel	docs/architecture/framework.md
 Pixel	docs/screenshots/*
@@ -974,7 +977,6 @@ Fixup	apps/lumen/build.rs
 Fixup	assets/lumen.ico
 SidebarHome	assets/blobs/*
 SidebarHome	assets/blobs/png/*
-SidebarHome	scripts/blobs.sh
 
 # ---- AutomationDash
 AutomationDash	crates/lumen-state/src/i18n/parts/automation_dash.rs
@@ -1024,3 +1026,4 @@ UiPolish	crates/lumen-state/src/tests/modal_input_menu.rs
 Shake	crates/lumen-state/src/tests/shake.rs
 Surfaces	crates/lumen-state/src/two_windows.rs
 Portable	crates/lumen-workspace/src/tool_pipeline.rs
+Perf	crates/lumen-state/src/tick/login_env.rs

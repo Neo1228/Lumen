@@ -6,97 +6,185 @@ The workspace contains 27 members from `Cargo.toml`. Rust edition 2024, MSRV 1.1
 
 Workspace-internal edges extracted from `cargo metadata --offline --no-deps --format-version 1`.
 
+The graph is split by the crate that declares the dependency, so each part stays readable. Together the parts show every edge; an arrow points from a crate to the crate it depends on.
+
+### Desktop app
+
 ```mermaid
-flowchart BT
-  APP["lumen"] --> HISTORY
-  APP["lumen"] --> CLI
-  APP["lumen"] --> COMPUTER
-  APP["lumen"] --> CORE
-  APP["lumen"] --> EDIT
-  APP["lumen"] --> FW
-  APP["lumen"] --> INT
-  APP["lumen"] --> PLATFORM
-  APP["lumen"] --> PROV
-  APP["lumen"] --> REN
-  APP["lumen"] --> STATE
-  APP["lumen"] --> TERM
-  CONSOLE["lumen-agent-console"] --> ACORE
-  CONSOLE["lumen-agent-console"] --> ART
-  CONSOLE["lumen-agent-console"] --> REN
-  CONSOLE["lumen-agent-console"] --> UI
-  HISTORY["lumen-agent-history"] --> COMMON
-  HISTORY["lumen-agent-history"] --> CORE
-  APOL["lumen-agent-policy"] --> ACORE
-  ART["lumen-agent-runtime"] --> ACORE
-  ART["lumen-agent-runtime"] --> APOL
-  AGENTS["lumen-agents"] --> CORE
-  BOTS["lumen-bots"] --> COMMON
-  BOTS["lumen-bots"] --> CORE
-  BOTS["lumen-bots"] --> INT
-  BOTS["lumen-bots"] --> PROV
-  BOTS["lumen-bots"] --> WS
-  CLI["lumen-cli"] --> COMP
-  CLI["lumen-cli"] --> CORE
-  CLI["lumen-cli"] --> ORCH
-  CLI["lumen-cli"] --> PLATFORM
-  CLI["lumen-cli"] --> PROV
-  CLI["lumen-cli"] --> REMOTE
-  CLI["lumen-cli"] --> STATE
-  CLI["lumen-cli"] --> WS
-  COMP["lumen-companion"] --> CORE
-  COMP["lumen-companion"] --> SHARE
-  CORE["lumen-core"] --> COMMON
-  EDIT["lumen-editor"] --> CORE
-  FW["lumen-framework"] --> INPUT
-  FW["lumen-framework"] --> REN
-  FW["lumen-framework"] --> UI
-  INT["lumen-integrations"] --> COMMON
-  INT["lumen-integrations"] --> CORE
-  ORCH["lumen-orchestration"] --> WS
-  PLATFORM["lumen-platform"] --> COMMON
-  PLATFORM["lumen-platform"] --> CORE
-  PROV["lumen-provider"] --> AGENTS
-  PROV["lumen-provider"] --> COMMON
-  PROV["lumen-provider"] --> COMPUTER
-  PROV["lumen-provider"] --> INT
-  REN["lumen-render"] --> INPUT
-  REN["lumen-render"] --> UI
-  SHARE["lumen-share"] --> COMMON
-  SHARE["lumen-share"] --> CORE
-  STATE["lumen-state"] --> HISTORY
-  STATE["lumen-state"] --> AGENTS
-  STATE["lumen-state"] --> BOTS
-  STATE["lumen-state"] --> COMMON
-  STATE["lumen-state"] --> COMP
-  STATE["lumen-state"] --> COMPUTER
-  STATE["lumen-state"] --> CORE
-  STATE["lumen-state"] --> EDIT
-  STATE["lumen-state"] --> INPUT
-  STATE["lumen-state"] --> INT
-  STATE["lumen-state"] --> ORCH
-  STATE["lumen-state"] --> PLATFORM
-  STATE["lumen-state"] --> PROV
-  STATE["lumen-state"] --> SHARE
-  STATE["lumen-state"] --> TERM
-  STATE["lumen-state"] --> WS
-  TERM["lumen-terminal"] --> CORE
-  UI["lumen-ui"] --> INPUT
-  WS["lumen-workspace"] --> COMMON
-  WS["lumen-workspace"] --> CORE
-  WS["lumen-workspace"] --> EDIT
+flowchart LR
+  APP["lumen"]
+  HISTORY["lumen-agent-history"]
+  CLI["lumen-cli"]
+  COMPUTER["lumen-computer"]
+  CORE["lumen-core"]
+  EDIT["lumen-editor"]
+  FW["lumen-framework"]
+  INT["lumen-integrations"]
+  PLATFORM["lumen-platform"]
+  PROV["lumen-provider"]
+  REN["lumen-render"]
+  STATE["lumen-state"]
+  TERM["lumen-terminal"]
+  APP --> HISTORY
+  APP --> CLI
+  APP --> COMPUTER
+  APP --> CORE
+  APP --> EDIT
+  APP --> FW
+  APP --> INT
+  APP --> PLATFORM
+  APP --> PROV
+  APP --> REN
+  APP --> STATE
+  APP --> TERM
+```
+
+### Application state
+
+```mermaid
+flowchart LR
+  STATE["lumen-state"]
+  HISTORY["lumen-agent-history"]
+  AGENTS["lumen-agents"]
+  BOTS["lumen-bots"]
   COMMON["lumen-common"]
+  COMP["lumen-companion"]
+  COMPUTER["lumen-computer"]
+  CORE["lumen-core"]
+  EDIT["lumen-editor"]
   INPUT["lumen-input"]
-  ACORE["lumen-agent-core"]
+  INT["lumen-integrations"]
+  ORCH["lumen-orchestration"]
+  PLATFORM["lumen-platform"]
+  PROV["lumen-provider"]
+  SHARE["lumen-share"]
+  TERM["lumen-terminal"]
+  WS["lumen-workspace"]
+  STATE --> HISTORY
+  STATE --> AGENTS
+  STATE --> BOTS
+  STATE --> COMMON
+  STATE --> COMP
+  STATE --> COMPUTER
+  STATE --> CORE
+  STATE --> EDIT
+  STATE --> INPUT
+  STATE --> INT
+  STATE --> ORCH
+  STATE --> PLATFORM
+  STATE --> PROV
+  STATE --> SHARE
+  STATE --> TERM
+  STATE --> WS
+```
+
+### Command line, companion, bots, orchestration and providers
+
+```mermaid
+flowchart LR
+  CLI["lumen-cli"]
+  COMP["lumen-companion"]
+  CORE["lumen-core"]
+  ORCH["lumen-orchestration"]
+  PLATFORM["lumen-platform"]
+  PROV["lumen-provider"]
   REMOTE["lumen-remote"]
-  COMPUTER["lumen-computer"] --> COMMON
-  AGENTS["lumen-agents"] --> COMMON
-  CLI["lumen-cli"] --> COMMON
-  CLI["lumen-cli"] --> INT
-  COMP["lumen-companion"] --> COMMON
-  COMP["lumen-companion"] --> PLATFORM
-  ORCH["lumen-orchestration"] --> COMMON
-  ORCH["lumen-orchestration"] --> CORE
-  PROV["lumen-provider"] --> WS
+  STATE["lumen-state"]
+  WS["lumen-workspace"]
+  COMMON["lumen-common"]
+  INT["lumen-integrations"]
+  SHARE["lumen-share"]
+  BOTS["lumen-bots"]
+  AGENTS["lumen-agents"]
+  COMPUTER["lumen-computer"]
+  CLI --> COMP
+  CLI --> CORE
+  CLI --> ORCH
+  CLI --> PLATFORM
+  CLI --> PROV
+  CLI --> REMOTE
+  CLI --> STATE
+  CLI --> WS
+  CLI --> COMMON
+  CLI --> INT
+  COMP --> CORE
+  COMP --> SHARE
+  COMP --> COMMON
+  COMP --> PLATFORM
+  BOTS --> COMMON
+  BOTS --> CORE
+  BOTS --> INT
+  BOTS --> PROV
+  BOTS --> WS
+  ORCH --> WS
+  ORCH --> COMMON
+  ORCH --> CORE
+  PROV --> AGENTS
+  PROV --> COMMON
+  PROV --> COMPUTER
+  PROV --> INT
+  PROV --> WS
+```
+
+### UI framework and agent console
+
+```mermaid
+flowchart TB
+  CONSOLE["lumen-agent-console"]
+  ACORE["lumen-agent-core"]
+  ART["lumen-agent-runtime"]
+  REN["lumen-render"]
+  UI["lumen-ui"]
+  APOL["lumen-agent-policy"]
+  FW["lumen-framework"]
+  INPUT["lumen-input"]
+  CONSOLE --> ACORE
+  CONSOLE --> ART
+  CONSOLE --> REN
+  CONSOLE --> UI
+  ART --> ACORE
+  ART --> APOL
+  APOL --> ACORE
+  FW --> INPUT
+  FW --> REN
+  FW --> UI
+  REN --> INPUT
+  REN --> UI
+  UI --> INPUT
+```
+
+### Shared libraries
+
+```mermaid
+flowchart LR
+  HISTORY["lumen-agent-history"]
+  COMMON["lumen-common"]
+  CORE["lumen-core"]
+  AGENTS["lumen-agents"]
+  EDIT["lumen-editor"]
+  INT["lumen-integrations"]
+  PLATFORM["lumen-platform"]
+  SHARE["lumen-share"]
+  TERM["lumen-terminal"]
+  WS["lumen-workspace"]
+  COMPUTER["lumen-computer"]
+  HISTORY --> COMMON
+  HISTORY --> CORE
+  AGENTS --> CORE
+  AGENTS --> COMMON
+  CORE --> COMMON
+  EDIT --> CORE
+  INT --> COMMON
+  INT --> CORE
+  PLATFORM --> COMMON
+  PLATFORM --> CORE
+  SHARE --> COMMON
+  SHARE --> CORE
+  TERM --> CORE
+  WS --> COMMON
+  WS --> CORE
+  WS --> EDIT
+  COMPUTER --> COMMON
 ```
 
 Dev-dependencies are omitted; several crates reference each other only in tests.

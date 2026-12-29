@@ -174,13 +174,13 @@ fn an_unshaken_message_writes_and_hashes_as_before() {
         !json.contains("shake") && !json.contains("attached"),
         "{json}"
     );
-    let fingerprint = lumen_core::session::message_fingerprint(&msg);
+    let fingerprint = message_fingerprint(&msg);
     msg.shake.tools = true;
-    assert_ne!(lumen_core::session::message_fingerprint(&msg), fingerprint);
+    assert_ne!(message_fingerprint(&msg), fingerprint);
     let json = serde_json::to_string(&msg).expect("json");
     assert!(json.contains("\"shake\":{\"tools\":true}"), "{json}");
     msg.shake = ShakeMark::default();
-    assert_eq!(lumen_core::session::message_fingerprint(&msg), fingerprint);
+    assert_eq!(message_fingerprint(&msg), fingerprint);
 }
 
 #[test]
@@ -484,4 +484,199 @@ fn a_shake_cuts_the_estimated_input_of_later_requests() {
     println!("history per request: {whole} tokens; after auto {auto}; after /shake {manual}");
     assert!(auto * 2 < whole, "{whole} -> {auto}");
     assert!(manual <= auto);
+}
+
+/// A chat that attached `name` with `body`, followed by one short exchange.
+fn attached_chat(tag: &str, name: &str, body: &str) -> (State, TestDir, Seen, ChatRequest) {
+    let (mut state, dir, seen) = state_on("openai", tag);
+    std::fs::write(dir.join("workspace").join(name), body).expect("attachment");
+    let first = send(&mut state, &seen, &format!("read @{name} please"));
+    send(&mut state, &seen, "thanks");
+    settle(&mut state);
+    (state, dir, seen, first)
+}
+
+/// Let the workers that store attached files finish.
+fn settle(state: &mut State) {
+    state.settle_background_jobs(std::time::Duration::from_secs(30));
+}
+
+/// `/shake <classes>`, and the writes it starts.
+fn shake_now(state: &mut State, classes: &str) {
+    state.shake_command(classes, ShakeMode::Auto);
+    settle(state);
+}
+
+fn numbered(chars: usize) -> String {
+    let mut out = String::new();
+    let mut n = 0;
+    while out.len() < chars {
+        out.push_str(&format!("SECRET-{n} of the attached notes\n"));
+        n += 1;
+    }
+    out
+}
+
+fn prompt_of(request: &ChatRequest) -> &str {
+    request.messages.last().map_or("", |m| m.content.as_str())
+}
+
+fn session_json(state: &State) -> String {
+    serde_json::to_string(state.active_session().expect("session")).expect("json")
+}
+
+/// The stored texts the chat's first message names.
+fn stored_texts(state: &State) -> Vec<String> {
+    let stored = messages(state)[0].attached.as_deref().unwrap_or_default();
+    stored
+        .split("read_file shake:")
+        .skip(1)
+        .filter_map(|rest| lumen_provider::spill::resolve(&format!("shake:{}", &rest[..32])))
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .collect()
+}
+
+#[test]
+fn a_shaken_attachment_leaves_the_session_and_undo_puts_it_back() {
+    // The inner fence is what a markdown file holds.
+    let body = format!("```\ninner\n```\n{}", numbered(3_000));
+    let (mut state, _dir, seen, first) = attached_chat("attach", "notes.md", &body);
+    assert!(prompt_of(&first).contains("SECRET-40 "));
+    let before = bytes(messages(&state));
+    shake_now(&mut state, "blocks");
+    let json = session_json(&state);
+    assert!(!json.contains("SECRET-"), "{json}");
+    assert!(
+        stored_texts(&state)
+            .iter()
+            .any(|text| text.contains("SECRET-40 ")),
+        "read_file shake: has the file"
+    );
+    let request = send(&mut state, &seen, "and now?");
+    let sent = &request.messages[0].content;
+    assert!(
+        sent.contains("read_file shake:") && !sent.contains("SECRET-"),
+        "{sent}"
+    );
+    state.shake_command("undo", ShakeMode::Auto);
+    assert_eq!(bytes(&messages(&state)[..4]), before);
+}
+
+#[test]
+fn undo_after_the_stored_attachment_is_gone_keeps_the_prompt_and_says_so() {
+    let (mut state, _dir, _seen, _) = attached_chat("expired", "notes.txt", &numbered(3_000));
+    shake_now(&mut state, "blocks");
+    std::fs::remove_dir_all(state.data_dir.join("shake")).expect("collected");
+    state.shake_command("undo", ShakeMode::Auto);
+    let prompt = &messages(&state)[0];
+    assert_eq!(prompt.text, "read @notes.txt please");
+    assert_eq!(prompt.attached, None);
+    assert!(!session_json(&state).contains("SECRET-"));
+    assert!(
+        state.status.text().contains("expired"),
+        "{}",
+        state.status.text()
+    );
+}
+
+#[test]
+fn an_over_cap_attachment_leaves_the_chat_without_a_shake() {
+    let (mut state, _dir, _seen, first) = attached_chat("overcap", "big.txt", &numbered(40_000));
+    assert!(prompt_of(&first).contains("SECRET-40 "));
+    assert!(!session_json(&state).contains("SECRET-"));
+    let next = context_of(messages(&state), "openai");
+    assert!(next.history[0].content.contains("read_file shake:"));
+    assert!(
+        stored_texts(&state)
+            .iter()
+            .any(|text| text.contains("SECRET-40 "))
+    );
+    state.shake_command("undo", ShakeMode::Auto);
+    assert!(
+        !session_json(&state).contains("SECRET-"),
+        "undo keeps the cap"
+    );
+}
+
+#[test]
+fn deleting_a_chat_removes_its_stored_attachment_unless_another_chat_refers_to_it() {
+    let (mut state, _dir, _seen, _) = attached_chat("purge", "big.txt", &numbered(40_000));
+    let spill_dir = state.data_dir.join("shake");
+    let stored = || std::fs::read_dir(&spill_dir).map_or(0, Iterator::count);
+    assert!(stored() > 0);
+    let original = state.active_session().expect("session").clone();
+    let mut copy = original.clone();
+    copy.id = "copy-of-it".into();
+    state.sessions.push(copy);
+    let delete = |state: &mut State, id: &str| {
+        let at = state
+            .sessions
+            .iter()
+            .position(|session| session.id == id)
+            .expect("chat");
+        state.delete_session_now(at, false);
+        state.purge_deleted_chats(false);
+    };
+    delete(&mut state, &original.id);
+    assert!(stored() > 0, "the copy still refers to it");
+    delete(&mut state, "copy-of-it");
+    assert_eq!(stored(), 0);
+}
+
+#[test]
+fn a_stalled_write_keeps_the_text_inline_and_never_blocks_the_ui() {
+    let (mut state, _dir, _seen, _) = attached_chat("stalled", "notes.txt", &numbered(6_000));
+    let gate = Arc::clone(&state.context.detach_gate);
+    let held = gate.lock().expect("gate");
+    // Returns although the worker cannot write.
+    state.shake_command("blocks", ShakeMode::Auto);
+    state.tick();
+    assert!(state.shake_detach_pending());
+    assert!(session_json(&state).contains("SECRET-40 "));
+    let sent_inline = context_of(messages(&state), "openai").history[0]
+        .content
+        .clone();
+    drop(held);
+    settle(&mut state);
+    assert!(!session_json(&state).contains("SECRET-"));
+    assert_eq!(
+        context_of(messages(&state), "openai").history[0].content,
+        sent_inline,
+        "the prompt cache holds across the move"
+    );
+}
+
+#[test]
+fn a_failed_write_keeps_the_text_inline() {
+    let (mut state, _dir, _seen, _) = attached_chat("failed", "notes.txt", &numbered(6_000));
+    // A file where the store folder belongs.
+    let store = state.data_dir.join("shake");
+    let _ = std::fs::remove_dir_all(&store);
+    std::fs::write(&store, "in the way").expect("blocker");
+    shake_now(&mut state, "blocks");
+    assert!(!state.shake_detach_pending());
+    assert!(session_json(&state).contains("SECRET-40 "));
+    assert_eq!(messages(&state)[0].attached_ref, None);
+}
+
+#[test]
+fn a_write_that_lands_after_an_undo_changes_nothing() {
+    let (mut state, _dir, _seen, _) = attached_chat("late", "notes.txt", &numbered(6_000));
+    let before = bytes(messages(&state));
+    let gate = Arc::clone(&state.context.detach_gate);
+    let held = gate.lock().expect("gate");
+    state.shake_command("blocks", ShakeMode::Auto);
+    state.shake_command("undo", ShakeMode::Auto);
+    drop(held);
+    settle(&mut state);
+    assert_eq!(bytes(messages(&state)), before);
+}
+
+#[test]
+fn the_shaken_count_includes_attached_files_that_left_the_chat() {
+    let (state, _dir, _seen, _) = attached_chat("counted", "big.txt", &numbered(40_000));
+    let (tokens, count) = shaken_totals(messages(&state), "openai", "fake-shake");
+    assert!(tokens > 4_000 && count == 1, "{tokens} in {count}");
+    // Every provider gets the stand-in.
+    assert_eq!(shaken_totals(messages(&state), "ollama", "x").1, 1);
 }

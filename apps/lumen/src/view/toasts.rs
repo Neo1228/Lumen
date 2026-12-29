@@ -7,7 +7,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
-use crate::view::theme::{ALPHA_NEAR, ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
+use crate::view::theme::{ALPHA_PRESSED, ALPHA_STRONG, green, muted, red, yellow};
 use crate::view::theme::{FS_BODY, RADIUS_LG, edges, fg_text, over};
 use crate::view::theme::{ICON_LG, ICON_SM};
 use crate::view::widgets::is_hovered;
@@ -426,45 +426,27 @@ fn action_button(
     primary: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let hovered = is_hovered(state, key);
-    let label_w = text_width_px_weight(label, ACTION_FONT, FontWeight::Medium).ceil();
-    let width = label_w + 24.0;
-    let fill = if primary {
-        if hovered {
-            over(fg_u8(ALPHA_NEAR), t().primary)
-        } else {
-            t().primary
-        }
-    } else if hovered {
-        notice_secondary()
+    let width = text_width_px_weight(label, ACTION_FONT, FontWeight::Medium).ceil() + 24.0;
+    let mut spec = ButtonSpec::new(key, label)
+        .height(ACTION_H)
+        .width(width)
+        .font(ACTION_FONT)
+        .radius(ACTION_RADIUS);
+    spec = if primary {
+        spec.variant(ButtonVariant::Primary)
     } else {
-        notice_surface()
+        spec.variant(ButtonVariant::Ghost)
+            .fill(if hovered {
+                notice_secondary()
+            } else {
+                notice_surface()
+            })
+            .ink(t().popover_foreground)
+            .border(notice_border())
     };
-    let border = if primary {
-        Color::TRANSPARENT
-    } else {
-        notice_border()
-    };
-    let color = if primary {
-        t().primary_foreground
-    } else {
-        t().popover_foreground
-    };
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(ACTION_H))
-                .radius(ACTION_RADIUS)
-                .border(border, 1.0)
-                .center()
-                .child(
-                    El::text(label.to_owned(), ACTION_FONT, color)
-                        .medium()
-                        .size(Size::Fixed(label_w), Size::Fixed(20.0)),
-                ),
-            press,
-        )
+    Button::new(spec).on_press(press).build(state)
 }
 
 /// The look and name of a button that cannot be pressed yet.

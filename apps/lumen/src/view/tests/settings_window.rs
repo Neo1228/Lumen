@@ -27,6 +27,41 @@ fn back_and_escape_return_to_the_tab_settings_was_opened_from() {
 }
 
 #[test]
+fn settings_takes_the_rails_place_and_gives_it_back_with_the_keyboard() {
+    let (_dir, mut state) = fresh("win-rail");
+    state.handle_resize(1512.0, 948.0);
+    let mut runtime = runtime_for(state, (1512.0, 948.0));
+    assert!(runtime.focus_key_by_key("rail.tasks"));
+    // What the app's focus-change hook reports.
+    runtime.state_mut().on_focus_key(Some("rail.tasks"));
+    runtime.state_mut().show_settings();
+    runtime.mark_dirty();
+    runtime.frame(0.0);
+    assert!(runtime.state().settings_fullscreen());
+    assert!(!runtime.tree_text().contains("key=rail."));
+    assert_eq!(runtime.state().layout_widths().rail, 0.0);
+    // A whole Tab cycle stays inside the page.
+    for _ in 0..200 {
+        runtime.focus_next();
+        runtime.frame(0.0);
+        let focused = runtime.focused_key().unwrap_or_default();
+        assert!(!focused.starts_with("rail."), "Tab reached {focused}");
+    }
+
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Escape);
+    runtime.mark_dirty();
+    runtime.frame(0.0);
+    assert!(!runtime.state().settings_fullscreen());
+    assert!(runtime.tree_text().contains("key=rail.tasks "));
+    // The app moves focus to the requested key.
+    let back_to = runtime.state_mut().take_focus_key();
+    assert_eq!(back_to.as_deref(), Some("rail.tasks"));
+    assert!(runtime.focus_key_by_key("rail.tasks"));
+}
+
+#[test]
 fn general_rows_change_the_real_preferences() {
     let (_dir, mut state) = fresh("win-prefs");
     state.show_settings();

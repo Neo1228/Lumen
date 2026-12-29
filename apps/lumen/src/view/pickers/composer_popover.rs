@@ -57,11 +57,6 @@ macro_rules! lucide {
     };
 }
 
-const ASTERISK: &str =
-    lucide!(r#"<path d="M12 6v12"/><path d="M17.196 9 6.804 15"/><path d="m6.804 9 10.392 6"/>"#);
-const HEXAGON: &str = lucide!(
-    r#"<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>"#
-);
 const SPARKLES: &str = lucide!(
     r#"<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/>"#
 );
@@ -76,18 +71,18 @@ pub(in crate::view) fn provider_glyph(provider: &str) -> (&'static str, Color) {
                 return (svg, muted());
             }
         }
-        "opengateway" => return (icons::svg(AppIcon::Globe), muted()),
+        "opengateway" => {
+            if let Some((svg, _)) = super::brand::brand_glyph(provider) {
+                return (svg, muted());
+            }
+        }
         "opengateway-agent" => return (icons::svg(AppIcon::Bot), muted()),
         _ => {}
     }
     if let Some((svg, tint)) = super::brand::brand_glyph(provider) {
         return (svg, tint.unwrap_or_else(fg_text));
     }
-    match provider {
-        "claude-cli" => (ASTERISK, crate::view::brand::CLAUDE_ORANGE),
-        "codex-cli" => (HEXAGON, fg_text()),
-        _ => (SPARKLES, muted()),
-    }
+    (SPARKLES, muted())
 }
 
 /// Agent rail (`NativeChatHarnessSwitcher`): one tile per provider, narrowing the list.
@@ -127,7 +122,7 @@ fn agent_rail(state: &State, h: f32) -> El {
                 })
                 .center()
                 .on_press(move |s: &mut State| s.toggle_provider_filter(&pick))
-                .child(El::icon(glyph, ICON_LG_PLUS, tint)),
+                .child(crate::view::brand_marks::fitted(glyph, ICON_LG_PLUS, tint)),
         );
     }
     rail

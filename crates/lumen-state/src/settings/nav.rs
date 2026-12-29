@@ -1774,6 +1774,8 @@ pub struct SettingsUi {
     /// Serial bumped each time a row highlight starts, so the view can restart its flash.
     highlight_serial: u64,
     pub(crate) confirm: Option<(Confirm, Instant)>,
+    /// Rail control that held keyboard focus when Settings hid the rail; closing returns to it.
+    pub(crate) rail_focus: Option<String>,
     pub(crate) mcp: McpUi,
     pub(crate) doctor: DoctorState,
     pub(crate) git: GitFacts,
@@ -1871,6 +1873,7 @@ impl SettingsUi {
             highlight: None,
             highlight_serial: 0,
             confirm: None,
+            rail_focus: None,
             mcp: McpUi::default(),
             doctor: DoctorState::default(),
             git: GitFacts::default(),

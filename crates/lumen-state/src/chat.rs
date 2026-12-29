@@ -384,6 +384,12 @@ fn store_shaken(rows: &[ShakenRow], messages: &mut [ChatMessage]) {
             .iter()
             .filter(|text| lumen_provider::spill::put(text).is_some())
             .count();
+        // Writing a stored attachment again keeps it from being collected while the chat runs.
+        for id in &row.refs {
+            if let Some(text) = crate::chat_shake::stored_text(id) {
+                let _ = lumen_provider::spill::put(&text);
+            }
+        }
         if stored < row.texts.len() {
             for message in messages.iter_mut().filter(|m| m.content == row.sent) {
                 message.content.clone_from(&row.whole);
@@ -1069,7 +1075,7 @@ impl State {
         let data_dir = self.data_dir.clone();
         let images_of = |msg: &Msg| crate::attachments::load_message_images(&data_dir, msg);
         let checkpoints = &mut self.checkpoints;
-        self.sessions.get_mut(session_index).map(|session| {
+        let prepared = self.sessions.get_mut(session_index).map(|session| {
             if session.title == NEW_SESSION_TITLE {
                 session.title = title_from_prompt(raw);
             }
@@ -1129,7 +1135,12 @@ impl State {
                 session.id.clone(),
                 compaction,
             )
-        })
+        });
+        // An over-cap attachment leaves the chat as soon as a worker has stored it.
+        if let Some((_, reply, ..)) = &prepared {
+            self.queue_detach(session_index, [reply - 1], provider, model);
+        }
+        prepared
     }
 
     /// The provider error that ended the on-screen chat's last turn, until its next turn starts

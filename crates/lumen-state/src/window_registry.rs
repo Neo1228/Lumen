@@ -500,7 +500,7 @@ pub(crate) type WindowLauncher = fn(Option<&Path>) -> Result<u32, String>;
 fn spawn_window_process(workspace: Option<&Path>) -> Result<u32, String> {
     let exe = std::env::current_exe()
         .map_err(|err| format!("could not find the Lumen executable: {err}"))?;
-    let mut command = std::process::Command::new(exe);
+    let mut command = lumen_common::proc::command(exe);
     command.arg("--new-window");
     if let Some(workspace) = workspace {
         command.arg(workspace);

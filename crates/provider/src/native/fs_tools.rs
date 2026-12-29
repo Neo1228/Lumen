@@ -1,8 +1,9 @@
 use super::error::ToolError;
-use super::unseen::Content;
+use super::unseen::{Content, PREVIEW_TEXT_LIMIT};
 use crate::config::{truncate_bytes, truncate_chars};
 use crate::native::defs::{LIST_LIMIT, arg_str};
 use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_path};
+use lumen_common::text_encoding::{self, Encoding};
 use lumen_workspace::search::{
     LinePattern, SearchBackend, SearchEvent, SearchOptions, repo_map, run_search,
 };
@@ -10,7 +11,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -208,7 +209,13 @@ fn read_bounded_line(
                 reader.consume(1);
             }
         } else {
-            let left = drain_line_rest(reader)?;
+            // Do not show half a character where the cap fell inside one.
+            let partial = match std::str::from_utf8(line) {
+                Err(err) if err.error_len().is_none() => line.len() - err.valid_up_to(),
+                _ => 0,
+            };
+            line.truncate(line.len() - partial);
+            let left = drain_line_rest(reader)? + partial;
             if left > 0 {
                 line.extend_from_slice(format!(" … [line cut: {left} bytes left]\n").as_bytes());
             }
@@ -235,6 +242,40 @@ fn drain_line_rest(reader: &mut impl BufRead) -> std::io::Result<usize> {
     }
 }
 
+/// The text of `bytes` and its encoding; `None` when they are not text. UTF-16 holding NUL
+/// characters counts as binary, as a UTF-8 file with them does in previews.
+fn marked_text(bytes: &[u8]) -> Option<(String, Encoding)> {
+    text_encoding::decode(bytes)
+        .ok()
+        .filter(|(text, _)| !text.contains('\0'))
+}
+
+/// The file at `target` as `read_file` shows it: UTF-8 without a byte order mark. UTF-8 files
+/// are streamed; UTF-16 text is decoded whole.
+fn open_text(target: &Path) -> std::io::Result<Box<dyn BufRead>> {
+    let mut file = fs::File::open(target)?;
+    let mut head = Vec::new();
+    (&mut file).take(3).read_to_end(&mut head)?;
+    let encoding = text_encoding::detect(&head);
+    file.seek(std::io::SeekFrom::Start(0))?;
+    if matches!(encoding, Encoding::Utf16Le | Encoding::Utf16Be) {
+        let mut bytes = Vec::new();
+        (&mut file)
+            .take(PREVIEW_TEXT_LIMIT + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > PREVIEW_TEXT_LIMIT {
+            return Err(std::io::Error::other(format!(
+                "UTF-16 file is larger than {PREVIEW_TEXT_LIMIT} bytes"
+            )));
+        }
+        // Broken UTF-16 is shown as any other binary file is.
+        let shown = marked_text(&bytes).map_or(bytes, |(text, _)| text.into_bytes());
+        return Ok(Box::new(Cursor::new(shown)));
+    }
+    file.seek(std::io::SeekFrom::Start(encoding.bom().len() as u64))?;
+    Ok(Box::new(BufReader::new(file)))
+}
+
 /// `read_file` with optional 1-based `offset` and `limit`. A ranged read streams the file so a
 /// large file can be inspected without loading it whole; lines are returned numbered.
 fn tool_read_file_range(
@@ -246,11 +287,10 @@ fn tool_read_file_range(
 ) -> ToolOutcome {
     let offset = offset.unwrap_or(1);
     let limit = limit.unwrap_or(READ_MAX_LINES).clamp(1, READ_MAX_LINES);
-    let file = match fs::File::open(target) {
-        Ok(file) => file,
+    let mut reader = match open_text(target) {
+        Ok(reader) => reader,
         Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
     };
-    let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     let mut out = String::new();
     let mut number = 0usize;
@@ -327,11 +367,11 @@ pub(super) fn tool_read_file(root: &Path, args: &Value, allow_outside: bool) -> 
     if offset.is_some() || limit.is_some() {
         return tool_read_file_range(&target, path, offset, limit, shaken);
     }
-    let file = match fs::File::open(&target) {
-        Ok(file) => file,
+    let reader = match open_text(&target) {
+        Ok(reader) => reader,
         Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
     };
-    let mut limited = file.take((READ_PAGE_BYTES as u64) + 1);
+    let mut limited = reader.take((READ_PAGE_BYTES as u64) + 1);
     let mut bytes = Vec::new();
     if let Err(err) = limited.read_to_end(&mut bytes) {
         return ToolOutcome::Error(format!("read_file failed: {err}"));
@@ -355,11 +395,10 @@ fn page_footer(first: usize, kept: usize, total: usize) -> String {
 /// The start of a file too long for one reply: whole lines, then the file's length and where
 /// to continue.
 fn read_first_page(target: &Path, path: &str, split: bool) -> ToolOutcome {
-    let file = match fs::File::open(target) {
-        Ok(file) => file,
+    let mut reader = match open_text(target) {
+        Ok(reader) => reader,
         Err(err) => return ToolOutcome::Error(format!("read_file failed: {err}")),
     };
-    let mut reader = BufReader::new(file);
     let mut line = Vec::new();
     let mut out = String::new();
     let (mut total, mut kept) = (0usize, 0usize);
@@ -558,28 +597,27 @@ pub(super) fn run_write_file(root: &Path, args: &Value, allow_outside: bool) -> 
     let had_file = fs::symlink_metadata(&target).is_ok();
     let before = bounded_old_bytes(&target);
     let trackable = !had_file || before.is_some();
+    let after = text_encoding::encode_over(content, text_encoding::file_encoding(&target));
     if let Some(parent) = target.parent()
         && !parent.exists()
         && let Err(err) = fs::create_dir_all(parent)
     {
         return fail(format!("write_file failed to create dir: {err}"));
     }
-    match write_atomic(&target, content.as_bytes()) {
+    match write_atomic(&target, &after) {
         Ok(()) => {
+            let outcome = ToolOutcome::Done(format!(
+                "wrote {} bytes to {} hash={}",
+                after.len(),
+                target.display(),
+                content_hash(&after)
+            ));
             let change = if trackable {
-                file_change(root, &target, before, content.as_bytes().to_vec())
+                file_change(root, &target, before, after)
             } else {
                 None
             };
-            FileToolRun {
-                outcome: ToolOutcome::Done(format!(
-                    "wrote {} bytes to {} hash={}",
-                    content.len(),
-                    target.display(),
-                    content_hash(content.as_bytes())
-                )),
-                change,
-            }
+            FileToolRun { outcome, change }
         }
         Err(err) => fail(format!("write_file failed: {err}")),
     }
@@ -588,6 +626,7 @@ pub(super) fn run_write_file(root: &Path, args: &Value, allow_outside: bool) -> 
 struct Replacement {
     target: PathBuf,
     content: String,
+    encoding: Encoding,
     updated: String,
     occurrences: usize,
 }
@@ -631,8 +670,12 @@ fn compute_replacement(
     if metadata.len() > MAX_FILE_CONTENT_BYTES as u64 {
         return Err(err("replace_in_file refuses files over 1 MB".to_string()));
     }
-    let content = match fs::read_to_string(&target) {
-        Ok(text) => text,
+    let bytes = match fs::read(&target) {
+        Ok(bytes) => bytes,
+        Err(e) => return Err(err(format!("replace_in_file read failed: {e}"))),
+    };
+    let (content, encoding) = match text_encoding::decode(&bytes) {
+        Ok(decoded) => decoded,
         Err(e) => return Err(err(format!("replace_in_file read failed: {e}"))),
     };
     if let Err(e) = check_expected_hash(&target, args, "replace_in_file") {
@@ -659,6 +702,7 @@ fn compute_replacement(
     Ok(Replacement {
         target,
         content,
+        encoding,
         updated,
         occurrences,
     })
@@ -674,26 +718,20 @@ pub(super) fn run_replace_in_file(root: &Path, args: &Value, allow_outside: bool
             };
         }
     };
-    let before = Some(replacement.content.as_bytes().to_vec());
-    match write_atomic(&replacement.target, replacement.updated.as_bytes()) {
+    let before = text_encoding::encode(&replacement.content, replacement.encoding);
+    let after = text_encoding::encode_over(&replacement.updated, replacement.encoding);
+    match write_atomic(&replacement.target, &after) {
         Ok(()) => {
-            let change = file_change(
-                root,
-                &replacement.target,
-                before,
-                replacement.updated.as_bytes().to_vec(),
-            );
-            FileToolRun {
-                outcome: ToolOutcome::Done(format!(
-                    "replaced {} in {} ({} -> {} bytes) hash={}",
-                    crate::count_noun(replacement.occurrences, "occurrence", "occurrences"),
-                    replacement.target.display(),
-                    replacement.content.len(),
-                    replacement.updated.len(),
-                    content_hash(replacement.updated.as_bytes())
-                )),
-                change,
-            }
+            let outcome = ToolOutcome::Done(format!(
+                "replaced {} in {} ({} -> {} bytes) hash={}",
+                crate::count_noun(replacement.occurrences, "occurrence", "occurrences"),
+                replacement.target.display(),
+                before.len(),
+                after.len(),
+                content_hash(&after)
+            ));
+            let change = file_change(root, &replacement.target, Some(before), after);
+            FileToolRun { outcome, change }
         }
         Err(err) => FileToolRun {
             outcome: ToolOutcome::Error(format!("replace_in_file write failed: {err}")),
@@ -719,22 +757,25 @@ pub(super) fn preview_write_or_replace(
             let target = resolve_tool_path(root, path, allow_outside).map_err(|e| e.to_string())?;
             let display = relative_for_change(root, &target).unwrap_or_else(|| path.to_owned());
             // A binary or very large file being replaced is described, not shown as absent.
-            let before = match Content::read(&target) {
-                opaque @ Content::Opaque { .. } => {
-                    let after = Content::of_bytes(content.as_bytes().to_vec());
-                    let side = super::patch::Side::of(&display, opaque, after);
-                    return Ok(Some(super::patch::sides_preview(vec![side])));
-                }
-                Content::Text(text) => Some(text),
-                Content::Absent => None,
+            let before = Content::read(&target);
+            if matches!(before, Content::Opaque { .. }) {
+                let after = Content::of_bytes(content.as_bytes().to_vec());
+                let side = super::patch::Side::of(&display, before, after);
+                return Ok(Some(super::patch::sides_preview(vec![side])));
+            }
+            let encoding = before.encoding();
+            let content = match encoding {
+                Encoding::Utf8 => content,
+                _ => content.strip_prefix('\u{feff}').unwrap_or(content),
             };
-            if before.as_deref() == Some(content) {
+            if before.text() == Some(content) {
                 return Ok(None);
             }
             Ok(Some(super::patch::single_file_preview(
                 &display,
-                before.as_deref(),
+                before.text(),
                 Some(content),
+                encoding,
             )))
         }
         "replace_in_file" => {
@@ -749,6 +790,7 @@ pub(super) fn preview_write_or_replace(
                 &display,
                 Some(&replacement.content),
                 Some(&replacement.updated),
+                replacement.encoding,
             )))
         }
         _ => Ok(None),
@@ -996,10 +1038,7 @@ fn search_file_contents(
     let Ok(bytes) = fs::read(path) else {
         return (out, false);
     };
-    if bytes.contains(&0) {
-        return (out, false);
-    }
-    let Ok(text) = String::from_utf8(bytes) else {
+    let Some((text, _)) = marked_text(&bytes) else {
         return (out, false);
     };
     let relative = path
@@ -1252,6 +1291,29 @@ mod search_tests {
                 panic!("search failed");
             };
             assert_eq!(found, "a.rs:1: fn one() {}\n… [more matches truncated]");
+        }
+    }
+
+    #[test]
+    fn search_reads_marked_files_with_their_line_numbers() {
+        use lumen_common::text_encoding::{Encoding, encode};
+        let dir = TestDir::with_prefix("lumen-agent-search", "utf16");
+        let root = dir.canonical();
+        for (name, encoding) in [
+            ("le.txt", Encoding::Utf16Le),
+            ("be.txt", Encoding::Utf16Be),
+            ("bom.txt", Encoding::Utf8Bom),
+        ] {
+            fs::write(
+                root.join(name),
+                encode("needle 😀\r\nno\r\nneedle\r\n", encoding),
+            )
+            .expect("write");
+            let args = json!({"path": name, "query": "^needle"});
+            let ToolOutcome::Done(found) = tool_search_files(&root, &args, false) else {
+                panic!("search failed");
+            };
+            assert_eq!(found, format!("{name}:1: needle 😀\n{name}:3: needle"));
         }
     }
 }

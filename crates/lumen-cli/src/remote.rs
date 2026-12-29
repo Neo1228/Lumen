@@ -165,7 +165,7 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
     let authorized_keys_path = data_dir.join(AUTHORIZED_KEYS_FILE);
     ensure_host_key(&host_key_path).map_err(|err| err.to_string())?;
     let authorized = load_authorized_keys(&authorized_keys_path).map_err(|err| err.to_string())?;
-    let password = match std::env::var(REMOTE_PASSWORD_ENV) {
+    let password = match lumen_common::proc::login_env::var(REMOTE_PASSWORD_ENV) {
         Ok(value) if !value.trim().is_empty() => value.trim().to_owned(),
         _ => ensure_password_file(&data_dir.join(PASSWORD_FILE)).map_err(|err| err.to_string())?,
     };

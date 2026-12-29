@@ -172,6 +172,18 @@ impl State {
                 }
             }
         }
+        // One list read at a time, so an older one cannot land over a newer one.
+        if focused
+            && self.scm.refs_moved
+            && self.scm_visible()
+            && self.scm.cwd == self.cwd
+            && self.scm.depth.jobs.is_empty()
+            && self.scm.refs_job.is_none()
+            && !self.scm.ops.running
+        {
+            self.scm.refs_moved = false;
+            self.scm_reread_ref_lists();
+        }
         if focused
             && self.scm_visible()
             && self.scm.refresh.is_none()

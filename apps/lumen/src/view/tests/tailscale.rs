@@ -80,7 +80,7 @@ fn show(pane: SettingsPane, lang: Lang, status: &str, serve: &str) -> Shown {
 
 /// Write the part of the pane around the element keyed `key` as `<name>-<lang>.png`.
 fn crop(runtime: &Runtime<State>, key: &str, above: f32, height: f32, name: &str) {
-    let Some(out) = std::env::var_os("LUMEN_CROPS_DIR") else {
+    let Some(out) = lumen_common::proc::login_env::var_os("LUMEN_CROPS_DIR") else {
         return;
     };
     let (_, y, ..) = tree_rect(runtime.tree_text(), &format!("key={key} "));

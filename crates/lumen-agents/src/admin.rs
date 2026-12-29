@@ -43,7 +43,7 @@ pub(crate) fn allowed(policy: &AdminPolicy, req: &LaunchRequest<'_>) -> Result<A
         let own = req.user_env.iter().find(|(key, _)| key == var);
         let value = own
             .map(|(_, value)| value.clone())
-            .or_else(|| std::env::var(var).ok())
+            .or_else(|| lumen_common::proc::login_env::var(var).ok())
             .filter(|value| !value.trim().is_empty());
         if let Some(url) = value {
             policy.check_base_url(&url)?;

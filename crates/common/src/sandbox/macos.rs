@@ -1,7 +1,7 @@
 //! The Seatbelt profile: everything is denied unless listed.
 
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 use super::{Policy, Support, refusal};
 
@@ -54,7 +54,7 @@ const NETWORK: &str = r#"(allow network-outbound)
 "#;
 
 pub(super) fn probe() -> Support {
-    let works = Command::new(SANDBOX_EXEC)
+    let works = crate::proc::command(SANDBOX_EXEC)
         .args(["-p", "(version 1)(allow default)", "/usr/bin/true"])
         .stdin(Stdio::null())
         .stdout(Stdio::null())

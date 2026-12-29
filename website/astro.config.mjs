@@ -1,6 +1,8 @@
 // @ts-check
+import { unified } from '@astrojs/markdown-remark';
 import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
+import rehypeDiagrams from './scripts/rehype-diagrams.mjs';
 
 const group = (label, ko, directory, collapsed = false) => ({
 	label,
@@ -10,6 +12,10 @@ const group = (label, ko, directory, collapsed = false) => ({
 });
 
 export default defineConfig({
+	markdown: {
+		// Diagram sources and reasons: scripts/rehype-diagrams.mjs
+		processor: unified({ rehypePlugins: [rehypeDiagrams] }),
+	},
 	site: 'https://neo1228.github.io',
 	base: '/Lumen',
 	trailingSlash: 'always',

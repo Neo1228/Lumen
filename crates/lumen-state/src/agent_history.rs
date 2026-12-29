@@ -231,7 +231,7 @@ impl State {
                 "CODEX_HOME"
             };
             let inherited = (!cfg!(any(test, feature = "test-support")))
-                .then(|| std::env::var(name).ok())
+                .then(|| lumen_common::proc::login_env::var(name).ok())
                 .flatten();
             self.cli_account_dir(agent)
                 .or_else(|| inherited.filter(|dir| !dir.is_empty()).map(PathBuf::from))

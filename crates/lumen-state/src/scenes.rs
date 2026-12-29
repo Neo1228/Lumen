@@ -186,7 +186,8 @@ const BASE_SCENES: &[(&str, SceneBuilder)] = &[
     ("settings", |state| state.show_settings()),
     // QA hook: `LUMEN_SCENE_PANE=<slug>[:light][:ko]` opens one settings pane.
     ("pane-env", |state| {
-        let spec = std::env::var("LUMEN_SCENE_PANE").unwrap_or_else(|_| "editor:light".to_owned());
+        let spec = lumen_common::proc::login_env::var("LUMEN_SCENE_PANE")
+            .unwrap_or_else(|_| "editor:light".to_owned());
         state.apply_pane_scene(&spec);
     }),
     ("shortcuts", |state| {

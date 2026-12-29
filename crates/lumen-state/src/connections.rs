@@ -129,7 +129,7 @@ fn system_login_dir(kind: CliKind, home: &Path, moved: Option<PathBuf>) -> PathB
 
 impl State {
     /// Scenes and seeded data never look at the machine.
-    fn connections_are_fixed(&self) -> bool {
+    pub(crate) fn connections_are_fixed(&self) -> bool {
         self.scene_fixed || self.sample_data
     }
 
@@ -328,14 +328,15 @@ impl State {
                 .next()
                 .map(|(_, dir)| PathBuf::from(dir))
                 .unwrap_or_else(|| {
-                    let moved = std::env::var_os(kind.env_var())
+                    let moved = lumen_common::proc::login_env::var_os(kind.env_var())
                         .filter(|value| !value.is_empty())
                         .map(PathBuf::from);
                     system_login_dir(kind, &home, moved)
                 });
             let signed_in = signed_in_at(kind, &dir)
                 || (kind == CliKind::Claude && signed_in_at(kind, &dir.join(".claude")))
-                || std::env::var_os(env_key).is_some_and(|value| !value.is_empty());
+                || lumen_common::proc::login_env::var_os(env_key)
+                    .is_some_and(|value| !value.is_empty());
             self.onboarding.set_cli_signed_in(kind, signed_in);
         }
         self.leave_signed_out_default();

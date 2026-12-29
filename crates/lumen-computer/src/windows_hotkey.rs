@@ -1,7 +1,7 @@
 //! The global kill-switch chord on Windows: a small PowerShell watcher polling the key state.
 
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::{Mutex, PoisonError};
 
 use crate::action::KeyChord;
@@ -87,7 +87,7 @@ pub(crate) fn watch_kill_chord(chord: &KeyChord, kill_file: &Path) -> Result<(),
         &mut WATCHER.lock().unwrap_or_else(PoisonError::into_inner),
         (keys, kill_file.to_path_buf()),
         |(keys, kill_file)| {
-            Command::new(lumen_common::host::program("powershell"))
+            lumen_common::proc::command(lumen_common::host::program("powershell"))
                 .args(["-NoProfile", "-NonInteractive", "-Command", WATCH])
                 .env("LUMEN_COMPUTER_KEYS", keys.join(","))
                 .env("LUMEN_COMPUTER_PARENT", std::process::id().to_string())

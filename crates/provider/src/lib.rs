@@ -80,6 +80,7 @@ pub use mcp::{
     read_mcp_resource, set_deferred_mcp_tools, set_mcp_bearer_source, set_shared_processes,
     trust_workspace_mcp_in, unpinned_mcp_package, untrust_workspace_mcp_in,
 };
+pub use mcp::{McpProxyGates, McpProxyOptions, run_mcp_proxy};
 /// The tool name of the rows that hold a subagent's own messages.
 pub const SUBAGENT_MESSAGE: &str = claude::SUBAGENT_TEXT;
 /// The tool name of the row saying a subagent stopped at its token budget; `detail` is the cap.

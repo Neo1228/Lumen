@@ -355,7 +355,7 @@ fn process_rss_kib() -> u64 {
     #[cfg(not(target_os = "linux"))]
     {
         let pid = std::process::id().to_string();
-        let output = std::process::Command::new("ps")
+        let output = lumen_common::proc::command("ps")
             .args(["-o", "rss=", "-p", &pid])
             .stdin(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())

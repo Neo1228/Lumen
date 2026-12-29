@@ -194,7 +194,7 @@ const SKILL_PROBE_WORKERS: usize = 3;
 /// Run `git` with prompts off and a deadline; stdout on success, stderr text on failure.
 fn skills_git(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Result<Vec<u8>, String> {
     use lumen_common::proc::{CaptureLimits, WaitOutcome, capture};
-    let mut child = std::process::Command::new("git")
+    let mut child = lumen_common::proc::command("git")
         .args(args)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ASKPASS", "true")

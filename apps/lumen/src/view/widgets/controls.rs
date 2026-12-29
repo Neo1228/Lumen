@@ -26,6 +26,8 @@ pub(in crate::view) enum ButtonVariant {
     Text,
     Danger,
     DangerOutline,
+    /// A settings control: the faint input fill and rim, the accent wash and ring on hover.
+    Control,
 }
 
 /// Reference button sizes (24, 32 and 36 px high).
@@ -73,6 +75,8 @@ pub(in crate::view) enum ButtonSemantics {
     Disclosure,
     Menu,
     Selected,
+    /// One of a set of filter chips, or an on/off mode switch.
+    Checked,
 }
 
 /// Description of one button. Build with `ButtonSpec::new` and chain the builders.
@@ -99,6 +103,11 @@ pub(in crate::view) struct ButtonSpec<'a> {
     pub busy: bool,
     /// Marks the control invalid: destructive border and `aria-invalid`.
     pub invalid: bool,
+    /// Accessible name, when it says more than the visible label.
+    pub name: Option<&'a str>,
+    pub icon_size: Option<f32>,
+    /// A glyph outside [`AppIcon`], in place of `icon`.
+    pub svg: Option<&'static str>,
 }
 
 impl<'a> ButtonSpec<'a> {
@@ -123,7 +132,31 @@ impl<'a> ButtonSpec<'a> {
             shadow_xs: false,
             invalid: false,
             busy: false,
+            name: None,
+            icon_size: None,
+            svg: None,
         }
+    }
+
+    pub(in crate::view) fn svg(mut self, svg: &'static str) -> Self {
+        self.svg = Some(svg);
+        self
+    }
+
+    pub(in crate::view) fn name(mut self, name: &'a str) -> Self {
+        self.name = Some(name);
+        self
+    }
+
+    pub(in crate::view) fn semantics(mut self, semantics: ButtonSemantics, active: bool) -> Self {
+        self.semantics = semantics;
+        self.active = active;
+        self
+    }
+
+    pub(in crate::view) fn icon_size(mut self, icon_size: f32) -> Self {
+        self.icon_size = Some(icon_size);
+        self
     }
 
     pub(in crate::view) fn variant(mut self, variant: ButtonVariant) -> Self {
@@ -245,8 +278,10 @@ impl<'a> Button<'a> {
                 (f32::from(ink.a) * DISABLED_ALPHA) as u8,
             );
         }
-        let icon_w = if spec.icon.is_some() || spec.busy {
-            20.0
+        let glyph_size = spec.icon_size.unwrap_or(14.0);
+        let glyph = spec.svg.or_else(|| spec.icon.map(icons::svg));
+        let icon_w = if glyph.is_some() || spec.busy {
+            glyph_size + 6.0
         } else {
             0.0
         };
@@ -280,7 +315,7 @@ impl<'a> Button<'a> {
             ButtonSemantics::Disclosure => access = access.with_expanded(spec.active),
             ButtonSemantics::Menu => access = access.with_menu_popup(),
             ButtonSemantics::Selected => access = access.with_selected(spec.active),
-            ButtonSemantics::Action => {}
+            ButtonSemantics::Action | ButtonSemantics::Checked => {}
         }
         let content_w = text_w + icon_w + hint_w;
         let pad_x = if width < content_w + 24.0 {
@@ -289,7 +324,7 @@ impl<'a> Button<'a> {
             12.0
         };
         let mut button = row()
-            .button(spec.key, spec.label)
+            .button(spec.key, spec.name.unwrap_or(spec.label))
             .access(access)
             .focusable(enabled)
             .size(Size::Fixed(width), Size::Fixed(height))
@@ -305,15 +340,20 @@ impl<'a> Button<'a> {
             .center();
         if spec.busy {
             button = button.child(loading_spinner(14.0, ink));
-        } else if let Some(icon) = spec.icon {
-            button = button.child(El::icon(icons::svg(icon), 14.0, ink));
+        } else if let Some(glyph) = glyph {
+            button = button.child(El::icon(glyph, glyph_size, ink));
+        }
+        if spec.semantics == ButtonSemantics::Checked {
+            button = button.checked(spec.active);
         }
         let line_h = if font >= 14.0 { font + 6.0 } else { font + 4.0 };
-        button = button.child(
-            El::text(shown, font, ink)
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(line_h)),
-        );
+        if !spec.label.is_empty() {
+            button = button.child(
+                El::text(shown, font, ink)
+                    .medium()
+                    .size(Size::Fixed(text_w), Size::Fixed(line_h)),
+            );
+        }
         if let Some(hint) = spec.hint {
             button = button.child(
                 row()
@@ -348,6 +388,19 @@ fn variant_colors(variant: ButtonVariant, hovered: bool) -> (Color, Color, Color
             };
             (fill, t().primary_foreground, Color::TRANSPARENT)
         }
+        ButtonVariant::Control => (
+            if hovered {
+                t().accent
+            } else {
+                crate::view::settings::fields::control_fill()
+            },
+            fg_text(),
+            if hovered {
+                t().ring
+            } else {
+                crate::view::theme::control_border()
+            },
+        ),
         ButtonVariant::Secondary => (
             if hovered {
                 fg_u8(ALPHA_HOVER)
@@ -470,9 +523,35 @@ pub(in crate::view) struct IconButtonSpec<'a> {
     pub radius: Option<f32>,
     pub ink_override: Option<Color>,
     pub fill_override: Option<Color>,
+    /// Glyph colour while neither hovered nor active, when the tone's own does not fit.
+    pub rest_ink: Option<Color>,
+    /// An on/off switch reports its state.
+    pub checked: Option<bool>,
+    /// Glyph colour while disabled, where the default dim still reads as pressable.
+    pub disabled_ink: Option<Color>,
 }
 
 impl<'a> IconButtonSpec<'a> {
+    pub(in crate::view) fn tone(mut self, tone: IconButtonTone) -> Self {
+        self.tone = tone;
+        self
+    }
+
+    pub(in crate::view) fn rest_ink(mut self, ink: Color) -> Self {
+        self.rest_ink = Some(ink);
+        self
+    }
+
+    pub(in crate::view) fn disabled_ink(mut self, ink: Color) -> Self {
+        self.disabled_ink = Some(ink);
+        self
+    }
+
+    pub(in crate::view) fn checked(mut self, on: bool) -> Self {
+        self.checked = Some(on);
+        self
+    }
+
     pub(in crate::view) fn new(key: &'a str, label: &'a str, svg: &'static str) -> Self {
         Self {
             key,
@@ -488,6 +567,9 @@ impl<'a> IconButtonSpec<'a> {
             radius: None,
             ink_override: None,
             fill_override: None,
+            rest_ink: None,
+            checked: None,
+            disabled_ink: None,
         }
     }
 
@@ -586,8 +668,15 @@ pub(in crate::view) fn icon_button(
             if spec.enabled { t().destructive } else { dim() },
         ),
     };
-    let icon_color = spec.ink_override.unwrap_or(icon_color);
-    let icon_color = if spec.enabled { icon_color } else { dim() };
+    let icon_color = match spec.rest_ink {
+        Some(ink) if !hovered && !spec.active => ink,
+        _ => spec.ink_override.unwrap_or(icon_color),
+    };
+    let icon_color = if spec.enabled {
+        icon_color
+    } else {
+        spec.disabled_ink.unwrap_or_else(dim)
+    };
     let fill = spec.fill_override.unwrap_or(fill);
     let icon_size = spec.icon_size.unwrap_or_else(|| (size * 0.58).ceil());
     let mut access = lumen_framework::AccessInfo::default().with_disabled(!live);
@@ -622,6 +711,9 @@ pub(in crate::view) fn icon_button(
         ),
         None => target.fill(fill).fade_fill().radius(radius).child(glyph),
     };
+    if let Some(on) = spec.checked {
+        el = el.checked(on);
+    }
     if live {
         el = el.on_press(press);
     }

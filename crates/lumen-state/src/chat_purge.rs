@@ -1,5 +1,6 @@
-//! What a deleted chat leaves on disk. Its stored shaken texts go as soon as the delete can no
-//! longer be taken back; images and `@file` text leave with the transcript.
+//! What a deleted chat leaves on disk. Its stored shaken texts, the `@file` text moved out of the
+//! transcript among them, go as soon as the delete can no longer be taken back; images and inline
+//! `@file` text leave with the transcript.
 
 use std::collections::BTreeSet;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +11,7 @@ use lumen_provider::spill;
 
 use crate::State;
 use crate::chat::SPILL_DIR;
-use crate::model::Session;
+use crate::model::{Msg, Session};
 
 /// How long a stored text outlives its last use.
 const SPILL_MAX_AGE: Duration = Duration::from_secs(7 * 24 * 3_600);
@@ -23,11 +24,22 @@ pub(crate) fn collect_old_spills() {
     });
 }
 
+/// The stored texts that stand in for attached files of `msg`: the store has the only copy.
+fn attachment_ids(msg: &Msg) -> Vec<String> {
+    let Some(id) = &msg.attached_ref else {
+        return Vec::new();
+    };
+    let mut ids = shake::stored_ids(msg.attached.as_deref().unwrap_or_default());
+    ids.push(id.clone());
+    ids
+}
+
 /// Every id a request built from `session` can have stored a text under: each of its blocks and
 /// tool logs, whether or not it is marked now (an undone shake leaves the text behind).
 fn spill_ids(session: &Session) -> Vec<String> {
     let mut ids = Vec::new();
     for msg in &session.messages {
+        ids.extend(attachment_ids(msg));
         let text = msg.attached.as_deref().unwrap_or(&msg.text);
         ids.extend(
             shake::blocks(text)
@@ -74,8 +86,12 @@ impl State {
         spill::set_root(&self.data_dir.join(SPILL_DIR));
         let mut ids: BTreeSet<String> = given_up.iter().flat_map(spill_ids).collect();
         // A running turn may be about to read a text with the same content. Any other chat
-        // writes what it names again before its next request.
+        // writes what it names again before its next request, except attached files it no
+        // longer holds: those stay.
         for session in &self.sessions {
+            for id in session.messages.iter().flat_map(attachment_ids) {
+                ids.remove(&id);
+            }
             if self.turn.busy_in(&session.id) {
                 for id in spill_ids(session) {
                     ids.remove(&id);

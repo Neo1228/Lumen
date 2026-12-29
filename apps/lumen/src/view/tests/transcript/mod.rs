@@ -47,7 +47,7 @@ pub(super) fn stress_state(name: &str, count: usize) -> (TempDir, State) {
     let dir = temp_dir(name);
     // Benchmarks may point `LUMEN_BENCH_STORE` at a crafted `sessions.json` (real-size messages).
     if count == usize::MAX
-        && let Ok(store) = std::env::var("LUMEN_BENCH_STORE")
+        && let Ok(store) = lumen_common::proc::login_env::var("LUMEN_BENCH_STORE")
     {
         let _ = std::fs::copy(store, dir.join("sessions.json"));
         let state = State::new_with_data_dir(dir.to_path_buf());

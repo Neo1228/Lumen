@@ -3,7 +3,7 @@
 //! monitor hooks switched off, on the server's request threads.
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_common::proc::{self, CaptureLimits, WaitOutcome};
@@ -92,7 +92,7 @@ impl FileDiff {
 
 /// Run `git -C dir args`; the exit status and stdout, `Err` when git could not run or hung.
 fn git(dir: &Path, args: &[&str], cap: usize) -> Result<(bool, Vec<u8>, bool), String> {
-    let mut command = Command::new(proc::resolve_program("git"));
+    let mut command = proc::command(proc::resolve_program("git"));
     command
         .arg("-C")
         .arg(dir)

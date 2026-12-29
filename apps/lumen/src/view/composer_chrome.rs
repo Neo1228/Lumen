@@ -304,7 +304,7 @@ pub(super) fn model_pill(state: &State, model_raw: &str, effort_raw: &str, max_w
                 None => state.settings().provider,
             };
             let (glyph, tint) = crate::view::pickers::provider_glyph(provider);
-            El::icon(glyph, PILL_GLYPH_PX, tint)
+            crate::view::brand_marks::fitted(glyph, PILL_GLYPH_PX, tint)
         })
         .child(
             row()

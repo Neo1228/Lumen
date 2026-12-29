@@ -106,6 +106,7 @@ lumen "lumen://open?path=%2Fpath%2Ffile.rs&line=12"
 | `open-url` | — | --url URL --json <url> | Open an http(s) URL in the running app's browser |
 | `quit` | — | --json | Ask the running app to quit |
 | `mcp serve` | — | --caps LIST | Serve Lumen to other agents as an MCP server on stdio |
+| `mcp proxy` | — | --server NAME, --root DIR, --agent ID, --gates host\|deny\|pre, --extra-root DIR | Serve one configured MCP server to an agent, under Lumen's rules |
 | `hook gate` | — | --agent ID --data-dir DIR | Apply the workspace's gate hooks to an agent CLI's tool call |
 | `hook everywhere` | — | --data-dir DIR <on\|off> | Apply the gate hooks to agent CLIs outside Lumen's terminals too |
 | `update check` | — | --channel stable\|beta --url URL --json | Check for a newer Lumen release |
@@ -1128,6 +1129,22 @@ lumen mcp serve [--caps LIST]
 | Flag | Value | Description |
 | --- | --- | --- |
 | `--caps` | `LIST` | Capabilities to expose as tools (default: read) |
+
+### `mcp proxy`
+
+```text
+lumen mcp proxy --server NAME --root DIR [--agent ID] [--gates host|deny|pre] [--extra-root DIR]
+```
+
+| Flag | Value | Description |
+| --- | --- | --- |
+| `--server` | `NAME` | Configured MCP server to serve |
+| `--root` | `DIR` | Workspace of the chat |
+| `--agent` | `ID` | Agent the gate hooks are told |
+| `--gates` | `host\|deny\|pre` | Gates the chat runs itself |
+| `--extra-root` | `DIR` | Further folder of the chat |
+
+Lumen's Claude Code, Codex and ACP chats start this command; you do not need to run it yourself. See [MCP servers for Claude Code, Codex and ACP agents](../guide/extensions.md#mcp-servers-for-claude-code-codex-and-acp-agents).
 
 ### `hook gate`
 

@@ -332,7 +332,7 @@ fn lan_ipv4() -> Option<IpAddr> {
 }
 
 fn system_hostname() -> Option<String> {
-    let raw = std::env::var("HOSTNAME")
+    let raw = lumen_common::proc::login_env::var("HOSTNAME")
         .ok()
         .or_else(|| std::fs::read_to_string("/etc/hostname").ok())?;
     let name = raw.trim().split('.').next().unwrap_or("").to_owned();

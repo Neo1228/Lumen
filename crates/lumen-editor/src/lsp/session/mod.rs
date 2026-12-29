@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::mpsc::{self, Receiver};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
@@ -87,7 +87,7 @@ impl Session {
             || command.to_string_lossy().into_owned(),
             |n| n.to_string_lossy().into_owned(),
         );
-        let mut server = Command::new(command);
+        let mut server = proc::command(command);
         server
             .args(args)
             .current_dir(root)

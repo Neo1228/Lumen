@@ -7,6 +7,7 @@
 mod io;
 mod jobs;
 mod jobs_parts;
+mod login_env;
 mod queue;
 #[cfg(test)]
 mod schedule_tests;
@@ -24,8 +25,9 @@ use self::jobs::{JOBS, PendingJob};
 /// A tick step slower than this drops a frame.
 const SLOW_TICK_STEP: Duration = Duration::from_millis(16);
 /// Set `LUMEN_LOG_SLOW_TICKS` to name the steps behind a hitch on stderr.
-static LOG_SLOW_TICKS: std::sync::LazyLock<bool> =
-    std::sync::LazyLock::new(|| std::env::var_os("LUMEN_LOG_SLOW_TICKS").is_some());
+static LOG_SLOW_TICKS: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    lumen_common::proc::login_env::var_os("LUMEN_LOG_SLOW_TICKS").is_some()
+});
 
 impl State {
     /// Block until every settled background job finishes or `max` elapses. For scenes,
@@ -112,6 +114,7 @@ impl State {
         changed |= self.goal_tick();
         changed |= self.step_scroll_glides();
         changed |= self.shutdown_signal_tick();
+        changed |= self.login_env_tick();
         self.purge_tick();
         changed
     }

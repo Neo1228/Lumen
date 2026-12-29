@@ -494,7 +494,7 @@ impl State {
             return;
         };
         let args: Vec<String> = parts.map(str::to_owned).collect();
-        let search = std::env::var(lumen_core::env::PATH).unwrap_or_default();
+        let search = lumen_common::proc::login_env::var(lumen_core::env::PATH).unwrap_or_default();
         let binary = if command.contains('/') {
             Some(PathBuf::from(command))
         } else {

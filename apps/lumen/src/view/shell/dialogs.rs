@@ -807,30 +807,21 @@ fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, active: bool
 }
 
 fn cleanup_refresh_button(state: &State, scanning: bool) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let label = tr("cleanup.refresh");
-    let hovered = is_hovered(state, "cleanup.refresh");
     let width = (text_width_px(&label, FS_SMALL, false) + 16.0 + 6.0 + 16.0).ceil();
-    crate::view::widgets::press::Pressable::new("cleanup.refresh", label.clone())
-        .rest(if hovered {
-            fg_u8(ALPHA_HOVER)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(28.0))
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
-                .align(Align::Center)
-                .child(if scanning {
-                    crate::view::widgets::loading_spinner(14.0, cyan())
-                } else {
-                    El::icon(icons::svg(AppIcon::Refresh), ICON_MD, muted())
-                })
-                .child(fixed_label(&label, FS_SMALL, fg_body(), 16.0)),
-            |s: &mut State| s.cleanup_refresh(),
-        )
+    let spec = ButtonSpec::new("cleanup.refresh", &label)
+        .variant(ButtonVariant::Ghost)
+        .ink(fg_body())
+        .icon(AppIcon::Refresh)
+        .icon_size(ICON_MD)
+        .busy(scanning)
+        .height(28.0)
+        .width(width)
+        .font(FS_SMALL);
+    Button::new(spec)
+        .on_press(|s: &mut State| s.cleanup_refresh())
+        .build(state)
 }
 
 fn cleanup_confirm(state: &State, view: &CleanupView, inner: f32, blocks: &mut Vec<(El, f32)>) {

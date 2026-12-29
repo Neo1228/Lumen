@@ -873,6 +873,24 @@ const BASE_COMMANDS: &[Command] = &[
         summary: "Serve Lumen to other agents as an MCP server on stdio",
     },
     Command {
+        path: &["mcp", "proxy"],
+        aliases: &[],
+        positional: "",
+        flags: &[
+            valued("--server", None, "NAME", "Configured MCP server to serve"),
+            valued("--root", None, "DIR", "Workspace of the chat"),
+            valued("--agent", None, "ID", "Agent the gate hooks are told"),
+            valued(
+                "--gates",
+                None,
+                "host|deny|pre",
+                "Gates the chat runs itself",
+            ),
+            valued("--extra-root", None, "DIR", "Further folder of the chat"),
+        ],
+        summary: "Serve one configured MCP server to an agent, under Lumen's rules",
+    },
+    Command {
         path: &["hook", "gate"],
         aliases: &[],
         positional: "",

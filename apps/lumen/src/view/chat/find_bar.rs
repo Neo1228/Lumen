@@ -22,41 +22,20 @@ fn find_button(
     disabled: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = !disabled && is_hovered(state, key);
-    let color = if disabled {
-        let m = muted();
-        wash(m, 110)
-    } else {
-        muted()
-    };
-    let mut button = row()
-        .key(key)
-        .role("button")
-        .label(label)
-        .focusable(!disabled)
-        .access(AccessInfo::default().with_disabled(disabled))
-        .size(Size::Fixed(BTN), Size::Fixed(BTN))
-        .fill(if hovered {
+    use crate::view::widgets::controls::{IconButtonSpec, icon_button};
+    let spec = IconButtonSpec::new(key, label, crate::icons::svg(icon))
+        .size(BTN)
+        .icon_size(ICON_MD)
+        .enabled(!disabled)
+        .rest_ink(muted())
+        .disabled_ink(wash(muted(), 110))
+        .ink(t().accent_foreground)
+        .fill(if !disabled && is_hovered(state, key) {
             crate::view::widgets::ghost_hover_fill()
         } else {
             Color::TRANSPARENT
-        })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .center()
-        .child(El::icon(
-            crate::icons::svg(icon),
-            ICON_MD,
-            if hovered {
-                t().accent_foreground
-            } else {
-                color
-            },
-        ));
-    if !disabled {
-        button = button.on_press(press);
-    }
-    button
+        });
+    icon_button(state, spec, press)
 }
 
 /// The open chat find bar positioned in the transcript row of a pane `pane_w` wide.

@@ -11,24 +11,9 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-CARGO="${CARGO:-$ROOT/.local/toolchain/bin/cargo}"
-if [ ! -x "$CARGO" ]; then
-  CARGO="$(command -v cargo)"
-fi
-export CARGO_HOME="${CARGO_HOME:-$ROOT/.local/cargo}"
-
-BUILD_FLAGS=""
-[ "${LOCKED:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --locked"
-if [ -x "$ROOT/.local/toolchain/bin/cargo" ]; then OFFLINE="${OFFLINE:-1}"; fi
-[ "${OFFLINE:-0}" = 1 ] && BUILD_FLAGS="$BUILD_FLAGS --offline"
-if [ -n "${LUMEN_BIN:-}" ]; then
-  BIN="$LUMEN_BIN"
-else
-  # shellcheck disable=SC2086
-  "$CARGO" build $BUILD_FLAGS -q -p lumen
-  BIN="${CARGO_TARGET_DIR:-$ROOT/target}/debug/lumen"
-fi
-
+# shellcheck source=scripts/lib.sh
+. "$ROOT/scripts/lib.sh"
+build_lumen
 OUT="${1:-$ROOT/docs/screenshots}"
 mkdir -p "$OUT"
 OUT="$(cd "$OUT" && pwd)"
@@ -110,8 +95,9 @@ SHOTS=(
   "managed-settings:settings-managed:"
 )
 
-for shot in "${SHOTS[@]}"; do
-  IFS=: read -r name scene script <<< "$shot"
+shoot() {
+  local name scene script home args
+  IFS=: read -r name scene script <<< "$1"
   home="$WS_ROOT/home-$name"
   mkdir -p "$home"
   # A neutral shell prompt: the default one would publish the user and host names.
@@ -126,4 +112,5 @@ for shot in "${SHOTS[@]}"; do
     LUMEN_FONTS=bundled HOME="$home" ZDOTDIR="$home" LUMEN_HOME="$home" LUMEN_SEED_DATA=1 "$BIN" \
     "${args[@]}" --snap "$OUT/$name.png" --size 1568x1005 --scale 2 >/dev/null)
   printf 'wrote %s (%s)\n' "$OUT/$name.png" "${scene:-app}"
-done
+}
+in_batches shoot "${SHOTS[@]}"

@@ -416,7 +416,10 @@ fn config_path(spec: &InstallerSpec, home: &Path, env: Env<'_>) -> PathBuf {
 /// an explicit other home is never redirected.
 fn live_env(home: &Path) -> impl Fn(&str) -> Option<OsString> {
     let live = user_home().is_some_and(|user| user == home);
-    move |name| live.then(|| std::env::var_os(name)).flatten()
+    move |name| {
+        live.then(|| lumen_common::proc::login_env::var_os(name))
+            .flatten()
+    }
 }
 
 /// The text of the config; `None` only when there is no file. Anything else that keeps it from
@@ -694,8 +697,8 @@ fn status_from_counts(
 fn lumen_program() -> Option<PathBuf> {
     program_from(
         std::env::current_exe().ok(),
-        std::env::var_os("APPIMAGE"),
-        std::env::var_os("APPDIR"),
+        lumen_common::proc::login_env::var_os("APPIMAGE"),
+        lumen_common::proc::login_env::var_os("APPDIR"),
     )
 }
 
@@ -1461,7 +1464,7 @@ mod tests {
         }
         let script = write_gate_script(&data, "claude", &lumen).expect("script");
         let run = |pane: &str| {
-            let out = std::process::Command::new("/bin/sh")
+            let out = lumen_common::proc::command("/bin/sh")
                 .arg(&script)
                 .env("LUMEN_PANE_KEY", pane)
                 .stdin(std::process::Stdio::null())

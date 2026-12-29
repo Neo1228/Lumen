@@ -93,9 +93,17 @@ fn submit(state: &mut State, text: &str) {
 }
 
 fn settle(state: &mut State) {
+    // A stopped turn is not busy, but it settles (and retires its placeholder) only once the
+    // provider thread has ended, which a slow machine reaches later.
     wait_for("the turn and compaction to end", || {
         state.tick();
-        !state.turn.busy() && !state.context.compacting
+        let stopping = state.turn.sessions().iter().any(|id| {
+            state
+                .turn
+                .chat(id)
+                .is_some_and(|machine| machine.kind() == crate::turn_machine::PhaseKind::Stopping)
+        });
+        !state.turn.busy() && !stopping && !state.context.compacting
     });
 }
 

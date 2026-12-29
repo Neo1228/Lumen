@@ -41,7 +41,7 @@ impl Client {
                 "Lumen is not running (no control endpoint found)".to_owned(),
             ));
         }
-        let token = match std::env::var(TOKEN_ENV) {
+        let token = match lumen_common::proc::login_env::var(TOKEN_ENV) {
             Ok(token) if !token.trim().is_empty() => token.trim().to_owned(),
             _ => std::fs::read_to_string(endpoint::runtime_dir(data_dir).join("token"))
                 .map_err(|_| {

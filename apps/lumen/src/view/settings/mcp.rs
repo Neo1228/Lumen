@@ -225,7 +225,7 @@ fn note_lines(state: &State, cols: SettingsCols, name: &str) -> Vec<El> {
     if lines.is_empty() {
         Vec::new()
     } else {
-        vec![text_block(&lines, cols.content_w - 32.0)]
+        vec![text_block(&lines, cols.content_w - 40.0)]
     }
 }
 
@@ -326,7 +326,7 @@ fn change_rows(state: &State, kp: &str, cols: SettingsCols) -> Vec<El> {
                 }
             })
             .collect();
-        rows.push(text_block(&lines, cols.content_w - 32.0));
+        rows.push(text_block(&lines, cols.content_w - 40.0));
     }
     rows
 }
@@ -505,7 +505,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
         ),
     ]);
     if let Some(error) = ui.file_error() {
-        rows.push(muted_line(error.to_owned(), cols.content_w - 32.0));
+        rows.push(muted_line(error.to_owned(), cols.content_w - 40.0));
     }
     for entry in ui.entries() {
         rows.push(entry_row(state, kp, cols, entry));
@@ -612,7 +612,7 @@ pub(super) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     if let Some(warning) = ui.warnings().first() {
         rows.push(
             El::text(
-                fit_text(warning, FS_LABEL, (cols.content_w - 32.0).max(80.0), false),
+                fit_text(warning, FS_LABEL, (cols.content_w - 40.0).max(80.0), false),
                 FS_LABEL,
                 yellow(),
             )
@@ -746,11 +746,16 @@ fn catalog_entry_row(
                     .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                     .border(t().border, 1.0)
                     .center()
-                    .child(El::icon(
-                        crate::icons::svg(crate::icons::AppIcon::Plug),
-                        ICON_XL,
-                        fg_body(),
-                    )),
+                    .child(
+                        crate::view::brand_marks::mark_el(entry.id, ICON_XL, fg_body())
+                            .unwrap_or_else(|| {
+                                El::icon(
+                                    crate::icons::svg(crate::icons::AppIcon::Plug),
+                                    ICON_XL,
+                                    fg_body(),
+                                )
+                            }),
+                    ),
             )
             .child(
                 col()
@@ -1005,11 +1010,20 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                         .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                                         .border(t().border, 1.0)
                                         .center()
-                                        .child(El::icon(
-                                            crate::icons::svg(crate::icons::AppIcon::Plug),
-                                            ICON_XL,
-                                            fg_body(),
-                                        )),
+                                        .child(
+                                            crate::view::brand_marks::mark_el(
+                                                &name.to_ascii_lowercase(),
+                                                ICON_XL,
+                                                fg_body(),
+                                            )
+                                            .unwrap_or_else(|| {
+                                                El::icon(
+                                                    crate::icons::svg(crate::icons::AppIcon::Plug),
+                                                    ICON_XL,
+                                                    fg_body(),
+                                                )
+                                            }),
+                                        ),
                                 )
                                 .child(
                                     col()

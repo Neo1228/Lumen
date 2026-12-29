@@ -25,6 +25,13 @@ pub(in crate::view) fn brand_glyph(provider: &str) -> Option<(&'static str, Opti
             (brand!("gemini"), Some(Color::rgb(0x31, 0x86, 0xff))) // token-ignore: vendor brand mark
         }
         "ollama" => (brand!("ollama"), None),
+        // The gateway's own mark is wide: callers fit it to its view box.
+        "opengateway" => (
+            crate::view::brand_marks::squared(include_str!(
+                "../../../../../assets/brand-marks/opengateway.svg"
+            )),
+            None,
+        ),
         "grok" => (brand!("grok"), None),
         "xai" => (brand!("xai"), None),
         "qwen" | "alibaba" => (brand!("qwen"), Some(Color::rgb(0x61, 0x5c, 0xed))), // token-ignore: vendor brand mark
@@ -33,7 +40,10 @@ pub(in crate::view) fn brand_glyph(provider: &str) -> Option<(&'static str, Opti
         "kimi" => (brand!("kimi"), None),
         "moonshot" => (brand!("moonshot"), None),
         "cursor" | "cursor-agent" => (brand!("cursor"), None),
-        "copilot" | "github-copilot" | "githubcopilot" => (brand!("githubcopilot"), None),
+        "copilot" | "github-copilot" | "githubcopilot" => (
+            include_str!("../../../../../assets/brand-marks/copilot.svg"),
+            None,
+        ),
         "openrouter" => (brand!("openrouter"), None),
         "groq" => (brand!("groq"), None),
         "together" | "togetherai" => (brand!("together"), None),
@@ -59,6 +69,7 @@ mod tests {
             "openai",
             "gemini",
             "ollama",
+            "opengateway",
             "grok",
             "qwen",
             "deepseek",
@@ -70,7 +81,8 @@ mod tests {
         ] {
             let (svg, _) = brand_glyph(id).unwrap_or(("", None));
             assert!(
-                svg.starts_with("<svg") && svg.contains("currentColor"),
+                // A mark names no colour of its own, so the caller's tint applies.
+                svg.starts_with("<svg") && (svg.contains("currentColor") || !svg.contains("fill=")),
                 "{id}"
             );
         }

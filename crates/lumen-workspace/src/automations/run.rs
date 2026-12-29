@@ -465,7 +465,7 @@ mod tests {
         let repo = dir.join("repo");
         assert!(fs::create_dir_all(&repo).is_ok());
         let git = |args: &[&str]| {
-            std::process::Command::new("git")
+            proc::command("git")
                 .arg("-C")
                 .arg(&repo)
                 .args(args)

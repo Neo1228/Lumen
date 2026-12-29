@@ -9,6 +9,7 @@
 //! change APIs (`FSEvents`, inotify, `ReadDirectoryChangesW`) need one, or `unsafe`.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::ffi::OsString;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
@@ -25,7 +26,7 @@ const UNFOCUSED_INTERVAL: Duration = Duration::from_secs(2);
 /// Most shown files, and most shown folders, checked on every tick (about a millisecond).
 pub(crate) const HOT_BUDGET: usize = 256;
 /// Files under the git directory that change when the repository does, without any change to
-/// the work tree (commit, stage, checkout, fetch).
+/// the work tree (commit, stage, checkout, fetch). Loose refs are watched by [`RefWatch`].
 const REPO_STATE_FILES: &[&str] = &[
     "HEAD",
     "index",
@@ -35,6 +36,9 @@ const REPO_STATE_FILES: &[&str] = &[
 ];
 /// The same, in the directory linked worktrees share (the git directory itself otherwise).
 const SHARED_STATE_FILES: &[&str] = &["packed-refs", "reftable/tables.list", "FETCH_HEAD"];
+/// Most folders of `refs/` and `logs/refs/` statted per tick (branch folders come first). A
+/// repository with more also has the current branch's ref and its upstream's checked by name.
+const MAX_REF_DIRS: usize = 256;
 /// Most events returned by one tick; the rest wait for the next one.
 pub(crate) const MAX_EVENTS: usize = 256;
 /// Folders never watched: VCS metadata and dependency/build output.
@@ -122,6 +126,204 @@ fn stamp_at(path: &Path) -> Option<FileStamp> {
     fs::metadata(path).ok().map(|meta| stamp_of(&meta))
 }
 
+#[derive(Debug, Default)]
+struct RefDir {
+    mtime: Option<SystemTime>,
+    /// See [`DirRecord::settled`].
+    settled: bool,
+    entries: BTreeMap<OsString, FileStamp>,
+}
+
+impl RefDir {
+    /// List `dir`, leaving out Git's `*.lock` files. A missing folder lists as empty.
+    fn read(dir: &Path) -> Self {
+        // Before the listing, so an entry added during it changes what is compared later.
+        let (mtime, settled) = fs::metadata(dir)
+            .ok()
+            .map_or((None, false), |meta| dir_clock(&meta));
+        let entries = fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|entry| {
+                Path::new(&entry.file_name())
+                    .extension()
+                    .is_none_or(|end| end != "lock")
+            })
+            .take(MAX_ENTRIES_PER_DIR)
+            .filter_map(|entry| {
+                let meta = fs::symlink_metadata(entry.path()).ok()?;
+                (!meta.is_symlink()).then(|| (entry.file_name(), stamp_of(&meta)))
+            })
+            .collect();
+        Self {
+            mtime,
+            settled,
+            entries,
+        }
+    }
+
+    fn folders<'a>(&'a self, dir: &'a Path) -> impl Iterator<Item = PathBuf> + 'a {
+        self.entries
+            .iter()
+            .filter(|(_, stamp)| stamp.is_dir)
+            .map(move |(name, _)| dir.join(name))
+    }
+}
+
+/// The ref the upstream of `branch` is tracked in, from the text of a repository's config,
+/// assuming the default fetch refspec.
+fn upstream_ref(config: &str, branch: &str) -> Option<String> {
+    let header = format!("[branch \"{branch}\"]");
+    let (mut inside, mut remote, mut merge) = (false, None, None);
+    for line in config.lines().map(str::trim) {
+        if line.starts_with('[') {
+            inside = line == header;
+        } else if inside && let Some((key, value)) = line.split_once('=') {
+            let value = value.trim().trim_matches('"');
+            match key.trim().to_ascii_lowercase().as_str() {
+                "remote" => remote = Some(value),
+                "merge" => merge = Some(value),
+                _ => {}
+            }
+        }
+    }
+    let (remote, merge) = (remote?, merge?);
+    if remote == "." {
+        return Some(merge.to_owned());
+    }
+    let name = merge.strip_prefix("refs/heads/")?;
+    Some(format!("refs/remotes/{remote}/{name}"))
+}
+
+/// Loose refs and their logs. Git replaces a ref by renaming a lock file over it, which
+/// touches the folder's mtime, so one stat per folder finds the change.
+#[derive(Debug)]
+struct RefWatch {
+    git: PathBuf,
+    shared: PathBuf,
+    dirs: BTreeMap<PathBuf, RefDir>,
+    /// Some folder is left out because of [`MAX_REF_DIRS`].
+    overflow: bool,
+    /// Stamps of `HEAD` and `config` that `named` was worked out from.
+    named_from: (Option<FileStamp>, Option<FileStamp>),
+    /// The current branch's ref and its upstream's, checked by name after an overflow.
+    named: Vec<(PathBuf, Option<FileStamp>)>,
+}
+
+impl RefWatch {
+    fn new(git: PathBuf, shared: PathBuf) -> Self {
+        let mut watch = Self {
+            git,
+            shared,
+            dirs: BTreeMap::new(),
+            overflow: false,
+            named_from: (None, None),
+            named: Vec::new(),
+        };
+        watch.add(watch.shared.join("refs"));
+        watch.add(watch.shared.join("logs/refs"));
+        watch.scan_named();
+        watch
+    }
+
+    /// Record `top` and the folders below it, nearest first, up to the cap.
+    fn add(&mut self, top: PathBuf) {
+        let mut queue = VecDeque::from([top]);
+        while let Some(dir) = queue.pop_front() {
+            if self.dirs.contains_key(&dir) {
+                continue;
+            }
+            if self.dirs.len() >= MAX_REF_DIRS {
+                self.overflow = true;
+                break;
+            }
+            let record = RefDir::read(&dir);
+            queue.extend(record.folders(&dir));
+            self.dirs.insert(dir, record);
+        }
+    }
+
+    /// A path that shows the refs moved since the last call, if they did.
+    fn scan(&mut self) -> Option<PathBuf> {
+        let mut changed = None;
+        let mut found = Vec::new();
+        let roots = [self.shared.join("refs"), self.shared.join("logs/refs")];
+        self.dirs.retain(|dir, record| {
+            let (mtime, gone) = match fs::metadata(dir) {
+                Ok(meta) => (meta.modified().ok(), false),
+                Err(err) => (None, err.kind() == std::io::ErrorKind::NotFound),
+            };
+            // A folder that did not answer keeps what is known.
+            if mtime.is_none() && !gone {
+                return true;
+            }
+            if mtime == record.mtime && (record.settled || gone) {
+                return true;
+            }
+            let now = RefDir::read(dir);
+            if now.mtime != record.mtime || now.entries != record.entries {
+                changed = Some(dir.clone());
+                found.extend(now.folders(dir));
+            }
+            *record = now;
+            // The two roots stay, so that their creation is seen.
+            !gone || roots.contains(dir)
+        });
+        for dir in found {
+            self.add(dir);
+        }
+        self.scan_named().or(changed)
+    }
+
+    fn scan_named(&mut self) -> Option<PathBuf> {
+        if !self.overflow {
+            return None;
+        }
+        let from = (
+            stamp_at(&self.git.join("HEAD")),
+            stamp_at(&self.shared.join("config")),
+        );
+        if from != self.named_from {
+            self.named_from = from;
+            let head = fs::read_to_string(self.git.join("HEAD")).unwrap_or_default();
+            let names = head
+                .trim()
+                .strip_prefix("ref: ")
+                .map_or_else(Vec::new, |current| {
+                    let config = fs::read_to_string(self.shared.join("config")).unwrap_or_default();
+                    let upstream = current
+                        .strip_prefix("refs/heads/")
+                        .and_then(|branch| upstream_ref(&config, branch));
+                    std::iter::once(current.to_owned())
+                        .chain(upstream)
+                        .collect()
+                });
+            let known = std::mem::take(&mut self.named);
+            self.named = names
+                .into_iter()
+                .map(|name| {
+                    let path = self.shared.join(name);
+                    let stamp = known
+                        .iter()
+                        .find(|(old, _)| *old == path)
+                        .map_or_else(|| stamp_at(&path), |(_, stamp)| stamp.clone());
+                    (path, stamp)
+                })
+                .collect();
+        }
+        let mut changed = None;
+        for (path, stamp) in &mut self.named {
+            let now = stamp_at(path);
+            if now != *stamp {
+                *stamp = now;
+                changed = Some(path.clone());
+            }
+        }
+        changed
+    }
+}
+
 /// Folders found and lost while listing, applied after the slice.
 #[derive(Default)]
 struct DirDelta {
@@ -156,6 +358,8 @@ pub(crate) struct PollWatcher {
     hot_files: Vec<PathBuf>,
     /// Repository state files and the stamp last seen for each.
     repo_files: Vec<(PathBuf, Option<FileStamp>)>,
+    /// Loose refs; `None` without a repository or with reftable, whose table list is above.
+    refs: Option<RefWatch>,
 }
 
 impl PollWatcher {
@@ -178,6 +382,7 @@ impl PollWatcher {
             hot_dirs: Vec::new(),
             hot_files: Vec::new(),
             repo_files: Vec::new(),
+            refs: None,
         }
     }
 
@@ -198,25 +403,30 @@ impl PollWatcher {
     }
 
     fn baseline_repo(&mut self) {
-        self.repo_files = git_dir(&self.root).map_or_else(Vec::new, |dir| {
-            let shared = fs::read_to_string(dir.join("commondir"))
-                .map_or_else(|_| dir.clone(), |to| dir.join(to.trim()));
-            let mut paths: Vec<PathBuf> =
-                REPO_STATE_FILES.iter().map(|name| dir.join(name)).collect();
-            for name in SHARED_STATE_FILES {
-                let path = shared.join(name);
-                if !paths.contains(&path) {
-                    paths.push(path);
-                }
+        self.repo_files = Vec::new();
+        self.refs = None;
+        let Some(dir) = git_dir(&self.root) else {
+            return;
+        };
+        let shared = fs::read_to_string(dir.join("commondir"))
+            .map_or_else(|_| dir.clone(), |to| dir.join(to.trim()));
+        let mut paths: Vec<PathBuf> = REPO_STATE_FILES.iter().map(|name| dir.join(name)).collect();
+        for name in SHARED_STATE_FILES {
+            let path = shared.join(name);
+            if !paths.contains(&path) {
+                paths.push(path);
             }
-            paths
-                .into_iter()
-                .map(|path| {
-                    let stamp = stamp_at(&path);
-                    (path, stamp)
-                })
-                .collect()
-        });
+        }
+        self.repo_files = paths
+            .into_iter()
+            .map(|path| {
+                let stamp = stamp_at(&path);
+                (path, stamp)
+            })
+            .collect();
+        if !shared.join("reftable/tables.list").exists() {
+            self.refs = Some(RefWatch::new(dir, shared));
+        }
     }
 
     fn scan_repo(&mut self, events: &mut Vec<WatchEvent>) {
@@ -229,6 +439,12 @@ impl PollWatcher {
                     kind: WatchKind::Repo,
                 });
             }
+        }
+        if let Some(path) = self.refs.as_mut().and_then(RefWatch::scan) {
+            events.push(WatchEvent {
+                path,
+                kind: WatchKind::Repo,
+            });
         }
     }
 
@@ -1150,6 +1366,137 @@ mod hot_tests {
             events.iter().any(|event| event.kind == WatchKind::Repo),
             "{events:?}"
         );
+    }
+}
+
+#[cfg(test)]
+mod ref_tests {
+    use super::*;
+
+    /// Write a loose ref the way Git does: `<name>.lock`, renamed over `<name>`.
+    fn update(git: &Path, name: &str, oid: char) {
+        let path = git.join(name);
+        fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        let lock = git.join(format!("{name}.lock"));
+        fs::write(&lock, format!("{}\n", oid.to_string().repeat(40))).expect("lock");
+        fs::rename(&lock, &path).expect("rename");
+    }
+
+    fn repo_seen(events: &[WatchEvent]) -> bool {
+        events.iter().any(|event| event.kind == WatchKind::Repo)
+    }
+
+    /// A git directory built by hand: branch `main` tracking `origin/main`.
+    fn layout(git: &Path) {
+        fs::create_dir_all(git).expect("git dir");
+        fs::write(git.join("HEAD"), "ref: refs/heads/main\n").expect("head");
+        fs::write(
+            git.join("config"),
+            "[core]\n\tbare = false\n[branch \"main\"]\n\tremote = origin\n\tmerge = refs/heads/main\n",
+        )
+        .expect("config");
+        update(git, "refs/heads/main", '1');
+        update(git, "refs/remotes/origin/main", '1');
+        update(git, "logs/refs/heads/main", '1');
+        fs::create_dir_all(git.join("refs/tags")).expect("tags");
+    }
+
+    fn repository(tag: &str) -> (lumen_core::testutil::TestDir, PathBuf, PollWatcher) {
+        let dir = lumen_core::testutil::TestDir::new(tag);
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        layout(&root.join(".git"));
+        let mut watcher = PollWatcher::new(root.clone());
+        let _ = watcher.scan_now();
+        (dir, root.join(".git"), watcher)
+    }
+
+    #[test]
+    fn an_updated_remote_tracking_ref_is_a_repository_change() {
+        let (_dir, git, mut watcher) = repository("watch-push");
+        update(&git, "refs/remotes/origin/main", '2');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+    }
+
+    #[test]
+    fn a_new_nested_branch_is_a_repository_change_and_stays_watched() {
+        let (_dir, git, mut watcher) = repository("watch-branch");
+        update(&git, "refs/heads/feature/x", '2');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+        update(&git, "refs/heads/feature/x", '3');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+    }
+
+    #[test]
+    fn a_new_tag_is_a_repository_change() {
+        let (_dir, git, mut watcher) = repository("watch-tag");
+        update(&git, "refs/tags/v1", '2');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+    }
+
+    #[test]
+    fn unchanged_refs_report_nothing() {
+        let (_dir, _git, mut watcher) = repository("watch-quiet");
+        for _ in 0..4 {
+            let events = watcher.scan_now();
+            assert!(!repo_seen(&events), "{events:?}");
+        }
+    }
+
+    /// Coarse file clocks can leave a young directory mtime unchanged by a later rename.
+    #[cfg(unix)]
+    #[test]
+    fn a_ref_update_that_leaves_the_directory_mtime_unchanged_is_reported() {
+        let (_dir, git, mut watcher) = repository("watch-ref-coarse");
+        let folder = git.join("refs/remotes/origin");
+        let before = fs::metadata(&folder)
+            .and_then(|meta| meta.modified())
+            .expect("mtime");
+        update(&git, "refs/remotes/origin/main", '2');
+        fs::File::open(&folder)
+            .and_then(|handle| handle.set_modified(before))
+            .expect("restore mtime");
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+    }
+
+    #[test]
+    fn past_the_folder_cap_the_upstream_ref_is_still_checked() {
+        let dir = lumen_core::testutil::TestDir::new("watch-ref-cap");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let git = root.join(".git");
+        layout(&git);
+        for index in 0..300 {
+            fs::create_dir_all(git.join(format!("refs/heads/team{index:03}"))).expect("mkdir");
+        }
+        let mut watcher = PollWatcher::new(root);
+        let _ = watcher.scan_now();
+        assert!(!repo_seen(&watcher.scan_now()));
+        update(&git, "refs/remotes/origin/main", '2');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
+    }
+
+    #[test]
+    fn a_linked_worktree_sees_the_shared_refs_change() {
+        let dir = lumen_core::testutil::TestDir::new("watch-ref-linked");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        let (common, tree) = (root.join("main/.git"), root.join("tree"));
+        layout(&common);
+        let own = common.join("worktrees/tree");
+        fs::create_dir_all(&own).expect("mkdir");
+        fs::create_dir_all(&tree).expect("mkdir");
+        fs::write(tree.join(".git"), format!("gitdir: {}\n", own.display())).expect("link");
+        fs::write(own.join("commondir"), "../..\n").expect("commondir");
+        fs::write(own.join("HEAD"), "ref: refs/heads/main\n").expect("head");
+        let mut watcher = PollWatcher::new(tree);
+        let _ = watcher.scan_now();
+        update(&common, "refs/remotes/origin/main", '2');
+        let events = watcher.scan_now();
+        assert!(repo_seen(&events), "{events:?}");
     }
 }
 

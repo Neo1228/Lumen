@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use lumen_common::ToolStatus;
 use serde_json::Value;
@@ -99,7 +98,7 @@ pub(crate) fn running_as_root() -> bool {
     }
     #[cfg(all(unix, not(target_os = "linux")))]
     {
-        Command::new("id")
+        lumen_common::proc::command("id")
             .arg("-u")
             .output()
             .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
@@ -113,7 +112,7 @@ pub(crate) fn running_as_root() -> bool {
 fn sandbox_declared() -> bool {
     ["IS_SANDBOX", "CLAUDE_CODE_BUBBLEWRAP"]
         .iter()
-        .any(|key| std::env::var(key).is_ok_and(|value| !value.is_empty()))
+        .any(|key| lumen_common::proc::login_env::var(key).is_ok_and(|value| !value.is_empty()))
 }
 
 /// Claude refuses `--permission-mode bypassPermissions` as root outside a declared sandbox.
@@ -740,7 +739,7 @@ pub(crate) fn send_claude(
         || build_prompt(&request.system, &request.messages, PROMPT_HISTORY),
         str::to_owned,
     );
-    let mut cmd = Command::new(executable);
+    let mut cmd = lumen_common::proc::command(executable);
     cmd.args(command_args(request));
     cmd.args(lumen_common::admin_policy::current().claude_flags());
     let child = match StreamingChild::spawn(cmd, Some(&prompt)) {

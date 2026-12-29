@@ -71,7 +71,7 @@ fn quiet(command: &mut Command) -> bool {
 
 fn plist(applet: &Path, args: &[&str]) -> bool {
     quiet(
-        Command::new("/usr/bin/plutil")
+        lumen_common::proc::command("/usr/bin/plutil")
             .args(args)
             .arg(applet.join("Contents/Info.plist")),
     )
@@ -109,7 +109,7 @@ fn ensure_applet(data_dir: &Path) -> Option<PathBuf> {
     std::fs::write(&source, APPLET_SOURCE).ok()?;
     let _ = std::fs::remove_dir_all(&applet);
     if !quiet(
-        Command::new("/usr/bin/osacompile")
+        lumen_common::proc::command("/usr/bin/osacompile")
             .arg("-o")
             .arg(&applet)
             .arg(&source),
@@ -130,7 +130,7 @@ fn ensure_applet(data_dir: &Path) -> Option<PathBuf> {
         )
         // Editing the bundle broke osacompile's signature.
         && quiet(
-            Command::new("/usr/bin/codesign")
+            lumen_common::proc::command("/usr/bin/codesign")
                 .args(["--force", "--sign", "-"])
                 .arg(&applet),
         );
@@ -179,7 +179,7 @@ pub fn deliver(data_dir: &Path, target: &str, title: &str, body: &str) -> bool {
     };
     queue(data_dir, target, title, body).is_ok()
         && quiet(
-            Command::new(lumen_common::host::program("/usr/bin/open"))
+            lumen_common::proc::command(lumen_common::host::program("/usr/bin/open"))
                 .args(["-n", "-g"])
                 .arg(applet),
         )
@@ -190,7 +190,7 @@ mod tests {
     use super::*;
 
     fn handle(applet: &Path) -> Option<String> {
-        let out = Command::new("/bin/sh")
+        let out = lumen_common::proc::command("/bin/sh")
             .arg(applet.join("Contents/Resources/handle.sh"))
             .output()
             .ok()?;

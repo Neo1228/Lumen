@@ -858,60 +858,42 @@ pub(in crate::view) fn toolbar_tooltip(key: &str) -> Option<String> {
 
 /// Toolbar toggle for the floating terminal panel; filled while the panel is open.
 fn floating_toggle_button(state: &State, key_prefix: &str) -> El {
+    use crate::view::widgets::controls::{IconButtonSpec, icon_button};
     let key = format!("{key_prefix}terminal.floating");
+    let label = tr("terminal.floating_toggle_aria");
     let on = state.floating_terminal_open();
-    let hovered = is_hovered(state, &key);
-    crate::view::widgets::press::Pressable::new(key, tr("terminal.floating_toggle_aria"))
-        .frame(row())
-        .checked(on)
-        .size(Size::Fixed(24.0), Size::Fixed(24.0))
-        .radius(RADIUS_MD)
-        .fill(if on {
-            crate::theme_tokens::fg_u8(ALPHA_SOFT)
-        } else if hovered {
-            crate::view::widgets::ghost_hover_fill()
-        } else {
-            Color::TRANSPARENT
-        })
-        .center()
-        .child(El::icon(
-            icons::svg(AppIcon::PanelTopLeft),
-            ICON_MD,
-            if hovered || on {
-                t().foreground
-            } else {
-                muted()
-            },
-        ))
+    let mut spec = IconButtonSpec::new(&key, &label, icons::svg(AppIcon::PanelTopLeft))
+        .icon_size(ICON_MD)
+        .checked(on);
+    if on {
+        spec = spec
+            .fill(crate::theme_tokens::fg_u8(ALPHA_SOFT))
+            .ink(t().foreground);
+    }
+    icon_button(state, spec, |_: &mut State| {})
 }
 
 /// Toolbar toggle that selects this terminal pane for broadcast input.
 fn broadcast_button(state: &State, key_prefix: &str) -> El {
+    use crate::view::widgets::controls::{Button, ButtonSemantics, ButtonSpec, ButtonVariant};
     let key = format!("{key_prefix}terminal.broadcast");
-    let on = state.terminal_broadcast();
-    let hovered = is_hovered(state, &key);
     let label = tr("terminal.broadcast");
-    crate::view::widgets::press::Pressable::new(key, tr("terminal.broadcast_aria"))
-        .rest(if on {
-            t().accent
-        } else if hovered {
-            crate::theme_tokens::fg_u8(ALPHA_SOFT)
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .checked(on)
-                .size(Size::Fixed(76.0), Size::Fixed(24.0))
-                .radius(crate::theme_tokens::RADIUS_SM)
-                .center()
-                .child(El::text(
-                    label,
-                    FS_SMALL,
-                    if on { t().accent_foreground } else { muted() },
-                )),
-            |s: &mut State| s.terminal_toggle_broadcast(),
-        )
+    let name = tr("terminal.broadcast_aria");
+    let on = state.terminal_broadcast();
+    let mut spec = ButtonSpec::new(&key, &label)
+        .name(&name)
+        .variant(ButtonVariant::Ghost)
+        .semantics(ButtonSemantics::Checked, on)
+        .height(24.0)
+        .width(76.0)
+        .font(FS_SMALL)
+        .radius(crate::theme_tokens::RADIUS_SM);
+    if on {
+        spec = spec.fill(t().accent).ink(t().accent_foreground);
+    }
+    Button::new(spec)
+        .on_press(|s: &mut State| s.terminal_toggle_broadcast())
+        .build(state)
 }
 
 /// Rows the card shows between the toolbar and the hint row.

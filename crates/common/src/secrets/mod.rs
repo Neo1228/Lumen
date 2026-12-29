@@ -173,7 +173,7 @@ impl SecretStore {
     /// process: call it off the UI thread.
     #[must_use]
     pub fn open(data_dir: &Path) -> Self {
-        let chosen = std::env::var(BACKEND_ENV).unwrap_or_default();
+        let chosen = crate::proc::login_env::var(BACKEND_ENV).unwrap_or_default();
         let chosen = chosen.trim();
         if chosen.eq_ignore_ascii_case("file")
             || (!chosen.eq_ignore_ascii_case("native") && under_test_harness())

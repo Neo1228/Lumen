@@ -7,11 +7,12 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Child, Command, Stdio};
+use std::process::{Child, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use lumen_common::sandbox::Level;
+use lumen_common::text_encoding;
 use serde_json::{Value, json};
 
 use crate::native::command_sandbox;
@@ -111,7 +112,11 @@ pub(crate) fn read_text(
         return Err(format!("file is larger than {MAX_READ_BYTES} bytes"));
     }
     let bytes = std::fs::read(full).map_err(|err| format!("cannot read file: {err}"))?;
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    // Marked files are decoded; anything that does not decode is shown as it was before.
+    let text = text_encoding::decode(&bytes).map_or_else(
+        |_| String::from_utf8_lossy(&bytes).into_owned(),
+        |(text, _)| text,
+    );
     if line.is_none() && limit.is_none() {
         return Ok(text);
     }
@@ -120,8 +125,9 @@ pub(crate) fn read_text(
     Ok(text.split_inclusive('\n').skip(skip).take(take).collect())
 }
 
-/// Write `content` to `full`, creating parents under the (already validated) path.
-pub(crate) fn write_text(full: &Path, content: &str) -> Result<(), String> {
+/// Write `content` to `full`, creating parents under the (already validated) path. A file that
+/// starts with a byte order mark keeps its encoding. Returns the bytes written.
+pub(crate) fn write_text(full: &Path, content: &str) -> Result<Vec<u8>, String> {
     if content.len() > MAX_WRITE_BYTES {
         return Err(format!("content is larger than {MAX_WRITE_BYTES} bytes"));
     }
@@ -132,9 +138,11 @@ pub(crate) fn write_text(full: &Path, content: &str) -> Result<(), String> {
     if std::fs::symlink_metadata(full).is_ok_and(|meta| meta.is_symlink()) {
         return Err("cannot write through a link".to_string());
     }
+    let bytes = text_encoding::encode_over(content, text_encoding::file_encoding(full));
     // Temp file, fsync and rename: a full disk or a crash leaves the old file whole.
-    crate::native::gate::write_whole(full, content.as_bytes())
-        .map_err(|err| format!("cannot write file: {err}"))
+    crate::native::gate::write_whole(full, &bytes)
+        .map_err(|err| format!("cannot write file: {err}"))?;
+    Ok(bytes)
 }
 
 /// Exit state of a terminal command.
@@ -240,7 +248,7 @@ impl Terminals {
         let level = command_sandbox::level();
         // An ACP terminal has no way to ask for the network, so it stays closed when offline.
         let mut cmd = if level == Level::Off {
-            let mut cmd = Command::new(program);
+            let mut cmd = lumen_common::proc::command(program);
             cmd.args(args);
             cmd
         } else {

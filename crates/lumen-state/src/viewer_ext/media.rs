@@ -26,7 +26,7 @@ impl AudioPlayer {
         if !cfg!(target_os = "macos") {
             return None;
         }
-        let child = std::process::Command::new(lumen_common::host::program("afplay"))
+        let child = lumen_common::proc::command(lumen_common::host::program("afplay"))
             .arg(path)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -40,7 +40,7 @@ impl AudioPlayer {
     }
 
     fn signal(&self, name: &str) -> bool {
-        std::process::Command::new("kill")
+        lumen_common::proc::command("kill")
             .arg(format!("-{name}"))
             .arg(self.child.id().to_string())
             .stdout(std::process::Stdio::null())

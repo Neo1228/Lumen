@@ -98,6 +98,8 @@ Every terminal pane receives these when managed agent status hooks are enabled (
 | `LUMEN_PLUGIN_ID`, `LUMEN_PLUGIN_DATA`, `LUMEN_PLUGIN_HOST_API` | Plugin identity, data directory and host API version for plugin processes |
 | `LUMEN_COMPUTER_*` | Computer-use helper process variables |
 | `LUMEN_SCENE_*` | Headless scene QA overrides |
+| `LUMEN_LOGIN_ENVIRONMENT` | Set in children of a window that has the login shell's environment, so a Lumen started by Lumen does not ask the shell again |
+| `MallocLargeCache`, `LUMEN_MALLOC_TUNED` | macOS: a desktop start runs with `MallocLargeCache=0` (set by the app bundle, or by one restart of the binary) so freed large blocks go back to the system; `LUMEN_MALLOC_TUNED=1` marks that Lumen set it, and neither is passed to children. A `MallocLargeCache` value you set yourself is kept and passed on |
 
 ## Hook and event variables
 

@@ -78,43 +78,19 @@ fn button(
     primary: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = crate::view::widgets::is_hovered(state, key);
-    let (fill, ink) = if primary {
-        (
-            if hovered {
-                crate::theme_tokens::mix(t().primary, t().background, 90.0)
-            } else {
-                t().primary
-            },
-            t().primary_foreground,
-        )
-    } else if hovered {
-        (t().accent, fg_text())
+    use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
+    let mut spec = ButtonSpec::new(key, label)
+        .height(32.0)
+        .width(width)
+        .font(FS_BODY);
+    spec = if primary {
+        spec.variant(ButtonVariant::Primary)
     } else {
-        (Color::TRANSPARENT, fg_text())
+        spec.variant(ButtonVariant::Ghost)
+            .ink(fg_text())
+            .border(divider())
     };
-    crate::view::widgets::press::Pressable::new(key.to_owned(), label.to_owned())
-        .rest(fill)
-        .build(
-            row()
-                .size(Size::Fixed(width), Size::Fixed(32.0))
-                .radius(RADIUS_MD)
-                .border(
-                    if primary {
-                        Color::TRANSPARENT
-                    } else {
-                        divider()
-                    },
-                    1.0,
-                )
-                .center()
-                .child(
-                    El::text(fit_text(label, FS_BODY, width - 20.0, false), FS_BODY, ink)
-                        .medium()
-                        .fit_content(),
-                ),
-            press,
-        )
+    Button::new(spec).on_press(press).build(state)
 }
 
 fn eyebrow() -> El {

@@ -9,7 +9,17 @@ name: extended
 on:
   push:
     branches: [main]
-    paths-ignore: ["docs/**", "website/**", "**/*.md", "LICENSE*", ".github/ISSUE_TEMPLATE/**"]
+    # Documentation is skipped, except what Rust tests read (as in scripts/ci/changed-paths.sh).
+    # `paths-ignore` cannot re-include, so this uses `paths`; the last matching pattern wins.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!website/**"
+      - "!**/*.md"
+      - "!LICENSE*"
+      - "!.github/ISSUE_TEMPLATE/**"
+      - docs/reference/telemetry.md
+      - docs/schemas/**
   schedule:
     - cron: "41 18 * * *"
   workflow_dispatch:
@@ -160,3 +170,45 @@ jobs:
         run: |
           if command -v lldb-dap >/dev/null 2>&1; then echo "LUMEN_DAP_BIN=$(command -v lldb-dap)" >> "$GITHUB_ENV"; fi
           scripts/real-tools.sh
+
+  # The app drawn and named on the platforms no local run covers: representative scenes with the
+  # system fonts on a software adapter (lavapipe on Linux, WARP on Windows).
+  render-smoke:
+    name: render-smoke (${{ matrix.os }})
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Linux system packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev \
+            libvulkan1 mesa-vulkan-drivers
+      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: render-smoke-${{ matrix.os }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - run: cargo build --locked -p lumen
+      - name: Render smoke
+        run: scripts/ci/render_smoke.sh
+      - name: Upload renders
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: render-smoke-${{ matrix.os }}
+          path: target/render-smoke/
+          if-no-files-found: ignore
+          retention-days: 7

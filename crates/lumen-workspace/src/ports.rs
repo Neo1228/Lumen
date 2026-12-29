@@ -7,7 +7,7 @@
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::time::Duration;
 
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
@@ -38,7 +38,7 @@ pub struct WorkspacePort {
 }
 
 fn run(program: &str, args: &[&str]) -> Option<String> {
-    let mut command = Command::new(program);
+    let mut command = proc::command(program);
     command
         .args(args)
         .stdin(Stdio::null())
