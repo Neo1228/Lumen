@@ -10,7 +10,9 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, dim, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, SPACE_XS, dim, fg_text, muted,
+};
 use crate::view::widgets::{fixed_label, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 
@@ -90,7 +92,7 @@ fn title_line(row_data: &DashboardAgentRow, width: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(width), Size::Fixed(TITLE_H))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(
             row()
                 .size(Size::Fixed(6.0), Size::Fixed(6.0))

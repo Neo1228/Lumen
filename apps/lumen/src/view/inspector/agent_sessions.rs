@@ -1,5 +1,6 @@
 //! The inspector's sessions tab: this workspace's past agent CLI sessions, ready to resume.
 
+use crate::view::widgets::{inline_empty, loading_row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::state::{AGENT_SESSION_PAD_Y as PAD_Y, AGENT_SESSION_ROW_H as ROW_H};
@@ -8,7 +9,7 @@ use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::FIELD_BLOCK_H;
 use crate::view::text::{fit_text, short_time_ago};
 use crate::view::theme::{
-    ALPHA_ROW_HOVER, FS_SMALL, FS_TINY, RADIUS_MD, edges, fg_text, muted, wash,
+    ALPHA_ROW_HOVER, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_MD, edges, fg_text, muted, wash,
 };
 use crate::view::widgets::{ScrollThumb, fixed_label, is_hovered, scroll_thumb, thumb_len};
 
@@ -23,10 +24,10 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
         .size(Size::Fixed(width), Size::Fixed(height))
         .clip();
     if state.agent_sessions_loading() {
-        return body.child(note(&tr("agents.loading_sessions"), inner_w));
+        return body.child(loading_row(&tr("agents.loading_sessions"), width, 34.0));
     }
     if state.agent_sessions().is_empty() {
-        return body.child(note(&tr("agents.no_sessions"), inner_w));
+        return body.child(inline_empty(&tr("agents.no_sessions"), "", width));
     }
     let search = crate::view::shell::dialog_kit::field(
         state,
@@ -48,7 +49,7 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
     let shown = state.agent_sessions_shown();
     let count = shown.len();
     if count == 0 {
-        return body.child(note(&tr("agents.no_matching_sessions"), inner_w));
+        return body.child(inline_empty(&tr("agents.no_matching_sessions"), "", width));
     }
     let mut list = col().size(Size::Fixed(width), Size::Fixed(height)).clip();
     let total = count as f32 * ROW_H + PAD_Y * 2.0;
@@ -87,7 +88,7 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
                 .label(format!("{}: {title}", tr("agents.resume")))
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-                .padding(Edges::xy(8.0, 5.0))
+                .padding(Edges::xy(SPACE_MD, 5.0))
                 .gap(1.0)
                 .fill(fill)
                 .radius(RADIUS_MD)
@@ -129,18 +130,4 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
         ));
     }
     body.child(list)
-}
-
-fn note(text: &str, width: f32) -> El {
-    row()
-        // The text sits where the search label of a filled panel does.
-        .size(Size::Fixed(width + PAD_X * 2.0), Size::Fixed(34.0))
-        .padding(edges(PAD_X + 8.0, PAD_Y, PAD_X + 8.0, PAD_Y))
-        .align(Align::Center)
-        .child(fixed_label(
-            &fit_text(text, FS_SMALL, width - 16.0, false),
-            FS_SMALL,
-            muted(),
-            16.0,
-        ))
 }

@@ -1,6 +1,8 @@
 //! The browser tab strip.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::widgets::inline_empty;
 
 pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
     let ui = state.browser();
@@ -15,8 +17,8 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
     let header = row()
         .key("browser.tabs.header")
         .size(Size::Fixed(TABS_W), Size::Fixed(32.0))
-        .padding(edges(12.0, 0.0, 8.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             El::text(
@@ -52,17 +54,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
         ));
     tabs = tabs.child(header);
     if ui.tabs.is_empty() {
-        return tabs.child(
-            row()
-                .size(Size::Fixed(TABS_W), Size::Fixed(40.0))
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
-                .align(Align::Center)
-                .child(
-                    El::text(tr("browser.no_open_pages"), FS_SMALL, dim())
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                ),
-        );
+        return tabs.child(inline_empty(&tr("browser.no_open_pages"), "", TABS_W));
     }
     let row_h = 44.0_f32;
     let max_rows = (((body_h - 32.0 - 8.0) / row_h).floor() as usize).max(1);
@@ -106,7 +98,7 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                 col()
                     .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
                     .justify(Justify::Center)
-                    .padding(edges(12.0, 2.0, 12.0, 2.0))
+                    .padding(edges(SPACE_XL, SPACE_2XS, SPACE_XL, SPACE_2XS))
                     .gap(1.0)
                     .child(
                         row()

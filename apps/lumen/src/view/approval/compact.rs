@@ -1,6 +1,9 @@
 //! The full and compact forms of the card.
 
 use super::*;
+use crate::theme_tokens::{
+    SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+};
 
 /// Whether the full card names the tool: not for plans and questions, whose title says it and
 /// whose tool id is an internal name.
@@ -28,11 +31,11 @@ pub(super) fn approval_card_full(
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Start)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .padding(edges(0.0, 2.0, 0.0, 0.0))
+                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
                 .child(shield_icon(muted(), 16.0)),
         )
         .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0))
@@ -57,7 +60,7 @@ pub(super) fn approval_card_full(
                     + if extra.is_empty() { 0.0 } else { 28.0 },
             ),
         )
-        .padding(edges(16.0, 12.0, 16.0, 0.0))
+        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, 0.0))
         .gap(0.0)
         .child(header);
     // Context rows carry their own gap above; the request sits 8 below the last of them.
@@ -113,7 +116,7 @@ pub(super) fn approval_card_compact(
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Start)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(
             row()
                 .size(Size::Fixed(14.0), Size::Fixed(24.0))
@@ -140,7 +143,7 @@ pub(super) fn approval_card_compact(
                 6.0 + 24.0 + ctx_h + 6.0 + request_h + if extra.is_empty() { 0.0 } else { 26.0 },
             ),
         )
-        .padding(edges(10.0, 6.0, 10.0, 0.0))
+        .padding(edges(SPACE_LG, SPACE_SM, SPACE_LG, 0.0))
         .gap(0.0)
         .child(header);
     for el in ctx.rows(20.0) {
@@ -148,7 +151,7 @@ pub(super) fn approval_card_compact(
     }
     let mut request = col()
         .size(Size::Grow(1.0), Size::Fixed(6.0 + request_h))
-        .padding(edges(20.0, 6.0, 0.0, 0.0))
+        .padding(edges(SPACE_3XL, SPACE_SM, 0.0, 0.0))
         .gap(0.0)
         .clip();
     if let Some(excerpt) = &metrics.request {
@@ -161,7 +164,7 @@ pub(super) fn approval_card_compact(
         top = top.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
-                .padding(edges(20.0, 6.0, 0.0, 0.0))
+                .padding(edges(SPACE_3XL, SPACE_SM, 0.0, 0.0))
                 .child(fixed_label(extra, FS_BODY, dim(), 20.0)),
         );
     }

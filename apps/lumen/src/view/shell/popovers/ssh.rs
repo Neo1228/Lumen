@@ -1,6 +1,8 @@
 //! The SSH status popover.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
+use crate::view::widgets::inline_empty;
 
 pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 300.0;
@@ -11,13 +13,12 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
     let inner = PANEL_W - 2.0 * (PAD + 1.0);
     let mut children = Vec::new();
     if hosts.is_empty() {
-        children.push(status_text_row(
-            "ssh.empty".to_owned(),
-            &tr("shell.status.ssh_none"),
-            "",
-            inner,
-            false,
-        ));
+        children.push(
+            row()
+                .key("ssh.empty")
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .child(inline_empty(&tr("shell.status.ssh_none"), "", inner)),
+        );
     }
     for (index, host) in hosts.iter().enumerate() {
         let status = state
@@ -54,7 +55,7 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             .size(Size::Fixed(inner), Size::Fixed(44.0))
             .radius(RADIUS_MD)
             .align(Align::Center)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 row()
                     .key(format!("ssh.host.{index}"))
@@ -69,8 +70,8 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
                     .focusable(true)
                     .size(Size::Grow(1.0), Size::Fixed(44.0))
                     .radius(RADIUS_MD)
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(8.0)
+                    .padding(Edges::xy(SPACE_MD, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .on_press(move |s: &mut State| {
                         s.settings_remote_connect(index);
@@ -117,8 +118,8 @@ pub(super) fn ssh_panel(state: &State, width: f32, height: f32) -> El {
             .focusable(true)
             .size(Size::Fixed(inner), Size::Fixed(30.0))
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .fill(if is_hovered(state, "ssh.add.open") {
                 fg_u8(ALPHA_TINT)

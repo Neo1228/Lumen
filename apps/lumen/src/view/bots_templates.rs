@@ -42,7 +42,7 @@ const PAD: f32 = 24.0;
 const LIST_PAD_TOP: f32 = 15.0;
 const ROW_H: f32 = 52.0;
 const HEAD_H: f32 = 24.0;
-const CHIP_H: f32 = 24.0;
+const CHIP_H: f32 = 26.0;
 const SEARCH_H: f32 = 37.0;
 /// Space above the list: padding, search, gap, chips, gap.
 /// Space between the chip row and the first list heading.

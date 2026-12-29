@@ -7,8 +7,9 @@ use std::rc::Rc;
 use crate::state::{SettingsField, TailnetDiagnosis, tailnet_diagnosis_text};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::fields::BUTTON_H;
 use crate::view::settings::fields::{
-    action_button, action_button_width, named_button, primary_action_button, text_field,
+    action_button, action_button_width, primary_action_button, text_field,
 };
 use crate::view::settings::general::choice_options;
 use crate::view::settings::i18n::tr;
@@ -22,7 +23,10 @@ use crate::view::settings::rows::{
     settings_toggle_row_locked,
 };
 use crate::view::text::{fit_text, short_time_ago};
-use crate::view::theme::{FS_LABEL, RADIUS_MD, dim, fg_body, fg_text};
+use crate::view::theme::{
+    FS_LABEL, RADIUS_MD, SPACE_2XL, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XL, dim, fg_body, fg_text,
+};
+use crate::view::widgets::controls::ConfirmButton;
 use lumen_core::qr;
 use lumen_i18n::Arg;
 
@@ -133,16 +137,16 @@ fn pairing_qr_row(matrix: &qr::QrCode, url: &str, cols: SettingsCols, kp: &str, 
         col()
             .size(Size::Grow(1.0), Size::Fixed(height + 54.0))
             .align(Align::Start)
-            .gap(8.0)
-            .padding(Edges::xy(0.0, 12.0))
+            .gap(SPACE_MD)
+            .padding(Edges::xy(0.0, SPACE_XL))
             .child(label)
             .child(card)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Center)
-            .gap(16.0)
-            .padding(Edges::xy(0.0, 12.0))
+            .gap(SPACE_2XL)
+            .padding(Edges::xy(0.0, SPACE_XL))
             .child(label)
             .child(card)
     }
@@ -165,8 +169,8 @@ fn device_row(
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .child(
             El::text(
                 fit_text(name, TITLE_FS_PX, (cols.content_w - 220.0).max(40.0), false),
@@ -179,25 +183,26 @@ fn device_row(
             El::text(fit_text(&seen, FS_LABEL, 140.0, false), FS_LABEL, dim())
                 .size(Size::Fixed(140.0), Size::Fixed(DESC_LINE_H_PX)),
         )
-        .child(named_button(
-            state,
-            kp,
-            &format!("mobile.revoke.{id}"),
-            if state
-                .settings_ui()
-                .confirm_armed(&crate::state::Confirm::DeviceRevoke(id.clone()))
-            {
-                "session.undo.confirm_again"
-            } else {
-                "settings.revoke"
-            },
-            tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
-            move |s| {
-                if s.settings_confirm(crate::state::Confirm::DeviceRevoke(id.clone())) {
-                    s.mobile_revoke(&id);
-                }
-            },
-        ))
+        .child(
+            ConfirmButton {
+                key: &format!("{kp}settings.mobile.revoke.{id}"),
+                label: &tr("settings.revoke"),
+                confirm: &tr("session.undo.confirm_again"),
+                armed: state
+                    .settings_ui()
+                    .confirm_armed(&crate::state::Confirm::DeviceRevoke(id.clone())),
+                height: BUTTON_H,
+            }
+            .build_named(
+                state,
+                &tr_args("settings.revoke_name", &[("name", Arg::Str(name))]),
+                move |s| {
+                    if s.settings_confirm(crate::state::Confirm::DeviceRevoke(id.clone())) {
+                        s.mobile_revoke(&id);
+                    }
+                },
+            ),
+        )
 }
 
 fn mobile_reference_top(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {

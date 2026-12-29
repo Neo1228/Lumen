@@ -8,7 +8,10 @@ use crate::state::plugin_ui::{
     ButtonVariant, Column, Direction, FieldKind, FormField, ListItem, Tone, UiNode, Value, json,
 };
 use crate::view::theme::ALPHA_HOVER;
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_SOFT, ALPHA_TINT, RADIUS_CHIP, SPACE_3XL, SPACE_4XL, SPACE_LG,
+    SPACE_MD, SPACE_XL, SPACE_XS,
+};
 
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -46,7 +49,7 @@ pub(super) fn plugin_body(state: &State, width: f32) -> (El, f32) {
         return (
             col()
                 .size(Size::Fixed(width), Size::Fixed(60.0))
-                .padding(Edges::xy(0.0, 20.0))
+                .padding(Edges::xy(0.0, SPACE_3XL))
                 .child(note),
             60.0,
         );
@@ -69,8 +72,8 @@ pub(super) fn plugin_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("plugin.page.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .padding(edges(0.0, 20.0, 0.0, 24.0))
-        .gap(12.0)
+        .padding(edges(0.0, SPACE_3XL, 0.0, SPACE_4XL))
+        .gap(SPACE_XL)
         .child(caption)
         .child(content);
     (body, total)
@@ -85,7 +88,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
     if panels.len() > 1 {
         let mut chooser = col()
             .size(Size::Fixed(width), Size::Fixed(0.0))
-            .padding(Edges::xy(8.0, 4.0));
+            .padding(Edges::xy(SPACE_MD, SPACE_XS));
         let mut chooser_h = 8.0;
         for (i, panel) in panels.iter().enumerate() {
             let key = format!("plugin.dock.panel.{i}");
@@ -105,7 +108,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
                         row()
                             .checked(panel.selected)
                             .size(Size::Fixed(width - 16.0), Size::Fixed(26.0))
-                            .padding(Edges::xy(8.0, 0.0))
+                            .padding(Edges::xy(SPACE_MD, 0.0))
                             .radius(RADIUS_SM)
                             .align(Align::Center)
                             .child(fixed_label(
@@ -167,7 +170,7 @@ pub(super) fn plugin_dock_body(state: &State, width: f32, height: f32) -> El {
     let inner = col()
         .key("plugin.dock.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .padding(edges(12.0, 12.0, 12.0, 12.0))
+        .padding(edges(SPACE_XL, SPACE_XL, SPACE_XL, SPACE_XL))
         .child(content);
     let mut viewport = col()
         .size(Size::Fixed(width), Size::Fixed(view_h))
@@ -470,8 +473,8 @@ fn list(
         }
         let mut line = row()
             .size(Size::Fixed(width), Size::Fixed(ROW_H))
-            .padding(Edges::xy(0.0, 4.0))
-            .gap(8.0)
+            .padding(Edges::xy(0.0, SPACE_XS))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .radius(RADIUS_SM)
             .fill(if hovered {
@@ -566,7 +569,7 @@ fn key_value(items: &[(String, String)], width: f32) -> (El, f32) {
         el = el.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(28.0))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .child(
                     fixed_label(
@@ -590,7 +593,9 @@ fn key_value(items: &[(String, String)], width: f32) -> (El, f32) {
 
 fn progress(value: f64, label: &str, width: f32) -> (El, f32) {
     let bar_h = 6.0;
-    let mut el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(4.0);
+    let mut el = col()
+        .size(Size::Fixed(width), Size::Fixed(0.0))
+        .gap(SPACE_XS);
     let mut total = bar_h;
     if !label.is_empty() {
         el = el.child(fixed_label(
@@ -635,7 +640,7 @@ fn code(text: &str, width: f32) -> (El, f32) {
     let h = lines.len() as f32 * CODE_LINE_H + 16.0;
     let mut el = col()
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(Edges::xy(12.0, 8.0))
+        .padding(Edges::xy(SPACE_XL, SPACE_MD))
         .radius(RADIUS_MD)
         .fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
         .border(divider(), 1.0);
@@ -657,7 +662,9 @@ fn form(
     surface: &PluginSurface,
     path: &str,
 ) -> (El, f32) {
-    let mut el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(10.0);
+    let mut el = col()
+        .size(Size::Fixed(width), Size::Fixed(0.0))
+        .gap(SPACE_LG);
     let mut total = 0.0;
     for (i, field) in fields.iter().enumerate() {
         let key = format!("plugin.ui.field.{path}.{i}");
@@ -675,7 +682,7 @@ fn form(
                     Size::Fixed(width),
                     Size::Fixed(LINE_H_SMALL + 4.0 + control_h),
                 )
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(label)
                 .child(control),
         );
@@ -789,7 +796,7 @@ fn field_control(
         .build(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .radius(RADIUS_MD)
                 .border(if hovered { muted() } else { divider() }, 1.0)
                 .align(Align::Center)
@@ -833,7 +840,7 @@ fn editing_control(
         .frame(row())
         .role("text")
         .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .radius(RADIUS_MD)
         .border(accent(), 1.0)
         .align(Align::Center)

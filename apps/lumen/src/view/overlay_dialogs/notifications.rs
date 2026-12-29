@@ -1,6 +1,7 @@
 //! The notification setup card.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
 
 // ---- notification setup ------------------------------------------------------------
 
@@ -71,9 +72,9 @@ pub(super) fn notifications_overlay(
         )
         .radius(RADIUS_MD)
         .border(over(t().input, t().dialog_surface), 1.0)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .align(Align::Start)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))
@@ -84,8 +85,8 @@ pub(super) fn notifications_overlay(
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(22.0 + detail_h))
-                .padding(edges(16.0, 0.0, 0.0, 0.0))
-                .gap(2.0)
+                .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0))
+                .gap(SPACE_2XS)
                 .child(fixed_label_medium(&head, FS_BODY, fg_text(), 20.0))
                 .child(detail_el),
         );
@@ -157,13 +158,13 @@ pub(super) fn notifications_overlay(
     } else {
         col()
             .size(Size::Fixed(inner_w), Size::Fixed(2.0 * BUTTON_H + 8.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(footer_row(inner_w, vec![other, open_settings]))
             .child(footer_row(inner_w, vec![spacer(), close_button, primary]))
     };
     let panel = dialog_surface("notify.dialog")
         .padding(Edges::all(PANEL_PAD))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
         .child(card_block)
         .child(result_el)

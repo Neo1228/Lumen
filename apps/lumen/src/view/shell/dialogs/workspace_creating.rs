@@ -1,6 +1,7 @@
 //! The progress of a workspace being created.
 
 use super::*;
+use crate::theme_tokens::SPACE_MD;
 
 // ---- new workspace ---------------------------------------------------------------------------
 
@@ -52,7 +53,7 @@ pub(in super::super) fn new_workspace_creating(
         row()
             .size(Size::Grow(1.0), Size::Fixed(28.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(crate::view::widgets::loading_spinner(14.0, cyan()))
             .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
         28.0,
@@ -67,7 +68,7 @@ pub(in super::super) fn new_workspace_creating(
         .radius(RADIUS_MD)
         .fill(t().background)
         .border(over(t().input, t().panel_surface), 1.0)
-        .padding(Edges::all(8.0));
+        .padding(Edges::all(SPACE_MD));
     if view.log.is_empty() {
         output = output.child(fixed_label(
             &tr("newws.waiting_output"),

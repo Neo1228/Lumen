@@ -61,6 +61,7 @@ mod replay;
 mod search;
 pub mod shell;
 mod sixel;
+#[cfg(unix)]
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

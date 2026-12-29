@@ -1,6 +1,7 @@
 //! Check rows and the checks card summary.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 pub(super) fn checks_card_summary(
     checks: &[lumen_integrations::forge::CheckItem],
@@ -42,8 +43,8 @@ pub(super) fn check_row(
         .role("listitem")
         .label(format!("{} · {}", check.name, label))
         .size(Size::Fixed(width), Size::Fixed(36.0))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
         .child(

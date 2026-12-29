@@ -12,7 +12,10 @@ use crate::state::State;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_CAPTION, RADIUS_SM, accent, divider, fg_text, muted, over, t};
+use crate::view::theme::{
+    FS_CAPTION, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS, accent, divider, fg_text, muted,
+    over, t,
+};
 
 const MIN_CARD_W: f32 = 148.0;
 const SWATCH_H: f32 = 44.0;
@@ -43,8 +46,8 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
     let swatch = col()
         .size(Size::Fixed(card_w - 2.0), Size::Fixed(SWATCH_H))
         .fill(background)
-        .padding(Edges::xy(8.0, 6.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, SPACE_SM))
+        .gap(SPACE_XS)
         .child(
             El::mono("Aa ~/lumen", 11.0, rgb(scheme.foreground)) // i18n-ignore
                 .size(Size::Grow(1.0), Size::Fixed(16.0)),
@@ -75,7 +78,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
     .child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(CARD_H - SWATCH_H - 2.0))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
                 El::text(name, FS_CAPTION, if selected { fg_text() } else { muted() })
@@ -154,7 +157,7 @@ pub(super) fn terminal_theme_library_row(state: &State, cols: SettingsCols, kp: 
             Size::Fixed(PAD_Y * 2.0 + label_h + 10.0 + grid_h),
         )
         .padding(Edges::xy(0.0, PAD_Y))
-        .gap(10.0)
+        .gap(SPACE_LG)
         .child(label)
         .child(grid)
 }

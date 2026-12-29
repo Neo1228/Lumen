@@ -1,12 +1,13 @@
 //! The diff rows drawn for the visible window.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_4XL, SPACE_MD, SPACE_XS};
 
 pub(super) fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(16.0, 24.0, 16.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_2XL, SPACE_4XL, SPACE_2XL, 0.0))
+        .gap(SPACE_XS)
         .child(
             El::text(text, FS_SMALL, fg_text())
                 .medium()
@@ -422,7 +423,7 @@ impl Ctx<'_> {
                 row()
                     .size(Size::Fixed(self.width), Size::Fixed(HUNK_H))
                     .align(Align::Center)
-                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                     .child(
                         El::text(shown, FS_TINY, fg_text())
                             .medium()
@@ -452,7 +453,7 @@ impl Ctx<'_> {
         row()
             .size(Size::Fixed(w), Size::Fixed(height))
             .fill(bg)
-            .padding(edges(0.0, pad, 8.0, foot))
+            .padding(edges(0.0, pad, SPACE_MD, foot))
             .justify(Justify::End)
             .align(Align::Start)
             .child(
@@ -576,7 +577,7 @@ impl Ctx<'_> {
                 self.in_row(
                     El::mono(marker, CODE_SIZE, marker_color)
                         .size(Size::Fixed(16.0), Size::Fixed(LINE_H))
-                        .padding(edges(4.0, 0.0, 0.0, 0.0)),
+                        .padding(edges(SPACE_XS, 0.0, 0.0, 0.0)),
                     16.0,
                 ),
             )
@@ -638,7 +639,7 @@ impl Ctx<'_> {
                         Size::Fixed(height),
                     )
                     .clip()
-                    .padding(edges(8.0, 0.0, 0.0, 0.0))
+                    .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
                     .child(self.code(
                         i,
                         chunks,
@@ -716,7 +717,7 @@ impl Ctx<'_> {
     pub(super) fn hunk_row(&self, hunk: usize) -> El {
         let h = &self.diff.hunks[hunk];
         let key = format!("scm.diff.hunk.{hunk}");
-        let mut actions = row().gap(4.0).align(Align::Center);
+        let mut actions = row().gap(SPACE_XS).align(Align::Center);
         let mut actions_w = 0.0_f32;
         if self.diff.hunk_actions_allowed() {
             let small = |label: &str, suffix: &str, destructive: bool| {
@@ -787,8 +788,8 @@ impl Ctx<'_> {
         row()
             .size(Size::Fixed(self.width), Size::Fixed(HUNK_H))
             .fill(mix_alpha(t().callout_note, 12.0, 255))
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
-            .gap(8.0)
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(El::mono(header, 11.0, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)))
             .child(

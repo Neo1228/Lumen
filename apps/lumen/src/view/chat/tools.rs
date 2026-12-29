@@ -1,6 +1,7 @@
 //! Tool-call rows of the transcript: phase, verb and target of a tool run and the one-line summary of a run.
 
 use crate::icons::{self, AppIcon};
+use crate::theme_tokens::SPACE_SM;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
@@ -273,7 +274,7 @@ pub(in crate::view) fn activity_row_from_note(
         .checked(expanded)
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(26.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .label(lumen_core::visible::reveal(&tool.name).into_owned())
         .child(El::icon(

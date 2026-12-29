@@ -1,6 +1,7 @@
 //! Columns, cells and rows of the tasks table.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// The brand mark of a source.
 pub(super) fn provider_icon(source: TaskSourceFilter) -> &'static str {
@@ -118,13 +119,13 @@ pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
             Size::Fixed(20.0),
         )
         .align(Align::Center)
-        .gap(2.0);
+        .gap(SPACE_2XS);
     for login in shown {
         stack = stack.child(avatar(login));
     }
     let mut out = row()
         .size(Size::Fixed(width), Size::Fixed(20.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(stack);
     if people.len() > 3 {
@@ -369,8 +370,8 @@ pub(super) fn task_row(
         )
         .border(over(divider(), t().background), 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(6.0, 0.0, 6.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_LG, glyph_color))
         .child(
@@ -378,7 +379,7 @@ pub(super) fn task_row(
         );
     // Title and the meta line: author, draft marker, up to three labels.
     let title = fit_text(&task.title, FS_BODY, title_w, true);
-    let mut meta = row().gap(10.0).align(Align::Center);
+    let mut meta = row().gap(SPACE_LG).align(Align::Center);
     let author = if task.author.is_empty() {
         tr("forge.tasks.unknown_author")
     } else {
@@ -470,7 +471,7 @@ pub(super) fn task_row(
             .child(
                 col()
                     .size(Size::Fixed(title_w), Size::Fixed(40.0))
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .justify(Justify::Center)
                     .child(
                         El::text(title, FS_BODY, fg_text())

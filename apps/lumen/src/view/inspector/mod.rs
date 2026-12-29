@@ -41,7 +41,7 @@ use crate::view::inspector::viewer::inspector_viewer_body;
 use crate::view::inspector::viewer_header::inspector_viewer_header;
 use crate::view::panes::inspector_view;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_TINY, edges, muted};
+use crate::view::theme::{FS_TINY, SPACE_MD, SPACE_XS, edges, muted};
 use crate::view::theme::{divider_strong, inspector_surface, over};
 use crate::view::widgets::fixed_label;
 use crate::view::widgets::hairline;
@@ -60,7 +60,7 @@ pub(super) fn inspector(state: &State, width: f32, height: f32) -> El {
     let mut banner = col()
         .key("inspector.remote_banner")
         .size(Size::Fixed(width), Size::Fixed(banner_h))
-        .padding(edges(8.0, 4.0, 8.0, 4.0))
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .fill(inspector_surface());
     for line in lines {
         banner = banner.child(fixed_label(&line, FS_TINY, muted(), 16.0));

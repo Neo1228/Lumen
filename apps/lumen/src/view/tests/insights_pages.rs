@@ -185,3 +185,14 @@ fn settings_accounts_section_switches_profiles_and_edits_fields() {
         runtime.state().status()
     );
 }
+
+#[test]
+fn skills_search_with_no_hit_says_no_matches() {
+    let (mut state, _dir) = scene_state("skills");
+    state.skills_set_query("zzzz-no-such-skill");
+    let runtime = runtime_for(state, WIDE);
+    let tree = runtime.tree_text().to_owned();
+    assert!(tree.contains("key=skills.empty"), "{tree}");
+    assert!(tree.contains("No matches"), "{tree}");
+    assert!(!tree.contains("No skills or commands yet"), "{tree}");
+}

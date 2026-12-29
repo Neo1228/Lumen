@@ -3,16 +3,17 @@
 //! for and passes the total to [`frame`].
 
 use crate::state::State;
+use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over, red,
-};
+use crate::view::theme::{Elevation, RADIUS_CARD};
+use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, SCRIM_ALPHA, edges, fg_text, muted, over};
 use crate::view::widgets::controls::{
     ButtonVariant, DIALOG_TITLE_LINE, DIALOG_TITLE_PX, footer_button,
 };
-use crate::view::widgets::{dialog_surface, drop_shadow, modal_overlay, scrim};
+use crate::view::widgets::feedback::error_box;
+use crate::view::widgets::{dialog_surface, elevate, modal_overlay, scrim};
 
 pub(in crate::view) use crate::view::widgets::controls::{DIALOG_GAP as GAP, DIALOG_PAD as PAD};
 /// Height of a field block: 16px label, 2px gap, 30px input.
@@ -59,7 +60,7 @@ pub(in crate::view) fn title_block(title: &str, description: &str, inner: f32) -
     } else {
         lines(description, FS_BODY, inner, 3)
     };
-    let mut block = col().gap(4.0).child(
+    let mut block = col().gap(SPACE_XS).child(
         El::text(shown, DIALOG_TITLE_PX, fg_text())
             .semibold()
             .size(Size::Fixed(inner), Size::Fixed(DIALOG_TITLE_LINE)),
@@ -97,7 +98,7 @@ pub(in crate::view) fn field(
         .fill(fill)
         .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .on_input(move |s: &mut State, text: &str| on_input(s, text))
         .on_submit(move |s: &mut State, _: &str| on_submit(s))
         .size(Size::Fixed(inner), Size::Fixed(30.0));
@@ -106,11 +107,14 @@ pub(in crate::view) fn field(
         .0
 }
 
-/// Error text in the destructive colour, wrapped to up to three lines.
+/// The shared error banner, cut to three lines so a long message cannot outgrow its dialog.
 pub(in crate::view) fn error_block(message: &str, inner: f32) -> (El, f32) {
-    let rows = lines(message, 11.0, inner, 3);
-    let height = 16.0 * rows as f32;
-    (wrapped(message, 11.0, red(), inner, 16.0, rows), height)
+    let mut shown = wrap_to_width(message, FS_SMALL, inner - 2.0 * SPACE_XL, false);
+    if shown.len() > 3 {
+        let rest = shown.split_off(2).join(" ");
+        shown.push(fit_text(&rest, FS_SMALL, inner - 2.0 * SPACE_XL, false));
+    }
+    error_box(&shown, inner)
 }
 
 /// A dialog button: primary (filled) or outline, from the shared
@@ -145,7 +149,7 @@ pub(in crate::view) fn danger_button(
 pub(in crate::view) fn footer(buttons: Vec<El>, inner: f32) -> (El, f32) {
     let mut line = row()
         .size(Size::Fixed(inner), Size::Fixed(BUTTON_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .justify(Justify::End)
         .align(Align::Center);
     for button in buttons {
@@ -205,7 +209,7 @@ pub(in crate::view) fn frame_role(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let shadow = drop_shadow(left, top, panel_w, panel_h, 10.0, 12.0, 32.0, (0.55, 0.20));
+    let shadow = elevate(Elevation::Floating, left, top, panel_w, panel_h, 10.0);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in shadow.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);
@@ -213,9 +217,7 @@ pub(in crate::view) fn frame_role(
     overlay
 }
 
-/// Like [`frame_role`] with the menu surface shadow (`MENU_SURFACE_CLASS`: light
-/// `0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.08)`; dark `0 12px 32px rgba(0,0,0,.45)`)
-/// and the 12px menu radius.
+/// Like [`frame_role`] at the popover elevation and the 12px menu radius.
 pub(in crate::view) fn menu_frame(
     scrim_key: &str,
     label: &str,
@@ -240,27 +242,7 @@ pub(in crate::view) fn menu_frame(
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .absolute(left, top);
     let mut overlay = modal_overlay(width, height, scrim_el, panel);
-    let stacks: [(f32, f32, f32, f32); 2] = if t().dark {
-        [(12.0, 32.0, 0.45, 0.45), (0.0, 0.0, 0.0, 0.0)]
-    } else {
-        [(8.0, 24.0, 0.08, 0.08), (1.0, 2.0, 0.04, 0.04)]
-    };
-    let mut layers = Vec::new();
-    for (dy, blur, dark_alpha, light_alpha) in stacks {
-        if dark_alpha <= 0.0 && light_alpha <= 0.0 {
-            continue;
-        }
-        layers.extend(drop_shadow(
-            left,
-            top,
-            panel_w,
-            panel_h,
-            12.0,
-            dy,
-            blur,
-            (dark_alpha, light_alpha),
-        ));
-    }
+    let layers = elevate(Elevation::Popover, left, top, panel_w, panel_h, RADIUS_CARD);
     let at = overlay.children.len().saturating_sub(1);
     for (offset, layer) in layers.into_iter().enumerate() {
         overlay.children.insert(at + offset, layer);

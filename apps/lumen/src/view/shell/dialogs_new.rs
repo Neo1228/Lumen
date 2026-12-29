@@ -6,6 +6,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{CreateField, FieldBox, NewWorkspaceView, SourceTab, WorkspaceAgent};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -110,7 +111,7 @@ fn label_row_with(label: &str, optional: bool, height: f32, trailing: Option<El>
     let mut line = row()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(fixed_label_medium(label, FS_SMALL, muted(), 16.0));
     if optional {
         line = line.child(fixed_label(&tr("newws.optional"), FS_SMALL, dim(), 16.0));
@@ -154,9 +155,9 @@ fn control(key: &str, label: &str, focused: bool, press: impl Fn(&mut State) + '
         .radius(RADIUS_MD)
         .fill(wash())
         .border(if focused { t().ring } else { control_border() }, 1.0)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(press);
     if focused {
         let width = match field.style.width {
@@ -192,8 +193,8 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
                 .size(Size::Fixed(width), Size::Fixed(24.0))
                 .radius(RADIUS_MD)
                 .border(over(control_border(), t().dialog_surface), 1.0)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(4.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
                 .child(El::mono(shown.clone(), FS_SMALL, muted()).size(

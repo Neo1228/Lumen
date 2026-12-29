@@ -4,6 +4,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::approval_reading::{approval_text_is_long, approval_text_key};
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::approval::{Excerpt, excerpt, shield_icon, show_all};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
@@ -158,11 +159,11 @@ pub(super) fn plan_metrics(
 
 /// Question card geometry (`NativeChatQuestionCard`): a tinted header bar, option rows, the typed
 /// answer row and a footer with the buttons.
-const Q_HEAD_PAD: f32 = 8.0;
+const Q_HEAD_PAD: f32 = SPACE_MD;
 const Q_SIDE: f32 = 14.0;
 const Q_OPTION_H: f32 = 42.0;
 const Q_OPTION_DESC_H: f32 = 58.0;
-const Q_OPTION_GAP: f32 = 6.0;
+const Q_OPTION_GAP: f32 = SPACE_SM;
 const Q_TYPED_H: f32 = 38.0;
 const Q_FOOTER_H: f32 = 58.0;
 const Q_RADIUS: f32 = 14.0;
@@ -405,7 +406,7 @@ fn option_row(
     });
     let mut label_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(fixed_label_medium(&label, FS_BODY, ink, 20.0));
     if recommended {
@@ -425,7 +426,7 @@ fn option_row(
     }
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 20.0))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(label_row);
     if !option.description.is_empty() {
         let description = lumen_core::visible::reveal_prose(&option.description);
@@ -449,9 +450,9 @@ fn option_row(
         .fill(fill)
         .fade_fill()
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(12.0, 10.0, 12.0, pad_bottom))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, pad_bottom))
         .align(Align::Start)
-        .gap(10.0);
+        .gap(SPACE_LG);
     if selected {
         button = button.border(wash(base, 115), 1.5);
     }
@@ -470,7 +471,7 @@ fn option_row(
         )
         .fill(t().chat_code_surface)
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .padding(edges(10.0, 8.0, 10.0, 8.0))
+        .padding(edges(SPACE_LG, SPACE_MD, SPACE_LG, SPACE_MD))
         .clip();
     for line in &lines {
         preview = preview.child(
@@ -489,7 +490,7 @@ fn option_row(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(preview_h + 8.0))
-                .padding(edges(44.0, 0.0, 12.0, 0.0))
+                .padding(edges(44.0, 0.0, SPACE_XL, 0.0))
                 .child(preview),
         )
 }
@@ -498,11 +499,11 @@ fn header(title: &str, cancel: El) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Start)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .padding(edges(0.0, 2.0, 0.0, 0.0))
+                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
                 .child(shield_icon(muted(), 16.0)),
         )
         .child(fixed_label_semibold(title, FS_BODY, fg_text(), 20.0))
@@ -558,7 +559,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             )),
             Size::Fixed(24.0),
         )
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center);
     if total > 1 {
         if current_answered {
@@ -611,8 +612,8 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .fill(wash(primary, 23))
         // Clipping is rectangular, so the band rounds its own top corners inside the border.
         .radius_top(Q_RADIUS - 1.0)
-        .padding(edges(14.0, Q_HEAD_PAD, 6.0, Q_HEAD_PAD))
-        .gap(6.0)
+        .padding(edges(14.0, Q_HEAD_PAD, SPACE_SM, Q_HEAD_PAD))
+        .gap(SPACE_SM)
         .align(Align::Start)
         .child(
             row()
@@ -648,7 +649,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 question.question.clone()
             })
             .size(Size::Grow(1.0), Size::Fixed(options_h))
-            .padding(edges(Q_SIDE, 10.0, Q_SIDE, 4.0))
+            .padding(edges(Q_SIDE, SPACE_LG, Q_SIDE, SPACE_XS))
             .gap(Q_OPTION_GAP)
             .clip();
         for index in start..end {
@@ -738,14 +739,14 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         card = card.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(8.0 + Q_TYPED_H))
-                .padding(edges(Q_SIDE, 8.0, Q_SIDE, 0.0))
+                .padding(edges(Q_SIDE, SPACE_MD, Q_SIDE, 0.0))
                 .child(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(Q_TYPED_H))
                         .fill(wash(base, 13))
                         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                        .padding(edges(12.0, 8.0, 12.0, 8.0))
-                        .gap(10.0)
+                        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+                        .gap(SPACE_LG)
                         .align(Align::Center)
                         .child(badge)
                         .child(field),
@@ -801,7 +802,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
                 .size(Size::Fixed(confirm_w), Size::Fixed(32.0))
                 .radius(RADIUS_LG)
                 .center()
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(
                     El::text(&label, size, ink)
                         .semibold()
@@ -839,8 +840,8 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     }
     let mut buttons = row()
         .size(Size::Grow(1.0), Size::Fixed(Q_FOOTER_H))
-        .padding(edges(Q_SIDE, 12.0, Q_SIDE, 14.0))
-        .gap(8.0)
+        .padding(edges(Q_SIDE, SPACE_XL, Q_SIDE, 14.0))
+        .gap(SPACE_MD)
         .align(Align::Center);
     if current > 0 {
         let back_key = format!("agent.question.back.{id}");
@@ -898,8 +899,8 @@ pub(super) fn plan_card(
             Size::Grow(1.0),
             Size::Fixed(12.0 + 24.0 + 8.0 + body_h + 12.0),
         )
-        .padding(edges(16.0, 12.0, 16.0, 12.0))
-        .gap(8.0)
+        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
+        .gap(SPACE_MD)
         .child(header(title, cancel));
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))

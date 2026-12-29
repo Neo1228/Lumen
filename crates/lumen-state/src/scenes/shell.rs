@@ -8,6 +8,15 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.settle_background_jobs(Duration::from_secs(5));
     }),
     ("jump", |state| state.open_jump_picker()),
+    ("jump-filter-menu", |state| {
+        state.open_jump_picker();
+        state.toggle_jump_filter_menu();
+    }),
+    ("light-jump-filter-menu", |state| {
+        state.set_theme(false);
+        state.open_jump_picker();
+        state.toggle_jump_filter_menu();
+    }),
     // QA hook: `LUMEN_SCENE_PANE=<slug>[:light][:ko]` opens one settings pane.
     ("pane-env", |state| {
         let spec = lumen_common::proc::login_env::var("LUMEN_SCENE_PANE")

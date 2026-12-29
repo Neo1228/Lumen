@@ -6,6 +6,10 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("browser-live", |state| state.scene_browser_live()),
     ("browser-error", |state| state.scene_browser_error()),
     ("browser-history", |state| state.scene_browser_history()),
+    ("browser-bookmarks", |state| {
+        state.scene_browser_history();
+        state.preview.browser_ui.overlay = crate::BrowserOverlay::Bookmarks;
+    }),
     ("browser-newtab", |state| state.scene_browser_new_tab()),
     ("light-browser-error", |state| {
         state.set_theme(false);

@@ -1,6 +1,7 @@
 //! Review threads and their comments.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in crate::view) fn reaction_word(content: &str) -> &str {
     match content {
@@ -51,7 +52,7 @@ pub(super) fn comment_block(
     let h = META_H + body_h + react_h + 8.0;
     let mut block = col()
         .size(Size::Fixed(width), Size::Fixed(h))
-        .padding(edges(12.0, 4.0, 12.0, 4.0))
+        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XS))
         .gap(0.0)
         .child(line(
             fit_text(&meta, FS_SMALL, width - 24.0, true),
@@ -66,7 +67,7 @@ pub(super) fn comment_block(
         block = block.child(
             row()
                 .size(Size::Fixed(width - 24.0), Size::Fixed(bar_h + 6.0))
-                .padding(edges(0.0, 6.0, 0.0, 0.0))
+                .padding(edges(0.0, SPACE_SM, 0.0, 0.0))
                 .child(bar),
         );
     }
@@ -147,7 +148,7 @@ pub(in crate::view) fn thread_card(
                 .checked(open)
                 .size(Size::Fixed(toggle_w), Size::Fixed(THREAD_HEAD_H))
                 .padding(Edges::xy(HEAD_PAD, 0.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::disclosure_chevron(
                     chev_key,
@@ -209,7 +210,7 @@ pub(in crate::view) fn thread_card(
             body = body.child(
                 row()
                     .size(Size::Fixed(width - 2.0), Size::Fixed(DRAFT_H))
-                    .padding(Edges::xy(12.0, 0.0))
+                    .padding(Edges::xy(SPACE_XL, 0.0))
                     .child(draft_box(
                         state,
                         width - 26.0,
@@ -222,8 +223,8 @@ pub(in crate::view) fn thread_card(
             let id = thread.id.clone();
             let mut actions = row()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(ACTION_H + 4.0))
-                .padding(edges(12.0, 0.0, 12.0, 4.0))
-                .gap(8.0)
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, SPACE_XS))
+                .gap(SPACE_MD)
                 .child(small_button(
                     state,
                     format!("{key}.reply"),

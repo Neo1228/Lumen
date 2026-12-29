@@ -8,7 +8,7 @@
 mod conflict_view;
 pub(super) use conflict_view::inspector_conflict;
 
-use crate::view::theme::{ALPHA_ROW_HOVER, RADIUS_CHIP};
+use crate::view::theme::{ALPHA_ROW_HOVER, RADIUS_CHIP, SPACE_XL, SPACE_XS};
 use crate::view::theme::{ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
@@ -97,7 +97,7 @@ pub(super) fn inspector_diff(state: &State, width: f32, height: f32) -> El {
                 muted(),
             )
             .size(Size::Fixed(width), Size::Fixed(summary_h))
-            .padding(edges(12.0, 4.0, 12.0, 0.0)),
+            .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, 0.0)),
         );
     }
     panel.child(body(state, diff, width, body_h))

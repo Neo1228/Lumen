@@ -20,6 +20,7 @@ pub(in crate::view) struct ListRow<'a> {
     /// Width the text is cut to; the row itself grows to its column.
     width: f32,
     detail: Option<&'a str>,
+    access_label: Option<&'a str>,
     icon: Option<&'static str>,
     trailing: Vec<(El, f32)>,
     reveal_trailing: bool,
@@ -36,6 +37,7 @@ impl<'a> ListRow<'a> {
             title,
             width,
             detail: None,
+            access_label: None,
             icon: None,
             trailing: Vec::new(),
             reveal_trailing: false,
@@ -49,6 +51,13 @@ impl<'a> ListRow<'a> {
     /// A 12px leading glyph.
     pub(in crate::view) fn icon(mut self, svg: &'static str) -> Self {
         self.icon = Some(svg);
+        self
+    }
+
+    /// The accessible name, in place of the title and detail: say what pressing does.
+    #[cfg_attr(not(test), allow(dead_code, reason = "adopted as list panes migrate"))]
+    pub(in crate::view) fn access_label(mut self, label: &'a str) -> Self {
+        self.access_label = Some(label);
         self
     }
 
@@ -121,9 +130,14 @@ impl<'a> ListRow<'a> {
         let title_role = TextRole::Label.style();
         let detail_role = TextRole::Caption.style();
         let title = fit_text(self.title, title_role.size, budget, false);
-        let label = self.detail.map_or_else(
-            || self.title.to_owned(),
-            |d| format!("{} · {d}", self.title),
+        let label = self.access_label.map_or_else(
+            || {
+                self.detail.map_or_else(
+                    || self.title.to_owned(),
+                    |d| format!("{} · {d}", self.title),
+                )
+            },
+            str::to_owned,
         );
 
         let mut body = row()
@@ -224,6 +238,10 @@ mod tests {
         assert_eq!(plain.style.height, Size::Fixed(ROW_H));
         assert_eq!(two.style.height, Size::Fixed(ROW_DETAIL_H));
         assert_eq!(two.label.as_deref(), Some("Title · Detail"));
+        let named = ListRow::new("r.n", "Title", 200.0)
+            .access_label("Open Title")
+            .build(&state, |_| {});
+        assert_eq!(named.label.as_deref(), Some("Open Title"));
     }
 
     #[test]

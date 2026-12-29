@@ -1,6 +1,8 @@
 //! The quick commands manager.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::widgets::inline_empty;
 
 // ---- quick commands --------------------------------------------------------------------------
 
@@ -41,9 +43,7 @@ pub(super) fn quick_manage_dialog(
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
-                .align(Align::Center)
-                .padding(Edges::xy(8.0, 0.0))
-                .child(fixed_label(&tr("quick.empty"), FS_BODY, muted(), 18.0)),
+                .child(inline_empty(&tr("quick.empty"), "", inner)),
         );
     }
     for &(index, saved) in &shown {
@@ -126,7 +126,7 @@ pub(super) fn quick_manage_dialog(
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(segments_h))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(crate::view::widgets::segment_group(
                 state,
@@ -165,7 +165,7 @@ pub(super) fn quick_manage_dialog(
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(26.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(
                 option_button(
@@ -201,7 +201,7 @@ pub(super) fn quick_manage_dialog(
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .gap(12.0)
+            .gap(SPACE_XL)
             .align(Align::Center)
             .radius(RADIUS_SM)
             .border(
@@ -212,7 +212,7 @@ pub(super) fn quick_manage_dialog(
                 },
                 1.0,
             )
-            .padding(Edges::xy(4.0, 0.0))
+            .padding(Edges::xy(SPACE_XS, 0.0))
             .child(switch_control(
                 state,
                 "quick.enter",
@@ -325,8 +325,8 @@ pub(super) fn quick_row(
         .label(format!("{} — {}", saved.label, saved.command))
         .size(Size::Grow(1.0), Size::Fixed(QUICK_ROW_H))
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 4.0, 0.0))
-        .gap(10.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .fill(if selected {
             fg_u8(ALPHA_TINT)

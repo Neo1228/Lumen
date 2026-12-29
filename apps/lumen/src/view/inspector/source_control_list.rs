@@ -1,7 +1,9 @@
 //! The windowed list of changed files with its section headers, and the review notes shelf
 //! under it.
 
-use crate::view::theme::{FS_3XS, ICON_MD, ICON_SM};
+use crate::view::theme::{
+    FS_3XS, ICON_MD, ICON_SM, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
 use std::borrow::Cow;
 
 use super::fit_path::fit_middle;
@@ -205,8 +207,8 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
         row()
             .checked(!collapsed)
             .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .padding(edges(8.0, 0.0, 0.0, 0.0))
-            .gap(4.0)
+            .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(
                 El::text(label, FS_SMALL, mix_alpha(fg_text(), 70.0, 255))
@@ -234,13 +236,13 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
             Color::TRANSPARENT
         })
         .radius(RADIUS_MD)
-        .padding(edges(0.0, 0.0, 4.0, 0.0))
+        .padding(edges(0.0, 0.0, SPACE_XS, 0.0))
         .align(Align::Center)
         .child(toggle)
         .child(actions.size(Size::Fixed(actions_w), Size::Fixed(24.0)));
     col()
         .size(Size::Fixed(width), Size::Fixed(crate::state::SECTION_H))
-        .padding(edges(4.0, 12.0, 12.0, 4.0))
+        .padding(edges(SPACE_XS, SPACE_XL, SPACE_XL, SPACE_XS))
         .child(head)
 }
 
@@ -344,8 +346,8 @@ fn dir_row(
         row()
             .checked(!collapsed)
             .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
-            .padding(edges(indent, 0.0, 8.0, 0.0))
-            .gap(4.0)
+            .padding(edges(indent, 0.0, SPACE_MD, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(crate::view::widgets::disclosure_chevron(
                 format!("scm.dir.chev.{key}"),
@@ -477,7 +479,7 @@ fn entry_row(
             right_parts.push((
                 row()
                     .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .align(Align::Center)
                     .child(El::icon(
                         icons::svg(AppIcon::MessageSquare),
@@ -563,7 +565,7 @@ fn entry_row(
     let name_w = text_width(&shown_name, FS_SMALL, false) + 1.0;
     let dir_budget = (name_budget - name_w - 6.0).max(0.0);
     let mut label = row()
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .size(Size::Grow(1.0), Size::Fixed(16.0))
         .clip();
@@ -602,7 +604,7 @@ fn entry_row(
             .checked(active)
             .size(Size::Fixed(width), Size::Fixed(crate::state::ROW_H))
             .padding(edges(indent - 10.0, 0.0, 0.0, 0.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(lead)
             .child(label),
@@ -655,8 +657,8 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
     let send_hover = is_hovered(state, "scm.notes.send") && unsent > 0;
     let mut head = row()
         .size(Size::Fixed(width), Size::Fixed(SHELF_HEAD_H))
-        .padding(edges(4.0, 4.0, 12.0, 4.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, SPACE_XS, SPACE_XL, SPACE_XS))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             crate::view::widgets::press::Pressable::new("scm.notes.toggle", tr("scm.review_notes"))
@@ -670,8 +672,8 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                         .checked(open)
                         .size(Size::Grow(1.0), Size::Fixed(24.0))
                         .radius(RADIUS_MD)
-                        .padding(edges(8.0, 0.0, 4.0, 0.0))
-                        .gap(4.0)
+                        .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
+                        .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(
                             El::text(
@@ -773,7 +775,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                     muted(),
                 )
                 .size(Size::Fixed(width - 40.0), Size::Fixed(20.0))
-                .padding(edges(16.0, 0.0, 0.0, 0.0)),
+                .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0)),
             );
         }
     }
@@ -818,8 +820,8 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
     .build(
         row()
             .size(Size::Fixed(width), Size::Fixed(NOTE_ROW_H))
-            .padding(edges(16.0, 0.0, 8.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_2XL, 0.0, SPACE_MD, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(
                 row()

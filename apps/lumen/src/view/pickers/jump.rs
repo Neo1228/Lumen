@@ -1,6 +1,9 @@
 //! The jump dialog.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::view::theme::Elevation;
+use crate::view::widgets::menu::MenuItem;
 
 /// Jump palette dialog (`worktree-jump-palette-surface.tsx`): a 900px surface with a bordered
 /// 58px search field inset 12px that carries the Filter pill, uppercase section labels, 48px rows
@@ -95,53 +98,31 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
     let mut menu = crate::view::widgets::popover_surface("jump.filter.menu")
         .role("menu")
         .label(tr("picker.key.filter"))
-        .padding(Edges::xy(1.0, 7.0))
         .size(
             Size::Fixed(JUMP_MENU_W),
-            Size::Fixed(2.0 * 7.0 + JumpFilter::ALL.len() as f32 * 26.0),
+            Size::Fixed(2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0),
         );
+    let item_w = JUMP_MENU_W - 2.0 * SPACE_MD;
     for filter in JumpFilter::ALL {
-        let key = format!("jump.filter.{}", filter.slug());
-        let hovered = is_hovered(state, &key);
         let selected = filter == active;
         let label = jump_filter_label(filter);
-        menu = menu.child(
-            row()
-                .size(Size::Grow(1.0), Size::Fixed(26.0))
-                .padding(Edges::xy(6.0, 0.0))
-                .child(
-                    crate::view::widgets::press::Pressable::new(key, label.clone())
-                        .rest(if hovered {
-                            fg_u8(ALPHA_PRESSED)
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .build(
-                            row()
-                                .role("menuitemradio")
-                                .checked(selected)
-                                .size(Size::Grow(1.0), Size::Fixed(26.0))
-                                .radius(RADIUS_MD)
-                                .padding(Edges::xy(10.0, 0.0))
-                                .gap(8.0)
-                                .align(Align::Center)
-                                .child(
-                                    row()
-                                        .size(Size::Fixed(14.0), Size::Fixed(14.0))
-                                        .center()
-                                        .then_if(selected, |el| {
-                                            el.child(El::icon(
-                                                icons::svg(AppIcon::Check),
-                                                ICON_MD,
-                                                fg_text(),
-                                            ))
-                                        }),
-                                )
-                                .child(fixed_label(&label, FS_BODY, fg_text(), 16.0)),
-                            move |s: &mut State| s.set_jump_filter(filter),
-                        ),
-                ),
-        );
+        let check = row()
+            .size(Size::Fixed(ICON_MD), Size::Fixed(ICON_MD))
+            .then_if(selected, |el| {
+                el.child(El::icon(icons::svg(AppIcon::Check), ICON_MD, fg_text()))
+            });
+        let item = MenuItem::new(
+            format!("jump.filter.{}", filter.slug()),
+            &label,
+            item_w,
+            26.0,
+            FS_BODY,
+        )
+        .leading(check)
+        .build(state, move |s: &mut State| s.set_jump_filter(filter))
+        .role("menuitemradio")
+        .checked(selected);
+        menu = menu.child(item);
     }
     let closer = row()
         .key("jump.filter.scrim")
@@ -150,19 +131,19 @@ pub(super) fn jump_filter_menu(state: &State, left: f32, top: f32, width: f32, h
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
         .on_press(|s: &mut State| s.toggle_jump_filter_menu());
+    // Above the result rows, whose keycaps and badges paint on raised layers.
     let mut layer = row()
         .size(Size::Fixed(width), Size::Fixed(height))
         .absolute(0.0, 0.0)
+        .layer(5)
         .child(closer);
-    for shadow in crate::view::widgets::drop_shadow(
+    for shadow in crate::view::widgets::elevate(
+        Elevation::Popover,
         left,
         top,
         JUMP_MENU_W,
-        2.0 * 7.0 + JumpFilter::ALL.len() as f32 * 26.0,
-        12.0,
-        12.0,
-        32.0,
-        (0.45, 0.10),
+        2.0 * SPACE_MD + JumpFilter::ALL.len() as f32 * 26.0,
+        RADIUS_CARD,
     ) {
         layer = layer.child(shadow);
     }
@@ -227,8 +208,8 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
                     .size(Size::Fixed(pill_w), Size::Fixed(26.0))
                     .radius(RADIUS_MD)
                     .border(over(t().border, t().dialog_surface), 1.0)
-                    .padding(Edges::xy(10.0, 0.0))
-                    .gap(6.0)
+                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(El::icon(
                         LIST_FILTER,
@@ -283,7 +264,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         .fill(fg_u8(ALPHA_ROW_HOVER))
         .border(over(fg_u8(ALPHA_FAINT), t().dialog_surface), 1.0)
         .padding(Edges::xy(14.0, 0.0))
-        .gap(10.0)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     if !query.is_empty() {
@@ -330,8 +311,8 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
                     row()
                         .size(Size::Fixed(chip_w), Size::Fixed(24.0))
                         .radius(RADIUS_CARD)
-                        .padding(Edges::xy(10.0, 0.0))
-                        .gap(6.0)
+                        .padding(Edges::xy(SPACE_LG, 0.0))
+                        .gap(SPACE_SM)
                         .align(Align::Center)
                         .child(fixed_label_medium(&label, FS_TINY + 1.0, fg_text(), 16.0))
                         .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
@@ -345,7 +326,7 @@ pub(super) fn jump_footer() -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))
         .padding(Edges::xy(25.0, 0.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .justify(Justify::End);
     let captions = [

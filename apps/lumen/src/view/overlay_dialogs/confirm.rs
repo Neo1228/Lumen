@@ -1,6 +1,7 @@
 //! Confirm and rename dialogs.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -27,7 +28,7 @@ pub(super) fn confirm_checkbox(state: &State, confirm: &ConfirmState) -> El {
                     Size::Fixed(24.0),
                 )
                 .radius(RADIUS_SM)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(boxed)
                 .child(fixed_label(
@@ -68,7 +69,7 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
     );
     let block = row()
         .size(Size::Fixed(inner_w), Size::Fixed(height))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(El::icon(icons::svg(AppIcon::Folder), ICON_LG, muted()))
         .child(words);
     (block, height)
@@ -170,11 +171,11 @@ pub(super) fn confirm_overlay(
     let header_h = title_h + 2.0 + body_h;
     let mut content = col()
         .size(Size::Fixed(inner_w), Size::Grow(1.0))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(
             col()
                 .size(Size::Fixed(inner_w), Size::Fixed(header_h))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(title_fit, FS_XL, fg_text())
                         .semibold()
@@ -225,7 +226,7 @@ pub(super) fn confirm_overlay(
                 .radius(RADIUS_MD)
                 .fill(t().background)
                 .border(border, 1.0)
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Input))
                 .child(

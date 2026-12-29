@@ -14,8 +14,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
-    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, accent, canvas, divider, edges,
-    fg_text, green, muted, over, readable_ink, red, t, yellow,
+    FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, SPACE_MD, accent, canvas, divider,
+    edges, fg_text, green, muted, over, readable_ink, red, t, yellow,
 };
 use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_XS};
 use crate::view::widgets::ElExt as _;
@@ -52,7 +52,7 @@ pub(super) fn heading_row(key: &str, title: &str, width: f32) -> El {
         .label(title.to_owned())
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label_semibold(title, FS_LABEL, fg_text(), 18.0))
 }
 

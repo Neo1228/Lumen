@@ -1,6 +1,7 @@
 //! Quick open rows and footer.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_XL, SPACE_XS};
 
 /// The Quick Open dialog body: input row, result list, keycap footer.
 pub(super) fn quick_open_row(
@@ -52,8 +53,8 @@ pub(super) fn quick_open_row(
         // `commandInputVariants`: `bg-muted/30`.
         .fill(wash(t().secondary, 77))
         .radius_top(9.0)
-        .padding(Edges::xy(12.0, 4.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_XL, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()));
     if !query.is_empty() {
@@ -114,8 +115,8 @@ pub(super) fn quick_keycap(key: &str) -> El {
 pub(super) fn quick_footer(show_filter: bool, truncated: bool) -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(QUICK_FOOTER_H))
-        .padding(Edges::xy(16.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .justify(Justify::End);
     if truncated {

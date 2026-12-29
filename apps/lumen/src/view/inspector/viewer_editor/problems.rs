@@ -1,6 +1,7 @@
 //! The problems panel.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XS};
 
 /// The problems list under the text (opened from the footer).
 pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> El {
@@ -24,13 +25,13 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
                 muted(),
             )
             .size(Size::Grow(1.0), Size::Fixed(24.0))
-            .padding(Edges::xy(10.0, 4.0)),
+            .padding(Edges::xy(SPACE_LG, SPACE_XS)),
         );
     if rows.is_empty() {
         return panel.child(
             El::text(tr("inspector.editor.no_problems"), FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                .padding(Edges::xy(10.0, 3.0)),
+                .padding(Edges::xy(SPACE_LG, 3.0)),
         );
     }
     for (index, problem) in rows.iter().take(PROBLEM_ROWS).enumerate() {
@@ -52,8 +53,8 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
             .build(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                    .padding(Edges::xy(10.0, 0.0))
-                    .gap(8.0)
+                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(
                         row()

@@ -1,6 +1,7 @@
 //! The MCP server catalog overlay.
 
 use super::*;
+use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn catalog_pill(
     state: &State,
@@ -116,8 +117,8 @@ pub(super) fn catalog_entry_row(
                 el.fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
             })
             .align(Align::Center)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(12.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_XL)
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -189,7 +190,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             right: 18.0,
             bottom: 0.0,
         })
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(tr("settings_a.mcp.add_title"), FS_XL, fg_text())
                 .semibold()
@@ -233,8 +234,8 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
     let search = row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
-        .padding(Edges::xy(24.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_4XL, 0.0))
+        .gap(SPACE_MD)
         .child(crate::view::settings::fields::search_field(
             state,
             kp,
@@ -294,13 +295,13 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
     let chips_h = chip_rows_n * 28.0 + (chip_rows_n - 1.0).max(0.0) * 6.0 + 10.0;
     let mut chips = col()
         .size(Size::Fixed(panel_w), Size::Fixed(chips_h))
-        .padding(Edges::xy(24.0, 5.0))
-        .gap(6.0);
+        .padding(Edges::xy(SPACE_4XL, 5.0))
+        .gap(SPACE_SM);
     for chip_row in chip_rows {
         chips = chips.child(
             row()
                 .size(Size::Fixed(chip_inner), Size::Fixed(28.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .children(chip_row),
         );
@@ -327,7 +328,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
             right: 24.0,
             bottom: 12.0,
         })
-        .gap(8.0)
+        .gap(SPACE_MD)
         .clip();
     let mut rendered = 0usize;
     if view == "mine" {
@@ -380,8 +381,8 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                     el.fill(crate::theme_tokens::fg_u8(ALPHA_FAINT))
                                 })
                                 .align(Align::Center)
-                                .padding(Edges::xy(8.0, 0.0))
-                                .gap(12.0)
+                                .padding(Edges::xy(SPACE_MD, 0.0))
+                                .gap(SPACE_XL)
                                 .child(
                                     row()
                                         .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -492,8 +493,8 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                         .size(Size::Fixed(inner_w), Size::Fixed(row_h))
                         .radius(RADIUS_MD)
                         .align(Align::Center)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(12.0)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
+                        .gap(SPACE_XL)
                         .child(
                             row()
                                 .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -594,8 +595,8 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                             .size(Size::Fixed(inner_w), Size::Fixed(row_h))
                             .radius(RADIUS_MD)
                             .align(Align::Center)
-                            .padding(Edges::xy(8.0, 0.0))
-                            .gap(12.0)
+                            .padding(Edges::xy(SPACE_MD, 0.0))
+                            .gap(SPACE_XL)
                             .child(
                                 row()
                                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -613,7 +614,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
                                 col()
                                     .size(Size::Grow(1.0), Size::Fixed(36.0))
                                     .justify(Justify::Center)
-                                    .gap(4.0)
+                                    .gap(SPACE_XS)
                                     .child(
                                         El::text(
                                             tr("settings_a.mcp.custom_server"),

@@ -1,6 +1,7 @@
 //! The pull/merge request page: header actions, tabs and merge controls.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Bordered 28px action button of the PR header (`Refresh`, merge options).
 pub(in crate::view) fn header_button(
@@ -78,8 +79,8 @@ pub(super) fn tab_button(
     let mut content = row()
         .size(Size::Fixed(inner_w), Size::Fixed(35.0))
         .align(Align::Center)
-        .gap(4.0)
-        .padding(Edges::xy(6.0, 0.0))
+        .gap(SPACE_XS)
+        .padding(Edges::xy(SPACE_SM, 0.0))
         .child(El::icon(icons::svg(icon), ICON_MD, color))
         .child(
             El::text(label, FS_BODY, color)
@@ -168,7 +169,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
         .size(Size::Fixed(main_w), Size::Fixed(44.0))
         .padding(edges(gutter - 6.0, 0.0, gutter, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(back)
         .child(El::text(repo_shown.clone(), FS_BODY, fg_text()).size(
             Size::Fixed(text_width(&repo_shown, FS_BODY, false).ceil() + 1.0),
@@ -312,7 +313,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
         header = header.child(
             row()
                 .size(Size::Fixed(main_w), Size::Fixed(35.0))
-                .padding(edges(gutter, 4.0, gutter, 0.0))
+                .padding(edges(gutter, SPACE_XS, gutter, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_semibold(&shown, 20.0, fg_text(), 28.0)),
         );
@@ -347,7 +348,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
             .size(Size::Fixed(main_w), Size::Fixed(34.0))
             .padding(edges(gutter, 0.0, gutter, 0.0))
             .align(Align::Center)
-            .gap(10.0)
+            .gap(SPACE_LG)
             .child(
                 row()
                     .size(Size::Fixed(pill_w), Size::Fixed(20.0))
@@ -364,7 +365,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                 row()
                     .size(Size::Fixed(16.0 + 6.0 + author_w), Size::Fixed(18.0))
                     .align(Align::Center)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .child(crate::view::widgets::blob::blob_avatar(
                         &author, &author, 16.0,
                     ))
@@ -406,7 +407,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
             let mut chip_row = row()
                 .size(Size::Fixed(main_w), Size::Fixed(28.0))
                 .padding(edges(gutter, 0.0, gutter, 0.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center);
             let mut used = 0.0_f32;
             for chip in chips {
@@ -446,7 +447,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
             .label(tr("tab.pull_request"))
             .size(Size::Fixed(main_w), Size::Fixed(38.0))
             .padding(edges(gutter - 8.0, 0.0, gutter, 0.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(tab_button(
                 state,
                 PrTab::Conversation,
@@ -485,7 +486,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                 })
                 .padding(Edges::xy(gutter, 0.0))
                 .align(Align::Center)
-                .gap(8.0);
+                .gap(SPACE_MD);
             let lead = tr("git.forge.pr.move_to");
             let lead_w = text_width(&lead, FS_BODY, false).ceil() + 1.0;
             bar = bar.child(
@@ -570,7 +571,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
                 })
                 .padding(Edges::xy(gutter, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(
                     row()
                         .size(Size::Fixed(8.0), Size::Fixed(8.0))
@@ -706,7 +707,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     let body_h = (height - fixed_h).max(80.0);
     let mut page = col()
         .size(Size::Fixed(inner), Size::Fixed(body_h))
-        .padding(edges(0.0, 16.0, 0.0, 16.0))
+        .padding(edges(0.0, SPACE_2XL, 0.0, SPACE_2XL))
         .gap(0.0)
         .clip();
     if pr.loading {

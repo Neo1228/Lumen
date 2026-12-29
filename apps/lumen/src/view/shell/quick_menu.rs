@@ -1,6 +1,7 @@
 //! The quick-commands menu (search, two-line rows with copy/edit/delete, "Add command…") and its
 //! add/edit and delete dialogs.
 
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
 use lumen_state::{QuickEditor, QuickEditorError, QuickEditorField, quick_matches};
@@ -107,8 +108,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(content), Size::Fixed(44.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .radius(RADIUS_SM)
                 .fill(over(wash(t().secondary, 77), t().popover))
@@ -123,7 +124,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         );
     let mut list = col()
         .size(Size::Fixed(inner), Size::Fixed(list_h + 8.0))
-        .padding(edges(7.0, 4.0, 7.0, 4.0));
+        .padding(edges(7.0, SPACE_XS, 7.0, SPACE_XS));
     if window.is_empty() {
         list = list.child(
             row()
@@ -158,7 +159,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         let label = fit_text(&command.label, FS_SMALL, text_w, true);
         let body = fit_mono_text(&preset_summary(state, command), FS_TINY, text_w);
         let mut actions = row()
-            .gap(2.0)
+            .gap(SPACE_2XS)
             .align(Align::Center)
             .size(Size::Fixed(76.0), Size::Fixed(24.0));
         if reveal {
@@ -191,13 +192,13 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         list = list.child(
             row()
                 .size(Size::Fixed(content), Size::Fixed(PITCH))
-                .padding(Edges::xy(4.0, 2.0))
+                .padding(Edges::xy(SPACE_XS, SPACE_2XS))
                 .child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                         .radius(RADIUS_MD)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(8.0)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .fill(if selected {
                             t().accent
@@ -214,7 +215,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                                 ))
                                 .focusable(true)
                                 .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                                .gap(8.0)
+                                .gap(SPACE_MD)
                                 .align(Align::Center)
                                 .on_press(move |s: &mut State| s.run_quick_command(index))
                                 .child(El::icon(
@@ -248,12 +249,12 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     let add = tr("terminal_browser.quick.add");
     let footer_row = col()
         .size(Size::Fixed(inner), Size::Fixed(FOOT_H))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .child(divider())
         .child(
             col()
                 .size(Size::Fixed(content), Size::Fixed(FOOT_H - 1.0))
-                .padding(Edges::all(4.0))
+                .padding(Edges::all(SPACE_XS))
                 .child(
                     row()
                         .key("quick.add")
@@ -262,8 +263,8 @@ fn menu(state: &State, width: f32, height: f32) -> El {
                         .focusable(true)
                         .size(Size::Grow(1.0), Size::Fixed(30.0))
                         .radius(RADIUS_SM)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(8.0)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .fill(if is_hovered(state, "quick.add") {
                             t().accent
@@ -316,7 +317,7 @@ fn switch_line(
     let shown = fit_text(label, FS_SMALL, inner - 44.0, false);
     row()
         .size(Size::Fixed(inner), Size::Fixed(24.0))
-        .gap(10.0)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(switch_control(state, key, label, on, toggle))
         .child(fixed_label(&shown, FS_SMALL, fg_text(), 16.0))
@@ -333,7 +334,7 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
     let (title_el, title_h) = title_block(&title, &tr("terminal_browser.quick.edit_desc"), inner);
     let fields_h = 2.0 * FIELD_BLOCK_H + 8.0;
     let fields = col()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .size(Size::Fixed(inner), Size::Fixed(fields_h))
         .child(field(
             state,
@@ -361,7 +362,7 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
         ));
     let switches_h = 3.0 * 24.0 + 2.0 * 8.0;
     let switches = col()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .size(Size::Fixed(inner), Size::Fixed(switches_h))
         .child(switch_line(
             state,
@@ -483,13 +484,13 @@ fn preset_choices(state: &State, editor: &QuickEditor, inner: f32) -> (El, f32) 
     let line = |children: Vec<El>| {
         row()
             .size(Size::Fixed(inner), Size::Fixed(BUTTON_H))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .children(children)
     };
     let block = col()
         .size(Size::Fixed(inner), Size::Fixed(2.0 * BUTTON_H + 8.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(line(vec![
             pick(
                 "quick.edit.agent_id",

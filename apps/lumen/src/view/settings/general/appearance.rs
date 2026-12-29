@@ -1,6 +1,7 @@
 //! The Appearance pane.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -590,7 +591,7 @@ pub(super) fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
                 .padding(Edges::xy(0.0, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .then_if(hovered, |el| {
                     el.fill(crate::theme_tokens::fg_u8(ALPHA_ROW_HOVER))
                 })

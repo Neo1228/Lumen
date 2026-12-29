@@ -7,6 +7,7 @@
 //! roving focus is expressed the same way a roving tabindex is: while a row is active only that
 //! row is focusable, so the accessibility signature changes with the active row.
 
+use crate::view::theme::{Elevation, RADIUS_CARD};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
@@ -17,7 +18,7 @@ use crate::view::prelude::*;
 use crate::view::text::text_width_px;
 use crate::view::theme::{FS_SMALL, MENU_SCRIM_ALPHA};
 use crate::view::widgets::{
-    ScrollThumb, drop_shadow, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
+    ScrollThumb, elevate, overlay_root, popover_surface, scrim, scroll_thumb, thumb_len,
 };
 use lumen_i18n::Arg;
 
@@ -96,7 +97,7 @@ pub(super) fn context_menu_overlay(state: &State) -> Option<El> {
     ));
     let shadowed = |wrapper: El, left: f32, top: f32, w: f32, panel_h: f32| {
         // `shadow-[0_12px_32px_rgba(0,0,0,0.45)]` behind the 12px-radius surface.
-        drop_shadow(left, top, w, panel_h, 12.0, 12.0, 32.0, (0.45, 0.10))
+        elevate(Elevation::Popover, left, top, w, panel_h, RADIUS_CARD)
             .into_iter()
             .fold(wrapper, El::child)
     };

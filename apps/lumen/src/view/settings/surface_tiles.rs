@@ -11,7 +11,10 @@ use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
 use crate::view::text::{mono_width, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD};
+use crate::view::theme::{
+    FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
+    SPACE_XS,
+};
 use crate::view::theme::{ICON_2XS, RADIUS_2XL, RADIUS_CHIP, RADIUS_XL};
 use crate::view::theme::{fg_text, muted, over, wash};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, is_hovered};
@@ -408,7 +411,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
                 row()
                     .size(Size::Fixed(bar_w), Size::Fixed(20.0))
                     .align(Align::Center)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .child(El::mono("\u{276f}", 10.0, fg).size(Size::Fixed(6.0), Size::Fixed(15.0)))
                     .child(row().size(Size::Fixed(6.0), Size::Fixed(12.0)).fill(fg)),
             )
@@ -474,8 +477,8 @@ fn tile(
     let title_row = row()
         .size(Size::Grow(1.0), Size::Fixed(22.0))
         .align(Align::Center)
-        .gap(8.0)
-        .padding(Edges::xy(4.0, 0.0))
+        .gap(SPACE_MD)
+        .padding(Edges::xy(SPACE_XS, 0.0))
         .child(radio)
         .child(fixed_label_semibold(title, 15.0, fg_text(), 22.0));
     let desc_lines = description_lines(description, tile_w);
@@ -617,7 +620,7 @@ pub(in crate::view) fn surface_tiles_row(state: &State, cols: SettingsCols, kp: 
             .size(Size::Grow(1.0), Size::Fixed(PER_AGENT_H))
             .justify(Justify::End)
             .align(Align::Center)
-            .gap(2.0)
+            .gap(SPACE_2XS)
             .child(El::text(&per_agent, FS_BODY, fg_text()).medium().size(
                 Size::Fixed(text_width_px(&per_agent, 13.0, true) + 1.0),
                 Size::Fixed(PER_AGENT_LINE_H),

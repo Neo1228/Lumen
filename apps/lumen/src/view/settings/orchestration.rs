@@ -12,7 +12,10 @@ use crate::view::settings::rows::{
     settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{text_width_px_weight, wrap_to_width};
-use crate::view::theme::{FS_MD, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM};
+use crate::view::theme::{
+    FS_MD, ICON_LG, ICON_MD, ICON_XL, RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS,
+};
 use crate::view::theme::{control_border, fg_text, muted, over, red, wash};
 use crate::view::widgets::{fixed_label, fixed_label_medium, is_hovered};
 
@@ -108,7 +111,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     let mut title_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
         .align(Align::Center)
-        .gap(12.0);
+        .gap(SPACE_XL);
     let title_el = El::text(title, SKILL_TITLE_FS_PX, fg_text())
         .semibold()
         .size(Size::Fixed(title_w.min(text_w)), Size::Fixed(20.0));
@@ -116,7 +119,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
         title_row = col()
             .size(Size::Fixed(text_w), Size::Fixed(title_row_h))
             .align(Align::Start)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(title_el)
             .child(pill);
     } else {
@@ -124,7 +127,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
     }
     let mut text_col = col()
         .size(Size::Fixed(text_w), Size::Fixed(0.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(title_row);
     let mut head_h = title_row_h;
     if let Some(error) = &error {
@@ -180,9 +183,9 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
             row()
                 .size(Size::Fixed(button_w.ceil()), Size::Fixed(RECHECK_H_PX))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(El::icon(icons::svg(AppIcon::Refresh), ICON_MD, fg_text()))
                 .child(
                     El::text(label, FS_MD, fg_text())
@@ -207,7 +210,7 @@ fn skill_row(state: &State, kp: &str, inner_w: f32) -> El {
             right: 0.0,
             bottom: SKILL_PAD_Y_PX,
         })
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(header)
         .child(desc_col)
         .child(
@@ -289,12 +292,12 @@ fn starter_card(
                 .border(if hovered { t().ring } else { control_border() }, 1.0)
                 .radius(RADIUS_MD)
                 .padding(Edges::xy(17.0, 9.0))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .child(tile_col)
                 .child(
                     col()
                         .size(Size::Fixed(text_w), Size::Fixed(text_h))
-                        .gap(4.0)
+                        .gap(SPACE_XS)
                         .child(title_col)
                         .child(summary_col),
                 ),
@@ -317,7 +320,9 @@ fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
         lines.push((index, columns, if spans { outer_w } else { half }));
         index += columns;
     }
-    let mut grid = col().size(Size::Fixed(outer_w), Size::Fixed(0.0)).gap(8.0);
+    let mut grid = col()
+        .size(Size::Fixed(outer_w), Size::Fixed(0.0))
+        .gap(SPACE_MD);
     let mut total = 8.0 * lines.len().saturating_sub(1) as f32;
     for (first, columns, width) in lines {
         // Cards of one row share the tallest height (grid `items-stretch`).
@@ -326,7 +331,7 @@ fn starter_grid(state: &State, kp: &str, outer_w: f32) -> El {
             .fold(0.0_f32, f32::max);
         let mut line = row()
             .size(Size::Fixed(outer_w), Size::Fixed(line_h))
-            .gap(8.0);
+            .gap(SPACE_MD);
         for i in first..first + columns {
             line = line.child(starter_card(state, kp, i, width, Some(line_h)).0);
         }

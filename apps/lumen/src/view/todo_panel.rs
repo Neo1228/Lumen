@@ -3,6 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -19,7 +20,7 @@ const ROW_H: f32 = 22.0;
 /// Header line height (`px-3 py-2` around a 16px line).
 const HEADER_H: f32 = 32.0;
 /// Vertical padding of the panel card.
-const PAD_Y: f32 = 8.0;
+const PAD_Y: f32 = SPACE_MD;
 /// Detail key that expands the list.
 const EXPANDED_KEY: &str = "chat.todos.expanded";
 
@@ -103,7 +104,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
         .fill(t().chat_composer_surface)
         .border(t().chat_composer_border, 1.0)
         .radius(RADIUS_CARD)
-        .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
+        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0);
     let progress = tr_args(
         "chat_agents.todo.progress",
@@ -127,7 +128,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
             row()
                 .checked(expanded)
                 .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .padding(edges(0.0, 0.0, 0.0, 0.0))
                 .radius(RADIUS_SM)
                 .align(Align::Center)
@@ -187,7 +188,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
             card = card.child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .role("listitem")
                     .label(tr_args(
@@ -205,7 +206,7 @@ pub(in crate::view) fn todo_panel(state: &State, chat_w: f32) -> El {
     row()
         .key("chat.todo_slot")
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, 0.0, 0.0, 8.0))
+        .padding(edges(0.0, 0.0, 0.0, SPACE_MD))
         .align(Align::Start)
         .justify(Justify::Center)
         .child(card)

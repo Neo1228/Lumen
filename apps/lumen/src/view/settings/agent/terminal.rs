@@ -1,6 +1,7 @@
 //! The terminal pane.
 
 use super::*;
+use crate::view::theme::{Elevation, SPACE_MD, SPACE_SM, SPACE_XL};
 
 pub(super) fn speed_label(x100: u16) -> String {
     if x100.is_multiple_of(100) {
@@ -52,7 +53,7 @@ pub(super) fn scroll_mini_card(
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(header_h))
         .align(Align::Start)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(header_h))
@@ -133,7 +134,7 @@ pub(super) fn scroll_mini_card(
                 .radius(thumb / 2.0)
                 .fill(t().background)
                 .border(t().primary, 1.5)
-                .shadow(lumen_framework::Shadow::sm())
+                .shadow(Elevation::Raised.shadow())
                 .absolute(thumb_x, 0.0),
         );
     let min_label = speed_label(min);
@@ -151,7 +152,7 @@ pub(super) fn scroll_mini_card(
     let height = 24.0 + header_h + 12.0 + 16.0 + 4.0 + 14.0;
     col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(Edges::all(12.0))
+        .padding(Edges::all(SPACE_XL))
         .gap(0.0)
         .radius(RADIUS_SM)
         .fill(crate::view::theme::over(
@@ -909,7 +910,7 @@ pub(super) fn scrollback_row(
                 Size::Fixed(group_w.max(field_w)),
                 Size::Fixed(group_h + 6.0 + 36.0),
             )
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(control)
             .child(text_field(
                 state,

@@ -1,6 +1,8 @@
 //! The workspace cleanup dialog.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::widgets::inline_empty;
 
 // ---- cleanup ---------------------------------------------------------------------------------
 
@@ -73,8 +75,8 @@ pub(super) fn cleanup_row(
         .focusable(pick)
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(12.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XL)
         .align(Align::Center)
         .fill(if row_view.cursor {
             fg_u8(ALPHA_TINT)
@@ -95,7 +97,7 @@ pub(super) fn cleanup_row(
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(18.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(fixed_label_semibold(&name, FS_BODY, fg_text(), 18.0))
                     .child(fixed_label(&branch, FS_CAPTION, muted(), 16.0))
@@ -148,7 +150,7 @@ pub(super) fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, heig
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(40.0))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(crate::view::widgets::loading_spinner(14.0, cyan()))
                     .child(fixed_label(
                         &fit_text(&view.progress, FS_BODY, inner - 24.0, false),
@@ -204,8 +206,8 @@ pub(super) fn cleanup_review_panel(
     let all_key = "cleanup.all";
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_HEADER_H))
-        .padding(Edges::xy(16.0, 0.0))
-        .gap(10.0)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(
             crate::view::widgets::press::Pressable::new(all_key, tr("cleanup.select_all"))
@@ -244,8 +246,8 @@ pub(super) fn cleanup_review_panel(
         ));
     let mut pills = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_PILLS_H))
-        .padding(Edges::xy(16.0, 8.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_2XL, SPACE_MD))
+        .gap(SPACE_SM)
         .align(Align::Center);
     for (index, filter) in CleanupFilter::ALL.into_iter().enumerate() {
         pills = pills.child(cleanup_pill(
@@ -274,8 +276,8 @@ pub(super) fn cleanup_review_panel(
                 .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FIELD_H))
                 .radius(RADIUS_MD)
                 .border(over(search_border, t().dialog_surface), 1.0)
-                .padding(Edges::xy(10.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_LG, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&query_text, FS_SMALL, inner - sort_w - 80.0, false),
@@ -305,8 +307,8 @@ pub(super) fn cleanup_review_panel(
                 .size(Size::Fixed(sort_w), Size::Fixed(CLEANUP_FIELD_H))
                 .radius(RADIUS_MD)
                 .border(over(t().input, t().dialog_surface), 1.0)
-                .padding(Edges::xy(10.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_LG, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(fixed_label(&sort_label, FS_SMALL, fg_body(), 16.0))
                 .child(spacer())
@@ -315,8 +317,8 @@ pub(super) fn cleanup_review_panel(
         );
     let search_row = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_SEARCH_H))
-        .padding(edges(16.0, 0.0, 16.0, 8.0))
-        .gap(8.0)
+        .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, SPACE_MD))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(search)
         .child(sort);
@@ -334,23 +336,19 @@ pub(super) fn cleanup_review_panel(
         .role("list")
         .label(tr("cleanup.removable_list"))
         .size(Size::Fixed(inner), Size::Fixed(list_h))
-        .padding(Edges::xy(8.0, 4.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(0.0);
     if view.rows.is_empty() {
+        let message = if view.scanning {
+            tr("cleanup.looking")
+        } else {
+            tr("cleanup.none")
+        };
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(120.0))
                 .center()
-                .child(fixed_label(
-                    &if view.scanning {
-                        tr("cleanup.looking")
-                    } else {
-                        tr("cleanup.none")
-                    },
-                    FS_BODY,
-                    muted(),
-                    18.0,
-                )),
+                .child(inline_empty(&message, "", inner)),
         );
     }
     for (index, row_view) in view.rows.iter().enumerate() {
@@ -377,8 +375,8 @@ pub(super) fn cleanup_review_panel(
     };
     let footer_row = row()
         .size(Size::Grow(1.0), Size::Fixed(CLEANUP_FOOTER_H))
-        .padding(Edges::xy(16.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label(
             &fit_text(&summary, FS_SMALL, inner - 300.0, false),
@@ -457,8 +455,8 @@ pub(super) fn cleanup_pill(state: &State, filter: CleanupFilter, count: usize, a
                 .checked(active)
                 .size(Size::Fixed(width), Size::Fixed(28.0))
                 .radius(RADIUS_XL)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(fixed_label_medium(&label, FS_SMALL, text, 16.0))
                 .child(fixed_label(&count_text, FS_SMALL, count_color, 16.0)),

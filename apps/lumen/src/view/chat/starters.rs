@@ -1,6 +1,7 @@
 //! The first-run form of the empty chat: three tasks to start with one press, under a line that
 //! says typing works too.
 
+use crate::theme_tokens::SPACE_MD;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -12,7 +13,7 @@ use lumen_state::Starter;
 
 /// The heading's line, as in the plain empty state.
 const TITLE_H: f32 = 20.0;
-const BUTTON_GAP: f32 = 8.0;
+const BUTTON_GAP: f32 = SPACE_MD;
 const BUTTON_MAX_W: f32 = 320.0;
 
 /// The block and its height, `chat_w` wide.

@@ -4,16 +4,20 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, over, red,
-    yellow,
+    FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow,
 };
 use crate::view::theme::{ICON_LG, ICON_MD};
-use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::controls::{
+    Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
+};
+use crate::view::widgets::enter::{self, Side};
+use crate::view::widgets::menu::MenuItem;
+use crate::view::widgets::popover_surface_on;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, ghost_hover_fill, hairline,
     is_hovered, spacer,
@@ -32,7 +36,7 @@ pub(super) const RING_BTN_PX: f32 = 28.0;
 /// Model pill: `Button xs` (`h-6`), 6 px inset after the label's `-mx-0.5`, `gap-1`.
 const PILL_H_PX: f32 = 24.0;
 const PILL_INSET_PX: f32 = 6.0;
-const PILL_GAP_PX: f32 = 4.0;
+const PILL_GAP_PX: f32 = SPACE_XS;
 const CHEVRON_PX: f32 = 12.0;
 /// The agent's glyph at the pill's start (`size-3.5`) and its gap to the model name.
 const PILL_GLYPH_PX: f32 = 14.0;
@@ -361,23 +365,23 @@ pub(super) fn connect_pill(state: &State, max_w: f32) -> El {
     );
     let width = (text_width_px(&label, FS_SMALL, true).ceil() + 1.0 + 2.0 * PILL_INSET_PX)
         .min(max_w.max(40.0));
-    row()
-        .key("ctrl.model")
-        .role("button")
-        .label(tr("onboarding.provider.title"))
-        .focusable(true)
-        .size(Size::Fixed(width), Size::Fixed(PILL_H_PX))
+    let name = tr("onboarding.provider.title");
+    let spec = ButtonSpec::new("ctrl.model", &label)
+        .name(&name)
+        .variant(ButtonVariant::Ghost)
+        .height(PILL_H_PX)
+        .width(width)
+        .font(FS_SMALL)
+        .ink(fg_body())
         .fill(if is_hovered(state, "ctrl.model") {
             ghost_hover_fill()
         } else {
             Color::TRANSPARENT
         })
-        .fade_fill()
-        .border(composer_border(), 1.0)
-        .radius(RADIUS_MD)
-        .center()
+        .border(composer_border());
+    Button::new(spec)
         .on_press(|s: &mut State| s.open_onboarding())
-        .child(fixed_label_medium(&label, FS_SMALL, fg_body(), 16.0))
+        .build(state)
 }
 
 fn context_label(state: &State) -> String {
@@ -471,8 +475,8 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H))
         .fill(banner_fill())
         .radius_top(BANNER_TOP_RADIUS)
-        .padding(edges(14.0, 0.0, 10.0, 0.0))
-        .gap(8.0)
+        .padding(edges(14.0, 0.0, SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(glyph, ICON_MD, glyph_color))
         .child(fixed_label_semibold(
@@ -538,6 +542,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         ));
     Some(
         col()
+            .enter(enter::panel("composer.usage", Side::Top))
             .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H + 1.0))
             .gap(0.0)
             .child(bar)
@@ -573,7 +578,7 @@ fn banner_button(
 
 const MENU_ROW_H: f32 = 28.0;
 const MENU_W: f32 = 168.0;
-const MENU_PAD: f32 = 8.0;
+const MENU_PAD: f32 = SPACE_MD;
 
 /// The banner's More menu (Copy error, Dismiss), a popover over the composer's top right edge.
 pub(in crate::view) fn usage_menu_popup(
@@ -597,29 +602,13 @@ pub(in crate::view) fn usage_menu_popup(
         }),
     ];
     let panel_h = MENU_PAD * 2.0 + MENU_ROW_H * rows.len() as f32;
-    let mut panel = popover_panel(panel_h);
+    let mut panel = popover_surface_on("usage.more.menu", Side::Top)
+        .role("menu")
+        .label(tr("chat.usage_limit.more"))
+        .size(Size::Fixed(MENU_W), Size::Fixed(panel_h));
     for (key, label, press) in rows {
-        let hovered = is_hovered(state, key);
-        panel = panel.child(
-            crate::view::widgets::press::Pressable::new(key, label.clone())
-                .rest(if hovered {
-                    ghost_hover_fill()
-                } else {
-                    Color::TRANSPARENT
-                })
-                .build(
-                    row()
-                        .size(
-                            Size::Fixed(MENU_W - MENU_PAD * 2.0),
-                            Size::Fixed(MENU_ROW_H),
-                        )
-                        .radius(RADIUS_MD)
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
-                        .align(Align::Center)
-                        .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0)),
-                    press,
-                ),
-        );
+        let item = MenuItem::new(key, &label, MENU_W - MENU_PAD * 2.0, MENU_ROW_H, FS_SMALL);
+        panel = panel.child(item.build(state, press));
     }
     // Right edge of the lane, just over the banner (the card's top is the row's `pt-2`).
     let lane_left = ((pane_w - chat_w) / 2.0).max(0.0);
@@ -642,19 +631,6 @@ pub(in crate::view) fn usage_menu_popup(
             .child(backdrop)
             .child(panel.absolute(x, y)),
     )
-}
-
-fn popover_panel(panel_h: f32) -> El {
-    col()
-        .key("usage.more.menu")
-        .role("menu")
-        .label(tr("chat.usage_limit.more"))
-        .size(Size::Fixed(MENU_W), Size::Fixed(panel_h))
-        .fill(t().popover)
-        .border(over(t().menu_border, t().popover), 1.0)
-        .radius(RADIUS_CARD)
-        .padding(Edges::all(MENU_PAD))
-        .gap(0.0)
 }
 
 /// Full text behind the chrome controls whose drawn label is shortened or absent.
@@ -701,11 +677,10 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
     }
 }
 
-/// Chip height (`Button xs`, `h-6`) and its horizontal padding.
-const CHIP_H_PX: f32 = 24.0;
-const CHIP_PAD_PX: f32 = 8.0;
+/// A mode chip's side padding, glyph, and the shared button's glyph gap.
+const CHIP_PAD_PX: f32 = SPACE_MD;
 const CHIP_ICON_PX: f32 = 14.0;
-const CHIP_GAP_PX: f32 = 4.0;
+const CHIP_GAP_PX: f32 = SPACE_SM;
 
 /// A mode chip: `NativeChatComposerModeChip`, a secondary `xs` button whose glyph turns into an X
 /// on hover; pressing it leaves the mode.
@@ -718,42 +693,24 @@ fn mode_chip_button(
     exit: impl Fn(&mut State) + 'static,
 ) -> El {
     let hovered = is_hovered(state, key);
-    let text_w = text_width_px(&label, FS_SMALL, true).ceil() + 1.0;
-    row()
-        .key(key)
-        .role("button")
-        .label(exit_label)
-        .focusable(true)
-        .size(Size::Fixed(chip_width(&label)), Size::Fixed(CHIP_H_PX))
+    let spec = ButtonSpec::new(key, &label)
+        .name(&exit_label)
+        .size(ButtonSize::Sm24)
+        .width(chip_width(&label))
+        .svg(if hovered {
+            icons::svg(AppIcon::Close)
+        } else {
+            svg
+        })
+        .icon_size(CHIP_ICON_PX)
+        .ink(t().secondary_foreground)
         .fill(if hovered {
-            crate::theme_tokens::mix(t().secondary, composer_fill_for_chip(), 80.0)
+            crate::theme_tokens::mix(t().secondary, crate::view::theme::composer_fill(), 80.0)
         } else {
             t().secondary
         })
-        .fade_fill()
-        .radius(RADIUS_MD)
-        .padding(edges(CHIP_PAD_PX, 0.0, CHIP_PAD_PX, 0.0))
-        .gap(CHIP_GAP_PX)
-        .align(Align::Center)
-        .on_press(exit)
-        .child(if hovered {
-            El::icon(
-                icons::svg(AppIcon::Close),
-                CHIP_ICON_PX,
-                t().secondary_foreground,
-            )
-        } else {
-            El::icon(svg, CHIP_ICON_PX, t().secondary_foreground)
-        })
-        .child(
-            El::text(label, FS_SMALL, t().secondary_foreground)
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-        )
-}
-
-fn composer_fill_for_chip() -> Color {
-    crate::view::theme::composer_fill()
+        .border(Color::TRANSPARENT);
+    Button::new(spec).on_press(exit).build(state)
 }
 
 fn chip_width(label: &str) -> f32 {
@@ -813,7 +770,7 @@ pub(super) fn draft_mark_width(state: &State) -> f32 {
     }
 }
 
-const CONTROLS_GAP: f32 = 6.0;
+const CONTROLS_GAP: f32 = SPACE_SM;
 
 /// `NativeChatComposerDraftNotSavedIcon`: a warning `circle-alert` once the draft cannot be
 /// written to disk.
@@ -844,7 +801,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             Size::Fixed(layout.text_w),
             Size::Fixed(layout.lines.len() as f32 * 16.0 + 4.0),
         )
-        .padding(edges(0.0, 2.0, 0.0, 2.0));
+        .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS));
     for (index, line) in layout.lines.iter().enumerate() {
         let line = if expanded {
             line.clone()
@@ -869,8 +826,8 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .role("status")
         .label(format!("{} {goal}", state.goal_label()))
         .size(Size::Fixed(inner_w), Size::Fixed(layout.row_h))
-        .padding(edges(12.0, 4.0, 4.0, 4.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XS, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Start)
         .child(
             row()
@@ -886,7 +843,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                     Size::Fixed(text_width_px(&checks, FS_SMALL, false).ceil() + 1.0),
                     Size::Fixed(20.0),
                 )
-                .padding(edges(0.0, 2.0, 0.0, 0.0)),
+                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0)),
         );
     }
     bar = bar
@@ -938,6 +895,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             |s: &mut State| s.toggle_goal_expanded(),
         ));
     let mut stack = col()
+        .enter(enter::panel("composer.goal", Side::Top))
         .size(Size::Fixed(inner_w), Size::Fixed(layout.total_h))
         .fill(banner_fill())
         .gap(0.0)
@@ -949,7 +907,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     if layout.panel_h > 0.0 {
         let mut panel = col()
             .size(Size::Fixed(inner_w), Size::Fixed(layout.panel_h))
-            .padding(edges(12.0, 4.0, 12.0, 8.0))
+            .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_MD))
             .clip()
             .child(fixed_label_semibold(
                 &tr("chat.goal.last_check"),

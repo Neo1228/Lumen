@@ -1,6 +1,7 @@
 //! The resource usage popover.
 
 use super::*;
+use crate::theme_tokens::SPACE_MD;
 
 pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 320.0;
@@ -39,7 +40,7 @@ pub(super) fn resources_panel(state: &State, width: f32, height: f32) -> El {
                 .key(id.to_string())
                 .size(Size::Fixed(inner), Size::Fixed(ROW_H))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(&label, FS_BODY, muted(), 18.0))
                 .child(spacer())

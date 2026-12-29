@@ -1,6 +1,8 @@
 //! Memory and work item rows.
 
 use super::*;
+use crate::view::settings::fields::BUTTON_H;
+use crate::view::widgets::controls::ConfirmButton;
 
 pub(super) fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: f32) -> Vec<El> {
     let facts = state.bots_memory_facts();
@@ -20,25 +22,26 @@ pub(super) fn memory_rows(state: &State, cols: SettingsCols, kp: &str, field_w: 
             cols,
             &fact.text,
             "",
-            vec![named_button(
-                state,
-                kp,
-                &format!("bots.forget.{}", fact.anchor),
-                if state
-                    .settings_ui()
-                    .confirm_armed(&crate::state::Confirm::MemoryForget(anchor.clone()))
-                {
-                    "session.undo.confirm_again"
-                } else {
-                    "Forget"
-                },
-                format!("{} {}", tr("Forget"), fact.text),
-                move |s| {
-                    if s.settings_confirm(crate::state::Confirm::MemoryForget(anchor.clone())) {
-                        s.bots_memory_forget(&anchor);
-                    }
-                },
-            )],
+            vec![
+                ConfirmButton {
+                    key: &format!("{kp}settings.bots.forget.{}", fact.anchor),
+                    label: &tr("Forget"),
+                    confirm: &tr("session.undo.confirm_again"),
+                    armed: state
+                        .settings_ui()
+                        .confirm_armed(&crate::state::Confirm::MemoryForget(anchor.clone())),
+                    height: BUTTON_H,
+                }
+                .build_named(
+                    state,
+                    &format!("{} {}", tr("Forget"), fact.text),
+                    move |s| {
+                        if s.settings_confirm(crate::state::Confirm::MemoryForget(anchor.clone())) {
+                            s.bots_memory_forget(&anchor);
+                        }
+                    },
+                ),
+            ],
         ));
     }
     rows.push(settings_action_row(

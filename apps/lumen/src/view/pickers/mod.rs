@@ -9,7 +9,7 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{
-    ALPHA_EDGE, ALPHA_FAINT, ALPHA_PRESSED, ALPHA_ROW_HOVER, ALPHA_TINT, RADIUS_CARD, RADIUS_XXS,
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_ROW_HOVER, ALPHA_TINT, RADIUS_CARD, RADIUS_XXS,
 };
 use crate::view::theme::{ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM};
 use crate::view::theme::{

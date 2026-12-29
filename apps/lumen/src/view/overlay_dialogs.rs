@@ -9,6 +9,7 @@ use crate::state::{
     UpdateStage, UpdateStatus,
 };
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -152,7 +153,7 @@ fn wrap_path(path: &str, size: f32, width: f32) -> Vec<String> {
 fn footer_row(width: f32, children: Vec<El>) -> El {
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     for child in children {
         row_el = row_el.child(child);
@@ -243,7 +244,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
         .fill(t().background)
         .border(over(t().input, t().background), 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 4.0, 8.0, 4.0))
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .gap(0.0)
         .clip();
     for line in preview_lines.iter().take(5) {
@@ -258,7 +259,7 @@ fn large_paste_overlay(state: &State, paste: &LargePaste, width: f32, height: f3
     let focus = paste.focus;
     let panel = dialog_surface("paste.dialog")
         .padding(Edges::all(PANEL_PAD))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
         .child(body_el)
         .child(preview_col)

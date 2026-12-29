@@ -1,6 +1,7 @@
 //! The Files tab toolbar and per-file headers.
 
 use super::*;
+use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn status_kind(status: &str) -> ScmKind {
     match status {
@@ -164,12 +165,12 @@ pub(super) fn file_header(
     let mut right = row()
         .size(Size::Auto, Size::Fixed(24.0))
         .align(Align::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     if counts_w > 0.0 {
         let mut counts = row()
             .size(Size::Fixed(counts_w), Size::Fixed(16.0))
             .align(Align::Center)
-            .gap(4.0);
+            .gap(SPACE_XS);
         if file.additions > 0 {
             counts = counts.child(
                 El::text(plus, FS_SMALL, green()).size(Size::Fixed(plus_w), Size::Fixed(16.0)),
@@ -198,7 +199,7 @@ pub(super) fn file_header(
                         Size::Fixed(24.0),
                     )
                     .radius(RADIUS_SM)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         row()
@@ -300,7 +301,7 @@ pub(super) fn file_header(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(FILE_HEAD_H))
-                .padding(edges(12.0, 0.0, 12.0, 0.0))
+                .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::press::Pressable::new(
@@ -350,8 +351,8 @@ pub(super) fn files_toolbar(state: &State, width: f32, key_prefix: &str) -> El {
     };
     let mut bar = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H - 1.0))
-        .padding(edges(24.0, 0.0, 24.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center);
     if files.tree_collapsed || width < 620.0 {
         let key = format!("{key_prefix}pr.tree.show");

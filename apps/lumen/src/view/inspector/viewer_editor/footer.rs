@@ -1,13 +1,14 @@
 //! The editor footer: status segments and their picker bar.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// The line under the editor text.
 pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Option<El> {
     let footer = state.editor_footer()?;
     let mut left = row()
         .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     if let Some(mode) = footer.mode {
         let chip_w = text_width_px(mode, FS_CAPTION, true) + 12.0;
@@ -107,7 +108,7 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
             .size(Size::Fixed(problems_w), Size::Fixed(24.0))
             .radius(RADIUS_XS)
             .align(Align::Center)
-            .padding(Edges::xy(4.0, 0.0))
+            .padding(Edges::xy(SPACE_XS, 0.0))
             .child(
                 El::text(
                     problems_label,
@@ -130,7 +131,7 @@ pub(in crate::view::inspector) fn editor_footer(state: &State, width: f32) -> Op
             .role("status")
             .label(tr("inspector.editor.editor_status"))
             .size(Size::Grow(1.0), Size::Fixed(EDITOR_FOOTER_H))
-            .padding(Edges::xy(10.0, 0.0))
+            .padding(Edges::xy(SPACE_LG, 0.0))
             .gap(gap)
             .align(Align::Center)
             .child(left)
@@ -235,8 +236,8 @@ pub(in crate::view::inspector) fn editor_status_picker_bar(state: &State, width:
         .label(title.clone())
         .size(Size::Grow(1.0), Size::Fixed(28.0))
         .fill(fg_u8(ALPHA_SOFT))
-        .padding(edges(10.0, 0.0, 8.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::text(title.clone(), FS_CAPTION, muted()).size(
             Size::Fixed(text_width_px(&title, FS_CAPTION, false) + 6.0),

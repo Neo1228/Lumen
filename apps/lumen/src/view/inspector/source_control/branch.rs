@@ -1,6 +1,7 @@
 //! The branch line with sync counts.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_XL, SPACE_XS};
 
 /// `branch-context-row.tsx`: the HEAD row (branch or detached badge, ahead/behind, refresh) and a
 /// quiet status line with the comparison base.
@@ -30,7 +31,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
     let mut head = row()
         .size(Size::Fixed(inner), Size::Fixed(28.0))
         .align(Align::Center)
-        .gap(2.0);
+        .gap(SPACE_2XS);
     match snapshot {
         Some(s) if s.detached => {
             let color = git_color(ScmKind::Modified);
@@ -67,7 +68,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
                             .radius(RADIUS_MD)
                             .padding(edges(0.0, 0.0, 0.0, 0.0))
                             .align(Align::Center)
-                            .gap(2.0)
+                            .gap(SPACE_2XS)
                             .child(El::icon(icons::svg(AppIcon::GitBranch), ICON_SM, muted()))
                             .child(
                                 El::mono(shown, FS_SMALL, fg_text())
@@ -125,7 +126,7 @@ pub(super) fn branch_block(state: &State, width: f32) -> El {
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(BRANCH_H))
-        .padding(edges(12.0, 4.0, 12.0, 0.0))
+        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, 0.0))
         .child(head)
         .child(status_line(state, inner))
 }

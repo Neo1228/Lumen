@@ -5,6 +5,7 @@ use crate::state::{
     COMPOSER_FOOTER_CHIP_H, COMPOSER_FOOTER_H, COMPOSER_FOOTER_MT, COMPOSER_LINE_H,
     ComposerGeometry, ComposerPaint, DictationPhase, FIELD_PAD_Y, composer_measure,
 };
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -53,13 +54,13 @@ const CARD_PAD_PX: f32 = 7.0;
 /// Border 1 + `p-1.5` 6: the card edge to its controls.
 const CARD_BORDER_PAD_PX: f32 = 7.0;
 const CONTROL_ROW_H_PX: f32 = 32.0;
-const CONTROLS_GAP_PX: f32 = 6.0;
+const CONTROLS_GAP_PX: f32 = SPACE_SM;
 const SEND_BTN_PX: f32 = 32.0;
 const MIC_BTN_PX: f32 = 32.0;
 /// Workspace footer: 12px icon, `gap-1.5`, `px-3`.
 const FOOTER_ICON_PX: f32 = 12.0;
-const FOOTER_GAP_PX: f32 = 6.0;
-const FOOTER_PAD_X_PX: f32 = 12.0;
+const FOOTER_GAP_PX: f32 = SPACE_SM;
+const FOOTER_PAD_X_PX: f32 = SPACE_XL;
 
 pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
     let paint = state.composer_paint(chat_w, body_h);
@@ -113,7 +114,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
             Size::Fixed(card_h - 2.0 - banner_h),
         )
         .padding(Edges::all(CARD_PAD_PX - 1.0))
-        .gap(2.0);
+        .gap(SPACE_2XS);
     if !state.pending_images().is_empty() {
         // One px inside the body keeps the chip row on the even 8 px step from the card edge.
         body = body.child(
@@ -151,7 +152,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
         let pill_room = (inner_w - left_w - right_fixed - CONTROLS_GAP_PX).max(60.0);
         let mut left = row()
             .size(Size::Fixed(left_w), Size::Fixed(CONTROL_ROW_H_PX))
-            .gap(2.0)
+            .gap(SPACE_2XS)
             .align(Align::Center)
             .child(composer_chrome::attach_button(state))
             .child(composer_chrome::mode_chip(state));
@@ -202,7 +203,7 @@ pub(super) fn composer_row(state: &State, chat_w: f32, body_h: f32) -> El {
 
     col()
         .size(Size::Grow(1.0), Size::Fixed(paint.geometry.row_h()))
-        .padding(edges(0.0, 8.0, 0.0, 16.0))
+        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_2XL))
         .align(Align::Center)
         .gap(0.0)
         .child(card)
@@ -369,7 +370,7 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
                 Size::Fixed(indicator_w),
                 Size::Fixed(COMPOSER_FOOTER_CHIP_H),
             )
-            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
             .fill(inline_code())
             .radius(RADIUS_MD)
             .align(Align::Center)
@@ -398,7 +399,7 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
         );
         let mut el = row()
             .size(Size::Fixed(width), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center)
             // A chip that copies says so under the pointer: it is not a picker.
             .child(El::icon(
@@ -421,7 +422,7 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             )
             .frame(el)
             .radius(RADIUS_MD)
-            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
             .fill(if hovered {
                 ghost_hover_fill()
             } else {
@@ -440,8 +441,8 @@ fn workspace_footer(state: &State, chat_w: f32) -> El {
             .role("status")
             .label(tooltip)
             .size(Size::Fixed(provider_w), Size::Fixed(COMPOSER_FOOTER_CHIP_H))
-            .gap(4.0)
-            .padding(edges(6.0, 0.0, 6.0, 0.0))
+            .gap(SPACE_XS)
+            .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
             .radius(RADIUS_MD)
             .align(Align::Center)
             .fill(inline_code())
@@ -525,9 +526,9 @@ fn composer_image_chips(state: &State, chat_w: f32) -> El {
                     &[("name", Arg::Str(&image.name)), ("size", Arg::Str(&size))],
                 ))
                 .size(Size::Fixed(chip_w), Size::Fixed(28.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
-                .padding(edges(6.0, 0.0, 2.0, 0.0))
+                .padding(edges(SPACE_SM, 0.0, SPACE_2XS, 0.0))
                 .fill(inline_code())
                 .border(t().chat_inline_code_border, 1.0)
                 .radius(RADIUS_MD)
@@ -851,8 +852,8 @@ fn dictation_indicator(state: &State, bar_w: f32) -> El {
         .role("status")
         .label(aria)
         .size(Size::Grow(1.0), Size::Fixed(CONTROL_ROW_H_PX))
-        .gap(8.0)
-        .padding(edges(10.0, 0.0, 4.0, 0.0))
+        .gap(SPACE_MD)
+        .padding(edges(SPACE_LG, 0.0, SPACE_XS, 0.0))
         .align(Align::Center)
         .fill(inline_code())
         .border(t().chat_inline_code_border, 1.0)

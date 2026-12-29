@@ -9,12 +9,16 @@ use crate::view::page::{page_column, scrollable_page};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::text::{fit_text, short_time_ago, wrap_to_width};
-use crate::view::theme::{ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL, LINE_H_SMALL};
+use crate::view::theme::{
+    ALPHA_SECONDARY, ALPHA_STRONG, ICON_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
+    SPACE_XS,
+};
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, divider, edges, fg_body, fg_text,
     muted, red, yellow,
 };
 use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XL, RADIUS_SM};
+use crate::view::widgets::empty_state;
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered,
     segment_group, segment_group_height, sized_label, small_button, spacer,
@@ -65,8 +69,8 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .key(format!("{key_prefix}inbox.actions"))
             .size(Size::Grow(1.0), Size::Fixed(32.0))
             .align(Align::Center)
-            .gap(10.0)
-            .padding(Edges::xy(4.0, 0.0))
+            .gap(SPACE_LG)
+            .padding(Edges::xy(SPACE_XS, 0.0))
             .child(fixed_label_medium(&summary, FS_LABEL, summary_color, 17.0))
             .child(spacer())
             .children(actions),
@@ -99,38 +103,13 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         );
     }
     if state.inbox().is_empty() {
-        page = page.child(
-            col()
-                .size(Size::Grow(1.0), Size::Fixed(240.0))
-                .center()
-                // ActivityInboxEmpty.tsx:16 `flex-col items-center gap-1.5 px-6 py-10 text-center`:
-                // 20px muted glyph, 13px medium title, 12px muted detail at the app's small line height.
-                .gap(6.0)
-                .child(El::icon(icons::svg(AppIcon::CheckCheck), ICON_XL, muted()))
-                .child(
-                    El::text(tr("inbox.empty_title"), FS_BODY, fg_text())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(19.5)),
-                )
-                // The paragraph's lines sit together: the column gap is between blocks only.
-                .child(
-                    col().gap(0.0).align(Align::Center).children(
-                        wrap_to_width(
-                            &tr("inbox.empty_detail"),
-                            FS_SMALL,
-                            content_w.min(360.0),
-                            false,
-                        )
-                        .into_iter()
-                        .map(|line| {
-                            El::text(line, FS_SMALL, muted())
-                                .fit_content()
-                                .height(Size::Fixed(LINE_H_SMALL))
-                        }),
-                    ),
-                ),
-        );
+        page = page.child(empty_state(
+            &tr("inbox.empty_title"),
+            &tr("inbox.empty_detail"),
+            None,
+            content_w,
+            240.0,
+        ));
         let viewport = scrollable_page(
             state,
             Some(ScrollRegion::Inbox),
@@ -237,9 +216,9 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .heading(2)
                     .label(label.clone())
                     .size(Size::Grow(1.0), Size::Fixed(BUCKET_H))
-                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .align(Align::End)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .child(
                         El::text(label, FS_SMALL, color)
                             .semibold()
@@ -262,7 +241,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             col()
                 .size(Size::Fixed(left_w), Size::Fixed(180.0))
                 .center()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_XL, muted()))
                 .child(
                     El::text(
@@ -296,7 +275,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .label(tr("settings_a.inbox.activity_title"))
         .size(Size::Fixed(right_w), Size::Fixed(detail_h))
         .padding(Edges::all(14.0))
-        .gap(10.0)
+        .gap(SPACE_LG)
         .radius(RADIUS_LG)
         .fill(t().card)
         .border(t().border, 1.0)
@@ -306,7 +285,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         let head = row()
             .size(Size::Fixed(right_w - 28.0), Size::Fixed(36.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(if is_bot {
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
@@ -342,7 +321,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 row()
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(22.0))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(
                         El::text(chip, FS_TINY, cyan())
                             .medium()
@@ -398,7 +377,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 row()
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(28.0))
                     .align(Align::Center)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .child({
                         let reply = tr("settings_a.inbox.quick_ok");
                         small_button(state, &reply, &format!("{key_prefix}inbox.quick.ok"), 96.0)
@@ -423,7 +402,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 row()
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(32.0))
                     .align(Align::Center)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .child(text_field(
                         state,
                         key_prefix,
@@ -473,7 +452,7 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 col()
                     .size(Size::Fixed(right_w - 28.0), Size::Fixed(160.0))
                     .center()
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(El::icon(icons::svg(AppIcon::Inbox), ICON_2XL, muted()))
                     .children(
                         wrap_to_width(&tr("shell_ux.inbox.pick"), FS_BODY, right_w - 44.0, false)
@@ -491,14 +470,14 @@ pub(super) fn inbox_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     let body = if stacked {
         col()
             .size(Size::Grow(1.0), Size::Fixed(body_h))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(left)
             .child(detail)
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(body_h))
             .align(Align::Start)
-            .gap(12.0)
+            .gap(SPACE_XL)
             .child(left)
             .child(detail)
     };
@@ -531,9 +510,9 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
             .heading(2)
             .label(label.clone())
             .size(Size::Grow(1.0), Size::Fixed(26.0))
-            .padding(edges(4.0, 0.0, 4.0, 0.0))
+            .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::End)
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
             .child(fixed_label(
                 &working.len().to_string(),
@@ -553,7 +532,7 @@ fn working_group(state: &State, mut list: El, width: f32, key_prefix: &str) -> E
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(8.0, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(fixed_label(&text, FS_SMALL, fg_text(), 17.0)),
                 move |s: &mut State| s.select_session(index),
@@ -587,9 +566,9 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
         row()
             .key("inbox.paired.header")
             .size(Size::Grow(1.0), Size::Fixed(header_h))
-            .padding(edges(4.0, 0.0, 4.0, 0.0))
+            .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
             .align(Align::Center)
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
             .child(fixed_label(&count_text, FS_TINY, muted(), 16.0)),
     );
@@ -598,7 +577,7 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
             row()
                 .key("inbox.paired.empty")
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .padding(edges(4.0, 0.0, 4.0, 0.0))
+                .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&tr("inbox.paired.empty"), FS_SMALL, content_w - 8.0, false),
@@ -617,7 +596,7 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
             rows.push(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
-                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .align(Align::Center)
                     .child(open),
             );
@@ -637,9 +616,9 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
                 row()
                     .key(format!("inbox.paired.device.{index}"))
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
-                    .padding(edges(4.0, 0.0, 4.0, 0.0))
+                    .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(fixed_label_medium(
                         &fit_text(&device.name, FS_BODY, content_w - age_w - 64.0, false),
@@ -659,7 +638,7 @@ fn paired_clients_section(state: &State, content_w: f32, now: u64) -> (El, f32) 
         .role("region")
         .label(title)
         .size(Size::Grow(1.0), Size::Fixed(box_h))
-        .padding(edges(0.0, 12.0, 0.0, 4.0))
+        .padding(edges(0.0, SPACE_XL, 0.0, SPACE_XS))
         .gap(0.0)
         .children(rows);
     (section, box_h)
@@ -736,14 +715,14 @@ pub(super) fn inbox_row(
             .size(Size::Grow(1.0), Size::Fixed(row_h))
             .radius(RADIUS_LG)
             .padding(Edges::all(INBOX_PAD))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Start)
             .child(if is_bot {
                 crate::view::bot_avatar::avatar("bot-entry", &entry.title, 28.0)
             } else {
                 row()
                     .size(Size::Fixed(28.0), Size::Fixed(20.0))
-                    .padding(edges(6.0, 2.0, 0.0, 0.0))
+                    .padding(edges(SPACE_SM, SPACE_2XS, 0.0, 0.0))
                     .child(El::icon(
                         icons::svg(avatar_icon),
                         ICON_LG,
@@ -806,7 +785,7 @@ fn inbox_text_column(
     let column_h = inbox_row_height(preview_lines.len()) - INBOX_PAD * 2.0;
     let title_row = row()
         .size(Size::Grow(1.0), Size::Fixed(20.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Start)
         .child(sized_label(
             title,
@@ -844,8 +823,8 @@ fn inbox_text_column(
     column = column.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(2.0 + 16.5))
-            .padding(edges(0.0, 2.0, 0.0, 0.0))
-            .gap(6.0)
+            .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(El::icon(icons::svg(inbox_icon(kind)), ICON_SM, muted()))
             .child(fixed_label(&context, FS_TINY, muted(), 16.5)),
@@ -890,7 +869,7 @@ fn inbox_action_pill(
         .size(Size::Fixed(pill_w), Size::Fixed(24.0))
         .absolute(inner_w - pill_w, 4.0 - INBOX_PAD)
         .padding(Edges::all(1.0))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .fill(if pill_visible {
             t().popover
         } else {

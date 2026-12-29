@@ -1,6 +1,7 @@
 //! Picker rows and their heights.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XL, SPACE_SM};
 
 /// Height of the centered empty/loading state: `py-6 text-center text-sm`.
 pub(in super::super) const PICKER_EMPTY_H: f32 = 68.0;
@@ -9,7 +10,7 @@ pub(in super::super) fn picker_empty(message: &str, width: f32) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(PICKER_EMPTY_H))
         .center()
-        .padding(Edges::xy(16.0, 0.0))
+        .padding(Edges::xy(SPACE_2XL, 0.0))
         .child(
             El::text(
                 fit_text(message, FS_BODY, (width - 32.0).max(40.0), false),
@@ -107,7 +108,7 @@ pub(in super::super) fn picker_row(state: &State, chat_w: f32, pane_w: f32, heig
 pub(super) fn picker_dock_row(panel: El, width: f32, height: f32) -> El {
     row()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(0.0, 6.0, 0.0, 6.0))
+        .padding(edges(0.0, SPACE_SM, 0.0, SPACE_SM))
         .align(Align::End)
         .child(spacer())
         .child(panel)

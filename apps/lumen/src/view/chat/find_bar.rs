@@ -2,6 +2,7 @@
 //! field, active/total count, previous/next and close.
 
 use crate::icons::AppIcon;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -145,8 +146,8 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
         .fill(over(wash(t().popover, 242), page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .on_press(|s: &mut State| s.chat_find_focus())
         .child(field);
@@ -159,7 +160,7 @@ pub(in crate::view) fn chat_find_bar(state: &State, pane_w: f32) -> Option<El> {
                 .label(status.clone())
                 .access(AccessInfo::default().with_live(Live::Polite))
                 .size(Size::Fixed(status_w), Size::Fixed(16.0))
-                .padding(Edges::xy(4.0, 0.0))
+                .padding(Edges::xy(SPACE_XS, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_TINY, muted()).size(
                     Size::Fixed((text_width_px(&status, FS_TINY, false) + 1.0).min(status_w - 8.0)),

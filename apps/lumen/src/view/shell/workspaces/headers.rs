@@ -1,6 +1,7 @@
 //! Section and project headers, and the empty states.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -71,8 +72,8 @@ pub(super) fn empty_row(state: &State, section: &WorkspaceSection, inner: f32) -
     row()
         .key("workspaces.empty")
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(words)
         .child(spacer())
@@ -114,7 +115,7 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                 Size::Grow(1.0),
                 Size::Fixed(crate::state::WORKSPACE_HEADER_H + WORKSPACE_NOTE_H),
             )
-            .padding(edges(SIDEBAR_INSET, 4.0, SIDEBAR_INSET, 0.0))
+            .padding(edges(SIDEBAR_INSET, SPACE_XS, SIDEBAR_INSET, 0.0))
             .child(section_header(
                 state,
                 view.group_by != GroupBy::None,
@@ -129,8 +130,8 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                     .label(note.clone())
                     .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
                     // The trailing button's own padding completes the 8px inset.
-                    .padding(edges(8.0, 0.0, 2.0, 0.0))
-                    .gap(6.0)
+                    .padding(edges(SPACE_MD, 0.0, SPACE_2XS, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .children(
                         scanning.then(|| El::icon(icons::svg(AppIcon::Refresh), ICON_SM, muted())),
@@ -326,8 +327,8 @@ pub(super) fn group_header(
         row()
             .size(Size::Grow(1.0), Size::Fixed(GROUP_ROW_H))
             .radius(RADIUS_SM)
-            .padding(edges(6.0, 0.0, 0.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_SM, 0.0, 0.0, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(badge)
             .child(sized_label(
@@ -361,7 +362,7 @@ pub(super) fn group_header(
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_GROUP_H))
         .padding(edges(0.0, 0.0, 0.0, WORKSPACE_CARD_GAP))
         .align(Align::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(if carried {
             toggle.fill(fg_u8(ALPHA_HOVER))
         } else {
@@ -408,7 +409,7 @@ pub(super) fn note_row(
     let mut note = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .radius(RADIUS_SM)
         .child(fixed_label(

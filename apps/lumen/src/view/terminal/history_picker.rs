@@ -1,6 +1,7 @@
 //! The command history picker.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Command history palette floating at the top left of the grid.
 pub(super) fn history_picker_el(
@@ -25,7 +26,7 @@ pub(super) fn history_picker_el(
         .role("searchbox")
         .label(tr("terminal.history.filter_aria"))
         .size(Size::Fixed(field_w), Size::Fixed(26.0))
-        .padding(Edges::xy(6.0, 0.0))
+        .padding(Edges::xy(SPACE_SM, 0.0))
         .border(t().primary, 1.0)
         .radius(RADIUS_SM)
         .align(Align::Center)
@@ -49,12 +50,12 @@ pub(super) fn history_picker_el(
         .fill(over(t().card, page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
-        .gap(4.0)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_XS)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(field)
                 .child(El::text(
@@ -76,7 +77,7 @@ pub(super) fn history_picker_el(
         panel = panel.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
-                .padding(Edges::xy(6.0, 0.0))
+                .padding(Edges::xy(SPACE_SM, 0.0))
                 .radius(RADIUS_XS)
                 .align(Align::Center)
                 .fill(if selected {

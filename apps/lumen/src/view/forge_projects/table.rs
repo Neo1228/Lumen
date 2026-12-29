@@ -1,6 +1,8 @@
 //! The editable project table.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
+use crate::view::widgets::empty_state;
 
 pub(super) fn col_width(field: &ProjectField) -> f32 {
     match field.data_type.as_str() {
@@ -103,15 +105,7 @@ pub(super) fn table_view(
     let inner = (main_w - GUTTER * 2.0).max(200.0);
     let rows = projects.visible_rows();
     if table.view.fields.is_empty() {
-        return row()
-            .size(Size::Fixed(main_w), Size::Fixed(height))
-            .center()
-            .child(line(
-                tr("forge.projects.no_fields"),
-                FS_SMALL,
-                muted(),
-                18.0,
-            ));
+        return empty_state(&tr("forge.projects.no_fields"), "", None, main_w, height);
     }
     // Pick the title field (flexible) and the fixed columns that fit the pane.
     let title_pos = table
@@ -174,10 +168,7 @@ pub(super) fn table_view(
     let mut content_h = HEAD_H;
 
     if rows.is_empty() {
-        return row()
-            .size(Size::Fixed(main_w), Size::Fixed(height))
-            .center()
-            .child(line(tr("forge.projects.no_rows"), FS_SMALL, muted(), 18.0));
+        return empty_state(&tr("forge.projects.no_rows"), "", None, main_w, height);
     }
 
     let render_row = |row_index: usize, project_row: &ProjectRow| -> El {
@@ -224,7 +215,7 @@ pub(super) fn table_view(
                         .border(t().chat_focus_ring, 1.0)
                         .fill(mix(fg_text(), t().background, 2.0))
                         .radius(RADIUS_SM)
-                        .padding(edges(6.0, 0.0, 6.0, 0.0))
+                        .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
                         .align(Align::Center)
                         .on_press(|s: &mut State| s.projects_focus_cell())
                         .child(
@@ -306,7 +297,7 @@ pub(super) fn table_view(
                     .label(label)
                     .size(Size::Fixed(main_w), Size::Fixed(GROUP_H))
                     .padding(Edges::xy(GUTTER, 0.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .fill(mix(muted(), t().background, 7.0))
                     .border(over(divider(), t().background), 1.0)
@@ -396,7 +387,7 @@ pub(super) fn cell_value(
         } else {
             let mut stack = row()
                 .size(Size::Fixed(width), Size::Fixed(22.0))
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .align(Align::Center);
             for login in people.iter().take(3) {
                 stack = stack.child(avatar(login));
@@ -465,7 +456,7 @@ pub(super) fn cell_value(
         .size(Size::Fixed(width), Size::Fixed(28.0))
         .fill(fill)
         .radius(RADIUS_SM)
-        .padding(edges(2.0, 0.0, 2.0, 0.0))
+        .padding(edges(SPACE_2XS, 0.0, SPACE_2XS, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.projects_begin_edit(&id, &field_id))
         .child(content)

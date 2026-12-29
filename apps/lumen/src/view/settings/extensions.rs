@@ -14,8 +14,12 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::fit_text;
 use crate::view::theme::ALPHA_SOFT;
-use crate::view::theme::{FS_BODY, FS_MD, ICON_LG, RADIUS_MD, RADIUS_SM};
+use crate::view::theme::{
+    CONTROL_SM, FS_BODY, FS_MD, ICON_LG, RADIUS_MD, RADIUS_SM, SPACE_2XS, SPACE_3XL, SPACE_MD,
+    SPACE_SM,
+};
 use crate::view::theme::{FS_LABEL, dim, fg_body, green};
+use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
@@ -41,7 +45,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
     let mut filter_row = row()
         .size(Size::Grow(1.0), Size::Fixed(36.0))
         .align(Align::Center)
-        .gap(8.0);
+        .gap(SPACE_MD);
     let mut tab_group_w = 8.0 - 2.0;
     let mut tab_group = row()
         .size(Size::Fixed(0.0), Size::Fixed(36.0))
@@ -50,7 +54,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
         .padding(Edges::all(3.0))
-        .gap(2.0);
+        .gap(SPACE_2XS);
     for (id, label) in [
         ("all", "All"),
         ("installed", "agents.installed"),
@@ -385,7 +389,7 @@ fn icon_outline_button(
                 .radius(RADIUS_MD)
                 .align(Align::Center)
                 .justify(Justify::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .children(parts),
             on_press,
         )
@@ -431,7 +435,7 @@ pub(in crate::view) fn plugins_header_actions(state: &State, kp: &str) -> El {
         .key(format!("{kp}settings.plugins.actions"))
         .size(Size::Fixed(add_w + 6.0 + 32.0), Size::Fixed(32.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(add)
         .child(more)
 }
@@ -514,8 +518,8 @@ fn extension_row() -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
 }
 
 /// The growing 14px title of an extension row, clipped to `budget` px.
@@ -592,17 +596,14 @@ fn project_list_rows(state: &State, content_w: f32, key_prefix: &str) -> Vec<El>
                     .on_press(move |s: &mut State| s.begin_project_rename(&rename_id)),
                 )
                 .child(
-                    small_button(
-                        state,
-                        &tr(if armed {
-                            "settings.project.confirm_delete"
-                        } else {
-                            "settings.project.delete"
-                        }),
-                        &format!("{key_prefix}settings.project.delete.{delete_id}"),
-                        72.0,
-                    )
-                    .on_press(move |s: &mut State| s.delete_project(&delete_id)),
+                    ConfirmButton {
+                        key: &format!("{key_prefix}settings.project.delete.{delete_id}"),
+                        label: &tr("settings.project.delete"),
+                        confirm: &tr("settings.project.confirm_delete"),
+                        armed,
+                        height: CONTROL_SM,
+                    }
+                    .build(state, move |s: &mut State| s.delete_project(&delete_id)),
                 ),
         );
     }

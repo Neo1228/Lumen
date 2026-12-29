@@ -3,7 +3,9 @@
 //! the viewer shows the document's metadata and a button for the default viewer.
 
 use crate::view::theme::ALPHA_ROW_HOVER;
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
+};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -239,8 +241,8 @@ pub(in crate::view) fn viewer_pdf_body(state: &State, width: f32, body_h: f32) -
         row()
             .key("viewer.pdf.bar")
             .size(Size::Grow(1.0), Size::Fixed(IMAGE_BAR_H))
-            .padding(Edges::xy(12.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_XL, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(
                 El::text(fit_text(&title, FS_TINY, name_w, false), FS_TINY, fg_text())
@@ -348,7 +350,7 @@ fn thumb_strip(
         .role("list")
         .label(tr("inspector.pdf.thumbnails"))
         .size(Size::Fixed(THUMB_STRIP_W), Size::Fixed(height))
-        .padding(Edges::xy(8.0, 4.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_XS))
         .gap(0.0)
         .clip();
     for number in (first + 1)..=(first + per).min(pages) {
@@ -382,7 +384,7 @@ fn thumb_strip(
                 col()
                     .checked(current)
                     .size(Size::Fixed(THUMB_W), Size::Fixed(THUMB_TILE_H))
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .child(tile_box)
                     .child(
@@ -458,8 +460,8 @@ fn pdf_fallback_card(
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(14.0, 12.0))
-        .gap(6.0)
+        .padding(Edges::xy(14.0, SPACE_XL))
+        .gap(SPACE_SM)
         .child(
             El::text(
                 fit_text(&title, FS_LABEL, card_w - 28.0, false),

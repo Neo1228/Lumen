@@ -2,7 +2,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{State, Toast, ToastKind};
-use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{Elevation, fg_u8};
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
@@ -22,12 +23,12 @@ const TOAST_BOTTOM_AIR: f32 = 16.0;
 /// Card border + CSS padding (`1px + 14px` top/bottom, `1px + 16px` right).
 const PAD_TOP: f32 = 15.0;
 const PAD_LEFT: f32 = 14.0;
-const PAD_RIGHT: f32 = 16.0;
+const PAD_RIGHT: f32 = SPACE_2XL;
 const ROW_GAP: f32 = 14.0;
 const TITLE_H: f32 = 18.0;
 const DESC_H: f32 = 19.0;
-const CONTENT_GAP: f32 = 6.0;
-const ACTIONS_GAP: f32 = 12.0;
+const CONTENT_GAP: f32 = SPACE_SM;
+const ACTIONS_GAP: f32 = SPACE_XL;
 const ACTION_H: f32 = 32.0;
 const ACTION_RADIUS: f32 = 8.0;
 const ACTION_FONT: f32 = 14.0;
@@ -191,7 +192,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
                 .child(
                     toast_card(state, toast, inner_w, approve_pending, bw, true)
                         .size(Size::Fixed(bw), Size::Fixed(front_h))
-                        .shadow(lumen_framework::Shadow::sm()),
+                        .shadow(Elevation::Raised.shadow()),
                 )
         } else {
             col()
@@ -211,7 +212,7 @@ pub(super) fn toast_overlay(state: &State, width: f32, height: f32) -> Option<El
             .size(Size::Fixed(w), Size::Fixed(front_h))
             .child(
                 toast_card(state, front, inner_w, approve_pending, w, false)
-                    .shadow(lumen_framework::Shadow::notice(t().dark)),
+                    .shadow(lumen_framework::Shadow::notice(t().dark)), // token-ignore: the front card's own lift, no level matches
             ),
     );
     Some(stack)
@@ -286,7 +287,7 @@ fn toast_card(
     let mut actions = row()
         .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
         .align(Align::Center)
-        .gap(10.0)
+        .gap(SPACE_LG)
         .padding(edges(16.0 + ROW_GAP, 0.0, 0.0, 0.0));
     let undo = toast.kind == ToastKind::Deleted;
     let open_label = tr(if undo {

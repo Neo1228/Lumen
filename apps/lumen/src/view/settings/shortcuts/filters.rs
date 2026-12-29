@@ -1,6 +1,7 @@
 //! The category and status filters of the shortcuts list.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 /// Width of the filter panel (`16rem`) and the gap to the list (`gap-6`).
 pub(super) const RAIL_W: f32 = 256.0;
@@ -167,7 +168,7 @@ pub(super) fn search_block(state: &State, kp: &str, width: f32, shown: usize, to
     let counter = format!("{shown}/{total}");
     col()
         .size(Size::Fixed(width), Size::Fixed(16.0 + 8.0 + 32.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
@@ -234,7 +235,7 @@ pub(super) fn facet_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .padding(edges4(8.0, 0.0, 8.0, 0.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .radius(RADIUS_SM)
                 .child(if selected { name.medium() } else { name })
@@ -410,7 +411,7 @@ pub(super) fn filter_bar(
     let width = ((outer_w - 2.0 * 8.0) / 3.0).floor();
     let selects = row()
         .size(Size::Fixed(outer_w), Size::Fixed(select::TRIGGER_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(facet_select(
             state,
             kp,

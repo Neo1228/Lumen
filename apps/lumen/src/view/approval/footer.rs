@@ -1,6 +1,8 @@
 //! The answer buttons and the rows of other sessions.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::view::widgets::enter::{self, Side};
 
 /// Rows that name other chats waiting for an answer, and the most of them shown.
 pub(super) const FOREIGN_ROW_H: f32 = 40.0;
@@ -25,8 +27,8 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
         .fill(t().card)
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), 14.0))
         .child(sized_label(
@@ -211,8 +213,10 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
         announce.push_str(". ");
         announce.push_str(part);
     }
+    let card_key = format!("approval.card.{id}");
     let card = col()
-        .key(format!("approval.card.{id}"))
+        .enter(enter::panel(&card_key, Side::Top))
+        .key(card_key)
         .role("alert")
         .label(announce)
         .size(Size::Fixed(chat_w), Size::Fixed(metrics.card_h))
@@ -283,7 +287,7 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Start)
         .justify(Justify::Center)
-        .padding(edges(0.0, 8.0, 0.0, 4.0))
+        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_XS))
         .child(card)
 }
 

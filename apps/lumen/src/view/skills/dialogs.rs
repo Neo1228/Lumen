@@ -1,6 +1,7 @@
 //! The install, import and share dialogs.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
 
 /// Title and one-line description at the top of the install and share dialogs.
 pub(super) const INSTALL_HEAD_H: f32 = DIALOG_TITLE_LINE + 6.0 + 18.0;
@@ -28,7 +29,9 @@ pub(super) fn dialog_title(title: &str, width: f32) -> El {
 
 /// Two or three lines that belong together, spaced closer than the dialog's blocks.
 pub(super) fn dialog_block(width: f32, height: f32) -> El {
-    col().size(Size::Fixed(width), Size::Fixed(height)).gap(6.0)
+    col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(SPACE_SM)
 }
 
 pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
@@ -73,7 +76,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .fill(t().background)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .align(Align::Center)
         .child(body);
     let panel = dialog_surface("skills.install.dialog")
@@ -102,7 +105,7 @@ pub(super) fn install_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(32.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(footer_button(
@@ -193,7 +196,9 @@ pub(super) fn import_preview_dialog(
     } else {
         tr("skills.import_review")
     };
-    let mut files = col().size(Size::Grow(1.0), Size::Fixed(150.0)).gap(2.0);
+    let mut files = col()
+        .size(Size::Grow(1.0), Size::Fixed(150.0))
+        .gap(SPACE_2XS);
     for file in preview.files.iter().take(6) {
         let flag = if file.executable {
             tr("skills.import_flag_executable")
@@ -314,7 +319,7 @@ pub(super) fn import_preview_dialog(
     let panel = panel.child(content).child(
         row()
             .size(Size::Fixed(inner), Size::Fixed(32.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .justify(Justify::End)
             .align(Align::Center)
             .child(footer_button(
@@ -385,7 +390,7 @@ pub(super) fn share_dialog(state: &State, width: f32, height: f32) -> El {
                 .fill(t().background)
                 .border(t().input, 1.0)
                 .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&path, FS_SMALL, inner - 16.0, false),

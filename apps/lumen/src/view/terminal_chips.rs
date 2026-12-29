@@ -1,6 +1,7 @@
 //! Row of recently pasted or dropped image chips under the terminal toolbar: a thumbnail and the
 //! file name per chip, newest first; pressing one opens the image.
 
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{ALPHA_SOFT, ICON_SM};
 use std::cell::RefCell;
@@ -67,8 +68,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(8.0, 3.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_MD, 3.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
     let mut used = 16.0;
@@ -111,8 +112,8 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
             .build(
                 row()
                     .size(Size::Fixed(chip_w), Size::Fixed(CHIP_H))
-                    .padding(Edges::xy(4.0, 0.0))
-                    .gap(4.0)
+                    .padding(Edges::xy(SPACE_XS, 0.0))
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .border(over(divider(), crate::theme_tokens::terminal_bg()), 1.0)
                     .radius(RADIUS_XS)

@@ -894,6 +894,30 @@ pub(in crate::view) struct ConfirmButton<'a> {
 
 impl ConfirmButton<'_> {
     pub(in crate::view) fn build(&self, state: &State, press: impl Fn(&mut State) + 'static) -> El {
+        self.button(state, None, press)
+    }
+
+    /// [`ConfirmButton::build`] with a spoken name that says more than the visible words, such
+    /// as what gets removed. Pass the armed wording while `armed`.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "adopted as confirm rows migrate")
+    )]
+    pub(in crate::view) fn build_named(
+        &self,
+        state: &State,
+        access_label: &str,
+        press: impl Fn(&mut State) + 'static,
+    ) -> El {
+        self.button(state, Some(access_label), press)
+    }
+
+    fn button(
+        &self,
+        state: &State,
+        access_label: Option<&str>,
+        press: impl Fn(&mut State) + 'static,
+    ) -> El {
         let shown = if self.armed { self.confirm } else { self.label };
         let width = (text_width_px(shown, FS_BODY, true) + 26.0)
             .ceil()
@@ -918,6 +942,10 @@ impl ConfirmButton<'_> {
             .ink(if hot { tint } else { muted() })
             .fill(fill)
             .border(if hot { tint } else { control_border() });
+        let spec = match access_label {
+            Some(name) => spec.name(name),
+            None => spec,
+        };
         Button::new(spec).on_press(press).build(state)
     }
 }
@@ -1007,6 +1035,23 @@ mod tests {
                 .is_some_and(|access| access.disabled)
         );
         assert_eq!(button.children.len(), 2, "spinner and label");
+    }
+
+    #[test]
+    fn a_confirm_button_speaks_its_visible_words_unless_named() {
+        let state = state();
+        let confirm = ConfirmButton {
+            key: "c.remove",
+            label: "Remove",
+            confirm: "Press again",
+            armed: false,
+            height: 32.0,
+        };
+        let plain = confirm.build(&state, |_| {});
+        assert_eq!(plain.label.as_deref(), Some("Remove"));
+        let named = confirm.build_named(&state, "Remove project", |_| {});
+        assert_eq!(named.label.as_deref(), Some("Remove project"));
+        assert_eq!(named.style.width, plain.style.width);
     }
 
     #[test]

@@ -1,6 +1,7 @@
 //! The changed-file tree sidebar.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) const TREE_ROW_H: f32 = 24.0;
 
@@ -147,7 +148,7 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
     let head_hover = is_hovered(state, &head_key);
     let header = row()
         .size(Size::Fixed(width), Size::Fixed(32.0))
-        .padding(edges(10.0, 0.0, 6.0, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .child(
             El::text(tr("forge.pr.tab_files").to_uppercase(), FS_MICRO, muted())
@@ -193,8 +194,8 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
         })
         .border(if focus { t().ring } else { divider() }, 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .on_press(|s: &mut State| s.pr_focus_file_filter())
         .child(El::icon(icons::svg(AppIcon::Search), ICON_SM, muted()));
@@ -216,8 +217,8 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
     let filter_hover = is_hovered(state, &format!("{key_prefix}pr.tree.filter_toggle"));
     let filter_row = row()
         .size(Size::Fixed(width), Size::Fixed(filter_h))
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(field)
         .child(
@@ -276,8 +277,8 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
                             row()
                                 .checked(!*collapsed)
                                 .size(Size::Fixed(width), Size::Fixed(row_h))
-                                .padding(edges(indent, 0.0, 12.0, 0.0))
-                                .gap(4.0)
+                                .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                                .gap(SPACE_XS)
                                 .align(Align::Center)
                                 .child(El::icon(
                                     icons::svg(if *collapsed {
@@ -344,8 +345,8 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
                     .build(
                         row()
                             .size(Size::Fixed(width), Size::Fixed(row_h))
-                            .padding(edges(indent, 0.0, 12.0, 0.0))
-                            .gap(4.0)
+                            .padding(edges(indent, 0.0, SPACE_XL, 0.0))
+                            .gap(SPACE_XS)
                             .align(Align::Center)
                             .child(El::icon(
                                 icons::svg(pr_file_icon(&fle.path)),

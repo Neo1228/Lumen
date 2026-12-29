@@ -1,6 +1,7 @@
 //! The folder trust dialog.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 
 // ---- workspace trust ---------------------------------------------------------------
 
@@ -59,8 +60,8 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
         .focusable(true)
         .size(Size::Fixed(width), Size::Fixed(TRUST_ROW_H))
         .radius(RADIUS_SM)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(move |s: &mut State| s.trust_toggle_item(index))
         .child(
@@ -72,7 +73,7 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
     if let Some((text, color)) = badge {
         header = header.child(fixed_label_semibold(&text, FS_TINY, color, TRUST_LINE_H));
     }
-    let mut block = col().gap(4.0).child(header);
+    let mut block = col().gap(SPACE_XS).child(header);
     let mut height = TRUST_ROW_H;
     if item.open && !item.preview.is_empty() {
         let mut lines = wrap_mono(&item.preview, FS_TINY, width - 24.0);
@@ -86,7 +87,7 @@ pub(super) fn trust_row(index: usize, item: &TrustItem, width: f32) -> (El, f32)
             .fill(t().background)
             .border(over(t().input, t().background), 1.0)
             .radius(RADIUS_SM)
-            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
             .gap(0.0);
         for line in lines {
             preview = preview.child(
@@ -124,7 +125,7 @@ pub(super) fn trust_overlay(
     let workspace = fit_text(&trust_state.workspace, FS_TINY, inner_w - 16.0, false);
     let mut panel = dialog_surface("trust.dialog")
         .padding(Edges::all(PANEL_PAD))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
         .child(intro_el)
         .child(
@@ -133,7 +134,7 @@ pub(super) fn trust_overlay(
                 .radius(RADIUS_SM)
                 .fill(t().background)
                 .border(over(t().input, t().background), 1.0)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(fixed_label(&workspace, FS_TINY, muted(), LINE_H_SMALL)),
         );

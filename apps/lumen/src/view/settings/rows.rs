@@ -11,7 +11,9 @@ use crate::view::settings::metrics::{
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::ICON_LG;
-use crate::view::theme::{ALPHA_SOFT, divider, fg_text, muted};
+use crate::view::theme::{
+    ALPHA_SOFT, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
+};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
@@ -148,7 +150,7 @@ pub(in crate::view) fn label_block(
             Size::Fixed(height),
         )
         .justify(Justify::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     let mut title_col = col().size(
         Size::Fixed(width),
         Size::Fixed(TITLE_LINE_H_PX * title_lines.len().max(1) as f32),
@@ -213,7 +215,7 @@ pub(in crate::view) fn settings_control_row(
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Start)
             .justify(Justify::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
             .child(control);
     }
@@ -261,23 +263,23 @@ pub(in crate::view) fn list_entry_row(
         return row()
             .size(Size::Grow(1.0), Size::Fixed(row_h))
             .align(Align::Center)
-            .gap(6.0)
-            .padding(Edges::xy(20.0, 0.0))
+            .gap(SPACE_SM)
+            .padding(Edges::xy(SPACE_3XL, 0.0))
             .child(text(side))
             .children(trailing);
     }
     col()
         .size(Size::Grow(1.0), Size::Fixed(text_h + 6.0 + 28.0 + 16.0))
         .justify(Justify::Center)
-        .gap(6.0)
-        .padding(Edges::xy(20.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .child(text(inner))
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(28.0))
                 .align(Align::Center)
                 .justify(Justify::End)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .children(trailing),
         )
 }
@@ -548,7 +550,7 @@ pub(in crate::view) fn settings_switch_row_ex(
         let title_row = row()
             .size(Size::Fixed(width), Size::Fixed(title_h.max(20.0)))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(icon_el)
             .child(title_col);
         let mut block = col()
@@ -561,7 +563,7 @@ pub(in crate::view) fn settings_switch_row_ex(
                 Size::Fixed(height.max(20.0)),
             )
             .justify(Justify::Center)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(title_row);
         if !lines.is_empty() {
             let mut desc_col = col().size(
@@ -587,7 +589,7 @@ pub(in crate::view) fn settings_switch_row_ex(
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::Start)
             .justify(Justify::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(label.size(Size::Fixed(content_w), Size::Fixed(label_height)))
             .child(control);
     }
@@ -913,7 +915,7 @@ pub(in crate::view) fn settings_action_row(
         })
         .fold(24.0, f32::max);
     let group = row()
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .size(Size::Fixed(controls_w), Size::Fixed(controls_h))
         .children(controls);
@@ -938,7 +940,7 @@ pub(in crate::view) fn disclosure_row(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .then_if(hovered, |el| {
                     el.fill(fg_u8(crate::view::theme::ALPHA_ROW_HOVER))
                 })

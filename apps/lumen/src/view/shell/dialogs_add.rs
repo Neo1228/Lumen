@@ -5,6 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{ADD_REPO_ACTIONS, AddRepoField, AddRepoStep, AddRepoView, FieldBox};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -192,7 +193,7 @@ fn page_head(state: &State, title: &str, hint: &str, inner: f32, blocks: &mut Ve
                 crate::view::widgets::press::Pressable::new("addrepo.back", back.clone()).build(
                     row()
                         .size(Size::Fixed(back_w), Size::Fixed(BACK_H))
-                        .gap(4.0)
+                        .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(El::icon(
                             icons::svg(AppIcon::ArrowLeft),
@@ -294,7 +295,7 @@ fn parent_block(
         row()
             .size(Size::Grow(1.0), Size::Fixed(height))
             .align(Align::End)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 col()
                     .size(Size::Fixed(field_w), Size::Fixed(height))
@@ -400,7 +401,7 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
             .role("progressbar")
             .label(format!("{phase} {percent}"))
             .size(Size::Grow(1.0), Size::Fixed(PROGRESS_H))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
@@ -497,8 +498,8 @@ fn start_action(
         .build(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(height))
-                .gap(12.0)
-                .padding(Edges::xy(12.0, 0.0))
+                .gap(SPACE_XL)
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(
                     row()
@@ -553,7 +554,7 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
     let select_w = (label_w + 12.0 + 4.0 + 14.0 + 14.0).ceil();
     row()
         .size(Size::Grow(1.0), Size::Fixed(HOST_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_medium(
             &tr("addrepo.host"),
@@ -573,8 +574,8 @@ fn host_row(state: &State, view: &AddRepoView) -> El {
                         .size(Size::Fixed(select_w), Size::Fixed(HOST_H))
                         .radius(RADIUS_MD)
                         .border(over(t().border, t().dialog_surface), 1.0)
-                        .padding(edges(12.0, 0.0, 0.0, 0.0))
-                        .gap(4.0)
+                        .padding(edges(SPACE_XL, 0.0, 0.0, 0.0))
+                        .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 16.0))
                         .child(El::icon(
@@ -598,7 +599,7 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
             Size::Fixed(width),
             Size::Fixed(view.hosts.len() as f32 * ITEM_H + 2.0 + 8.0),
         )
-        .padding(Edges::all(4.0))
+        .padding(Edges::all(SPACE_XS))
         .gap(0.0);
     for (index, (label, address)) in view.hosts.iter().enumerate() {
         let key = format!("addrepo.host.{index}");
@@ -616,8 +617,8 @@ fn host_menu(state: &State, view: &AddRepoView, host_top: f32) -> El {
                     .checked(selected)
                     .size(Size::Grow(1.0), Size::Fixed(ITEM_H))
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(8.0)
+                    .padding(Edges::xy(SPACE_MD, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(fixed_label_medium(&shown, FS_SMALL, fg_text(), 16.0)),
                 move |s: &mut State| s.add_repo_select_host(index),
@@ -666,7 +667,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
     blocks.push((
         col()
             .size(Size::Grow(1.0), Size::Fixed(head_h))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 El::text(tr("addrepo.title"), FS_XL, fg_text())
                     .semibold()
@@ -726,7 +727,7 @@ fn start_page(state: &State, view: &AddRepoView, inner: f32, blocks: &mut Vec<(E
     blocks.push((
         col()
             .size(Size::Grow(1.0), Size::Fixed(block_h))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))

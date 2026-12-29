@@ -1,6 +1,7 @@
 //! The usage popover.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
 
 // ---- usage ------------------------------------------------------------------------------------
 
@@ -308,8 +309,8 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(30.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &tr("shell.popovers.usage"),
@@ -343,7 +344,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
                 menu = menu.child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(USAGE_GROUP_H))
-                        .padding(Edges::xy(8.0, 0.0))
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .align(Align::Center)
                         .child(fixed_label_medium(title, FS_TINY, dim(), 15.0)),
                 );
@@ -358,8 +359,8 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
                     col()
                         .key("usage.offer_limits")
                         .size(Size::Grow(1.0), Size::Fixed(offer_h))
-                        .padding(Edges::xy(8.0, 2.0))
-                        .gap(8.0)
+                        .padding(Edges::xy(SPACE_MD, SPACE_2XS))
+                        .gap(SPACE_MD)
                         .child(note_col)
                         .child(
                             Button::new(
@@ -383,7 +384,7 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
                     row()
                         .key("usage.quota.bar")
                         .size(Size::Grow(1.0), Size::Fixed(14.0))
-                        .padding(Edges::xy(8.0, 0.0))
+                        .padding(Edges::xy(SPACE_MD, 0.0))
                         .align(Align::Center)
                         .child(
                             row()
@@ -417,8 +418,8 @@ pub(super) fn usage_panel(state: &State, width: f32, height: f32) -> El {
                         .key(line_key)
                         .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                         .radius(RADIUS_MD)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(12.0)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
+                        .gap(SPACE_XL)
                         .align(Align::Center)
                         .child(fixed_label(
                             &label,

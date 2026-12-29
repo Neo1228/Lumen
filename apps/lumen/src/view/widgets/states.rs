@@ -103,7 +103,10 @@ pub(in crate::view) fn loading_pane(label: &str, width: f32, height: f32) -> El 
         );
     // Tall panes also show placeholder rows for the list that is coming.
     if height >= 140.0 {
-        pane = pane.child(skeleton_rows(3, (width - 48.0).clamp(80.0, 320.0)));
+        // The block is centred: leave an even remainder so it starts on a whole pixel.
+        let block = (width - 48.0).clamp(80.0, 320.0);
+        let side = ((width - block) / 2.0).ceil();
+        pane = pane.child(skeleton_rows(3, width - 2.0 * side));
     }
     pane
 }
@@ -123,7 +126,7 @@ fn skeleton_rows(count: usize, width: f32) -> El {
         block = block.child(
             row()
                 .size(
-                    Size::Fixed((inner * share).max(24.0)),
+                    Size::Fixed((inner * share).max(24.0).round()),
                     Size::Fixed(SKELETON_ROW_H),
                 )
                 .fill(crate::theme_tokens::fg_u8(18))

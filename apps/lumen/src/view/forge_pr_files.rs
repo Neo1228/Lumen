@@ -4,7 +4,7 @@
 //! viewed checkbox, 28px thread header, 18px comment meta line.
 
 use crate::view::theme::red;
-use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XS};
+use crate::view::theme::{ICON_LG, ICON_MD, ICON_SM, ICON_XS, SPACE_XL};
 use crate::view::theme::{RADIUS_CHIP, RADIUS_XXS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::collections::BTreeSet;
@@ -23,7 +23,7 @@ use crate::view::theme::{
     FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, canvas, divider, edges, fg_text,
     green, muted, over, yellow,
 };
-use crate::view::widgets::{ElExt, fixed_label, hairline, is_hovered, spacer};
+use crate::view::widgets::{ElExt, fixed_label, hairline, inline_empty, is_hovered, spacer};
 use lumen_i18n::Arg;
 
 mod draft;
@@ -99,7 +99,7 @@ pub(super) fn files_tab(
         PrLoad::Ready => {}
     }
     if files.files.is_empty() {
-        return page.child(line(tr("forge.pr.files.none"), FS_SMALL, muted(), 20.0));
+        return page.child(inline_empty(&tr("forge.pr.files.none"), "", width));
     }
     let total_h = view_h.max(240.0);
     page = page.child(files_toolbar(state, width, key_prefix));
@@ -162,7 +162,7 @@ pub(super) fn files_tab(
                     block = block.child(
                         row()
                             .size(Size::Fixed(right_w), Size::Fixed(32.0))
-                            .padding(Edges::xy(12.0, 0.0))
+                            .padding(Edges::xy(SPACE_XL, 0.0))
                             .align(Align::Center)
                             .child(line(tr("forge.pr.files.no_patch"), FS_SMALL, muted(), 16.0)),
                     );

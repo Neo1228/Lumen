@@ -10,7 +10,10 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::RADIUS_CHIP;
-use crate::view::theme::{ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS, SPACE_2XS, SPACE_MD, SPACE_SM,
+    SPACE_XL, SPACE_XS,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, cyan, dim, edges, fg_text, green, muted,
     yellow,
@@ -101,7 +104,7 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
             bottom: 0.0,
         })
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .key("dashboard.search")
@@ -112,9 +115,9 @@ fn dashboard_toolbar(state: &State, width: f32) -> El {
                 .fill(crate::view::settings::fields::control_fill())
                 .border(crate::view::theme::control_border(), 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .on_press(|_s: &mut State| {})
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
                 .child(fixed_label(
@@ -199,7 +202,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
             .key("dashboard.summary")
             .size(Size::Fixed(width), Size::Fixed(28.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(fixed_label(
                 &fit_text(&summary, FS_SMALL, width - 8.0, false),
                 FS_SMALL,
@@ -215,7 +218,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 .key("dashboard.no_matches")
                 .size(Size::Fixed(width), Size::Fixed(120.0))
                 .center()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(fixed_label(
                     &fit_text(
                         &tr("a11y_i18n.dashboard.no_matches"),
@@ -235,7 +238,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 .key("dashboard.empty")
                 .size(Size::Fixed(width), Size::Fixed(180.0))
                 .center()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(
                     icons::svg(AppIcon::LayoutPanelLeft),
                     ICON_XL,
@@ -295,7 +298,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                 let header = row()
                     .size(Size::Fixed(inner), Size::Fixed(LANE_HEADER_H))
                     .align(Align::Center)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .child(
                         row()
                             .size(Size::Fixed(8.0), Size::Fixed(8.0))
@@ -334,7 +337,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
                     })
                     .border(if drop_here { t().ring } else { t().border }, 1.0)
                     .radius(RADIUS_LG)
-                    .padding(edges(8.0, 8.0, 8.0, 8.0))
+                    .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
                     .gap(CARD_GAP)
                     .child(header);
                 let mut lane_h = 16.0 + LANE_HEADER_H + 2.0;
@@ -388,7 +391,7 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("dashboard.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .children(blocks);
     (body, total)
 }
@@ -527,8 +530,8 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         .border(if selected { t().ring } else { t().border }, 1.0)
         .radius(RADIUS_MD)
         .clip()
-        .padding(edges(8.0, 6.0, 8.0, 6.0))
-        .gap(2.0)
+        .padding(edges(SPACE_MD, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_2XS)
         .role("listitem")
         .label(card_label)
         .child(
@@ -540,16 +543,16 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                 row()
                     .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 40.0))
                     .align(Align::Start)
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .child(
                         col()
                             .size(Size::Fixed(width - 16.0), Size::Fixed(CARD_H - 44.0))
-                            .gap(2.0)
+                            .gap(SPACE_2XS)
                             .child(
                                 row()
                                     .size(Size::Fixed(width - 16.0), Size::Fixed(20.0))
                                     .align(Align::Center)
-                                    .gap(6.0)
+                                    .gap(SPACE_SM)
                                     .child(
                                         El::text(name.clone(), FS_BODY, fg_text()).semibold().size(
                                             Size::Fixed(text_width_px(&name, FS_BODY, true)),
@@ -574,7 +577,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                 row()
                                     .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
                                     .align(Align::Center)
-                                    .gap(4.0)
+                                    .gap(SPACE_XS)
                                     .child(
                                         row()
                                             .size(Size::Fixed(6.0), Size::Fixed(6.0))

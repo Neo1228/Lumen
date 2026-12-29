@@ -1,6 +1,7 @@
 //! The hover action rows under user and assistant messages.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS;
 
 /// Hover group of a message row: any of its hit rows or its own action buttons
 /// (`msg.hit.{index}.{session_id}.…` / `msg.act.{index}.{session_id}.…`), matched in place
@@ -136,7 +137,7 @@ pub(in crate::view) fn user_actions_item(
         text_width_px(label, FS_SMALL, false).ceil() + 1.0
     });
     let mut buttons = row()
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(copy_action_button(
             state,
@@ -200,7 +201,7 @@ pub(in crate::view) fn user_actions_item(
             .role("presentation")
             .label(tr("chat.composer.aria"))
             .size(Size::Fixed(chat_w), Size::Fixed(height))
-            .padding(edges(0.0, 4.0, 0.0, 0.0))
+            .padding(edges(0.0, SPACE_XS, 0.0, 0.0))
             .on_press(|s: &mut State| s.focus_composer())
             .child(spacer())
             .child(buttons),
@@ -220,7 +221,7 @@ pub(in crate::view) fn assistant_actions_item(
     let shown = latest || msg_group_hovered(state, index, session_id);
     let key = |name: &str| format!("msg.act.{index}.{session_id}.{name}");
     let mut buttons = row()
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(copy_action_button(
             state,

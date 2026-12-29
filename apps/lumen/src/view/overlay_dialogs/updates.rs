@@ -1,6 +1,7 @@
 //! What's New and the update dialog and popover.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -29,7 +30,7 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
         "overlay.whatsnew.subtitle",
         &[("version", Arg::Str(version))],
     );
-    let mut body = col().size(Size::Grow(1.0), Size::Auto).gap(12.0);
+    let mut body = col().size(Size::Grow(1.0), Size::Auto).gap(SPACE_XL);
     let mut body_h = 0.0_f32;
     for (made, (title_id, body_id)) in WHATS_NEW.into_iter().enumerate() {
         let title = tr(title_id);
@@ -48,7 +49,7 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
         body = body.child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(row_h))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Start)
                 .child(
                     row()
@@ -60,8 +61,8 @@ pub(super) fn whats_new_overlay(state: &State, width: f32, height: f32) -> El {
                 .child(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h))
-                        .padding(edges(16.0, 0.0, 0.0, 0.0))
-                        .gap(2.0)
+                        .padding(edges(SPACE_2XL, 0.0, 0.0, 0.0))
+                        .gap(SPACE_2XS)
                         .child(fixed_label_medium(&title, FS_BODY, fg_text(), 20.0))
                         .child(text),
                 ),
@@ -171,8 +172,8 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
     }
     let header = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(36.0))
-        .padding(edges(12.0, 0.0, 8.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(phase_icon)
         .child(
@@ -203,7 +204,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
         .child(action);
     let footer = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(34.0))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .justify(Justify::End)
         .align(Align::Center)
         .child(
@@ -394,7 +395,7 @@ pub(super) fn update_overlay(state: &State, width: f32, height: f32) -> El {
         .min((height - 48.0).max(220.0));
     let mut content = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
         .child(fixed_label_medium(&heading, FS_BODY, outcome_color, 22.0))
         .child(body_el);

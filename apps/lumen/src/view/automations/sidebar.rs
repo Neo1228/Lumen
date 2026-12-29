@@ -1,6 +1,7 @@
 //! The settings column of the editor dialog.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_XS};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let Some(draft) = state.automation_editor() else {
@@ -22,7 +23,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             .role("group")
             .label(tr("automations.editor.workspace_mode"))
             .size(Size::Fixed(inner), Size::Fixed(32.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 chip_button(
                     state,
@@ -70,7 +71,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         .checked(draft.fresh_worktree)
         .size(Size::Fixed(inner), Size::Fixed((option_h + 13.0).max(30.0)))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(|s: &mut State| s.automation_editor_toggle_fresh_worktree())
         .child(
             row()
@@ -146,14 +147,16 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     let preset_h = lines.len() as f32 * 30.0 - 4.0;
     let mut preset_col = col()
         .size(Size::Fixed(inner), Size::Fixed(preset_h))
-        .gap(4.0);
+        .gap(SPACE_XS);
     for line in lines {
         let count = line.len() as f32;
         let natural: f32 = line.iter().map(|(_, _, w)| w).sum();
         let extra = ((inner - natural - 4.0 * (count - 1.0)) / count)
             .max(0.0)
             .floor();
-        let mut line_row = row().size(Size::Fixed(inner), Size::Fixed(26.0)).gap(4.0);
+        let mut line_row = row()
+            .size(Size::Fixed(inner), Size::Fixed(26.0))
+            .gap(SPACE_XS);
         for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
             line_row = line_row.child(
@@ -207,7 +210,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             row()
                 .key("automations.editor.time_row")
                 .size(Size::Fixed(inner), Size::Fixed(32.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
                     icon_button(
@@ -253,7 +256,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             row()
                 .key("automations.editor.weekday")
                 .size(Size::Fixed(inner), Size::Fixed(30.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
                     icon_button(
@@ -337,7 +340,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             .role("group")
             .label(tr("automations.editor.catchup"))
             .size(Size::Fixed(inner), Size::Fixed(30.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 chip_button(
                     state,
@@ -393,8 +396,8 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     col()
         .key("automations.editor.sidebar")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(16.0, 16.0, 16.0, 16.0))
-        .gap(8.0)
+        .padding(edges(SPACE_2XL, SPACE_2XL, SPACE_2XL, SPACE_2XL))
+        .gap(SPACE_MD)
         .children(rows)
 }
 
@@ -433,7 +436,7 @@ pub(super) fn field_row(
                 .size(Size::Fixed(width), Size::Fixed(30.0))
                 .border(if focused { t().ring } else { t().input }, 1.0)
                 .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(body),
             |_s: &mut State| {},

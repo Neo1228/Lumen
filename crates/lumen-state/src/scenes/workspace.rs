@@ -49,6 +49,11 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("cleanup", |state| state.scene_cleanup()),
     ("add-repo", |state| state.scene_add_repo()),
     ("add-repo-clone", |state| state.scene_add_repo_clone()),
+    ("add-repo-error", |state| state.scene_add_repo_error()),
+    ("light-add-repo-error", |state| {
+        state.set_theme(false);
+        state.scene_add_repo_error();
+    }),
     ("setup-guide", |state| state.scene_setup_guide()),
     ("cleanup-confirm", |state| state.scene_cleanup_confirm()),
     ("ws-menu", |state| state.scene_ws_menu()),

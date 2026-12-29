@@ -8,7 +8,7 @@ use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
-use crate::view::theme::{FS_SMALL, ICON_MD, RADIUS_MD};
+use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
 use crate::view::theme::{control_border, dim, fg_text, muted, wash};
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
@@ -168,7 +168,7 @@ fn input(
         .fill(control_fill())
         .border(if focused { t().ring } else { control_border() }, 1.0)
         .radius(RADIUS_MD)
-        .shadow(lumen_framework::Shadow::xs())
+        .shadow(Elevation::Card.shadow())
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
         .gap(1.0)

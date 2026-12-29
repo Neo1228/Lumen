@@ -1,6 +1,7 @@
 //! The terminal body: grid, exit row and prompts over it.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in super::super) fn terminal_body(
     state: &State,
@@ -12,7 +13,7 @@ pub(in super::super) fn terminal_body(
     let inner_h = (height - 16.0).max(100.0);
     row()
         .size(Size::Fixed(pane_w), Size::Fixed(height))
-        .padding(Edges::xy(8.0, 8.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .align(Align::Start)
         .child(terminal_body_with(
             state,
@@ -212,8 +213,8 @@ pub(super) fn terminal_content(
                         .size(Size::Grow(1.0), Size::Grow(1.0))
                         .align(Align::Center)
                         .justify(Justify::Center)
-                        .gap(8.0)
-                        .padding(Edges::xy(16.0, 0.0))
+                        .gap(SPACE_MD)
+                        .padding(Edges::xy(SPACE_2XL, 0.0))
                         .child(
                             row()
                                 .size(Size::Fixed(36.0), Size::Fixed(36.0))
@@ -401,8 +402,8 @@ pub(super) fn paste_prompt_el(
         .fill(over(t().card, page))
         .border(yellow(), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(12.0, 10.0, 12.0, 10.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
+        .gap(SPACE_MD)
         .child(El::text(title, FS_BODY, t().foreground))
         .child(
             mono_el(body, FS_TINY, muted(), terminal_family(state))
@@ -415,7 +416,7 @@ pub(super) fn paste_prompt_el(
     panel = panel.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(28.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(spacer())
             .child(
@@ -472,7 +473,7 @@ pub(super) fn exit_badge_el(
         .layer(2)
         .fill(over(tone, crate::theme_tokens::terminal_bg()))
         .radius(RADIUS_XS)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::icon(icons::svg(icon), ICON_2XS, t().accent_foreground))
         .child(El::text(
@@ -513,8 +514,8 @@ pub(super) fn jump_to_bottom(
                 .layer(2)
                 .border(over(t().border, crate::theme_tokens::terminal_bg()), 1.0)
                 .radius(RADIUS_CARD)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::ArrowDown),
@@ -564,7 +565,7 @@ pub(super) fn terminal_exit_row(
         .size(Size::Grow(1.0), Size::Fixed(TERMINAL_EXIT_ROW_H))
         .align(Align::Center)
         .padding(Edges::xy(14.0, 0.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             fixed_label(&text, FS_CAPTION, red(), 16.0).key(format!("{key_prefix}terminal.hint")),
         )

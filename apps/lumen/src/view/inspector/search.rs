@@ -16,8 +16,8 @@ use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text
 use crate::view::theme::ICON_MD;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
-    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, edges,
-    fg_text, inspector_surface, muted, over,
+    FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS,
+    SPACE_MD, SPACE_XS, dim, edges, fg_text, inspector_surface, muted, over,
 };
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, thumb_len};
@@ -54,7 +54,7 @@ pub(in crate::view) fn inspector_search_body(state: &State, width: f32, height: 
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(inspector_surface())
-        .padding(edges(PAD_X, 8.0, PAD_X, 0.0))
+        .padding(edges(PAD_X, SPACE_MD, PAD_X, 0.0))
         .gap(0.0);
     body = body
         .child(field(state, SearchField::Query, inner_w, FIELD_H))
@@ -167,7 +167,7 @@ fn field(state: &State, field: SearchField, width: f32, height: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.search_focus_field(field))
         .child(body)
@@ -237,7 +237,7 @@ fn toggles_row(state: &State, width: f32) -> El {
     let chip_w = ((width - replace_w - TOGGLE_H - 20.0) / 4.0).clamp(30.0, 46.0);
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(chip(
             state,
@@ -397,7 +397,7 @@ fn summary_row(state: &State, width: f32) -> El {
     let mut line = row()
         .size(Size::Fixed(width), Size::Fixed(SUMMARY_H))
         .align(Align::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     line = line.child(
         El::text(
             fit_text(&summary, FS_TINY, (width - action_w - 4.0).max(40.0), false),
@@ -651,8 +651,8 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                 .checked(!collapsed)
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
-                .padding(edges(4.0, 0.0, 4.0, 0.0))
-                .gap(4.0)
+                .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .child(
                     row()
@@ -681,9 +681,9 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
         );
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(FILE_ROW_H))
-        .padding(edges(ROW_INSET, 0.0, 2.0, 0.0))
+        .padding(edges(ROW_INSET, 0.0, SPACE_2XS, 0.0))
         .align(Align::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(toggle);
     if replace_open {
         let target = path.to_string();
@@ -743,8 +743,8 @@ fn match_row(
     let label = format!("{path}:{line}");
     let mut match_line = row()
         .size(Size::Fixed(width - ROW_INSET), Size::Fixed(MATCH_ROW_H))
-        .padding(edges(4.0, 0.0, 2.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::mono(line_text, FS_TINY, dim())
@@ -832,8 +832,8 @@ fn preview_line(
     let (start, changed) = replaced_stretch(original, preview, column, length);
     row()
         .size(Size::Fixed(width - ROW_INSET), Size::Fixed(PREVIEW_ROW_H))
-        .padding(edges(4.0, 0.0, 2.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::mono(arrow.trim().to_owned(), FS_TINY, dim())

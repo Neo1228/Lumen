@@ -552,6 +552,9 @@ mod depth_scenes {
             .collect()
     }
 
+    const SCENE_GIT_ERROR: &str =
+        "fatal: unable to read tree 9f1c2ab: object file is empty or corrupt";
+
     impl State {
         fn scene_depth(&mut self, view: ScmView) {
             self.scene_scm_base();
@@ -563,6 +566,33 @@ mod depth_scenes {
             self.scene_depth(ScmView::History);
             self.scm.depth.commits = history();
             self.scm.depth.history_load = HistoryLoad::Ready;
+        }
+
+        /// The History, Stashes or Branches view with nothing listed yet: loading, or the
+        /// error git reported.
+        pub(crate) fn scene_scm_unloaded(&mut self, view: ScmView, failed: bool) {
+            self.scene_depth(view);
+            let load = if failed {
+                HistoryLoad::Failed(SCENE_GIT_ERROR.to_owned())
+            } else {
+                HistoryLoad::Loading
+            };
+            match view {
+                ScmView::History => self.scm.depth.history_load = load,
+                ScmView::Stashes => self.scm.depth.stashes_load = load,
+                ScmView::Branches => self.scm.depth.branches_load = load,
+                ScmView::Changes => {}
+            }
+        }
+
+        /// A commit page whose detail failed to load.
+        pub(crate) fn scene_scm_commit_failed(&mut self) {
+            self.scene_scm_commit();
+            if let Some(detail) = &mut self.scm.depth.detail {
+                detail.files.clear();
+                detail.message.clear();
+                detail.load = HistoryLoad::Failed(SCENE_GIT_ERROR.to_owned());
+            }
         }
 
         /// The Changes list narrowed to a commit scope, with the scope menu open.

@@ -6,7 +6,7 @@ use crate::view::i18n::tr;
 use crate::view::inspector::viewer::viewer_code_body;
 use crate::view::inspector::viewer_markdown::viewer_markdown_preview;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_SMALL, ICON_SM, divider, edges};
+use crate::view::theme::{FS_SMALL, ICON_SM, SPACE_2XS, SPACE_MD, divider, edges};
 use crate::view::widgets::list_row::ListRow;
 use crate::view::widgets::{
     ScrollThumb, inline_empty, scroll_thumb, small_button, small_button_with_icon, spacer,
@@ -21,7 +21,7 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
     let notes = state.notes();
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(8.0, 0.0, 8.0, 8.0));
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, SPACE_MD));
     let split_label = if state.notes_split() {
         tr("inspector.notes.split_on")
     } else {
@@ -35,7 +35,7 @@ pub(in crate::view) fn inspector_notes_body(state: &State, width: f32, height: f
     body = body.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(TOOLBAR_H))
-            .padding(edges(0.0, 2.0, 0.0, 2.0))
+            .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS))
             .align(Align::Center)
             .child(
                 small_button_with_icon(state, &new_label, AppIcon::Plus, "notes.new", new_w)

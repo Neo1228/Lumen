@@ -1,6 +1,7 @@
 //! The find bar of the terminal.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) const SEARCH_W: f32 = 340.0;
 
@@ -45,7 +46,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .role("searchbox")
         .label(tr("terminal.find_in_terminal"))
         .size(Size::Fixed(field_w), Size::Fixed(26.0))
-        .padding(Edges::xy(6.0, 0.0))
+        .padding(Edges::xy(SPACE_SM, 0.0))
         .align(Align::Center);
     field = if bar.query.is_empty() {
         let placeholder = fit_text(
@@ -81,8 +82,8 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
         .fill(over(t().card, page))
         .border(over(t().border, page), 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(field)
         .child(

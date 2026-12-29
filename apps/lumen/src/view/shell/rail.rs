@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::FeatureFlag;
 use crate::state::{PageKind, Session, SettingsPane};
+use crate::theme_tokens::SPACE_MD;
 use crate::theme_tokens::{compact_density, dense, fg_u8};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -628,9 +629,9 @@ pub(in crate::view) fn sidebar_search_row(state: &State, width: f32) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(dense(32.0, 28.0)))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, icon_tone))
                 .then_if(!text_label.is_empty(), |row_el| {
                     row_el.child(fixed_label_medium(&text_label, FS_BODY, tone, 18.0))
@@ -745,8 +746,8 @@ pub(in crate::view) fn session_row(
                 Size::Fixed(if compact_density() { 32.0 } else { 38.0 }),
             )
             .radius(RADIUS_LG)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center),
         move |s: &mut State| s.select_session(index),
     );

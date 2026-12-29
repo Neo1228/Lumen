@@ -1,6 +1,7 @@
 //! The words of a request on an approval card. A short one is drawn whole. A long one starts
 //! folded, is read part by part, and the card's Allow stays off until its end was on screen.
 
+use crate::theme_tokens::SPACE_MD;
 use std::sync::Arc;
 
 use crate::state::approval_reading::{
@@ -286,7 +287,7 @@ impl Nav {
             .size(Size::Grow(1.0), Size::Fixed(NAV_H))
             .padding(edges(indent, 0.0, 0.0, 0.0))
             .align(Align::Center)
-            .gap(8.0);
+            .gap(SPACE_MD);
         if self.folded {
             line = line.child(button(
                 "all",

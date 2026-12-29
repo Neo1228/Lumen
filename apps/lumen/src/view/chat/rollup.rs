@@ -6,6 +6,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::ScmKind;
 use crate::state::{FileAction, State};
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::source_control::git_color;
@@ -25,29 +26,29 @@ use lumen_i18n::Arg;
 const FILE_LIMIT: usize = 20;
 /// Card `rounded-lg border p-2`.
 const CARD_RADIUS: f32 = 10.0;
-const CARD_PAD: f32 = 8.0;
+const CARD_PAD: f32 = SPACE_MD;
 const BORDER: f32 = 1.0;
 /// Header `px-1 pb-1` around one 16px text line.
 const HEADER_H: f32 = 24.0;
 /// Space between the header's actions and the first file row.
-const HEADER_GAP: f32 = 8.0;
-const HEADER_PAD_X: f32 = 4.0;
+const HEADER_GAP: f32 = SPACE_MD;
+const HEADER_PAD_X: f32 = SPACE_XS;
 /// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
 const ROW_H: f32 = 24.0;
-const ROW_GAP: f32 = 2.0;
+const ROW_GAP: f32 = SPACE_2XS;
 const CHEVRON_W: f32 = 24.0;
 /// Type badge `size-5 rounded` inside `pl-1.5 pr-2 gap-2`.
 const BADGE: f32 = 20.0;
-const ROW_PAD_L: f32 = 6.0;
-const ROW_PAD_R: f32 = 8.0;
-const ROW_INNER_GAP: f32 = 8.0;
+const ROW_PAD_L: f32 = SPACE_SM;
+const ROW_PAD_R: f32 = SPACE_MD;
+const ROW_INNER_GAP: f32 = SPACE_MD;
 /// Unfolded file: `pl-2`, the card header (`min-h-6.5`) with `my-1`, the diff box `ml-6 mt-1`.
 const FOLD_INDENT: f32 = 8.0;
 const FOLD_MARGIN: f32 = 4.0;
 const FOLD_HEADER_H: f32 = 26.0;
 const BODY_INDENT: f32 = 24.0;
 const BODY_PAD_Y: f32 = 5.0;
-const HUNK_GAP: f32 = 8.0;
+const HUNK_GAP: f32 = SPACE_MD;
 const MORE_ROW_H: f32 = 20.0;
 const MAX_BODY_LINES: usize = 60;
 const SHOW_MORE_H: f32 = 24.0;
@@ -200,7 +201,7 @@ fn fold_content(
     // beside a `size-6` copy button, `gap-2`.
     let header = row()
         .size(Size::Fixed(width), Size::Fixed(FOLD_HEADER_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             crate::view::widgets::press::Pressable::new(
@@ -215,7 +216,7 @@ fn fold_content(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(FOLD_HEADER_H))
                     .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .checked(!folded)
                     .child(
@@ -315,7 +316,7 @@ fn fold_content(
                 body = body.child(
                     El::text(rest, FS_SMALL, dim())
                         .size(Size::Fixed(inner_w), Size::Fixed(MORE_ROW_H))
-                        .padding(edges(8.0, 2.0, 0.0, 0.0)),
+                        .padding(edges(SPACE_MD, SPACE_2XS, 0.0, 0.0)),
                 );
                 body_h += MORE_ROW_H;
             }
@@ -323,7 +324,7 @@ fn fold_content(
             col_el = col_el.child(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(body_h + 4.0))
-                    .padding(edges(BODY_INDENT, 4.0, 0.0, 0.0))
+                    .padding(edges(BODY_INDENT, SPACE_XS, 0.0, 0.0))
                     .child(body),
             );
             height += 4.0 + body_h;
@@ -333,7 +334,7 @@ fn fold_content(
             col_el = col_el.child(
                 El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
                     .size(Size::Fixed(width), Size::Fixed(20.0))
-                    .padding(edges(BODY_INDENT, 2.0, 0.0, 0.0)),
+                    .padding(edges(BODY_INDENT, SPACE_2XS, 0.0, 0.0)),
             );
             height += 20.0;
         }
@@ -409,7 +410,7 @@ fn file_row(
     line = line.child(dir_el).child(
         row()
             .size(Size::Fixed(meta_w), Size::Fixed(16.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(counts_el)
             .child(El::text(tag, FS_SMALL, dim()).size(Size::Fixed(tag_w), Size::Fixed(16.0))),
@@ -587,7 +588,7 @@ pub(in crate::view) fn rollup_item(
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(HEADER_H))
         .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::text(title, FS_SMALL, dim()).size(Size::Fixed(title_w), Size::Fixed(16.0)))
         .child(totals.size(Size::Fixed(totals_w), Size::Fixed(16.0)))
@@ -727,7 +728,7 @@ pub(in crate::view) fn rollup_item(
         body = body.child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(CONFIRM_H))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .padding(edges(HEADER_PAD_X, 0.0, 0.0, 0.0))
                 .child(
@@ -747,7 +748,7 @@ pub(in crate::view) fn rollup_item(
         .padding(Edges::all(BORDER + CARD_PAD))
         .child(body.size(Size::Fixed(inner_w), Size::Fixed(total)));
     // `flex flex-col gap-4` below the action row: 16px of air above the card.
-    const GAP_ABOVE: f32 = 16.0;
+    const GAP_ABOVE: f32 = SPACE_2XL;
     Some((
         height + GAP_ABOVE,
         col()

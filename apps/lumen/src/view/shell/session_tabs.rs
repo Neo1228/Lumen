@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{INBOX_TAB, SETTINGS_TAB};
 use crate::tabs::TabKind;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::files::file_icon;
 use crate::view::prelude::*;
@@ -158,7 +159,7 @@ pub(in crate::view) fn session_tabs(state: &State, width: f32, base: Color, orig
             Size::Grow(1.0),
             Size::Fixed(crate::theme_tokens::APP_HEADER_H - 1.0),
         )
-        .padding(edges(0.0, 5.0, 0.0, 4.0))
+        .padding(edges(0.0, 5.0, 0.0, SPACE_XS))
         .gap(TAB_GAP_PX)
         .align(Align::Center);
     if hidden > 0 {
@@ -261,9 +262,9 @@ fn primary_tab_pill(
         .focusable(true)
         .size(Size::Fixed(tab_w), Size::Fixed(crate::theme_tokens::PILL_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .on_press(move |s: &mut State| s.select_tab_kind(kind.clone()));
     if active {
         tab = tab.fill(tab_active_for(base));

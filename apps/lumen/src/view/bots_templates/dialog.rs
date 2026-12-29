@@ -1,6 +1,7 @@
 //! The new bot, import and share dialogs.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(in crate::view) fn bots_templates_overlay(
     state: &State,
@@ -105,9 +106,9 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -141,7 +142,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
     let field_row = |label: &str, field: SettingsField, placeholder: &str| {
         col()
             .size(Size::Fixed(content_w), Size::Fixed(62.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(field_label(&tr(label)))
             .child(text_field(state, "", field, placeholder, content_w - 2.0))
     };
@@ -149,7 +150,7 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
         row()
             .size(Size::Fixed(content_w), Size::Fixed(28.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 El::text(label.to_owned(), FS_LABEL, muted())
                     .size(Size::Grow(1.0), Size::Fixed(18.0)),
@@ -157,8 +158,8 @@ pub(in crate::view) fn bots_new_overlay(state: &State, width: f32, height: f32) 
             .child(El::text(value.to_owned(), FS_LABEL, fg_text()))
     };
     let body = col()
-        .padding(edges(16.0, pad, 0.0, pad))
-        .gap(12.0)
+        .padding(edges(SPACE_2XL, pad, 0.0, pad))
+        .gap(SPACE_XL)
         .child(
             El::text(tr("settings_a.bot_new.draft_note"), FS_LABEL, muted())
                 .size(Size::Fixed(content_w), Size::Fixed(18.0)),
@@ -252,9 +253,9 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -268,11 +269,11 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     .build(
         row()
             .size(Size::Fixed(content_w), Size::Fixed(36.0))
-            .padding(Edges::xy(12.0, 0.0))
+            .padding(Edges::xy(SPACE_XL, 0.0))
             .radius(RADIUS_MD)
             .border(control_border(), 1.0)
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 El::text(
                     format!("{} {source}", tr("settings_a.bot_import.from")),
@@ -293,16 +294,16 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
     let half = (content_w - 12.0) / 2.0;
     let pair = row()
         .size(Size::Fixed(content_w), Size::Fixed(60.0))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(
             col()
                 .size(Size::Fixed(half), Size::Fixed(60.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(label(tr("settings_a.bot_new.host")))
                 .child(
                     row()
                         .size(Size::Fixed(half), Size::Fixed(34.0))
-                        .padding(Edges::xy(10.0, 0.0))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
@@ -316,12 +317,12 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         .child(
             col()
                 .size(Size::Fixed(half), Size::Fixed(60.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(label(tr("settings_a.bot_new.agent")))
                 .child(
                     row()
                         .size(Size::Fixed(half), Size::Fixed(34.0))
-                        .padding(Edges::xy(10.0, 0.0))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
@@ -329,14 +330,14 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
                 ),
         );
     let body = col()
-        .padding(edges(16.0, pad, 0.0, pad))
-        .gap(10.0)
+        .padding(edges(SPACE_2XL, pad, 0.0, pad))
+        .gap(SPACE_LG)
         .child(source_btn)
         .child(mascot)
         .child(
             col()
                 .size(Size::Fixed(content_w), Size::Fixed(60.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(label(tr("settings_a.bot_new.name")))
                 .child(text_field(
                     state,
@@ -350,7 +351,7 @@ pub(in crate::view) fn bots_import_overlay(state: &State, width: f32, height: f3
         .child(
             col()
                 .size(Size::Fixed(content_w), Size::Fixed(60.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(label(tr("settings_a.bot_import.from_export")))
                 .child(text_field(
                     state,
@@ -417,9 +418,9 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     );
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(56.0))
-        .padding(edges(16.0, 0.0, 12.0, 0.0))
+        .padding(edges(SPACE_2XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -431,7 +432,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(32.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .radius(RADIUS_MD)
                 .child(
                     row()
@@ -454,7 +455,7 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
         row()
             .size(Size::Fixed(content_w), Size::Fixed(28.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 El::text(label.to_owned(), FS_LABEL, muted())
                     .size(Size::Grow(1.0), Size::Fixed(18.0)),
@@ -465,8 +466,8 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
     let copied = state.bots_share_copied();
     let link = state.bots_share_link();
     let mut body = col()
-        .padding(edges(16.0, pad, 0.0, pad))
-        .gap(10.0)
+        .padding(edges(SPACE_2XL, pad, 0.0, pad))
+        .gap(SPACE_LG)
         .child(
             El::text(tr("settings_a.bot_share.subtitle"), FS_LABEL, muted())
                 .size(Size::Fixed(content_w), Size::Fixed(18.0)),
@@ -504,11 +505,11 @@ pub(in crate::view) fn bots_share_overlay(state: &State, width: f32, height: f32
             row()
                 .size(Size::Fixed(content_w), Size::Fixed(34.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(32.0))
-                        .padding(Edges::xy(10.0, 0.0))
+                        .padding(Edges::xy(SPACE_LG, 0.0))
                         .radius(RADIUS_MD)
                         .border(control_border(), 1.0)
                         .align(Align::Center)
@@ -599,10 +600,10 @@ pub(super) fn bot_dialog(
     let body = body.size(Size::Fixed(panel_w), Size::Fixed(body_h));
     let footer = row()
         .size(Size::Fixed(panel_w - 2.0), Size::Fixed(FOOTER_BAR_H))
-        .padding(Edges::xy(20.0, 0.0))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .align(Align::Center)
         .justify(Justify::End)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .children(footer);
     let panel_h = 2.0 + 56.0 + 1.0 + body_h + FOOTER_BAR_H;
     let panel = dialog_surface(format!("{name}.dialog"))

@@ -1,6 +1,7 @@
 //! One workspace card with its status marks.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -342,7 +343,7 @@ pub(super) fn workspace_card(
         .size(Size::Grow(1.0), Size::Fixed(TITLE_ROW_H))
         .padding(edges(0.0, 0.0, CLUSTER_PAD, 0.0))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(sized_label(
             title,
             FS_BODY,
@@ -365,14 +366,14 @@ pub(super) fn workspace_card(
     };
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(row1);
     if two_line {
         let mut row2 = row()
             .size(Size::Grow(1.0), Size::Fixed(row2_h))
             .padding(edges(0.0, 0.0, CLUSTER_PAD, 0.0))
             .align(Align::Center)
-            .gap(2.0);
+            .gap(SPACE_2XS);
         let shown: Vec<&AgentMark> = row_view.marks.iter().take(4).collect();
         for (mark_index, mark) in shown.iter().enumerate() {
             row2 = row2.child(agent_mark(mark, mark_index, index));

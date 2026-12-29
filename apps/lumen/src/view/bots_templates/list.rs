@@ -1,6 +1,8 @@
 //! The template list: header, category chips and rows.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD};
+use crate::view::widgets::chip::Chip;
 
 pub(super) fn header(state: &State, panel_w: f32) -> El {
     let title = tr("Bot templates");
@@ -12,9 +14,9 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
     );
     row()
         .size(Size::Fixed(panel_w), Size::Fixed(HEADER_H))
-        .padding(edges(PAD, 0.0, 16.0, 0.0))
+        .padding(edges(PAD, 0.0, SPACE_2XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(title, FS_XL, fg_text())
                 .semibold()
@@ -43,8 +45,13 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
 
 /// Width of a category chip with `label`.
 pub(super) fn chip_width(label: &str) -> f32 {
-    // Border 1, `px-2`, a 12px icon and a 4px gap around the label.
-    2.0 + 12.0 + 12.0 + 4.0 + text_width_px(label, FS_SMALL, false) + 1.0
+    // Border 1, `px-1.5`, the 12px icon and its 4px gap around the label.
+    let text = crate::view::text::text_width_px_weight(
+        label,
+        FS_SMALL,
+        lumen_framework::FontWeight::Medium,
+    );
+    text.ceil() + 30.0
 }
 
 /// The glyph of a category, on its chip and on its list heading.
@@ -68,39 +75,11 @@ pub(super) fn chip(
     active: bool,
     press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let hovered = is_hovered(state, &key);
-    let text_w = text_width_px(label, FS_SMALL, false) + 1.0;
-    crate::view::widgets::press::Pressable::new(key, label.to_owned())
-        .rest(if active {
-            select_fill()
-        } else if hovered {
-            t().accent
-        } else {
-            Color::TRANSPARENT
-        })
-        .build(
-            row()
-                .size(Size::Fixed(chip_width(label)), Size::Fixed(CHIP_H))
-                .border(control_border(), 1.0)
-                .radius(RADIUS_MD)
-                .padding(Edges::xy(6.0, 0.0))
-                .align(Align::Center)
-                .gap(4.0)
-                .child(El::icon(
-                    icons::svg(icon),
-                    ICON_SM,
-                    if active { fg_text() } else { muted() },
-                ))
-                .child(
-                    El::text(
-                        label.to_owned(),
-                        FS_SMALL,
-                        if active { fg_text() } else { muted() },
-                    )
-                    .size(Size::Fixed(text_w), Size::Fixed(18.0)),
-                ),
-            press,
-        )
+    Chip::new(label)
+        .icon(icons::svg(icon))
+        .width(chip_width(label))
+        .radius(RADIUS_MD)
+        .filter(state, &key, active, press)
 }
 
 pub(super) fn list_pane(
@@ -287,7 +266,7 @@ pub(super) fn template_row(
     let mut title_row = row()
         .size(Size::Fixed(text_w), Size::Fixed(20.0))
         .align(Align::Center)
-        .gap(8.0);
+        .gap(SPACE_MD);
     title_row = title_row.child(fixed_label_medium(
         &fit_text(&title, 13.0, text_w - 90.0, true),
         13.0,
@@ -318,9 +297,9 @@ pub(super) fn template_row(
             row()
                 .size(Size::Fixed(w), Size::Fixed(row_height(template, w)))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(10.0)
+                .gap(SPACE_LG)
                 .child(avatar(template.id, &title, 32.0))
                 .child({
                     let lines = row_summary(template, text_w);

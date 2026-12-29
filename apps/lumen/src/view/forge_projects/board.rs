@@ -1,6 +1,7 @@
 //! The board grouped by status.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn board_view(
     state: &State,
@@ -73,7 +74,7 @@ pub(super) fn board_view(
         .role("list")
         .label(format!("{} board", table.title))
         .size(Size::Fixed(main_w), Size::Fixed(height))
-        .padding(Edges::xy(GUTTER, 12.0))
+        .padding(Edges::xy(GUTTER, SPACE_XL))
         .gap(col_gap)
         .align(Align::Start)
         .clip();
@@ -119,14 +120,14 @@ pub(super) fn board_view(
                 1.0,
             )
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 8.0))
-            .gap(8.0);
+            .padding(Edges::xy(SPACE_MD, SPACE_MD))
+            .gap(SPACE_MD);
         let shown_label = fit_text(label, FS_SMALL, col_w - 46.0, true);
         let count_text = format!("{}", col_rows.len());
         column = column.child(
             row()
                 .size(Size::Fixed(col_w - 16.0), Size::Fixed(26.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
                     row()
@@ -243,8 +244,8 @@ pub(super) fn board_card(
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(Edges::all(8.0))
-        .gap(4.0)
+        .padding(Edges::all(SPACE_MD))
+        .gap(SPACE_XS)
         .child(
             crate::view::widgets::press::Pressable::new(title_key, project_row.title.clone())
                 .build(
@@ -278,8 +279,8 @@ pub(super) fn board_card(
                         .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
                         .border(composer_border(), 1.0)
                         .radius(RADIUS_SM)
-                        .padding(edges(6.0, 0.0, 6.0, 0.0))
-                        .gap(4.0)
+                        .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
+                        .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(line(tr("forge.projects.move"), FS_TINY, fg_text(), 14.0))
                         .child(spacer())

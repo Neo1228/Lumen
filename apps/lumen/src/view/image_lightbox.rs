@@ -1,6 +1,7 @@
 //! Full-size image viewer over the window: dim scrim, the picture scaled to fit, a caption with
 //! name, dimensions and position, previous/next buttons for a set and a close button.
 
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -79,7 +80,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         .label(tr("chat.lightbox.title"))
         .size(Size::Fixed(avail_w), Size::Fixed(avail_h + BAR_H + 8.0))
         .absolute(MARGIN, MARGIN)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     let Some(view) = view else {
         let message = tr("chat.lightbox.unreadable");
@@ -88,7 +89,7 @@ pub(in crate::view) fn image_lightbox_overlay(
         let retry_w = (text_width_px(&retry_label, FS_SMALL, true) + 1.0).ceil() + 16.0;
         stage = stage
             .justify(Justify::Center)
-            .gap(10.0)
+            .gap(SPACE_LG)
             .child(
                 El::text(message, FS_SMALL, ON_SCRIM)
                     .key("lightbox.error")
@@ -105,7 +106,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                         row()
                             .size(Size::Fixed(retry_w), Size::Fixed(28.0))
                             .radius(RADIUS_MD)
-                            .padding(edges(8.0, 0.0, 8.0, 0.0))
+                            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                             .align(Align::Center)
                             .border(ON_SCRIM_MUTED, 1.0)
                             .child(
@@ -208,8 +209,8 @@ pub(in crate::view) fn image_lightbox_overlay(
     let mut bar = row()
         .key("lightbox.bar")
         .size(Size::Fixed(avail_w), Size::Fixed(BAR_H))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(

@@ -1,6 +1,20 @@
 //! The skills list and its filters.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+
+/// Why the list is empty: a search that matches nothing, or nothing installed yet.
+fn empty_note(state: &State, width: f32) -> El {
+    if !state.skills_query().trim().is_empty() {
+        return crate::view::widgets::inline_empty(&tr("inspector.search.no_matches"), "", width);
+    }
+    let hint = format!(
+        "{}\n{}",
+        tr("skills.empty_hint"),
+        tr("skills.empty_new_hint")
+    );
+    crate::view::widgets::inline_empty(&tr("skills.empty_title"), &hint, width)
+}
 
 pub(super) fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color)
@@ -50,12 +64,12 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
         .role("tablist")
         .label(tr("settings_a.skills.page_title"))
         .size(Size::Fixed(width), Size::Fixed(tabs_h))
-        .gap(4.0);
+        .gap(SPACE_XS);
     for line in lines {
         let mut strip = row()
             .size(Size::Fixed(width), Size::Fixed(32.0))
             .align(Align::Center)
-            .gap(6.0);
+            .gap(SPACE_SM);
         for tab in line {
             strip = strip.child(
                 pill_button_capped(
@@ -102,25 +116,7 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
                 .key("skills.empty")
                 .size(Size::Fixed(width), Size::Fixed(h))
                 .center()
-                .gap(6.0)
-                .child(fixed_label_semibold(
-                    &tr("skills.empty_title"),
-                    FS_BODY,
-                    fg_text(),
-                    20.0,
-                ))
-                .child(fixed_label(
-                    &tr("skills.empty_hint"),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
-                ))
-                .child(fixed_label(
-                    &tr("skills.empty_new_hint"),
-                    FS_SMALL,
-                    dim(),
-                    18.0,
-                )),
+                .child(empty_note(state, width)),
         );
         total_h += h + GAP;
     } else {
@@ -165,9 +161,9 @@ pub(super) fn search_row(state: &State, width: f32) -> El {
         .fill(t().input)
         .border(t().ring, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(|_s: &mut State| {})
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(line(
@@ -214,7 +210,7 @@ pub(super) fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -
         .key("skills.toolbar")
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             select::filter_button(state, "skills.filter", &shown, select_w)
                 .access(lumen_framework::AccessInfo::default().with_menu_popup())
@@ -376,9 +372,9 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
         })
         .border(t().panel_border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(move |s: &mut State| {
             s.skills_select(index);
             s.skills_open_path(&open_path);
@@ -402,12 +398,12 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
             col()
                 .size(Size::Grow(1.0), Size::Fixed(58.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(19.0))
                         .align(Align::Center)
-                        .gap(6.0)
+                        .gap(SPACE_SM)
                         .child(fixed_label_medium(&name, FS_BODY, fg_text(), 18.0))
                         .then_if(!entry.enabled, |el| {
                             el.child(fixed_label(&tr("skills.disabled"), FS_TINY, yellow(), 15.0))
@@ -470,7 +466,7 @@ pub(super) fn skill_row(state: &State, width: f32, index: usize, entry: &SkillEn
             row()
                 .size(Size::Fixed(cluster_w), Size::Fixed(26.0))
                 .align(Align::Center)
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .justify(Justify::End)
                 .then_if(entry.freshness == SkillFreshness::UpdateAvailable, |el| {
                     let update_path = path_text.clone();

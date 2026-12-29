@@ -1,6 +1,7 @@
 //! The shortcut rows and their headings.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
 
 /// Row geometry, measured on the reference's narrow row (title, chip line, chords).
 pub(super) const ROW_PAD_TOP: f32 = 14.0;
@@ -104,7 +105,7 @@ pub(super) fn reset_bar(state: &State, outer_w: f32, kp: &str) -> El {
                 .label(tr("settings.shortcuts_reset_shortcuts"))
                 .size(Size::Fixed(outer_w), Size::Fixed(h))
                 .padding(edges4(12.0, 12.0, 12.0, 12.0))
-                .gap(16.0)
+                .gap(SPACE_2XL)
                 .align(Align::Center)
                 .fill(t().card)
                 .border(red(), 1.0)
@@ -243,7 +244,7 @@ pub(in crate::view) fn shortcut_row(
     // Chip line: scope chip, state chips, then the description.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     let mut used = 0.0_f32;
     let push_chip = |chips: El, used: &mut f32, el: El| -> El {
@@ -298,7 +299,7 @@ pub(in crate::view) fn shortcut_row(
             controls.push(
                 row()
                     .size(Size::Fixed(caps_width(parts)), Size::Fixed(CAP_H))
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .children(caps(parts)),
             );

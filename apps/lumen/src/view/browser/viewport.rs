@@ -1,6 +1,7 @@
 //! The page itself and load failures.
 
 use super::*;
+use crate::view::theme::{SPACE_3XL, SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_label: &str) -> El {
     let ui = state.browser();
@@ -36,8 +37,8 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
             .key("browser.error")
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .center()
-            .gap(8.0)
-            .padding(edges(20.0, 0.0, 20.0, 0.0))
+            .gap(SPACE_MD)
+            .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
             .child(
                 row()
                     .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -112,8 +113,8 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
             })
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .center()
-            .gap(8.0)
-            .padding(edges(20.0, 0.0, 20.0, 0.0))
+            .gap(SPACE_MD)
+            .padding(edges(SPACE_3XL, 0.0, SPACE_3XL, 0.0))
             .child(favicon_tile(&letter, 34.0))
             .child(
                 El::text(
@@ -210,7 +211,7 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
                 .fill(t().sidebar)
                 .border(over(divider(), canvas()), 1.0)
                 .radius(RADIUS_SM)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_CAPTION, fg_body())),
         );
@@ -228,8 +229,8 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
                 .fill(t().sidebar)
                 .border(over(divider(), canvas()), 1.0)
                 .radius(RADIUS_SM)
-                .padding(edges(8.0, 0.0, 4.0, 0.0))
-                .gap(6.0)
+                .padding(edges(SPACE_MD, 0.0, SPACE_XS, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::text(shown, FS_TINY, fg_body()).size(Size::Grow(1.0), Size::Fixed(16.0)))
                 .child(
@@ -253,7 +254,7 @@ pub(super) fn browser_viewport(state: &State, width: f32, height: f32, page_labe
                 .fill(t().sidebar)
                 .border(divider(), 1.0)
                 .radius(RADIUS_SM)
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(El::text(shown, FS_TINY, muted())),
         );
@@ -403,8 +404,8 @@ pub(super) fn browser_load_failure(state: &State, failure: &LoadFailure, width: 
         .key("browser.error")
         .size(Size::Grow(1.0), Size::Grow(1.0))
         .center()
-        .gap(8.0)
-        .padding(edges(24.0, 0.0, 24.0, 0.0))
+        .gap(SPACE_MD)
+        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
         .child(
             row()
                 .size(Size::Fixed(40.0), Size::Fixed(40.0))
@@ -433,7 +434,7 @@ pub(super) fn browser_load_failure(state: &State, failure: &LoadFailure, width: 
         ))
         .child(
             row()
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .size(Size::Fixed(buttons_w), Size::Fixed(28.0))
                 .child(action_button(
                     state,

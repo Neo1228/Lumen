@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{JumpEntry, JumpKind, JumpStatus, PaletteCommand, PickerKind};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
@@ -71,7 +72,7 @@ pub(super) fn connect_empty(state: &State, width: f32) -> El {
     let button_w = (text_width_px(&label, FS_SMALL, true) + 24.0).ceil();
     col()
         .size(Size::Fixed(width), Size::Fixed(CONNECT_EMPTY_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .justify(Justify::Center)
         .align(Align::Center)
         .child(fixed_label(
@@ -212,8 +213,8 @@ fn command_row(
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 4.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_LG, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(row().size(Size::Fixed(14.0), Size::Fixed(14.0)))
         .child(El::text(shown_label, FS_BODY, ink).size(Size::Fixed(label_w), Size::Fixed(18.0)))
@@ -286,8 +287,8 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         .label(text.clone())
         .access(AccessInfo::default().with_live(Live::Assertive))
         .size(Size::Grow(1.0), Size::Fixed(68.0))
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_SM)
         .justify(Justify::Center)
         .child(fixed_label(
             &fit_text(&text, FS_SMALL, (inner_w - 24.0).max(40.0), false),
@@ -297,7 +298,7 @@ fn quick_symbol_error_row(state: &State, inner_w: f32, missing_rg: bool, message
         ));
     let mut actions = row()
         .size(Size::Fixed(inner_w), Size::Fixed(24.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             small_button(state, &retry_label, "quick.symbol.retry", 64.0)
@@ -523,7 +524,7 @@ fn jump_section_header(kind: JumpKind, inner_w: f32) -> El {
     row()
         .role("presentation")
         .size(Size::Grow(1.0), Size::Fixed(JUMP_SECTION_H))
-        .padding(edges(12.0, 12.0, 6.0, 0.0))
+        .padding(edges(SPACE_XL, SPACE_XL, SPACE_SM, 0.0))
         .align(Align::Center)
         .child(El::text(shown.clone(), FS_TINY, faded).medium().size(
             Size::Fixed(text_width_px(&shown, FS_TINY, true) + 2.0),
@@ -610,8 +611,8 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
         .radius(RADIUS_MD)
         .border(over(t().border, t().dialog_surface), 1.0)
         .fill(fg_u8(ALPHA_FAINT))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             row()
@@ -655,7 +656,7 @@ fn jump_option_row(
     };
     let mut line = row()
         .size(Size::Grow(1.0), Size::Fixed(20.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_semibold(&name, FS_BODY + 1.0, name_color, 20.0));
     if !entry.meta.age.is_empty() {
@@ -698,8 +699,8 @@ fn jump_option_row(
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(jump_row_h(entry.kind())))
         .radius(RADIUS_LG)
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(12.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_XL)
         .align(Align::Center)
         .border(
             if selected {
@@ -761,8 +762,8 @@ fn picker_option_row(
         .focusable(selected)
         .size(Size::Grow(1.0), Size::Fixed(row_h))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 4.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_XL, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .then_if(selected, |el| el.fill(t().accent))
         .on_press(move |s: &mut State| {
@@ -854,8 +855,8 @@ pub(in crate::view) fn model_row(
         .focusable(hovered)
         .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 4.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_LG, SPACE_XS))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(if selected {
             // Dimmed for a model that cannot answer: chosen, not usable.

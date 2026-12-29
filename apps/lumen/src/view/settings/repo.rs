@@ -12,7 +12,9 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
-use crate::view::theme::{ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM};
+use crate::view::theme::{
+    ALPHA_ROW_HOVER, FS_BODY, ICON_LG, ICON_MD, RADIUS_SM, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM,
+};
 use lumen_i18n::Arg;
 
 fn budget(cols: SettingsCols) -> f32 {
@@ -283,12 +285,12 @@ fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let control_h = field_h + 8.0 + button_h;
     let control = col()
         .size(Size::Fixed(buttons_w), Size::Fixed(control_h))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(field)
         .child(
             row()
                 .size(Size::Fixed(buttons_w), Size::Fixed(button_h))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .children(buttons),
         );
@@ -404,8 +406,8 @@ pub(in crate::view) fn repository_rows(state: &State, cols: SettingsCols, kp: &s
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(56.0))
                     .align(Align::Center)
-                    .padding(Edges::xy(if indent { 36.0 } else { 20.0 }, 0.0))
-                    .gap(10.0)
+                    .padding(Edges::xy(if indent { 36.0 } else { SPACE_3XL }, 0.0))
+                    .gap(SPACE_LG)
                     .child(
                         row()
                             .size(Size::Fixed(28.0), Size::Fixed(28.0))
@@ -462,7 +464,7 @@ pub(in crate::view) fn repository_rows(state: &State, cols: SettingsCols, kp: &s
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(32.0))
                     .align(Align::Center)
-                    .padding(Edges::xy(20.0, 0.0))
+                    .padding(Edges::xy(SPACE_3XL, 0.0))
                     .child(
                         El::text(
                             fit_text(&project.name, 12.5, cols.content_w - 40.0, true),
@@ -499,7 +501,7 @@ pub(in crate::view) fn repository_rows(state: &State, cols: SettingsCols, kp: &s
                         .size(Size::Grow(1.0), Size::Fixed(38.0))
                         .align(Align::Center)
                         .padding(Edges::xy(36.0, 0.0))
-                        .gap(10.0)
+                        .gap(SPACE_LG)
                         .child(El::icon(
                             crate::icons::svg(crate::icons::AppIcon::Settings),
                             ICON_MD,

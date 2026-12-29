@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{AgentRun, RunState};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -124,13 +125,13 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
     );
     col()
         .size(Size::Grow(1.0), Size::Fixed(56.0))
-        .padding(edges(16.0, 8.0, 8.0, 8.0))
+        .padding(edges(SPACE_2XL, SPACE_MD, SPACE_MD, SPACE_MD))
         .gap(0.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(
                     row()
                         .size(Size::Fixed(10.0), Size::Fixed(24.0))
@@ -237,7 +238,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(output_h + 8.0))
-        .padding(edges(15.0, 8.0, 0.0, 0.0))
+        .padding(edges(15.0, SPACE_MD, 0.0, 0.0))
         .child(output_view)
 }
 
@@ -275,8 +276,8 @@ pub(super) fn subagent_row(run: &AgentRun, chat_w: f32, state: &State) -> El {
             row()
                 .size(Size::Fixed(chat_w), Size::Fixed(34.0))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(6.0, 4.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_SM, SPACE_XS))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(dot(status_color)),
             move |s: &mut State| s.open_worker_sheet(id),

@@ -1,6 +1,7 @@
 //! Paging and source failures under the table.
 
 use super::*;
+use crate::view::theme::SPACE_XS;
 
 /// The amber partial-failure row shown under the table header.
 pub(super) fn failure_row(state: &State, main_w: f32, key_prefix: &str) -> Option<El> {
@@ -43,7 +44,7 @@ pub(super) fn pagination_bar(
         .border(over(divider(), t().background), 1.0)
         .align(Align::Center)
         .justify(Justify::Center)
-        .gap(4.0);
+        .gap(SPACE_XS);
     let prev_key = k("tasks.page.prev");
     let prev_hover = is_hovered(state, &prev_key);
     let prev_enabled = current > 0;
@@ -60,7 +61,7 @@ pub(super) fn pagination_bar(
                     .size(Size::Fixed(btn_w), Size::Fixed(30.0))
                     .radius(RADIUS_MD)
                     .center()
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .child(El::icon(CHEVRON_LEFT, ICON_MD, prev_color))
                     .child(line(
                         tr("forge.tasks.pagination_prev"),
@@ -153,7 +154,7 @@ pub(super) fn pagination_bar(
                     .size(Size::Fixed(btn_w), Size::Fixed(30.0))
                     .radius(RADIUS_MD)
                     .center()
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .child(line(
                         tr("forge.tasks.pagination_next"),
                         FS_SMALL,

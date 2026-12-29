@@ -18,11 +18,11 @@ use crate::view::approval::{Excerpt, excerpt};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::RADIUS_PILL;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, cyan, dim, edges, fg_text, green, muted, over, red,
-    wash, yellow,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XL, cyan, dim,
+    edges, fg_text, green, muted, over, red, yellow,
 };
+use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{
     fixed_label, fixed_label_semibold, icon_button, segment_group, segment_group_height, spacer,
@@ -67,18 +67,10 @@ fn run_state_label(state: RunState) -> String {
 }
 
 fn pill(text: &str, color: Color, width: f32) -> El {
-    row()
-        .size(Size::Fixed(width), Size::Fixed(20.0))
-        .radius(RADIUS_PILL)
-        .border(over(color, t().card), 1.0)
-        .fill(wash(color, 24))
-        .center()
-        .child(fixed_label(
-            &fit_text(text, FS_TINY, (width - 16.0).max(24.0), false),
-            FS_TINY,
-            color,
-            16.0,
-        ))
+    Chip::new(text)
+        .tone(ChipTone::Tint(color))
+        .width(width)
+        .view()
 }
 
 fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
@@ -134,7 +126,7 @@ fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
             Size::Fixed(width),
             Size::Fixed(if detail.is_empty() { 66.0 } else { 84.0 }),
         )
-        .padding(edges(14.0, 10.0, 14.0, 10.0))
+        .padding(edges(14.0, SPACE_LG, 14.0, SPACE_LG))
         .gap(3.0)
         .fill(t().card)
         .border(over(state_color(task.state), t().border), 1.0)
@@ -182,7 +174,7 @@ fn task_card(state: &State, task: &Task, retry: bool, width: f32) -> (El, f32) {
                 Size::Fixed(width - 28.0),
                 Size::Fixed(if retry { 24.0 } else { 22.0 }),
             )
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .children(header_children)
             .child(spacer())
@@ -276,7 +268,7 @@ fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
         rows.push(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(24.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label(
                     &fit_text(&text, FS_SMALL, text_w, false),
@@ -299,7 +291,7 @@ fn spec_card(task: &Task, width: f32) -> Option<(El, f32)> {
     let card = col()
         .key(format!("orchestration.spec.{}", task.id))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(14.0, 10.0, 14.0, 10.0))
+        .padding(edges(14.0, SPACE_LG, 14.0, SPACE_LG))
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_LG)
@@ -352,7 +344,7 @@ fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
     let mut controls = row()
         .key("orchestration.controls")
         .size(Size::Fixed(width), Size::Fixed(28.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center);
     if runs > 1 {
         let label = tr_args(
@@ -454,8 +446,8 @@ fn review_card(state: &State, task: &str, line: &str, width: f32) -> El {
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label(
             &fit_text(line, FS_SMALL, text_w, false),
@@ -545,7 +537,7 @@ fn permission_card(state: &State, request: &Permission, place: usize, width: f32
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(height - 16.0))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(fixed_label_semibold(
             &fit_text(&title, FS_BODY, text_w, true),
             FS_BODY,
@@ -571,9 +563,9 @@ fn permission_card(state: &State, request: &Permission, place: usize, width: f32
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(text);
     if pending {
         let id = request.id.clone();
@@ -669,7 +661,7 @@ fn needs_you(state: &State, run: &Run, width: f32) -> Option<(El, f32)> {
         .label(title)
         .access(AccessInfo::default().with_live(Live::Polite))
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .children(blocks);
     Some((block, height))
 }
@@ -704,7 +696,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
         blocks.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(row_h))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     El::text(
@@ -733,7 +725,7 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
     let block = col()
         .key("orchestration.kinds")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .children(blocks);
     (block, height)
 }
@@ -743,7 +735,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     let Some(run) = run else {
         let mut actions = row()
             .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .justify(Justify::Center)
             .child(
                 crate::view::widgets::small_button(
@@ -770,7 +762,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
         let body = col()
             .size(Size::Fixed(width), Size::Fixed(200.0))
             .center()
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(El::text(
                 tr("orchestration.empty_title"),
                 FS_BODY,
@@ -821,7 +813,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
             .key("orchestration.summary")
             .size(Size::Fixed(width), Size::Fixed(28.0))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(fixed_label(&summary, FS_SMALL, muted(), 17.0)),
     );
     total += 28.0;
@@ -958,7 +950,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
             blocks.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(fixed_label(
                         &if message.read {
@@ -984,7 +976,7 @@ pub(super) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
     let body = col()
         .key("orchestration.body")
         .size(Size::Fixed(width), Size::Fixed(total))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .children(blocks);
     (body, total)
 }

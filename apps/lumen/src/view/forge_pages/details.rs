@@ -1,6 +1,7 @@
 //! The pull request side column: reviewers, assignees, labels and other sections.
 
 use super::*;
+use crate::view::theme::{SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::widgets::surfaces::Banner;
 
 pub(super) fn pr_detail_sections(
@@ -119,13 +120,13 @@ pub(super) fn conversation_right(
     let mut column = col()
         .key(format!("{key_prefix}pr.conversation_right"))
         .size(Size::Fixed(width), Size::Auto)
-        .gap(20.0);
+        .gap(SPACE_3XL);
     let mut heights: Vec<f32> = Vec::new();
 
     // Assignees.
     let assignees_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Assignees, width, key_prefix);
-    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    let mut assignees = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
     assignees = assignees.child(section_heading(
         &format!("{key_prefix}pr.assignees_heading"),
         &tr("git.forge.pr.assignees"),
@@ -146,7 +147,7 @@ pub(super) fn conversation_right(
             .key(format!("{key_prefix}pr.assignees"))
             .role("list")
             .label(tr("git.forge.pr.assignees"))
-            .gap(6.0);
+            .gap(SPACE_SM);
         for (index, assignee) in detail.assignees.iter().enumerate() {
             list = list.child(avatar_row(
                 &format!("{key_prefix}pr.assignee.{index}"),
@@ -170,7 +171,7 @@ pub(super) fn conversation_right(
     // Reviewers (pull requests only).
     let reviewers_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Reviewers, width, key_prefix);
-    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    let mut reviewers = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
     reviewers = reviewers.child(section_heading(
         &format!("{key_prefix}pr.reviewers_heading"),
         &tr("forge.pr.reviewers.heading"),
@@ -191,7 +192,7 @@ pub(super) fn conversation_right(
             .key(format!("{key_prefix}pr.reviewers"))
             .role("list")
             .label(tr("forge.pr.reviewers.heading"))
-            .gap(6.0);
+            .gap(SPACE_SM);
         for (index, reviewer) in detail.reviewers.iter().enumerate() {
             let word_key = format!("forge.pr.reviewers.{}", reviewer.state);
             let word = {
@@ -236,7 +237,7 @@ pub(super) fn conversation_right(
     // Labels.
     let labels_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Labels, width, key_prefix);
-    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(6.0);
+    let mut labels = col().size(Size::Fixed(width), Size::Auto).gap(SPACE_SM);
     labels = labels.child(section_heading(
         &format!("{key_prefix}pr.labels_heading"),
         &tr("git.forge.pr.labels"),
@@ -260,9 +261,11 @@ pub(super) fn conversation_right(
             .key(format!("{key_prefix}pr.labels"))
             .role("list")
             .label(tr("git.forge.pr.labels"))
-            .gap(6.0);
+            .gap(SPACE_SM);
         for (index, names) in label_rows.iter().enumerate() {
-            let mut line_el = row().size(Size::Fixed(width), Size::Fixed(22.0)).gap(6.0);
+            let mut line_el = row()
+                .size(Size::Fixed(width), Size::Fixed(22.0))
+                .gap(SPACE_SM);
             for (offset, name) in names.iter().enumerate() {
                 let shown = fit_text(name, FS_TINY, width - 14.0, false);
                 let w = text_width(&shown, FS_TINY, false).ceil() + 15.0;
@@ -325,8 +328,8 @@ pub(super) fn conversation_right(
         .child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(header_h))
-                .padding(Edges::xy(12.0, 10.0))
-                .gap(10.0)
+                .padding(Edges::xy(SPACE_XL, SPACE_LG))
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(El::icon(
                     icons::svg(AppIcon::CircleCheck),
@@ -372,9 +375,9 @@ pub(super) fn conversation_right(
                             .size(Size::Fixed(rerun_w), Size::Fixed(24.0))
                             .border(t().input, 1.0)
                             .radius(RADIUS_MD)
-                            .gap(4.0)
+                            .gap(SPACE_XS)
                             .align(Align::Center)
-                            .padding(Edges::xy(6.0, 0.0))
+                            .padding(Edges::xy(SPACE_SM, 0.0))
                             .child(El::icon(icons::svg(AppIcon::Refresh), ICON_SM, fg_text())),
                         |s: &mut State| s.forge_pr_lifecycle(PrLifecycle::RerunChecks),
                     );
@@ -398,7 +401,7 @@ pub(super) fn conversation_right(
         card = card.child(
             row()
                 .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(
                     El::text(tr("forge.checks.none"), FS_SMALL, muted())
@@ -427,8 +430,8 @@ pub(super) fn conversation_right(
                         ],
                     ))
                     .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
-                    .padding(Edges::xy(12.0, 0.0))
-                    .gap(8.0)
+                    .padding(Edges::xy(SPACE_XL, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
                     .hover_wash(state)
@@ -484,7 +487,7 @@ pub(super) fn section_heading(key: &str, label: &str, width: f32, edit: Option<E
     row()
         .key(key.to_owned())
         .size(Size::Fixed(width), Size::Fixed(20.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(upper, FS_TINY, muted())
@@ -504,7 +507,7 @@ pub(super) fn avatar_row(key: &str, name: &str) -> El {
         .key(key.to_owned())
         .role("listitem")
         .size(Size::Fixed(1.0), Size::Fixed(24.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
         .child({
@@ -532,7 +535,7 @@ pub(super) fn avatar_row_with_state(
             &[("author", Arg::Str(name)), ("created_at", Arg::Str(word))],
         ))
         .size(Size::Fixed(width), Size::Fixed(24.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(crate::view::widgets::blob::blob_avatar(name, name, 24.0))
         .child(

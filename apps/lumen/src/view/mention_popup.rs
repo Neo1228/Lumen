@@ -4,6 +4,7 @@
 use crate::icons;
 use crate::state::State;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -20,17 +21,17 @@ use lumen_i18n::Arg;
 /// One suggestion row height.
 const ROW_H: f32 = 34.0;
 /// Vertical gap between rows (`gap-0.5`).
-const ROW_GAP: f32 = 2.0;
+const ROW_GAP: f32 = SPACE_2XS;
 /// Status line (`px-2 py-1.5 text-xs`).
 const STATUS_H: f32 = 28.0;
 /// Panel padding (`p-1`) and border.
-const PAD: f32 = 4.0;
+const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
 /// Row side padding, glyph size and the gaps between glyph, file name and folder.
 const ROW_PX: f32 = 8.0;
 const GLYPH: f32 = 16.0;
-const GLYPH_GAP: f32 = 8.0;
-const DIR_GAP: f32 = 6.0;
+const GLYPH_GAP: f32 = SPACE_MD;
+const DIR_GAP: f32 = SPACE_SM;
 /// Narrowest a folder is still worth drawing.
 const DIR_MIN_W: f32 = 32.0;
 /// Reference list cap (`max-h-72`) in px, border and padding included.
@@ -120,7 +121,7 @@ pub(in crate::view) fn mention_popup(
         let mut status = row()
             .size(Size::Fixed(inner_w), Size::Fixed(STATUS_H))
             .padding(edges(ROW_PX, 0.0, ROW_PX, 0.0))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center);
         if loading {
             status = status.child(loading_spinner(14.0, muted()));

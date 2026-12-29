@@ -1,6 +1,7 @@
 //! The project picker and option overlays.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
 pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
@@ -59,8 +60,8 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         )
         .fill(mix(fg_text(), t().background, 2.0))
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 6.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .on_press(|s: &mut State| s.projects_focus_picker_search())
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
@@ -88,7 +89,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
     panel = panel.child(
         row()
             .size(Size::Fixed(width), Size::Fixed(44.0))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(search)
             .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, 43.0)),
@@ -98,7 +99,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(line(tr("forge.projects.loading"), FS_SMALL, muted(), 16.0)),
         );
@@ -109,7 +110,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(40.0))
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .fill(mix(yellow(), t().background, 10.0))
                 .align(Align::Center)
                 .child(line(shown, FS_SMALL, yellow(), 16.0)),
@@ -118,7 +119,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         panel = panel.child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(34.0))
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(line(
                     tr("forge.projects.picker_none"),
@@ -156,7 +157,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .build(
                     row()
                         .size(Size::Fixed(width), Size::Fixed(44.0))
-                        .padding(Edges::xy(12.0, 0.0))
+                        .padding(Edges::xy(SPACE_XL, 0.0))
                         .child(
                             col()
                                 .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
@@ -208,7 +209,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         )
         .fill(mix(fg_text(), t().background, 2.0))
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 0.0, 6.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .on_press(|s: &mut State| s.projects_focus_paste())
         .child(
@@ -238,8 +239,8 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
     let add_w = label_w(&add_label, FS_SMALL, true) + 20.0;
     let paste_row = row()
         .size(Size::Fixed(width), Size::Fixed(44.0))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .border(over(divider(), t().background), 1.0)
         .child(paste)
@@ -272,7 +273,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .key(k("projects.picker.paste_error"))
                 .role("status")
                 .size(Size::Fixed(width), Size::Fixed(18.0))
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .child(line(shown, FS_TINY, red(), 14.0)),
         );
     }
@@ -328,12 +329,12 @@ pub(super) fn option_overlay(
     let mut panel = popover_surface(k("projects.option.panel"))
         .role("menu")
         .label(field.name.clone())
-        .padding(Edges::all(8.0))
+        .padding(Edges::all(SPACE_MD))
         .gap(0.0);
     panel = panel.child(
         row()
             .size(Size::Fixed(width - 16.0), Size::Fixed(24.0))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
                 El::text(
@@ -369,8 +370,8 @@ pub(super) fn option_overlay(
                             .checked(active)
                             .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
                             .radius(RADIUS_SM)
-                            .padding(Edges::xy(8.0, 0.0))
-                            .gap(8.0)
+                            .padding(Edges::xy(SPACE_MD, 0.0))
+                            .gap(SPACE_MD)
                             .align(Align::Center)
                             .child(
                                 row()
@@ -419,7 +420,7 @@ pub(super) fn option_overlay(
                             .checked(active)
                             .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
                             .radius(RADIUS_SM)
-                            .padding(Edges::xy(8.0, 0.0))
+                            .padding(Edges::xy(SPACE_MD, 0.0))
                             .align(Align::Center)
                             .child(
                                 El::text(
@@ -455,7 +456,7 @@ pub(super) fn option_overlay(
                 row()
                     .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(8.0, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(line(
                         tr("forge.projects.clear_field"),

@@ -12,7 +12,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker, settings_group_marker_desc,
     settings_info_row,
 };
-use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL};
+use crate::view::theme::{FS_LABEL, FS_TINY, FS_XL, SPACE_MD, SPACE_XS};
 use crate::view::widgets::controls::{ButtonVariant, DIALOG_PAD, footer_button};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 
@@ -465,7 +465,7 @@ fn askpass_overlay(state: &State, width: f32, height: f32) -> Option<El> {
     let text_h = 30.0 + line_h * shown as f32;
     let text = col()
         .size(Size::Fixed(inner), Size::Fixed(text_h))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(
             El::text(title.clone(), FS_XL, fg_text())
                 .semibold()
@@ -566,7 +566,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         let mut col_el = col()
             // Label, field and hint at their own heights, so the next label keeps its gap.
             .size(Size::Fixed(inner_w), Size::Fixed(77.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 El::text(label.to_owned(), FS_LABEL, crate::view::theme::muted())
                     .size(Size::Fixed(inner_w), Size::Fixed(18.0)),
@@ -631,7 +631,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
         .align(Align::Center)
         .justify(Justify::End)
         .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(footer_button(
             state,
             "settings.remote.dialog.cancel",

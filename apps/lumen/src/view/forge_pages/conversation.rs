@@ -1,6 +1,7 @@
 //! The pull request description and comment timeline.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
 
 /// Left conversation column: description card, comments list and the comment composer.
 pub(super) fn conversation_left(
@@ -12,7 +13,7 @@ pub(super) fn conversation_left(
     let mut column = col()
         .key(format!("{key_prefix}pr.conversation_left"))
         .size(Size::Fixed(width), Size::Auto)
-        .gap(16.0);
+        .gap(SPACE_2XL);
     let mut total_h = 0.0_f32;
     let mut parts = 0.0_f32;
 
@@ -50,8 +51,8 @@ pub(super) fn conversation_left(
         .child(
             row()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
-                .padding(Edges::xy(12.0, 8.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_XL, SPACE_MD))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child({
                     let w = text_width(&author, FS_SMALL, true).ceil() + 2.0;
@@ -73,7 +74,7 @@ pub(super) fn conversation_left(
         .child({
             let mut body_col = col()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(desc_body_h))
-                .padding(Edges::xy(16.0, 16.0))
+                .padding(Edges::xy(SPACE_2XL, SPACE_2XL))
                 .gap(0.0);
             for text in body_lines {
                 body_col = body_col.child(
@@ -86,7 +87,7 @@ pub(super) fn conversation_left(
             Some((bar, bar_h)) => el.child(
                 row()
                     .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
-                    .padding(edges(16.0, 0.0, 16.0, 12.0))
+                    .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, SPACE_XL))
                     .child(bar),
             ),
             None => el,
@@ -106,7 +107,7 @@ pub(super) fn conversation_left(
     let comments_w = text_width(&comments_label, FS_BODY, true).ceil() + 2.0;
     let heading = row()
         .size(Size::Fixed(width), Size::Fixed(24.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(
             icons::svg(AppIcon::MessageSquare),
@@ -128,7 +129,7 @@ pub(super) fn conversation_left(
                 .size(Size::Fixed(width), Size::Fixed(70.0))
                 .border(divider(), 1.0)
                 .radius(RADIUS_LG)
-                .padding(Edges::xy(12.0, 0.0))
+                .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
                 .child(
                     El::text(tr("git.forge.pr.no_comments"), FS_BODY, muted())
@@ -146,7 +147,7 @@ pub(super) fn conversation_left(
                 "forge.pr.comments_heading",
                 &[("n", Arg::Usize(detail.comments.len()))],
             ))
-            .gap(8.0);
+            .gap(SPACE_MD);
         for (index, comment) in detail.comments.iter().enumerate() {
             list = list.child(comment_block(state, comment, index, width, key_prefix));
         }
@@ -172,7 +173,7 @@ pub(super) fn conversation_left(
             .fill(t().card)
             .border(t().input, 1.0)
             .radius(RADIUS_LG)
-            .padding(Edges::xy(12.0, 10.0))
+            .padding(Edges::xy(SPACE_XL, SPACE_LG))
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(58.0))
@@ -268,7 +269,7 @@ pub(super) fn comment_block(
         .child(
             row()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(44.0))
-                .padding(Edges::xy(16.0, 8.0))
+                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
                 .align(Align::Center)
                 .child(
                     El::text(
@@ -288,7 +289,7 @@ pub(super) fn comment_block(
         .child({
             let mut body = col()
                 .size(Size::Fixed(width - 2.0), Size::Fixed(body_h))
-                .padding(Edges::xy(16.0, 16.0))
+                .padding(Edges::xy(SPACE_2XL, SPACE_2XL))
                 .gap(0.0);
             for text in lines {
                 body = body.child(
@@ -302,7 +303,7 @@ pub(super) fn comment_block(
             row()
                 .key(format!("{key_prefix}pr.comment_reactions.{index}"))
                 .size(Size::Fixed(width - 2.0), Size::Fixed(bar_h + 12.0))
-                .padding(edges(16.0, 0.0, 16.0, 12.0))
+                .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, SPACE_XL))
                 .child(bar),
         );
     }

@@ -10,7 +10,10 @@ use crate::state::{BrowserClearKind, DESIGN_NOTE_KEY, DesignPick};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, fg_text, muted, over};
+use crate::view::theme::Elevation;
+use crate::view::theme::{
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, SPACE_3XL, SPACE_MD, SPACE_XL, fg_text, muted, over,
+};
 use crate::view::widgets::DialogScaffold;
 
 /// Widest the note card grows.
@@ -79,7 +82,7 @@ pub(in crate::view) fn design_card(
         .fill(input_fill)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .size(Size::Fixed(inner), Size::Fixed(32.0))
         .on_input(|s: &mut State, text: &str| s.browser_design_note(text))
         .on_submit(|s: &mut State, text: &str| {
@@ -95,8 +98,8 @@ pub(in crate::view) fn design_card(
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(RADIUS_MD)
-        .shadow(lumen_framework::Shadow::dialog(t().dark))
-        .padding(Edges::all(12.0))
+        .shadow(Elevation::Dialog.shadow())
+        .padding(Edges::all(SPACE_XL))
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(
@@ -126,7 +129,7 @@ pub(in crate::view) fn design_card(
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(28.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(
                     button(
@@ -173,7 +176,7 @@ pub(in crate::view) fn clear_confirm(
         .fill(t().dialog_surface)
         .border(over(t().border, t().dialog_surface), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(20.0))
+        .padding(Edges::all(SPACE_3XL))
         .gap(0.0)
         .child(
             El::text(tr("shell_ux.browser.clear_title"), FS_BODY, fg_text())
@@ -186,7 +189,7 @@ pub(in crate::view) fn clear_confirm(
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(28.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .justify(Justify::End)
                 .child(
                     button(

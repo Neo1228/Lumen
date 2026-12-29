@@ -1,6 +1,7 @@
 //! The Notifications pane.
 
 use super::*;
+use crate::view::theme::{SPACE_3XL, SPACE_MD, SPACE_SM};
 
 /// One edge of the quiet-hours window: earlier, time value, later (30 minute steps).
 pub(super) fn quiet_time_row(state: &State, cols: SettingsCols, kp: &str, start: bool) -> El {
@@ -445,7 +446,7 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
         row()
             .size(Size::Grow(1.0), Size::Fixed(48.0))
             .align(Align::Center)
-            .padding(Edges::xy(20.0, 8.0))
+            .padding(Edges::xy(SPACE_3XL, SPACE_MD))
             .child(if enabled {
                 action_button(
                     state,
@@ -525,8 +526,8 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
             row()
                 .size(Size::Grow(1.0), Size::Fixed(44.0))
                 .align(Align::Center)
-                .gap(6.0)
-                .padding(Edges::xy(20.0, 0.0))
+                .gap(SPACE_SM)
+                .padding(Edges::xy(SPACE_3XL, 0.0))
                 .child(
                     El::text(
                         crate::view::inspector::fit_path::fit_middle(

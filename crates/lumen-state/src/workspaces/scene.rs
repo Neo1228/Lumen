@@ -206,6 +206,15 @@ impl State {
         self.ws.nav.add_repo.set_scene_parent("/Users/ada/projects");
     }
 
+    /// The clone page submitted with no URL, so the form shows its error banner.
+    pub(crate) fn scene_add_repo_error(&mut self) {
+        self.isolate_nav_for_scene();
+        self.open_add_repo();
+        self.add_repo_go(super::AddRepoStep::Clone);
+        self.ws.nav.add_repo.set_scene_parent("/Users/ada/projects");
+        self.add_repo_submit();
+    }
+
     pub(crate) fn scene_setup_guide(&mut self) {
         self.isolate_nav_for_scene();
         self.open_setup_guide();

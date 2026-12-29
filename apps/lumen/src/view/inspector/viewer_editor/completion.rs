@@ -1,6 +1,7 @@
 //! Hover and completion popups.
 
 use super::*;
+use crate::view::theme::{SPACE_SM, SPACE_XS};
 
 /// Wrap `text` to lines of at most `chars` characters (hover text is prose and code).
 pub(super) fn wrap_lines(text: &str, chars: usize, max_lines: usize) -> Vec<String> {
@@ -69,7 +70,7 @@ pub(in crate::view::inspector) fn completion_popup(
         .role("listbox")
         .label(tr("inspector.editor.completions"))
         .absolute(x.min((width - w - 8.0).max(0.0)), y)
-        .padding(Edges::xy(4.0, 4.0));
+        .padding(Edges::xy(SPACE_XS, SPACE_XS));
     for row_item in &view.rows {
         let detail_w = (w * 0.38).min(140.0);
         let label_w = w - 8.0 - 22.0 - detail_w - 8.0;
@@ -82,8 +83,8 @@ pub(in crate::view::inspector) fn completion_popup(
                 } else {
                     Color::TRANSPARENT
                 })
-                .padding(Edges::xy(4.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_XS, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
                     El::mono(row_item.kind.to_string(), 11.0, muted())
@@ -111,7 +112,7 @@ pub(in crate::view::inspector) fn completion_popup(
         shell = shell.child(
             El::text(line, FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(15.0))
-                .padding(Edges::xy(4.0, 0.0)),
+                .padding(Edges::xy(SPACE_XS, 0.0)),
         );
     }
     shell

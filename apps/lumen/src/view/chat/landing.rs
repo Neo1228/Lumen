@@ -6,6 +6,7 @@
 
 use crate::icons::AppIcon;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px_weight, wrap_to_width};
@@ -42,7 +43,7 @@ const EXTERNAL_LINK: &str = lucide!(
 const LOGO: f32 = 80.0;
 /// Below this window height the full landing does not fit above the composer.
 const SHORT_VIEWPORT_H: f32 = 700.0;
-const GAP: f32 = 16.0;
+const GAP: f32 = SPACE_2XL;
 const BUTTON_H: f32 = 36.0;
 const KEYCAP_H: f32 = 22.0;
 const SHEET_W: f32 = 320.0;
@@ -180,7 +181,7 @@ fn git_banner(width: f32) -> (f32, El) {
     let height = 24.0 + 18.0 + 2.0 + (16.0 + 2.0) * desc_lines.len() as f32 + 2.0 + 16.0 + 2.0;
     let mut text = col()
         .size(Size::Grow(1.0), Size::Fixed(height - 24.0))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(
             El::text(fit_text(&title, FS_SMALL, inner, true), FS_SMALL, fg_text())
                 .medium()
@@ -196,7 +197,7 @@ fn git_banner(width: f32) -> (f32, El) {
             crate::view::widgets::press::Pressable::new("home.landing.install_git", link.clone())
                 .frame(row())
                 .size(Size::Fixed(link_w + 4.0 + 12.0 + 2.0), Size::Fixed(16.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.open_git_download_page())
                 .child(
@@ -214,8 +215,8 @@ fn git_banner(width: f32) -> (f32, El) {
             .fill(fg_u8(ALPHA_FAINT))
             .border(divider(), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::all(12.0))
-            .gap(12.0)
+            .padding(Edges::all(SPACE_XL))
+            .gap(SPACE_XL)
             .child(
                 col()
                     .size(Size::Fixed(16.0), Size::Fixed(18.0))
@@ -304,7 +305,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
             BUTTON_H,
             row()
                 .size(Size::Fixed(width), Size::Fixed(BUTTON_H))
-                .gap(10.0)
+                .gap(SPACE_LG)
                 .justify(Justify::Center)
                 .children(buttons),
         );
@@ -314,7 +315,7 @@ fn buttons_row(state: &State, width: f32) -> (f32, El) {
         height,
         col()
             .size(Size::Fixed(width), Size::Fixed(height))
-            .gap(10.0)
+            .gap(SPACE_LG)
             .align(Align::Center)
             .children(buttons),
     )
@@ -368,7 +369,7 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
         let caps_w = built.iter().map(|(w, _)| w).sum::<f32>() + 4.0 * (built.len() as f32 - 1.0);
         let mut caps = row()
             .size(Size::Fixed(caps_w), Size::Fixed(KEYCAP_H))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center);
         for (_, cap) in built {
             caps = caps.child(cap);
@@ -387,7 +388,7 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
             rows.push(
                 col()
                     .size(Size::Fixed(width), Size::Fixed(row_h))
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .align(Align::Start)
                     .child(fixed_label(&label, FS_BODY, muted(), 20.0))
                     .child(caps),
@@ -396,7 +397,7 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
             rows.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(row_h))
-                    .gap(12.0)
+                    .gap(SPACE_XL)
                     .align(Align::Center)
                     .child(fixed_label(&label, FS_BODY, muted(), 20.0))
                     .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
@@ -411,7 +412,7 @@ fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
     let mut sheet = col()
         .key("home.landing.shortcuts")
         .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(8.0);
+        .gap(SPACE_MD);
     for row_el in rows {
         sheet = sheet.child(row_el);
     }

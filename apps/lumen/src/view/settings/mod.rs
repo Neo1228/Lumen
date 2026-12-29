@@ -57,7 +57,7 @@ use crate::view::settings::nav::{
     HEADER_H, NARROW_W, SHEET_W, SIDEBAR_W, settings_header, settings_sidebar,
 };
 use crate::view::settings::rows::{SettingsCols, settings_group_cards};
-use crate::view::theme::{edges, fg_text, muted};
+use crate::view::theme::{SPACE_2XL, edges, fg_text, muted};
 use crate::view::widgets::{blank, fixed_label, fixed_label_semibold, spacer};
 
 pub(super) fn settings_page(
@@ -242,7 +242,7 @@ fn pane_page(state: &State, main_w: f32, height: f32, key_prefix: &str, origin: 
     };
     page = page
         .size(Size::Fixed(outer_w), Size::Fixed(height))
-        .padding(edges(0.0, top, 0.0, 16.0));
+        .padding(edges(0.0, top, 0.0, SPACE_2XL));
     // The card's `px-5` and 1px border take 42px.
     let content_w = outer_w - 42.0;
     let control_w = 214.0_f32;

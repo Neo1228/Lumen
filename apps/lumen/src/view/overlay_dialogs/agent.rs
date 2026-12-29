@@ -1,6 +1,7 @@
 //! Agent hook consent and agent command dialogs.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_XL};
 
 /// Consent for managed agent status hooks: no third-party config is written before this.
 pub(super) fn agent_hooks_consent_overlay(state: &State, width: f32, height: f32) -> El {
@@ -108,7 +109,7 @@ pub(super) fn agent_command_overlay(
         .fill(t().background)
         .border(divider(), 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(12.0, 10.0, 12.0, 10.0))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
         .child(command_col);
     let (shell_el, shell_h) = if prompt.via_shell {
         wrapped_lines(

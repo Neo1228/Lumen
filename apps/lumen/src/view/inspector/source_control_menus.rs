@@ -4,14 +4,14 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
-use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
 use crate::view::theme::ICON_SM;
 use crate::view::theme::RADIUS_CARD;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SCRIM_ALPHA, dim, edges, fg_text, muted,
+    FS_BODY, FS_SMALL, FS_TINY, RADIUS_SM, SCRIM_ALPHA, SPACE_MD, SPACE_SM, SPACE_XS, dim, edges,
+    fg_text, muted,
 };
 use crate::view::widgets::{dialog_surface, hairline, is_hovered, modal_overlay, spacer};
 use lumen_i18n::Arg;
@@ -23,7 +23,7 @@ fn item_h() -> f32 {
     crate::theme_tokens::dense(26.0, 24.0)
 }
 /// Confirmation modal metrics: `p-5`, `text-[15px]` title, 13px description, 32px buttons.
-use crate::view::widgets::controls::{DIALOG_GAP, DIALOG_PAD};
+use crate::view::widgets::controls::{ButtonVariant, DIALOG_GAP, DIALOG_PAD, DialogButton};
 const DIALOG_TITLE_FS: f32 = 18.0;
 const DIALOG_TITLE_LH: f32 = 24.0;
 const DIALOG_DESC_LH: f32 = 20.0;
@@ -46,7 +46,7 @@ fn card(width: f32, height: f32) -> El {
         .fill(t().popover)
         .border(t().border, 1.0)
         .radius(RADIUS_CARD)
-        .padding(edges(8.0, 8.0, 8.0, 8.0))
+        .padding(edges(SPACE_MD, SPACE_MD, SPACE_MD, SPACE_MD))
 }
 
 /// The label of a menu row; the rows added by the depth views come from the catalog.
@@ -89,7 +89,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
             menu = menu.child(
                 col()
                     .size(Size::Fixed(w - 16.0), Size::Fixed(13.0))
-                    .padding(edges(0.0, 6.0, 0.0, 6.0))
+                    .padding(edges(0.0, SPACE_SM, 0.0, SPACE_SM))
                     .child(hairline(t().border, 1.0)),
             );
         }
@@ -109,7 +109,7 @@ pub(super) fn commit_menu(state: &State, width: f32, y: f32) -> El {
                 Color::TRANSPARENT
             })
             .radius(RADIUS_SM)
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .align(Align::Center)
             .child(
                 El::text(
@@ -182,7 +182,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
             menu = menu.child(
                 col()
                     .size(Size::Fixed(w - 16.0), Size::Fixed(separator))
-                    .padding(edges(0.0, 4.0, 0.0, 4.0))
+                    .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
                     .child(hairline(t().border, 1.0)),
             );
         }
@@ -203,7 +203,7 @@ pub(super) fn overflow_menu(state: &State, width: f32, y: f32, panel_h: f32) -> 
                     .role("menuitem")
                     .size(Size::Fixed(w - 16.0), Size::Fixed(item_h()))
                     .radius(RADIUS_SM)
-                    .padding(edges(8.0, 0.0, 8.0, 0.0))
+                    .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(label, FS_SMALL, fg_text())
@@ -268,7 +268,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 row()
                     .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                     .radius(RADIUS_SM)
-                    .padding(edges(22.0, 0.0, 8.0, 0.0))
+                    .padding(edges(22.0, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
@@ -287,7 +287,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         menu = menu.child(
             El::text(&message, FS_TINY, muted())
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .padding(edges(22.0, 4.0, 0.0, 0.0)),
+                .padding(edges(22.0, SPACE_XS, 0.0, 0.0)),
         );
     }
     for name in refs.iter().take(8) {
@@ -308,8 +308,8 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                         .checked(selected)
                         .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                         .radius(RADIUS_SM)
-                        .padding(edges(6.0, 0.0, 8.0, 0.0))
-                        .gap(4.0)
+                        .padding(edges(SPACE_SM, 0.0, SPACE_MD, 0.0))
+                        .gap(SPACE_XS)
                         .align(Align::Center)
                         .child(if selected {
                             El::icon(icons::svg(AppIcon::Check), ICON_SM, fg_text())
@@ -438,37 +438,6 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         2.0 + DIALOG_PAD * 2.0 + title_h + 2.0 + desc_h + DIALOG_GAP + 8.0 + DIALOG_BTN_H;
     let left = ((width - dialog_w) / 2.0).round().max(8.0);
     let top = ((height - dialog_h) / 2.0).round().max(16.0);
-    let cancel_label = tr("scm.cancel");
-    let cancel_hover = is_hovered(state, cancel_key);
-    let go_hover = is_hovered(state, go_key);
-    let cancel_w = text_width(&cancel_label, FS_BODY, true).ceil() + 24.0 + 2.0;
-    let go_w = text_width(&verb, FS_BODY, true).ceil() + 24.0 + 2.0;
-    let cancel_fill = if cancel_hover {
-        if t().dark {
-            mix_alpha(t().input, 50.0, t().input.a)
-        } else {
-            t().accent
-        }
-    } else if t().dark {
-        mix_alpha(t().input, 30.0, t().input.a)
-    } else {
-        t().background
-    };
-    let cancel_border = if t().dark { t().input } else { t().border };
-    let go_fill = if danger {
-        if t().dark {
-            mix_alpha(t().destructive, 60.0, 255)
-        } else {
-            t().destructive
-        }
-    } else {
-        t().primary
-    };
-    let go_text = if danger {
-        crate::view::brand::WHITE
-    } else {
-        t().primary_foreground
-    };
     let mut panel = dialog_surface("scm.confirm.dialog")
         .padding(Edges::all(DIALOG_PAD))
         .gap(0.0)
@@ -489,47 +458,26 @@ pub(in crate::view) fn confirm_overlay(state: &State, width: f32, height: f32) -
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(DIALOG_BTN_H))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(
-                    crate::view::widgets::press::Pressable::new(cancel_key, cancel_label.clone())
-                        .rest(cancel_fill)
-                        .build(
-                            row()
-                                .role("button")
-                                .size(Size::Fixed(cancel_w), Size::Fixed(DIALOG_BTN_H))
-                                .border(cancel_border, 1.0)
-                                .radius(RADIUS_MD)
-                                .center()
-                                .child(
-                                    El::text(cancel_label, FS_BODY, fg_text())
-                                        .medium()
-                                        .fit_content(),
-                                ),
-                            cancel,
-                        ),
+                    DialogButton::new(cancel_key, &tr("scm.cancel"), ButtonVariant::Outline)
+                        .on_press(cancel)
+                        .build(state),
                 )
                 .child(
-                    crate::view::widgets::press::Pressable::new(go_key, verb.clone())
-                        .rest(if go_hover {
-                            if danger && t().dark {
-                                mix_alpha(t().destructive, 45.0, 255)
-                            } else {
-                                mix_alpha(go_fill, 90.0, go_fill.a)
-                            }
+                    DialogButton::new(
+                        go_key,
+                        &verb,
+                        if danger {
+                            ButtonVariant::Danger
                         } else {
-                            go_fill
-                        })
-                        .build(
-                            row()
-                                .role("button")
-                                .size(Size::Fixed(go_w), Size::Fixed(DIALOG_BTN_H))
-                                .radius(RADIUS_MD)
-                                .center()
-                                .child(El::text(verb, FS_BODY, go_text).medium().fit_content()),
-                            go,
-                        ),
+                            ButtonVariant::Primary
+                        },
+                    )
+                    .on_press(go)
+                    .build(state),
                 ),
         );
     let scrim_el = row()

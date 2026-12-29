@@ -1,6 +1,7 @@
 //! The user message bubble, its fold and attachment row.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Text of a message without its reply quote header.
 pub(in crate::view) fn message_body(text: &str) -> &str {
@@ -119,7 +120,7 @@ pub(in crate::view) fn user_item(
             .child(
                 row()
                     .size(Size::Fixed(inner_w), Size::Fixed(16.0))
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .label(excerpt)
                     .child(El::icon(icons::svg(AppIcon::Reply), ICON_SM, muted()))
@@ -196,7 +197,7 @@ pub(in crate::view) fn user_item(
                             row()
                                 .checked(expanded)
                                 .size(Size::Fixed(label_w + 16.0), Size::Fixed(24.0))
-                                .padding(edges(8.0, 0.0, 8.0, 0.0))
+                                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                                 .radius(RADIUS_MD)
                                 .align(Align::Center)
                                 .child(
@@ -297,8 +298,8 @@ pub(super) fn attachment_row(msg: &Msg, chat_w: f32) -> El {
             )
             .frame(row())
             .size(Size::Fixed(chip_w), Size::Fixed(28.0))
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .fill(inline_code())
             .border(t().chat_inline_code_border, 1.0)

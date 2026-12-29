@@ -9,7 +9,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT};
+use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT, SPACE_MD, SPACE_SM};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_3XS, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, RADIUS_XS,
 };
@@ -19,6 +19,7 @@ use crate::view::theme::{
 };
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::IconButtonSpec;
+use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
     ghost_hover_fill, hairline, is_hovered, loading_pane, popover_surface, spacer,
 };
@@ -149,7 +150,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let mut toolbar = row()
         .size(Size::Fixed(main_w), Size::Fixed(TOOLBAR_H))
         .padding(Edges::xy(GUTTER, 0.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .fill(mix(muted(), t().background, 4.0))
         .border(over(divider(), t().background), 1.0);
@@ -181,8 +182,8 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
                     .size(Size::Fixed(picker_w), Size::Fixed(CONTROL_H))
                     .border(composer_border(), 1.0)
                     .radius(RADIUS_MD)
-                    .padding(edges(8.0, 0.0, 6.0, 0.0))
-                    .gap(6.0)
+                    .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         El::text(picker_shown, FS_SMALL, fg_text())
@@ -231,8 +232,8 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             )
             .fill(mix(fg_text(), t().background, 2.0))
             .radius(RADIUS_MD)
-            .padding(edges(8.0, 0.0, 6.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .on_press(|s: &mut State| s.projects_focus_filter())
             .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
@@ -310,7 +311,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
                     El::text(count_text, FS_TINY, muted())
                         .medium()
                         .fit_content()
-                        .height(Size::Fixed(13.0)),
+                        .height(Size::Fixed(15.0)),
                 ),
         );
     }
@@ -369,7 +370,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         let mut strip = row()
             .size(Size::Fixed(main_w), Size::Fixed(VIEWS_H))
             .padding(Edges::xy(GUTTER, 0.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .border(over(divider(), t().background), 1.0);
         for (index, view) in projects.views.iter().enumerate() {
@@ -424,18 +425,14 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         let mut top = 0.0_f32;
         let mut content = col().size(Size::Fixed(main_w), Size::Fixed(body_h)).clip();
         if let Some(error) = &projects.mutation_error {
-            let shown = fit_text(error, FS_SMALL, inner, false);
+            let key = k("projects.mutation.error");
             content = content.child(
                 row()
-                    .key(k("projects.mutation.error"))
-                    .role("status")
-                    .size(Size::Fixed(main_w), Size::Fixed(28.0))
+                    .size(Size::Fixed(main_w), Size::Fixed(32.0))
                     .padding(Edges::xy(GUTTER, 0.0))
-                    .fill(mix(red(), t().background, 10.0))
-                    .align(Align::Center)
-                    .child(line(shown, FS_SMALL, red(), 16.0)),
+                    .child(Banner::new(&key, error, inner).build()),
             );
-            top += 28.0;
+            top += 32.0;
         }
         let view_h = (body_h - top).max(40.0);
         let view_el = match table.view.layout.as_str() {
@@ -453,31 +450,16 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .child(loading_pane(&tr("forge.projects.loading"), main_w, 160.0))
     } else if let Some(error) = &projects.table_error {
+        let retry_key = k("projects.retry");
+        let (banner, _) = Banner::unkeyed(error, inner - 32.0)
+            .action(&retry_key, &tr("forge.projects.retry"), |s: &mut State| {
+                s.projects_refresh();
+            })
+            .wrapped(state);
         col()
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
-            .gap(8.0)
-            .child(line(
-                fit_text(error, FS_BODY, inner - 32.0, false),
-                FS_BODY,
-                red(),
-                20.0,
-            ))
-            .child(
-                crate::view::widgets::press::Pressable::new(
-                    k("projects.retry"),
-                    tr("forge.projects.retry"),
-                )
-                .build(
-                    row()
-                        .size(Size::Fixed(84.0), Size::Fixed(CONTROL_H))
-                        .border(composer_border(), 1.0)
-                        .radius(RADIUS_MD)
-                        .center()
-                        .child(line(tr("forge.projects.retry"), FS_SMALL, fg_text(), 16.0)),
-                    |s: &mut State| s.projects_refresh(),
-                ),
-            )
+            .child(banner)
     } else if projects.active.is_none() {
         col()
             .key(k("projects.empty"))
@@ -485,7 +467,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             .label(tr("forge.projects.choose_hint"))
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(line(
                 tr("forge.projects.choose_hint"),
                 FS_BODY,

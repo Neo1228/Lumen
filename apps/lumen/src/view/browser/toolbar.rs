@@ -1,6 +1,7 @@
 //! The address row, its suggestions and buttons.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Right-click menu of the reload button: normal, hard and cache-clearing reload.
 pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El {
@@ -14,7 +15,7 @@ pub(super) fn browser_reload_menu(state: &State, width: f32, height: f32) -> El 
         .fill(over(t().sidebar, canvas()))
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(6.0))
+        .padding(Edges::all(SPACE_SM))
         .gap(0.0);
     browser_menu_item(
         state,
@@ -80,7 +81,7 @@ pub(super) fn browser_suggestions(
         .fill(over(t().sidebar, canvas()))
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(6.0))
+        .padding(Edges::all(SPACE_SM))
         .gap(0.0);
     for (index, entry) in suggestions.iter().enumerate() {
         let key = format!("browser.suggest.{index}");
@@ -100,8 +101,8 @@ pub(super) fn browser_suggestions(
                 .focusable(true)
                 .size(Size::Fixed(inner), Size::Fixed(row_h))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .fill(if is_hovered(state, &key) {
                     fg_u8(ALPHA_ROW_HOVER)
@@ -171,8 +172,8 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
         .key("browser.address.row")
         .size(Size::Grow(1.0), Size::Fixed(ADDRESS_H))
         .fill(canvas())
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(toolbar_toggle(
             state,
@@ -233,8 +234,8 @@ pub(super) fn browser_address_row(state: &State, panel_w: f32) -> El {
                     1.0,
                 )
                 .radius(RADIUS_LG)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(icons::svg(AppIcon::Globe), ICON_MD, muted()))
                 .child(input.size(Size::Grow(1.0), Size::Fixed(28.0))),

@@ -32,8 +32,8 @@ use crate::view::theme::{
 
 pub(super) use forms::input_frame;
 pub(super) use overlay::{
-    dialog_surface, drop_shadow, elevate, lift, modal_overlay, overlay_root, pane_focus_rim,
-    popover_surface, popover_surface_on, scrim, workspace_reveal_glow,
+    dialog_surface, elevate, lift, modal_overlay, overlay_root, pane_focus_rim, popover_surface,
+    popover_surface_on, scrim, workspace_reveal_glow,
 };
 pub(super) use segmented::{
     SWITCH_W, checkbox, segment_group, segment_group_height, segment_group_locked,

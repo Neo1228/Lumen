@@ -295,6 +295,12 @@ pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 
+/// Scale steps no shared widget draws yet.
+#[allow(unused_imports, reason = "steps adopted as call sites migrate")]
+pub(super) use crate::theme_tokens::{
+    CONTROL_MD, GROUP_GAP, ITEM_GAP, SECTION_GAP, SPACE_2XL, SPACE_3XL, SPACE_4XL, SPACE_LG,
+};
+
 /// Spacing, control, elevation, material and state tokens (`theme_tokens_scale.rs`).
 pub(super) use crate::theme_tokens::{
     CONTROL_LG, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, Material,

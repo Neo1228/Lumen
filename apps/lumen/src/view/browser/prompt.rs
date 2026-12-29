@@ -1,6 +1,7 @@
 //! Sign-in, confirm and file prompts of a page.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 pub(super) fn action_button_width(label: &str) -> f32 {
     (text_width_px(label, FS_SMALL, true) + 28.0).max(72.0)
@@ -47,7 +48,7 @@ pub(super) fn browser_prompt_layer(
             .fill(field_fill)
             .border(over(t().border, field_fill), 1.0)
             .radius(RADIUS_SM)
-            .padding(edges(8.0, 0.0, 8.0, 0.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .size(Size::Fixed(inner_w), Size::Fixed(28.0))
     };
     let (title, body) = match prompt.kind {
@@ -245,7 +246,7 @@ pub(super) fn browser_prompt_layer(
     };
     let choose = ui.file_chooser && matches!(prompt.kind, PagePromptKind::FileChooser { .. });
     let mut buttons = row()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .justify(Justify::End)
         .size(Size::Fixed(inner_w), Size::Fixed(28.0));
     if let Some(cancel) = cancel {

@@ -1,6 +1,7 @@
 //! The review comment draft box.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 /// The typed reply or comment box: hint line, text, send and cancel. `DRAFT_H` high.
 pub(super) fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El {
@@ -24,14 +25,14 @@ pub(super) fn draft_box(state: &State, width: f32, key: &str, hint: &str) -> El 
     row()
         .key(key.to_owned())
         .size(Size::Fixed(width), Size::Fixed(DRAFT_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             row()
                 .size(Size::Fixed(width - 140.0), Size::Fixed(36.0))
                 .border(t().input, 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(
                     El::text(shown, FS_SMALL, color)

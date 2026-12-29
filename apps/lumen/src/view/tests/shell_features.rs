@@ -220,3 +220,14 @@ fn workspace_cards_drag_to_reorder_and_switch_to_manual_sort() {
         "dragged card sits before its target: {order:?}"
     );
 }
+
+#[test]
+fn empty_accounts_panel_says_there_are_no_accounts() {
+    let dir = temp_dir("shell-features-no-accounts");
+    let mut state = State::new_with_data_dir(dir.to_path_buf());
+    state.toggle_accounts_panel();
+    assert!(state.accounts_view().is_empty());
+    let text = tree(state, 1568.0, 1005.0);
+    assert!(text.contains(&crate::view::i18n::tr("shell.popovers.no_accounts")));
+    assert!(!text.contains(&crate::view::i18n::tr("shell.popovers.no_ports")));
+}

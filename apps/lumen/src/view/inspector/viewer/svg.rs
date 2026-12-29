@@ -1,6 +1,7 @@
 //! SVG files rasterized for the viewer.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_XS};
 
 /// Rasterized SVG viewer image keyed by path and a size + modification-time stamp, with the
 /// document's own width and height.
@@ -120,8 +121,8 @@ pub(super) fn svg_viewer_body(state: &State, path: &str, width: f32, body_h: f32
     let tools = row()
         .key("viewer.svg.tools")
         .size(Size::Grow(1.0), Size::Fixed(bar_h - 1.0))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::text(

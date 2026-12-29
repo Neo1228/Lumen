@@ -1,6 +1,7 @@
 //! The viewer's decoded-image body: decode cache, transparency checker and tool row.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_XS};
 
 /// Buffer address, length, content fingerprint, frame, rotation and the decoded image.
 pub(super) type ImageCacheEntry = (usize, usize, u64, usize, u8, Arc<Image>);
@@ -166,8 +167,8 @@ pub(in crate::view::inspector) fn image_tool_row(state: &State, key: &str, butto
     let mut row = row()
         .key(key)
         .size(Size::Grow(1.0), Size::Fixed(IMAGE_TOOL_H))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center);
     for button in buttons {
         row = row.child(button.hover_wash(state));

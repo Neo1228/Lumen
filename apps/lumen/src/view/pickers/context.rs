@@ -1,6 +1,7 @@
 //! Rows of the Context panel: tokens used against the model window, the input budget and output
 //! reserve, transcript tool calls, session usage and the bounded project memory files.
 
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -36,8 +37,8 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                     ],
                 ))
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
-                .padding(Edges::xy(10.0, 4.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_LG, SPACE_XS))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 // Two columns: values start on one edge beside their labels.
                 .child(
@@ -64,7 +65,7 @@ pub(super) fn context_rows(state: &State, inner_w: f32, max_rows: usize) -> (Vec
                 .key("context.more")
                 .role("text")
                 .size(Size::Grow(1.0), Size::Fixed(PICKER_ROW_H))
-                .padding(Edges::xy(10.0, 4.0))
+                .padding(Edges::xy(SPACE_LG, SPACE_XS))
                 .align(Align::Center)
                 .child(fixed_label(&shown, FS_TINY, muted(), 16.0)),
         );

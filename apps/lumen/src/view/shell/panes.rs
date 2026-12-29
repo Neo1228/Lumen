@@ -4,6 +4,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::{CenterTab, PickerKind};
 use crate::tabs::TabKind;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::approval::{approval_card_height, approval_row};
 use crate::view::chat::{transcript_column_for, transcript_row};
 use crate::view::composer::{composer_row, composer_row_height};
@@ -345,7 +346,7 @@ pub(in crate::view) fn group_pane(
                 let inner_w = (pane_w - 16.0).max(120.0);
                 row()
                     .size(Size::Fixed(pane_w), Size::Fixed(body_h))
-                    .padding(Edges::xy(8.0, 8.0))
+                    .padding(Edges::xy(SPACE_MD, SPACE_MD))
                     .child(terminal_body_with(
                         state,
                         inner_w,
@@ -419,8 +420,8 @@ pub(in crate::view) fn group_session_body(
         .key(format!("chat.readonly.dock.{group_id}"))
         .size(Size::Grow(1.0), Size::Fixed(banner_h))
         .fill(fg_u8(ALPHA_ROW_HOVER))
-        .padding(Edges::xy(12.0, 0.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::MessageSquare), ICON_SM, dim()))
         .child(

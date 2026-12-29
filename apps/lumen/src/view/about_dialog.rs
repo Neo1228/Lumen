@@ -4,7 +4,9 @@ use crate::state::{SettingsPane, UpdateStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, SCRIM_ALPHA, fg_body, fg_text, muted};
+use crate::view::theme::{
+    FS_CAPTION, FS_SMALL, SCRIM_ALPHA, SPACE_LG, SPACE_MD, SPACE_SM, fg_body, fg_text, muted,
+};
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, spacer,
 };
@@ -68,7 +70,7 @@ fn info_row(label: &str, value: &str, width: f32) -> El {
             Size::Grow(1.0),
             Size::Fixed(6.0 + 16.0 * lines.len().max(1) as f32),
         )
-        .gap(10.0)
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(
             El::text(label.to_owned(), FS_CAPTION, muted())
@@ -99,7 +101,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .role("dialog")
         .label(title.clone())
         .padding(Edges::all(PANEL_PAD))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .child(
             row()
@@ -137,7 +139,7 @@ pub(in crate::view) fn about_dialog_overlay(state: &State, width: f32, height: f
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(32.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::controls::dialog_button(
                     state,

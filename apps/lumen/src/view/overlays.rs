@@ -1,6 +1,7 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
 use crate::state::CenterTab;
+use crate::theme_tokens::{SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
@@ -467,7 +468,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
             .fill(t().popover)
             .border(over(t().border, t().popover), 1.0)
             .radius(RADIUS_MD)
-            .padding(Edges::xy(12.0, 6.0))
+            .padding(Edges::xy(SPACE_XL, SPACE_SM))
             .align(Align::Start)
             .child(tip_col);
         return Some(
@@ -510,7 +511,7 @@ pub(super) fn tooltip_overlay(state: &State, width: f32, height: f32) -> Option<
         .enter(tooltip_enter(above))
         .fill(t().foreground)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 6.0))
+        .padding(Edges::xy(SPACE_XL, SPACE_SM))
         .align(Align::Center)
         .child(text_col);
     Some(

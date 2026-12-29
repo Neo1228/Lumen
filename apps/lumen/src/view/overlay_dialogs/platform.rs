@@ -5,6 +5,7 @@
 use super::*;
 use crate::icons::{self, AppIcon};
 use crate::state::{TelemetryPane, UpdatePill, UpdateStage};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
 use crate::view::theme::wash;
 use crate::view::theme::{ICON_MD, RADIUS_SM};
@@ -28,7 +29,7 @@ fn mono_block(text: &str, width: f32, max_lines: usize) -> (El, f32) {
         .radius(RADIUS_MD)
         .fill(t().background)
         .border(over(t().input, t().background), 1.0)
-        .padding(edges(12.0, 8.0, 12.0, 8.0))
+        .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, SPACE_MD))
         .child(body);
     (block, height)
 }
@@ -292,7 +293,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         } else {
             wash(tone, if action_enabled { 64 } else { 28 })
         })
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .center()
         .child(fixed_label_medium(&action_label, FS_SMALL, tone_ink, 16.0));
         button = crate::view::widgets::press::gate(button, action_enabled, move |s: &mut State| {
@@ -306,9 +307,9 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
     Some(
         row()
             .size(Size::Grow(1.0), Size::Fixed(crate::state::PILL_ROW_H))
-            .padding(edges(8.0, 0.0, 8.0, 8.0))
+            .padding(edges(SPACE_MD, 0.0, SPACE_MD, SPACE_MD))
             .align(Align::Center)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(
                 crate::view::widgets::press::Pressable::new("sidebar.update", text)
                     .rest(if hovered {
@@ -322,8 +323,8 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
                             .size(Size::Grow(1.0), Size::Fixed(28.0))
                             .radius(RADIUS_MD)
                             .border(wash(tone, if failed { 120 } else { 90 }), 1.0)
-                            .padding(Edges::xy(10.0, 0.0))
-                            .gap(6.0)
+                            .padding(Edges::xy(SPACE_LG, 0.0))
+                            .gap(SPACE_SM)
                             .align(Align::Center)
                             .child(phase_icon)
                             .child(fixed_label_medium(&shown, FS_SMALL, tone_ink, 16.0)),
@@ -355,7 +356,7 @@ fn data_folder_row(state: &State, width: f32) -> El {
     let path = state.data_dir().display().to_string();
     row()
         .size(Size::Fixed(width), Size::Fixed(40.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             col()
@@ -413,7 +414,7 @@ pub(in crate::view) fn crash_overlay(state: &State, width: f32, height: f32) -> 
     let info = |name: &str, value: &str| {
         col()
             .size(Size::Fixed(inner_w), Size::Fixed(40.0))
-            .gap(2.0)
+            .gap(SPACE_2XS)
             .child(fixed_label_medium(name, FS_SMALL, muted(), 18.0))
             .child(fixed_label(
                 &fit_text(value, FS_BODY, inner_w, false),

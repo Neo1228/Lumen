@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
+use crate::theme_tokens::SPACE_MD;
 use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
 use crate::view::chat::select;
@@ -317,7 +318,7 @@ pub(in crate::view) fn assistant_items(
         items.push(30.0, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(28.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     El::text(tr("chat.working"), FS_MD, muted())

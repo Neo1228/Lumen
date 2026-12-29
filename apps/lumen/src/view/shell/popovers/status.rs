@@ -1,6 +1,7 @@
 //! The status bar popovers.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 
 // ---- terminal header button --------------------------------------------------------------------
 
@@ -35,7 +36,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
             } else {
                 Color::TRANSPARENT
             })
-            .gap(4.0)
+            .gap(SPACE_XS)
             .padding(Edges::xy(5.0, 0.0))
             .align(Align::Center)
             .child(El::icon(
@@ -130,8 +131,8 @@ pub(super) fn status_popover(
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(30.0))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(title, FS_SMALL, muted(), 16.0))
                 .child(spacer())
@@ -162,8 +163,8 @@ pub(super) fn status_text_row(
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .fill(if selected {
             fg_u8(ALPHA_TINT)
@@ -234,8 +235,8 @@ pub(super) fn caffeinate_panel(state: &State, width: f32, height: f32) -> El {
                 .focusable(true)
                 .size(Size::Fixed(inner), Size::Fixed(46.0))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .fill(if selected {
                     fg_u8(ALPHA_TINT)

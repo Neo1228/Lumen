@@ -11,7 +11,7 @@ use crate::view::shell::dialog_kit::{
     BUTTON_H, FIELD_BLOCK_H, PAD, button, field, footer, frame, surface,
 };
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{FS_MD, FS_SMALL, FS_TINY, fg_text, muted, red};
+use crate::view::theme::{FS_MD, FS_SMALL, FS_TINY, SPACE_2XS, fg_text, muted, red};
 use crate::view::widgets::controls::{IconButtonSpec, icon_button};
 use crate::view::widgets::{
     fixed_label, fixed_label_medium, segment_group, segment_group_height, spacer,
@@ -884,7 +884,7 @@ pub(in crate::view) fn remote_panel_overlay(state: &State, width: f32, height: f
     let gap = GAP + 2.0;
     let used: f32 = blocks.iter().map(|(_, h)| h + gap).sum::<f32>() + BUTTON_H;
     let view_h = (panel_h - used - 2.0 * PAD - 2.0).max(40.0);
-    let body = col().gap(2.0).children(rows);
+    let body = col().gap(SPACE_2XS).children(rows);
     let (body, _, _) = scroll_body(state, "remote.panel.body", body, inner, view_h);
 
     let mut dialog = surface("remote.panel").gap(gap);

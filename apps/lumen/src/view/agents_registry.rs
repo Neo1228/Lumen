@@ -7,8 +7,8 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, fit_text_owned, mono_width, text_width_px};
 use crate::view::theme::{
-    FS_LABEL, FS_MD, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, divider, edges, fg_body, fg_text,
-    muted, yellow,
+    FS_LABEL, FS_MD, FS_SMALL, FS_TINY, RADIUS_MD, SCRIM_ALPHA, SPACE_3XL, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XS, divider, edges, fg_body, fg_text, muted, yellow,
 };
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, modal_overlay, scrim, small_button,
@@ -42,8 +42,8 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
     let hint_w = (content_w - title_w - button_w - 32.0).max(40.0);
     let header = row()
         .size(Size::Fixed(content_w), Size::Fixed(HEADER_H))
-        .padding(edges(4.0, 0.0, 4.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 16.0))
         .child(line(
@@ -62,7 +62,7 @@ pub(in crate::view) fn registry_blocks(state: &State, content_w: f32) -> Vec<(El
         let text = tr_args("agents.registry.failed", &[("why", Arg::Str(why))]);
         let note = row()
             .size(Size::Fixed(content_w), Size::Fixed(NOTE_H))
-            .padding(edges(10.0, 0.0, 10.0, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .align(Align::Center)
             .child(line(&text, FS_SMALL, yellow(), content_w - 24.0, 16.0));
         blocks.push((note, NOTE_H));
@@ -145,8 +145,8 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
     let mut out = row()
         .key(format!("agents.registry.row.{}", entry.id))
         .size(Size::Fixed(content_w), Size::Fixed(ROW_H + extra))
-        .padding(edges(10.0, 6.0, 8.0, 6.0))
-        .gap(10.0)
+        .padding(edges(SPACE_LG, SPACE_SM, SPACE_MD, SPACE_SM))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(
             col()
@@ -155,7 +155,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
                 .child(
                     row()
                         .size(Size::Fixed(text_w), Size::Fixed(18.0))
-                        .gap(8.0)
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .child(
                             El::text(
@@ -285,7 +285,7 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
         .radius(RADIUS_MD)
         .border(divider(), 1.0)
-        .padding(edges(20.0, 20.0, 20.0, 20.0))
+        .padding(edges(SPACE_3XL, SPACE_3XL, SPACE_3XL, SPACE_3XL))
         .absolute(
             ((width - panel_w) / 2.0).round().max(8.0),
             ((height - panel_h) / 2.0).round().max(12.0),
@@ -304,7 +304,7 @@ pub(in crate::view) fn agent_change_overlay(state: &State, width: f32, height: f
                 .child(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(30.0))
-                        .gap(8.0)
+                        .gap(SPACE_MD)
                         .justify(Justify::End)
                         .align(Align::Center)
                         .child(

@@ -1,6 +1,7 @@
 //! The new tab page.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL};
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
 pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El {
@@ -35,7 +36,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             .fill(canvas())
             .align(Align::Center)
             .padding(Edges::xy(0.0, 64.0))
-            .gap(10.0)
+            .gap(SPACE_LG)
             .clip()
             .child(
                 row()
@@ -124,7 +125,7 @@ pub(super) fn newtab_section(
                             .then_if(hovered, |el| el.fill(fg_u8(ALPHA_SOFT)))
                             .align(Align::Center)
                             .justify(Justify::Center)
-                            .gap(12.0),
+                            .gap(SPACE_XL),
                     )
                     .on_press(move |s: &mut State| s.browser_navigate_to(&url_owned))
                     .child(favicon_tile(
@@ -148,7 +149,7 @@ pub(super) fn newtab_section(
     grid.style.height = Size::Fixed(rows_h);
     col()
         .size(Size::Fixed(inner_w), Size::Fixed(23.0 + rows_h))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(tr(label_key).to_uppercase(), FS_3XS, muted())
                 .semibold()

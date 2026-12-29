@@ -3,12 +3,14 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{NewTabAction, NewTabRow, NewTabRowKind};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_XL};
 use crate::view::brand as rt;
 use crate::view::field::{FieldLook, single_line_body_eased};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
 use crate::view::text::fit_text;
+use crate::view::theme::Elevation;
 use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
@@ -17,7 +19,7 @@ use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
 use crate::view::widgets::menu::MenuItem;
 use crate::view::widgets::{
-    drop_shadow, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
+    elevate, fixed_label, fixed_label_medium, is_hovered, overlay_root, scrim, spacer,
 };
 
 const PANEL_W: f32 = 288.0;
@@ -96,7 +98,7 @@ fn icon_row(state: &State) -> El {
     ];
     let mut strip = row()
         .size(Size::Grow(1.0), Size::Fixed(ICON_BTN_H))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .align(Align::Center);
     for (action, key, svg, label) in buttons {
         let hovered = is_hovered(state, key);
@@ -199,7 +201,7 @@ fn launch_row(state: &State, item: &NewTabRow, selected: bool, width: f32) -> El
         return row()
             .key(item.key.clone())
             .size(Size::Fixed(width), Size::Fixed(26.0))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(fixed_label_medium(&item.label, FS_3XS, dim(), LINE_H_MICRO));
     }
@@ -250,8 +252,8 @@ fn submenu_panel(state: &State, agent_id: &str, left: f32, top: f32, bottom_limi
             .focusable(true)
             .size(Size::Fixed(inner_w), Size::Fixed(36.0))
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .fill(row_fill(active || hovered))
             .on_press(move |s: &mut State| s.new_tab_click_sub(&key))
@@ -309,16 +311,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         0,
         |s: &mut State| s.close_new_tab_menu(),
     ));
-    for layer in drop_shadow(
-        left,
-        top,
-        PANEL_W,
-        panel_h,
-        CORNER,
-        16.0,
-        36.0,
-        (0.24, 0.10),
-    ) {
+    for layer in elevate(Elevation::Popover, left, top, PANEL_W, panel_h, CORNER) {
         root = root.child(layer);
     }
     let mut panel = col()
@@ -376,7 +369,7 @@ pub(in crate::view) fn new_tab_popover(state: &State, width: f32, height: f32) -
         .radius(RADIUS_SM)
         .fill(input_fill())
         .border(input_border(), 1.0)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .child(field_body);
     panel = panel.child(

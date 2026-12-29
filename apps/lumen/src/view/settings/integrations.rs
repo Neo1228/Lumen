@@ -3,7 +3,9 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
-use crate::view::theme::{FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, RADIUS_PILL};
+use crate::view::theme::{
+    FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_XL,
+};
 use lumen_integrations::accounts::{FieldKind, Provider, SignIn};
 
 use crate::state::{IntegrationAccountRow, IntegrationChip as Chip, SettingsField};
@@ -15,7 +17,8 @@ use crate::view::settings::rows::{
     settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{control_border, dim, fg_text, green, over, red, wash};
+use crate::view::theme::{control_border, dim, fg_text, green, red};
+use crate::view::widgets::chip::{Chip as StatusChip, ChipTone};
 
 /// Height of a provider row (reference: 57px pitch including the divider).
 const ROW_H: f32 = 57.0;
@@ -62,23 +65,10 @@ fn chip_width(text: &str) -> f32 {
 
 fn chip(chip: Chip) -> El {
     let text = tr(chip.label());
-    let color = chip_color(chip);
-    let text_w = crate::view::text::text_width_px_weight(
-        &text,
-        FS_SMALL,
-        lumen_framework::FontWeight::Medium,
-    ) + 1.0;
-    row()
-        .size(Size::Fixed(text_w + 28.0), Size::Fixed(24.0))
-        .radius(RADIUS_PILL)
-        .border(over(color, t().card), 1.0)
-        .fill(wash(color, 24))
-        .center()
-        .child(
-            El::text(text, FS_SMALL, color)
-                .medium()
-                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-        )
+    StatusChip::new(&text)
+        .tone(ChipTone::Tint(chip_color(chip)))
+        .width(chip_width(&text))
+        .view()
 }
 
 fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider) -> El {
@@ -111,7 +101,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
             Size::Fixed(ROW_H.max(37.0 + 17.0 * desc_lines.len() as f32)),
         )
         .align(Align::Center)
-        .gap(12.0)
+        .gap(SPACE_XL)
         .on_press(move |s: &mut State| s.integrations_toggle(provider))
         .child(provider_icon(provider))
         .child(
@@ -186,7 +176,7 @@ fn secret_field(
         .fill(control_fill())
         .border(control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .on_press(move |s: &mut State| s.settings_focus_field(field))
         .child(El::text(dots, FS_MD, fg_text()))
@@ -225,7 +215,7 @@ fn account_row(
     row()
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(fit_text(&title, 14.0, text_w, false), FS_MD, fg_text())
                 .size(Size::Fixed(text_w), Size::Fixed(20.0)),

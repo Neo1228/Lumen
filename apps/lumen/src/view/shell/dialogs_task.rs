@@ -2,6 +2,7 @@
 //! a shared commit message, and commit, push, pull request and removal for all of them.
 
 use crate::state::{FieldBox, TaskAction, TaskGroupView, TaskMemberView};
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -64,7 +65,7 @@ fn member_card(
     );
     let mut title = row()
         .size(Size::Grow(1.0), Size::Fixed(TITLE_H))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_semibold(&label, FS_BODY, fg_text(), 18.0))
         .child(fixed_label(&branch, FS_SMALL, muted(), 16.0))
@@ -99,7 +100,7 @@ fn member_card(
         blocks.push((
             row()
                 .size(Size::Grow(1.0), Size::Fixed(FILE_H))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(
                     row()
@@ -148,7 +149,7 @@ fn member_card(
         let key = |action: &str| format!("task.member.{index}.{action}");
         let actions = row()
             .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(footer_button(
                 state,
@@ -260,7 +261,7 @@ fn confirm_blocks(state: &State, view: &TaskGroupView, inner: f32) -> Vec<(El, f
     blocks.push((
         row()
             .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(spacer())
             .child(footer_button(
@@ -335,7 +336,7 @@ pub(super) fn task_group_dialog(
             .radius(RADIUS_MD)
             .fill(t().background)
             .border(over(t().input, t().background), 1.0)
-            .padding(Edges::xy(12.0, 0.0))
+            .padding(Edges::xy(SPACE_XL, 0.0))
             .align(Align::Center)
             .on_press(|_: &mut State| {})
             .child(field_text(
@@ -348,7 +349,7 @@ pub(super) fn task_group_dialog(
     blocks.push((
         col()
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + FIELD_H))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(fixed_label_medium(
                 &tr("task.message.label"),
                 FS_SMALL,
@@ -362,7 +363,7 @@ pub(super) fn task_group_dialog(
         blocks.push((
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(crate::view::widgets::loading_spinner(14.0, muted()))
                 .child(fixed_label(label, FS_SMALL, fg_body(), 16.0)),
@@ -382,7 +383,7 @@ pub(super) fn task_group_dialog(
         blocks.push((
             row()
                 .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(spacer())
                 .child(footer_button(
@@ -413,7 +414,7 @@ pub(super) fn task_group_dialog(
         ));
         let last = row()
             .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(footer_button(
                 state,

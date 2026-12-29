@@ -1,6 +1,7 @@
 //! The unsaved-change and on-disk conflict banners above the editor.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 /// Height of the unsaved/conflict banner above the editor.
 pub(super) const PROMPT_H: f32 = 68.0;
@@ -109,7 +110,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
     }
     let mut actions_row = row()
         .size(Size::Fixed(actions_w), Size::Fixed(24.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center);
     for ((label, key, choice), w) in actions.into_iter().zip(widths) {
         let hovered = is_hovered(state, key);
@@ -149,7 +150,7 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
             Size::Fixed((14.0 + 8.0 + text_budget).min(inner_w)),
             Size::Fixed(row_h - 16.0),
         )
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::icon(icons::svg(AppIcon::TriangleAlert), ICON_MD, icon_color)
@@ -166,8 +167,8 @@ pub(super) fn conflict_prompt_banner(state: &State, width: f32) -> (f32, El) {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .fill(bg)
-                .padding(Edges::xy(16.0, 8.0))
-                .gap(12.0)
+                .padding(Edges::xy(SPACE_2XL, SPACE_MD))
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .child(left)
                 .child(actions_row),
@@ -257,7 +258,7 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
     };
     let mut buttons_row = row()
         .size(Size::Grow(1.0), Size::Fixed(26.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     for (label, key, choice) in buttons {
         let w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(54.0);
@@ -281,8 +282,8 @@ pub(super) fn edit_prompt_banner(state: &State, prompt: &EditPrompt, width: f32)
             12.0,
             255,
         ))
-        .padding(Edges::xy(10.0, 8.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_LG, SPACE_MD))
+        .gap(SPACE_SM)
         .child(
             El::text(
                 fit_text(&message, FS_SMALL, (width - 20.0).max(80.0), false),

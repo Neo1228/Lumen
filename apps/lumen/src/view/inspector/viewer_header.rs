@@ -1,6 +1,6 @@
 //! Header of the inspector's file viewer: title row, mode controls and the `N lines · size` note.
 
-use crate::view::theme::{ICON_MD, ICON_SM};
+use crate::view::theme::{ICON_MD, ICON_SM, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use std::fmt::Write as _;
 
@@ -237,7 +237,7 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(CENTRE_HEADER_H - 1.0))
                     .fill(t().editor_surface)
-                    .padding(edges(14.0, 0.0, 8.0, 0.0))
+                    .padding(edges(14.0, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(title_row),
             )
@@ -253,14 +253,14 @@ fn viewer_header(state: &State, width: f32, centre: bool) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(36.0))
                 .fill(sidebar_surface())
-                .padding(Edges::xy(10.0, 0.0))
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .align(Align::Center)
                 .child(title_row),
         )
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(38.0))
-                .padding(edges(10.0, 4.0, 10.0, 4.0))
+                .padding(edges(SPACE_LG, SPACE_XS, SPACE_LG, SPACE_XS))
                 .align(Align::Center)
                 .child(meta_row),
         )
@@ -343,7 +343,7 @@ fn viewer_title_row(
     let mut row1 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
         .padding(edges(0.0, 0.0, controls_inset, 0.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center)
         .then_if(!centre, |row_el| {
             row_el.child(
@@ -417,7 +417,7 @@ fn viewer_mode_controls(state: &State, preview_markdown: bool, show_table_button
     let mut cluster = row()
         .key("viewer.modes")
         .size(Size::Fixed(cluster_w), Size::Fixed(24.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     if state.inspector().edit_mode {
         let dirty = state.inspector().editor.is_some_and(|editor| editor.dirty);
@@ -680,7 +680,7 @@ fn viewer_meta_row(
     let compact = modes.is_some();
     let mut row2 = row()
         .size(Size::Grow(1.0), Size::Fixed(30.0))
-        .gap(6.0)
+        .gap(SPACE_SM)
         .align(Align::Center);
     if let Some(modes) = modes {
         row2 = row2.child(modes);

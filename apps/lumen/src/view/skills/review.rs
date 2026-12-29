@@ -1,6 +1,7 @@
 //! What a skill asks for, before it runs.
 
 use super::*;
+use crate::view::theme::SPACE_MD;
 
 /// Inner side padding of the kind badge.
 pub(super) const KIND_PAD: f32 = 6.0;
@@ -179,7 +180,7 @@ pub(super) fn review_block(
         .size(Size::Fixed(inner), Size::Fixed(30.0))
         .align(Align::Center)
         .justify(Justify::End)
-        .gap(8.0);
+        .gap(SPACE_MD);
     let toggle = review.path.to_string_lossy().into_owned();
     actions = actions.child(
         pill_button(

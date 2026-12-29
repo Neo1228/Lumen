@@ -1,6 +1,7 @@
 //! The scope menu, search box and filter chips.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 
 /// Label of the repository scope button.
 pub(super) fn scope_label(state: &State) -> String {
@@ -38,7 +39,7 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
     let mut panel = popover_surface(k("tasks.scope.panel"))
         .role("menu")
         .label(tr("forge.tasks.scope_aria"))
-        .padding(Edges::all(8.0))
+        .padding(Edges::all(SPACE_MD))
         .gap(0.0);
     let all_active = tasks.repo_filter.is_none();
     let all_key = k("tasks.scope.all");
@@ -56,8 +57,8 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                     .checked(all_active)
                     .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
                     .radius(RADIUS_SM)
-                    .padding(edges(8.0, 0.0, 8.0, 0.0))
-                    .gap(6.0)
+                    .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(El::text(tr("forge.tasks.scope.all"), FS_SMALL, fg_text()))
                     .child(spacer())
@@ -89,8 +90,8 @@ pub(super) fn scope_menu(state: &State, main_w: f32, height: f32, key_prefix: &s
                         .checked(active)
                         .size(Size::Fixed(width - 16.0), Size::Fixed(row_h))
                         .radius(RADIUS_SM)
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
-                        .gap(6.0)
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                        .gap(SPACE_SM)
                         .align(Align::Center)
                         .child(El::icon(FOLDER, ICON_MD, muted()))
                         .child(El::text(shown, FS_SMALL, fg_text()).size(
@@ -177,8 +178,8 @@ pub(super) fn query_box(state: &State, key: &str, width: f32) -> El {
         )
         .fill(mix(fg_text(), t().background, 2.0))
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 0.0, 6.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(|s: &mut State| s.tasks_query_focus())
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
@@ -294,11 +295,11 @@ pub(super) fn chip_block(chips: Vec<(El, f32)>, width: f32) -> (El, f32) {
         }
     }
     let h = rows.len() as f32 * 24.0 + (rows.len() as f32 - 1.0) * 6.0;
-    let mut block = col().size(Size::Fixed(width), Size::Fixed(h)).gap(6.0);
+    let mut block = col().size(Size::Fixed(width), Size::Fixed(h)).gap(SPACE_SM);
     for items in rows {
         let mut line = row()
             .size(Size::Fixed(width), Size::Fixed(24.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center);
         for item in items {
             line = line.child(item);
@@ -324,8 +325,8 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
     let mut body = popover_surface(k("tasks.filters.panel"))
         .role("dialog")
         .label(tr("forge.tasks.filters_aria"))
-        .padding(Edges::all(12.0))
-        .gap(8.0);
+        .padding(Edges::all(SPACE_XL))
+        .gap(SPACE_MD);
     let mut h = 24.0;
 
     // State.

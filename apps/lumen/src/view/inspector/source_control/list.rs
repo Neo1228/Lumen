@@ -1,6 +1,7 @@
 //! The Source Control panel: everything under the activity bar.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Everything under the activity bar while the Source Control tab shows.
 pub(in crate::view) fn inspector_source_control(state: &State, width: f32, height: f32) -> El {
@@ -148,8 +149,8 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(SUBVIEW_HEAD_H - 1.0))
-                .padding(edges(8.0, 0.0, 8.0, 0.0))
-                .gap(2.0)
+                .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+                .gap(SPACE_2XS)
                 .align(Align::Center)
                 .child(
                     crate::view::widgets::press::Pressable::new(back_key, back.clone())
@@ -162,8 +163,8 @@ pub(super) fn subview_header(state: &State, width: f32) -> El {
                             row()
                                 .size(Size::Fixed(back_w + 30.0), Size::Fixed(24.0))
                                 .radius(RADIUS_SM)
-                                .padding(edges(4.0, 0.0, 6.0, 0.0))
-                                .gap(4.0)
+                                .padding(edges(SPACE_XS, 0.0, SPACE_SM, 0.0))
+                                .gap(SPACE_XS)
                                 .align(Align::Center)
                                 .child(El::icon(icons::svg(AppIcon::ChevronLeft), ICON_MD, muted()))
                                 .child(

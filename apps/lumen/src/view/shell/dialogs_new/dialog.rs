@@ -1,6 +1,7 @@
 //! The new workspace dialog itself.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XL};
 
 pub(in super::super) fn new_workspace_dialog(
     state: &State,
@@ -26,7 +27,7 @@ pub(in super::super) fn new_workspace_dialog(
     stack.push(
         row()
             .size(Size::Fixed(inner), Size::Fixed(24.0))
-            .gap(12.0)
+            .gap(SPACE_XL)
             .child(
                 row()
                     .size(Size::Fixed(col_w), Size::Fixed(24.0))
@@ -54,7 +55,7 @@ pub(in super::super) fn new_workspace_dialog(
     stack.push(
         row()
             .size(Size::Fixed(inner), Size::Fixed(FIELD_H))
-            .gap(12.0)
+            .gap(SPACE_XL)
             .child(repo_select(state, view, col_w))
             .child(run_target_select(state)),
         FIELD_H,
@@ -354,7 +355,7 @@ pub(in super::super) fn new_workspace_dialog(
         let mut value = row()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(field_text(state, "newws.base", "main", base_focus, base_w));
         value = value.child(spacer());
         if let Some(hint) = hint {
@@ -413,7 +414,7 @@ pub(in super::super) fn new_workspace_dialog(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                     .align(Align::Center)
-                    .gap(12.0)
+                    .gap(SPACE_XL)
                     .child(fixed_label(&detail, FS_SMALL, dim(), 16.0))
                     .child(spacer())
                     .child(switch_control(
@@ -443,7 +444,7 @@ pub(in super::super) fn new_workspace_dialog(
             let mut queue_value = row()
                 .size(Size::Grow(1.0), Size::Fixed(ROW_H))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(field_text(
                     state,
                     "newws.queue",
@@ -559,12 +560,12 @@ pub(in super::super) fn new_workspace_dialog(
     stack.push(
         row()
             .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
-            .gap(12.0)
+            .gap(SPACE_XL)
             .align(Align::Center)
             .child(
                 row()
                     .size(Size::Fixed(110.0), Size::Fixed(24.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(switch_control(
                         state,

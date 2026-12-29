@@ -5,6 +5,7 @@ use crate::state::{
     RemoteEntry, RemoteSidebarRow, RemoteStatus, RemoteTab, SidebarPlan, SidebarSection,
 };
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::bots::bots_section;
@@ -38,8 +39,8 @@ pub(in crate::view) fn sidebar(state: &State, width: f32, height: f32) -> El {
     let mut side = col()
         .size(Size::Fixed(width), Size::Fixed(height))
         .fill(crate::view::glass::chrome(sidebar_surface()))
-        .padding(edges(0.0, 8.0, 0.0, 8.0))
-        .gap(4.0)
+        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_MD))
+        .gap(SPACE_XS)
         .clip()
         .child(top_block(state, width));
     let filtered = state.filtered_sessions();
@@ -77,7 +78,7 @@ fn sidebar_drop_overlay(inner_w: f32, inner_h: f32) -> El {
         .fill(t().worktree_sidebar_accent)
         .radius(RADIUS_MD)
         .center()
-        .gap(6.0)
+        .gap(SPACE_SM)
         .absolute(8.0, 8.0)
         .child(El::icon(
             include_str!("../../../../../assets/icons/folder-plus.svg"),
@@ -173,8 +174,8 @@ fn checklist_row(state: &State, compact: bool, width: f32) -> El {
                     Size::Fixed(if compact { 28.0 } else { NAV_ROW_H }),
                 )
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(El::icon(nav_icons::PROGRESS_RINGS[step], ICON_LG, muted())),
             |s: &mut State| s.open_checklist(),
@@ -269,8 +270,8 @@ pub(in crate::view) fn section_head(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
                 .radius(RADIUS_MD)
-                .padding(edges(8.0, 0.0, 0.0, 0.0))
-                .gap(4.0)
+                .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .then_if(hovered, |el| el.fill(fg_u8(ALPHA_HOVER)))
                 .child(fixed_label_semibold(
@@ -282,7 +283,7 @@ pub(in crate::view) fn section_head(
                 .child(
                     row()
                         .size(Size::Fixed(22.0), Size::Fixed(20.0))
-                        .padding(edges(2.0, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_2XS, 0.0, 0.0, 0.0))
                         .center()
                         .then_if(collapsed || reveal, |el| {
                             el.child(disclosure_chevron(
@@ -314,7 +315,7 @@ pub(in crate::view) fn section_head(
         .label(title.to_owned())
         .size(Size::Grow(1.0), Size::Fixed(SECTION_HEAD_H))
         .align(Align::Center)
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(toggle)
         .children(actions)
 }
@@ -353,7 +354,7 @@ fn list_box(key: &str, label: &str) -> El {
         .role("list")
         .label(label)
         .size(Size::Grow(1.0), Size::Auto)
-        .gap(4.0)
+        .gap(SPACE_XS)
 }
 
 /// `scrollable_page` and the sidebar plan measure direct children, so the list wrapper carries the
@@ -406,8 +407,8 @@ fn task_section(state: &State, width: f32) -> Vec<El> {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(height))
                         .radius(RADIUS_MD)
-                        .padding(Edges::xy(8.0, 0.0))
-                        .gap(8.0)
+                        .padding(Edges::xy(SPACE_MD, 0.0))
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .child(fixed_label(
                             &fit_text(&task.name, FS_SMALL, name_w, false),
@@ -489,7 +490,7 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(height))
                         .align(Align::Center)
-                        .padding(edges(28.0, 0.0, 8.0, 0.0))
+                        .padding(edges(28.0, 0.0, SPACE_MD, 0.0))
                         .child(fixed_label(&text, FS_TINY, muted(), 16.0)),
                     move |s: &mut State| s.remote_show_more_files(index),
                 )
@@ -616,7 +617,7 @@ fn remote_host_row(
         .role("listitem")
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
-        .padding(edges(12.0, 0.0, 4.0, 0.0))
+        .padding(edges(SPACE_XL, 0.0, SPACE_XS, 0.0))
         .child(text)
         .children(actions)
 }
@@ -631,8 +632,8 @@ fn remote_file_row(state: &State, width: f32, index: usize, entry: &RemoteEntry)
     let mut line = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Center)
-        .gap(4.0)
-        .padding(edges(indent, 0.0, 8.0, 0.0));
+        .gap(SPACE_XS)
+        .padding(edges(indent, 0.0, SPACE_MD, 0.0));
     let name_w = width - indent - 24.0 - ICON_SM - 4.0;
     if is_dir {
         let chevron = if entry.expanded {
@@ -688,7 +689,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
     let mut out = vec![
         row()
             .size(Size::Grow(1.0), Size::Fixed(4.0 + SECTION_HEAD_H))
-            .padding(edges(SIDEBAR_INSET, 4.0, SIDEBAR_INSET, 0.0))
+            .padding(edges(SIDEBAR_INSET, SPACE_XS, SIDEBAR_INSET, 0.0))
             .child(section_head(
                 state,
                 &sessions_label,
@@ -717,7 +718,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
             .max(crate::theme_tokens::dense(38.0, 32.0));
         let mut empty = col()
             .size(Size::Grow(1.0), Size::Fixed(height))
-            .padding(Edges::xy(8.0, 6.0))
+            .padding(Edges::xy(SPACE_MD, SPACE_SM))
             .justify(Justify::Center);
         for line in lines {
             empty = empty.child(
@@ -764,7 +765,7 @@ fn sessions_section(state: &State, width: f32, filtered: &[usize], plan: &Sideba
                         Size::Fixed(crate::theme_tokens::dense(28.0, 24.0)),
                     )
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(8.0, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(fixed_label_medium(&label, FS_CAPTION, muted(), 16.0)),
                 move |s: &mut State| {

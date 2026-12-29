@@ -1,6 +1,7 @@
 //! The detail pane of the chosen template.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
     row()
@@ -25,13 +26,13 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         row()
             .size(Size::Fixed(inner_w), Size::Fixed(56.0))
             .align(Align::Center)
-            .gap(12.0)
+            .gap(SPACE_XL)
             .child(avatar(template.id, &title, 56.0))
             .child(
                 col()
                     .size(Size::Fixed(inner_w - 68.0), Size::Fixed(42.0))
                     .justify(Justify::Center)
-                    .gap(2.0)
+                    .gap(SPACE_2XS)
                     .child(fixed_label_semibold(
                         &fit_text(&title, 18.0, inner_w - 68.0, true),
                         18.0,
@@ -42,7 +43,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
                         row()
                             .size(Size::Fixed(inner_w - 68.0), Size::Fixed(18.0))
                             .align(Align::Center)
-                            .gap(4.0)
+                            .gap(SPACE_XS)
                             .child(fixed_label(
                                 &fit_text(&by, FS_LABEL, (inner_w - 68.0 - 18.0).max(40.0), false),
                                 FS_LABEL,
@@ -110,13 +111,13 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         .size(Size::Fixed(inner_w), Size::Fixed(card_h))
         .fill(crate::theme_tokens::mix_alpha(t().foreground, 4.0, 255))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(14.0, 12.0))
-        .gap(8.0)
+        .padding(Edges::xy(14.0, SPACE_XL))
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(inner_w - 30.0), Size::Fixed(20.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(avatar(template.id, &title, 16.0))
                 .child(fixed_label_medium(
                     &fit_text(&title, FS_SMALL, 160.0, true),
@@ -214,7 +215,7 @@ pub(super) fn comes_with(
     };
     let mut text = col()
         .size(Size::Fixed(text_w), Size::Fixed(20.0 + detail_h))
-        .gap(2.0);
+        .gap(SPACE_2XS);
     let shown = fit_text(title, FS_BODY, text_w, false);
     text = text.child(if mono {
         El::mono(shown, FS_BODY, fg_text()).size(Size::Fixed(text_w), Size::Fixed(20.0))
@@ -226,8 +227,8 @@ pub(super) fn comes_with(
     }
     let mut item = row()
         .size(Size::Fixed(w), Size::Fixed(20.0 + detail_h + 8.0))
-        .gap(12.0)
-        .padding(edges(0.0, 4.0, 0.0, 4.0))
+        .gap(SPACE_XL)
+        .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .child(
             col()
                 .size(Size::Fixed(16.0), Size::Fixed(20.0))

@@ -3,6 +3,7 @@
 
 use crate::state::approval_reading::approval_shown_text;
 use crate::state::attention_list::{AttentionItem, AttentionOwner, ResolvedAttention};
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -23,9 +24,9 @@ use super::{Excerpt, foreign_height, shield_icon};
 const HEADER_H: f32 = 24.0;
 const LINE_H: f32 = 16.0;
 const ACTIONS_H: f32 = 32.0;
-const PAD_Y: f32 = 8.0;
+const PAD_Y: f32 = SPACE_MD;
 /// Gap between the card and what sits above it.
-const GAP: f32 = 6.0;
+const GAP: f32 = SPACE_SM;
 const RESOLVED_H: f32 = 30.0;
 /// The requests of bots and workers; chat and agent cards are drawn as cards of their own.
 fn external(state: &State) -> Vec<AttentionItem> {
@@ -216,8 +217,8 @@ fn waiting_row(state: &State, chat_w: f32, item: &AttentionItem, more: usize) ->
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 10.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), 14.0))
         .child(
@@ -309,7 +310,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let mut header = row()
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(shield_icon(dim(), 14.0))
         .child(sized_label(
             title,
@@ -338,7 +339,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
         .fill(t().card)
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(12.0, PAD_Y, 12.0, PAD_Y))
+        .padding(edges(SPACE_XL, PAD_Y, SPACE_XL, PAD_Y))
         .gap(0.0)
         .child(header);
     for el in request.elements(state, FS_SMALL, t().chat_code_foreground, 0.0) {
@@ -357,7 +358,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
     let mut actions = row()
         .size(Size::Grow(1.0), Size::Fixed(ACTIONS_H))
         .align(Align::End)
-        .gap(8.0);
+        .gap(SPACE_MD);
     if more > 0 {
         let note = tr_args("chat.approval.more_waiting", &[("n", Arg::Usize(more))]);
         // Centred on the buttons it sits beside.
@@ -431,8 +432,8 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 2.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), 14.0))
         .child(
@@ -492,8 +493,8 @@ fn missed_row(state: &State, chat_w: f32) -> El {
         .size(Size::Fixed(chat_w), Size::Fixed(RESOLVED_H - 4.0))
         .border(t().border, 1.0)
         .radius(RADIUS_LG)
-        .padding(edges(10.0, 0.0, 2.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(shield_icon(muted(), 14.0))
         .child(

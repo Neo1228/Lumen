@@ -1,6 +1,7 @@
 //! The browser menu.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// One row of the toolbar overflow menu.
 pub(super) fn browser_menu_item(
@@ -29,8 +30,8 @@ pub(super) fn browser_menu_item(
             row()
                 .size(Size::Fixed(menu_w - 12.0), Size::Fixed(26.0))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(6.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(
                     El::text(
@@ -68,8 +69,8 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         .fill(t().sidebar)
         .border(over(t().border, canvas()), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(6.0, 6.0))
-        .gap(2.0)
+        .padding(Edges::xy(SPACE_SM, SPACE_SM))
+        .gap(SPACE_2XS)
         .on_press(|_s: &mut State| {});
     browser_menu_item(
         state,
@@ -98,8 +99,8 @@ pub(super) fn browser_menu(state: &State, panel_x: f32, panel_y: f32, panel_w: f
         row()
             .key("browser.menu.zoomrow")
             .size(Size::Fixed(menu_w - 12.0), Size::Fixed(row_h))
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(4.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(El::text(tr("browser.menu.zoom"), FS_SMALL, fg_text()).size(
                 Size::Fixed((menu_w - 12.0 - 140.0).max(40.0)),

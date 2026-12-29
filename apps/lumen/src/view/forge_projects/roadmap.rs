@@ -1,6 +1,7 @@
 //! The compact roadmap timeline.
 
 use super::*;
+use crate::view::theme::SPACE_2XL;
 
 /// Days since the epoch for a `YYYY-MM-DD` date.
 pub(super) fn date_day(text: &str) -> Option<i64> {
@@ -139,7 +140,7 @@ pub(super) fn roadmap_view(
         .key(k("projects.roadmap.axis"))
         .size(Size::Fixed(main_w), Size::Fixed(30.0))
         .padding(Edges::xy(GUTTER, 0.0))
-        .gap(16.0)
+        .gap(SPACE_2XL)
         .align(Align::Center);
     axis = axis
         .child(row().size(Size::Fixed(label_w), Size::Fixed(20.0)))
@@ -189,7 +190,7 @@ pub(super) fn roadmap_view(
                 row()
                     .size(Size::Fixed(main_w), Size::Fixed(32.0))
                     .padding(Edges::xy(GUTTER, 0.0))
-                    .gap(16.0)
+                    .gap(SPACE_2XL)
                     .align(Align::Center)
                     .child(
                         El::text(title, FS_SMALL, fg_text())

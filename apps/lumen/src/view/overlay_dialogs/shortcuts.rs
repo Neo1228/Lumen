@@ -1,6 +1,7 @@
 //! The keyboard shortcuts sheet.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
 
 // ---- keyboard shortcut sheet -------------------------------------------------------
 
@@ -24,7 +25,7 @@ pub(super) fn shortcuts_overlay(
     let header = row()
         .size(Size::Fixed(inner_w), Size::Fixed(26.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w - 40.0))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
@@ -50,7 +51,7 @@ pub(super) fn shortcuts_overlay(
         .radius(RADIUS_MD)
         .fill(t().background)
         .border(over(t().input, t().background), 1.0)
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
         .child(
             El::text(
@@ -113,12 +114,12 @@ pub(super) fn shortcuts_overlay(
     let chips_h = lines * 24.0 + (lines - 1.0) * 4.0 + 4.0;
     let chips = col()
         .size(Size::Fixed(inner_w), Size::Fixed(chips_h))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .justify(Justify::Center)
         .children(chip_lines.into_iter().map(|line| {
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .children(line)
         }));
 
@@ -191,7 +192,7 @@ pub(super) fn shortcuts_overlay(
                 list = list.child(
                     row()
                         .size(Size::Fixed(row_w), Size::Fixed(heading_h))
-                        .padding(edges(4.0, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
                         .align(Align::Center)
                         .child(fixed_label_semibold(&shown, FS_TINY, muted(), LINE_H_SMALL)),
                 );
@@ -209,8 +210,8 @@ pub(super) fn shortcuts_overlay(
                         .role("listitem")
                         .label(format!("{title}: {chords}"))
                         .size(Size::Fixed(row_w), Size::Fixed(h))
-                        .gap(8.0)
-                        .padding(edges(4.0, 0.0, 8.0, 0.0))
+                        .gap(SPACE_MD)
+                        .padding(edges(SPACE_XS, 0.0, SPACE_MD, 0.0))
                         .radius(RADIUS_SM)
                         .align(Align::Center)
                         .fill(if hovered {
@@ -260,7 +261,7 @@ pub(super) fn shortcuts_overlay(
     let footer = row()
         .size(Size::Fixed(inner_w), Size::Fixed(footer_h))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label(&hint, FS_TINY, dim(), LINE_H_SMALL))
         .child(spacer())
         .child(dialog_button(

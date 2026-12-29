@@ -13,6 +13,37 @@ fn near(a: f32, b: f32) -> bool {
 
 // ---- skeleton shimmer sweep ----
 
+#[test]
+fn sweep_strip_edges_land_on_device_pixels() {
+    struct Bar;
+    fn view(_: &Bar, _: &mut Cx<Bar>) -> El {
+        col().w_full().h_full().child(
+            el().size_px(34.75, 12.0)
+                .absolute(20.0, 30.0)
+                .fill(Color::rgb(40, 40, 40))
+                .sweep(Color::rgb(80, 80, 80)),
+        )
+    }
+    for scale in [1.0, 2.0] {
+        let env = Env {
+            scale,
+            ..Env::default()
+        };
+        let mut rt = Runtime::new(Bar, view, (200.0, 100.0), env);
+        for dt in [0.0, 0.1, 0.23, 0.4] {
+            rt.frame(dt);
+            let sweep = rt.scene().sweeps[0];
+            let first = sweep.first as usize;
+            for strip in &rt.scene().rects[first..first + crate::SWEEP_LAYERS] {
+                for edge in [strip.rect.x, strip.rect.x + strip.rect.w] {
+                    let device = edge * scale;
+                    assert!(near(device, device.round()), "scale {scale}: edge {edge}");
+                }
+            }
+        }
+    }
+}
+
 // ---- Tailwind animate-pulse ----
 
 // ---- worker dock dot wave ----

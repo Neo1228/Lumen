@@ -15,7 +15,8 @@ use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
 use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, edges, fg_text, inspector_surface, muted, over,
+    FS_SMALL, FS_TINY, RADIUS_MD, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS, edges, fg_text,
+    inspector_surface, muted, over,
 };
 use crate::view::theme::{ICON_MD, ICON_SM, ICON_XS};
 use crate::view::widgets::controls::IconButtonSpec;
@@ -55,8 +56,8 @@ pub(super) fn bulk_bar(state: &State, width: f32) -> Option<El> {
         .key("scm.bulk")
         .size(Size::Fixed(width), Size::Fixed(BULK_H))
         .fill(mix_alpha(t().accent, 55.0, 255))
-        .padding(edges(12.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             El::text(label, FS_TINY, fg_text())
@@ -185,7 +186,7 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         tr("git.op.ready")
     };
     let title = tr(operation_label(kind));
-    let mut pills = row().gap(6.0).align(Align::Center);
+    let mut pills = row().gap(SPACE_SM).align(Align::Center);
     pills = pills.child(pill(
         state,
         "scm.op.continue",
@@ -230,11 +231,11 @@ pub(super) fn operation_banner(state: &State, inner: f32) -> Option<(El, f32)> {
         .fill(mix_alpha(tone, 10.0, 255))
         .border(mix_alpha(tone, 45.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
         .child(
             row()
                 .size(Size::Fixed(inner - 20.0), Size::Fixed(18.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(El::icon(glyphs::WARNING, ICON_SM, tone))
                 .child(
@@ -316,13 +317,13 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
         .fill(mix_alpha(tone, 8.0, 255))
         .border(mix_alpha(tone, 40.0, 255), 1.0)
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 10.0, 10.0, 0.0));
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, 0.0));
     let mut head = row()
         .size(
             Size::Fixed(avail),
             Size::Fixed(title_lines.len() as f32 * 17.0),
         )
-        .gap(6.0);
+        .gap(SPACE_SM);
     let mut text = col().size(
         Size::Fixed(avail - 22.0),
         Size::Fixed(title_lines.len() as f32 * 17.0),
@@ -356,7 +357,7 @@ pub(super) fn recovery_card(state: &State, inner: f32) -> Option<(El, f32)> {
     for line in lines {
         let mut r = row()
             .size(Size::Fixed(avail), Size::Fixed(28.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center);
         for action in line {
             let tone = match action {

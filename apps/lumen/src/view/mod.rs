@@ -4,6 +4,7 @@
 //! column, translucent right inspector (workspace files or file viewer).
 
 use crate::state::PageKind;
+use crate::theme_tokens::SPACE_XS;
 use crate::view::theme::RADIUS_LG;
 use crate::view::widgets::press::Pressable;
 use lumen_framework::Cx;
@@ -296,7 +297,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .size(Size::Fixed(card_w), Size::Fixed(card_h))
             .justify(Justify::Center)
             .gap(1.0)
-            .padding(Edges::xy(11.0, 4.0))
+            .padding(Edges::xy(11.0, SPACE_XS))
             .child(fixed_label_medium(
                 &fit_text(&name, FS_BODY, card_w - 48.0, true),
                 FS_BODY,
@@ -318,7 +319,7 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
             .fill(t().card)
             .border(t().border, 1.0)
             .radius(RADIUS_MD)
-            .shadow(lumen_framework::Shadow::sm())
+            .shadow(theme::Elevation::Raised.shadow())
             .align(Align::Center)
             .child(body)
             .absolute(x, y)

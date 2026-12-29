@@ -7,7 +7,9 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
-use crate::view::theme::{ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK};
+use crate::view::theme::{
+    ALPHA_EDGE, ALPHA_FADED, ALPHA_MUTED, ALPHA_TRACK, SPACE_2XS, SPACE_LG, SPACE_SM, SPACE_XS,
+};
 use crate::view::theme::{ALPHA_SOFT, FS_CAPTION, FS_SMALL, RADIUS_XS, fg_text, muted};
 use crate::view::widgets::{small_button, spacer};
 use lumen_i18n::Arg;
@@ -100,7 +102,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
         row()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H))
             .padding(Edges::xy(indent, 1.0))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
     };
     match view.section {
@@ -358,7 +360,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
                 category_color(line.category),
             )
             .size(Size::Grow(1.0), Size::Fixed(LINE_H))
-            .padding(Edges::xy(10.0, 0.0)),
+            .padding(Edges::xy(SPACE_LG, 0.0)),
         );
     }
     // The input keeps the console's lines above it, whatever their number.
@@ -400,7 +402,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
         },
         1.0,
     )
-    .padding(Edges::xy(6.0, 0.0))
+    .padding(Edges::xy(SPACE_SM, 0.0))
     .align(Align::Center)
     .child(
         El::mono(shown, 12.0, if placeholder { muted() } else { fg_text() })
@@ -410,7 +412,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
     pane.child(spacer()).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(INPUT_H))
-            .padding(Edges::xy(10.0, 3.0))
+            .padding(Edges::xy(SPACE_LG, 3.0))
             .child(input),
     )
 }
@@ -436,8 +438,8 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     let mut controls = row()
         .key("debug.controls")
         .size(Size::Grow(1.0), Size::Fixed(CONTROLS_H))
-        .padding(Edges::xy(10.0, 2.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_LG, SPACE_2XS))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             El::text(
@@ -472,8 +474,8 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     let mut tabs = row()
         .key("debug.tabs")
         .size(Size::Grow(1.0), Size::Fixed(TABS_H))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center);
     for section in Section::ALL {
         tabs = tabs.child(tab_button(state, section, section == view.section));
@@ -510,8 +512,8 @@ pub(super) fn debug_panel(state: &State, width: f32) -> El {
     let mut sessions = row()
         .key("debug.sessions")
         .size(Size::Grow(1.0), Size::Fixed(SESSIONS_H))
-        .padding(Edges::xy(10.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_LG, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center);
     if show_sessions {
         for (index, (label, phase, live)) in view.sessions.iter().enumerate() {

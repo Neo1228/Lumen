@@ -2,6 +2,7 @@
 //! agent's next command needs, and a step to do by hand. They replace the tool approval card above
 //! the composer and take no text from it.
 
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
 use crate::view::approval_reply::{Look, answer};
@@ -110,13 +111,13 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
     );
     let mut body = col()
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .padding(edges(16.0, 12.0, 16.0, 12.0))
+        .padding(edges(SPACE_2XL, SPACE_XL, SPACE_2XL, SPACE_XL))
         .gap(0.0)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(shield_icon(muted(), 16.0))
                 .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
@@ -141,7 +142,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             .fill(fill)
             .border(over(if focused { t().ring } else { t().border }, fill), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(10.0, 0.0, 10.0, 0.0))
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
             .on_input(move |s: &mut State, text: &str| s.secret_field_edit(id, text))
             .on_submit(move |s: &mut State, _: &str| s.secret_submit(id))
             .size(Size::Fixed(inner), Size::Fixed(FIELD_H));
@@ -193,7 +194,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
             row()
                 .size(Size::Grow(1.0), Size::Fixed(BUTTON_H))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(decline.el)
                 .child(confirm.el),

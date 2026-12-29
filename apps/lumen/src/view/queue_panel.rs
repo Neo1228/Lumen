@@ -3,6 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::State;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::chat::tools::tool_row_target;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -10,6 +11,7 @@ use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
 use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
+use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
 use lumen_i18n::Arg;
 
@@ -23,7 +25,7 @@ const MAX_ROWS: usize = 6;
 const MORE_H: f32 = 28.0;
 /// Width of one 12px icon button (`icon_button` adds 12px).
 /// Gap under the tray.
-const GAP_BELOW: f32 = 4.0;
+const GAP_BELOW: f32 = SPACE_XS;
 /// Detail key that folds the list (the header chevron).
 const FOLD_KEY: &str = "chat.queue.folded";
 /// Detail key that lists every row instead of the first few.
@@ -113,7 +115,7 @@ fn turn_row(width: f32, label: String) -> El {
         .role("status")
         .label(label)
         .size(Size::Fixed(width), Size::Fixed(TURN_LINE_H))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
 }
 
@@ -152,7 +154,7 @@ fn stalled_line(state: &State, width: f32, quiet: u64) -> El {
     );
     // The name leaves the duration out: it changes every second and would be said again.
     turn_row(width, tr("ui_polish.stall.label"))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             El::text(shown, FS_SMALL, t().warning_text)
                 .fit_content()
@@ -228,7 +230,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
     let hovered_header = is_hovered(state, "queue.fold");
     let header = row()
         .size(Size::Fixed(tray_w), Size::Fixed(HEADER_H))
-        .padding(edges(6.0, 0.0, 6.0, 0.0))
+        .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
         .child(
             crate::view::widgets::press::Pressable::new("queue.fold", tr("chat.queue.fold"))
@@ -248,8 +250,8 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                             Size::Fixed(24.0),
                         )
                         .radius(RADIUS_SM)
-                        .padding(edges(6.0, 0.0, 6.0, 0.0))
-                        .gap(8.0)
+                        .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
+                        .gap(SPACE_MD)
                         .align(Align::Center)
                         .child(
                             El::text(
@@ -281,6 +283,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .key("chat.queue")
         .role("list")
         .label(tr("chat.queue.list"))
+        .enter(enter::panel("chat.queue", Side::Top))
         .size(Size::Fixed(tray_w), Size::Fixed(height - GAP_BELOW))
         .gap(0.0)
         .child(header);
@@ -342,12 +345,10 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         };
         let mut line = row()
             .key(format!("queue.row.{index}"))
-            .enter(crate::view::widgets::enter::list_insert(&format!(
-                "queue.row.{index}"
-            )))
+            .enter(enter::list_insert(&format!("queue.row.{index}")))
             .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
-            .padding(edges(12.0, 0.0, 6.0, 0.0))
-            .gap(8.0)
+            .padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .role("listitem")
             .label(tr_args(
@@ -439,101 +440,61 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         );
         line = line.child(actions);
         let steer_key = format!("queue.send.{index}");
-        let steer_hover = is_hovered(state, &steer_key);
+        let steer_ink = if is_hovered(state, &steer_key) {
+            t().accent_foreground
+        } else {
+            muted()
+        };
         // The steer arrow: a square beside the text read as a checkbox.
         let action_icon = if busy {
             icons::svg(AppIcon::CornerDownRight)
         } else {
             SEND_SVG
         };
+        let steer_spec = ButtonSpec::new(&steer_key, if icon_only { "" } else { &steer_label })
+            .name(&send_hint)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Sm24)
+            .width(steer_w)
+            .radius(RADIUS_SM)
+            .svg(action_icon)
+            .icon_size(ICON_SM)
+            .ink(steer_ink)
+            .fill(if is_hovered(state, &steer_key) {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            });
         line = line.child(
-            crate::view::widgets::press::Pressable::new(steer_key, send_hint)
-                .rest(if steer_hover {
-                    ghost_hover_fill()
-                } else {
-                    Color::TRANSPARENT
+            Button::new(steer_spec)
+                .on_press(move |s: &mut State| {
+                    s.send_queued_now(index);
                 })
-                .build(
-                    row()
-                        .size(Size::Fixed(steer_w), Size::Fixed(24.0))
-                        .radius(RADIUS_SM)
-                        .padding(edges(4.0, 0.0, 4.0, 0.0))
-                        .gap(4.0)
-                        .align(Align::Center)
-                        .child(El::icon(
-                            action_icon,
-                            ICON_SM,
-                            if steer_hover {
-                                t().accent_foreground
-                            } else {
-                                muted()
-                            },
-                        ))
-                        .then_if(!icon_only, |el| {
-                            el.child(
-                                El::text(
-                                    steer_label.clone(),
-                                    FS_SMALL,
-                                    if steer_hover {
-                                        t().accent_foreground
-                                    } else {
-                                        muted()
-                                    },
-                                )
-                                .medium()
-                                .size(
-                                    Size::Fixed(
-                                        text_width_px(&steer_label, FS_SMALL, true).ceil() + 1.0,
-                                    ),
-                                    Size::Fixed(16.0),
-                                ),
-                            )
-                        }),
-                    move |s: &mut State| {
-                        s.send_queued_now(index);
-                    },
-                ),
+                .build(state),
         );
         tray = tray.child(line);
     }
     if shown_rows > 0 && total > shown_rows {
         let more = tr_args("chat.queue.more", &[("n", Arg::Usize(total - shown_rows))]);
-        let hover = is_hovered(state, "queue.more");
-        let more_w = (text_width_px(&more, FS_SMALL, true) + 12.0).ceil();
+        let more_spec = ButtonSpec::new("queue.more", &more)
+            .variant(ButtonVariant::Ghost)
+            .size(ButtonSize::Sm24)
+            .width((text_width_px(&more, FS_SMALL, true) + 12.0).ceil())
+            .radius(RADIUS_SM)
+            .fill(if is_hovered(state, "queue.more") {
+                ghost_hover_fill()
+            } else {
+                Color::TRANSPARENT
+            });
         tray = tray.child(
             row()
                 .size(Size::Fixed(tray_w), Size::Fixed(MORE_H))
-                .padding(edges(8.0, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
                 .align(Align::Center)
                 .child(
-                    crate::view::widgets::press::Pressable::new("queue.more", more.clone())
-                        .rest(if hover {
-                            ghost_hover_fill()
-                        } else {
-                            Color::TRANSPARENT
-                        })
-                        .build(
-                            row()
-                                .size(Size::Fixed(more_w), Size::Fixed(24.0))
-                                .radius(RADIUS_SM)
-                                .padding(edges(6.0, 0.0, 6.0, 0.0))
-                                .align(Align::Center)
-                                .child(
-                                    El::text(
-                                        more.clone(),
-                                        FS_SMALL,
-                                        if hover { fg_text() } else { muted() },
-                                    )
-                                    .medium()
-                                    .size(
-                                        Size::Fixed(
-                                            text_width_px(&more, FS_SMALL, true).ceil() + 1.0,
-                                        ),
-                                        Size::Fixed(16.0),
-                                    ),
-                                ),
-                            |s: &mut State| s.toggle_details(ALL_KEY.to_owned()),
-                        ),
+                    Button::new(more_spec)
+                        .on_press(|s: &mut State| s.toggle_details(ALL_KEY.to_owned()))
+                        .build(state),
                 ),
         );
     }

@@ -1,6 +1,8 @@
 //! The attention popover.
 
 use super::*;
+use crate::theme_tokens::SPACE_MD;
+use crate::view::widgets::inline_empty;
 
 pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 360.0;
@@ -9,13 +11,12 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
     let inner = PANEL_W - 2.0 * (PAD + 1.0);
     let mut children = Vec::new();
     if items.is_empty() {
-        children.push(status_text_row(
-            "attention.empty".to_owned(),
-            &tr("shell.status.no_attention"),
-            "",
-            inner,
-            false,
-        ));
+        children.push(
+            row()
+                .key("attention.empty")
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .child(inline_empty(&tr("shell.status.no_attention"), "", inner)),
+        );
     }
     for item in items {
         let key = item.key.clone();
@@ -30,8 +31,8 @@ pub(super) fn attention_panel(state: &State, width: f32, height: f32) -> El {
             .focusable(true)
             .size(Size::Fixed(inner), Size::Fixed(44.0))
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.attention_activate(&item_key))
             .child(El::icon(icons::svg(AppIcon::CircleAlert), ICON_MD, muted()))

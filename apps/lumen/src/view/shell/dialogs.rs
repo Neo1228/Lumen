@@ -8,6 +8,7 @@ use crate::state::{
     CleanupView, EvidenceTone, FieldBox, NavOverlay, NewWorkspaceView, QuickField, QuickManageView,
 };
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, Fitted, fit_panel, scroll_body};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
@@ -126,7 +127,7 @@ pub(super) fn title_block(title: &str, description: &str, width: f32) -> (El, f3
     (
         col()
             .size(Size::Grow(1.0), Size::Fixed(TITLE_BLOCK_H_PX))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(El::text(title, TITLE_FS_PX, fg_text()).semibold().size(
                 Size::Fixed(text_width_px(title, TITLE_FS_PX, true) + 1.0),
                 Size::Fixed(TITLE_LINE_H_PX),
@@ -224,14 +225,14 @@ pub(super) fn labelled_field(
         .radius(RADIUS_MD)
         .fill(t().background)
         .border(over(border, t().background), 1.0)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
         .on_press(press)
         .child(body);
     (
         col()
             .size(Size::Grow(1.0), Size::Fixed(LABEL_H + 6.0 + height))
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(fixed_label_medium(label, FS_SMALL, fg_body(), LABEL_H))
             .child(field),
         LABEL_H + 6.0 + height,

@@ -1,6 +1,7 @@
 //! The create and edit dialog and the delete confirmation.
 
 use super::*;
+use crate::view::theme::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 /// Overlay layer for the editor dialog and the delete confirmation.
 pub(in crate::view) fn automations_overlay(state: &State, width: f32, height: f32) -> Option<El> {
@@ -39,9 +40,9 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     };
     let header = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(header_h))
-        .padding(edges(20.0, 0.0, 12.0, 0.0))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label_semibold(&title, FS_XL, fg_text(), 24.0))
         .child(spacer())
         .child(crate::view::widgets::controls::dialog_close(
@@ -120,7 +121,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
             1.0,
         )
         .radius(RADIUS_MD)
-        .padding(edges(10.0, 10.0, 10.0, 10.0))
+        .padding(edges(SPACE_LG, SPACE_LG, SPACE_LG, SPACE_LG))
         .child(prompt_body)
         // The press target lies over the card's first line and takes no room above the text.
         .child(
@@ -139,7 +140,7 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     let prompt_label = tr("automations.editor.prompt");
     let prompt_block = col()
         .size(Size::Fixed(main_inner), Size::Fixed(prompt_field_h + 22.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(fixed_label_semibold(
             &prompt_label,
             FS_SMALL,
@@ -214,8 +215,8 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     let main_col = col()
         .key("automations.editor.main")
         .size(Size::Fixed(main_w), Size::Fixed(body_h))
-        .padding(edges(20.0, 16.0, 20.0, 16.0))
-        .gap(10.0)
+        .padding(edges(SPACE_3XL, SPACE_2XL, SPACE_3XL, SPACE_2XL))
+        .gap(SPACE_LG)
         .children(blocks);
     let (main_col, _, offset) = if single {
         scroll_body(state, "automations.editor", main_col, main_w, body_h)
@@ -252,9 +253,9 @@ pub(super) fn editor_dialog(state: &State, width: f32, height: f32) -> El {
     );
     let footer = row()
         .size(Size::Fixed(dialog_w), Size::Fixed(footer_h))
-        .padding(edges(20.0, 0.0, 16.0, 0.0))
+        .padding(edges(SPACE_3XL, 0.0, SPACE_2XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(note)
         .child(spacer())
         .child(
@@ -302,7 +303,7 @@ pub(super) fn agent_block(state: &State, width: f32) -> El {
     );
     col()
         .size(Size::Fixed(width), Size::Fixed(51.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(fixed_label_semibold(&title, FS_SMALL, fg_text(), 17.0))
         .child(
             row()
@@ -356,7 +357,7 @@ pub(super) fn field_block(
     col()
         .key(key)
         .size(Size::Fixed(width), Size::Fixed(54.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(fixed_label_semibold(label, FS_SMALL, fg_text(), 17.0))
         .child(
             crate::view::widgets::press::Pressable::new(field_key, label.to_owned())
@@ -367,7 +368,7 @@ pub(super) fn field_block(
                         .size(Size::Fixed(width), Size::Fixed(34.0))
                         .border(if focused { t().ring } else { t().input }, 1.0)
                         .radius(RADIUS_MD)
-                        .padding(edges(10.0, 0.0, 10.0, 0.0))
+                        .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
                         .align(Align::Center)
                         .child(body),
                     |_s: &mut State| {},
@@ -445,7 +446,7 @@ pub(super) fn delete_dialog(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(FOOTER_H))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .justify(Justify::End)
                 .align(Align::Center)
                 .child(footer_button(

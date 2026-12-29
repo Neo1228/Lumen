@@ -5,10 +5,12 @@
 use crate::icons::{self, AppIcon};
 use crate::state::ApprovalMode;
 use crate::state::{PickerKind, ProviderFix};
+use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::Elevation;
 use crate::view::theme::{ALPHA_TINT, ICON_LG_PLUS, RADIUS_CARD, RADIUS_XXS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, dim, edges, fg_text, muted, over, wash, yellow,
@@ -273,15 +275,13 @@ pub(in crate::view) fn composer_popover(
         .absolute(0.0, 0.0)
         .on_press(|s: &mut State| s.set_picker(PickerKind::None));
     let mut layers = vec![scrim];
-    layers.extend(crate::view::widgets::drop_shadow(
+    layers.extend(crate::view::widgets::elevate(
+        Elevation::Popover,
         x,
         y,
         w,
         h,
-        12.0,
-        8.0,
-        24.0,
-        (0.5, 0.18),
+        RADIUS_CARD,
     ));
     layers.push(panel.absolute(x, y));
     Some(
@@ -452,8 +452,8 @@ fn search_row(state: &State, w: f32) -> El {
         .label(tr("picker.placeholder.models"))
         .access(access)
         .size(Size::Fixed(w), Size::Fixed(SEARCH_H))
-        .padding(edges(16.0, 0.0, 16.0, 0.0))
-        .gap(10.0)
+        .padding(edges(SPACE_2XL, 0.0, SPACE_2XL, 0.0))
+        .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
     if !shown.is_empty() {
@@ -518,7 +518,7 @@ fn account_chip(state: &State) -> Option<El> {
             row()
                 .size(Size::Fixed(ACCOUNT_W), Size::Fixed(24.0))
                 .radius(RADIUS_SM)
-                .padding(Edges::xy(6.0, 0.0))
+                .padding(Edges::xy(SPACE_SM, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_medium(
                     &fit_text(&label, FS_TINY, ACCOUNT_W - 12.0, false),
@@ -558,9 +558,9 @@ fn header_row(
     };
     let mut line = row()
         .size(Size::Fixed(w), Size::Fixed(height))
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::End)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label_semibold(
             &fit_text(&text, FS_TINY, w - 24.0 - button_w, true),
             FS_TINY,
@@ -651,8 +651,8 @@ fn model_item(
         .focusable(active)
         .size(Size::Fixed(w), Size::Fixed(ROW_H))
         .radius(RADIUS_MD)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .on_press(move |s: &mut State| match &connect {
             Some(provider) => s.apply_provider_fix(provider, ProviderFix::AddKey),
@@ -729,8 +729,8 @@ fn effort_footer(state: &State, stops: &[Effort], w: f32, h: f32) -> El {
     row()
         .key("effort.footer")
         .size(Size::Fixed(w), Size::Fixed(h))
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(8.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(
             El::text(named(current), FS_BODY + 1.0, fg_text())
@@ -842,7 +842,7 @@ fn mode_panel(state: &State) -> (El, f32) {
     let row_h = |mode| MODE_ROW_H + 16.0 * lines(mode).len().saturating_sub(1) as f32;
     let h = 2.0 + 8.0 + modes.into_iter().map(row_h).sum::<f32>();
     let mut panel = surface("picker.panel", tr("picker.title.modes"), MODE_W, h)
-        .padding(Edges::all(4.0))
+        .padding(Edges::all(SPACE_XS))
         .role("menu");
     for (index, mode) in modes.into_iter().enumerate() {
         let key = format!("mode.{mode:?}");
@@ -860,8 +860,8 @@ fn mode_panel(state: &State) -> (El, f32) {
             .focusable(state.picker().index == index)
             .size(Size::Fixed(inner), Size::Fixed(row_h(mode)))
             .radius(RADIUS_MD)
-            .padding(edges(10.0, 0.0, 10.0, 0.0))
-            .gap(10.0)
+            .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+            .gap(SPACE_LG)
             .align(Align::Center)
             .child(El::icon(
                 composer_chrome::mode_glyph(mode),
@@ -878,7 +878,7 @@ fn mode_panel(state: &State) -> (El, f32) {
                 desc.iter().fold(
                     col()
                         .size(Size::Grow(1.0), Size::Fixed(row_h(mode) - 12.0))
-                        .gap(2.0)
+                        .gap(SPACE_2XS)
                         .child(fixed_label_medium(
                             &name,
                             FS_BODY,

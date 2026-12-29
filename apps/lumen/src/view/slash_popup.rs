@@ -9,6 +9,7 @@
 //! its box or its row at any window width.
 
 use crate::state::SlashSuggestionKind;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
@@ -23,7 +24,7 @@ const ROW_H_TWO: f32 = 46.0;
 /// Reference list cap (`max-h-72`) in px, border and padding included.
 const MAX_H: f32 = 288.0;
 /// Panel padding (`p-1`) and the 1 px border.
-const PAD: f32 = 4.0;
+const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
 /// Group heading height: `pt-1.5` + 16px line + `pb-1`.
 const HEADING_H: f32 = 26.0;
@@ -31,15 +32,15 @@ const HEADING_H: f32 = 26.0;
 const ROW_PX: f32 = 8.0;
 const ROW_PY: f32 = 6.0;
 const GLYPH: f32 = 14.0;
-const GLYPH_GAP: f32 = 8.0;
+const GLYPH_GAP: f32 = SPACE_MD;
 /// Type sizes: token, hint and description.
 const FS_TOKEN: f32 = 12.0;
 const FS_HINT: f32 = 11.0;
 const FS_DESC: f32 = 12.0;
 /// Gap between the token and its hint.
-const HINT_GAP: f32 = 6.0;
+const HINT_GAP: f32 = SPACE_SM;
 /// Gap between the popover and the composer card.
-const GAP: f32 = 6.0;
+const GAP: f32 = SPACE_SM;
 
 const PACKAGE: &str = concat!(
     r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">"#,
@@ -352,7 +353,7 @@ pub(in crate::view) fn slash_popup(
                 panel = panel.child(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(HEADING_H))
-                        .padding(edges(ROW_PX, 6.0, ROW_PX, 4.0))
+                        .padding(edges(ROW_PX, SPACE_SM, ROW_PX, SPACE_XS))
                         .align(Align::Start)
                         .child(El::text(shown, FS_TINY, muted()).semibold().size(
                             Size::Fixed(shown_w.min(inner_w - ROW_PX * 2.0)),

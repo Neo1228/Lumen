@@ -1,6 +1,9 @@
 //! Key caps, the chord recorder and conflict actions.
 
 use super::*;
+use crate::view::theme::SPACE_XS;
+use crate::view::theme::{FS_SMALL, ICON_SM};
+use crate::view::widgets::chip::{Chip, ChipTone};
 
 pub(super) const CAP_H: f32 = 20.0;
 
@@ -78,7 +81,7 @@ pub(super) fn recorder(
             .size(Size::Fixed(width), Size::Fixed(RECORDER_H))
             .align(Align::Center)
             .justify(Justify::Center)
-            .gap(4.0)
+            .gap(SPACE_XS)
             .radius(RADIUS_MD)
             .children(caps(parts)),
         move |s: &mut State| s.start_shortcut_recording(id, slot),
@@ -87,19 +90,28 @@ pub(super) fn recorder(
 
 /// Pill with a short text (`rounded-full border px-2 text-[11px]`), optionally led by an icon.
 pub(super) fn chip(text: &str, icon: Option<&'static str>, color: Color) -> El {
-    let text_w = text_width_px(text, 11.0, false).ceil() + 1.0;
-    let icon_w = if icon.is_some() { 12.0 + 4.0 } else { 0.0 };
-    let mut chip = row()
-        .size(Size::Fixed(text_w + icon_w + 16.0), Size::Fixed(CHIP_H))
-        .padding(edges4(8.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
-        .align(Align::Center)
-        .border(over(t().border, t().card), 1.0)
-        .radius(CHIP_H / 2.0);
+    let text_w = crate::view::text::text_width_px_weight(
+        text,
+        FS_SMALL,
+        lumen_framework::FontWeight::Medium,
+    )
+    .ceil();
+    let icon_w = if icon.is_some() {
+        ICON_SM + SPACE_XS
+    } else {
+        0.0
+    };
+    let mut chip = Chip::new(text)
+        .tone(ChipTone::Custom(
+            Color::TRANSPARENT,
+            color,
+            over(t().border, t().card),
+        ))
+        .width(text_w + icon_w + 29.0);
     if let Some(svg) = icon {
-        chip = chip.child(El::icon(svg, ICON_SM, color));
+        chip = chip.icon(svg);
     }
-    chip.child(El::text(text, FS_TINY, color).size(Size::Fixed(text_w), Size::Fixed(16.0)))
+    chip.view()
 }
 
 /// The per-row menu button; its list (edit, add, reset, disable, remove) opens under it.

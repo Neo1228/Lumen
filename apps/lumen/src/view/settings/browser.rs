@@ -3,6 +3,7 @@
 use crate::state::{BrowserClearKind, SearchEngine, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
+use crate::view::settings::fields::BUTTON_H;
 use crate::view::settings::fields::{action_button, muted_line, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
@@ -10,7 +11,8 @@ use crate::view::settings::rows::{
     settings_info_row, settings_select_row, settings_switch_row,
 };
 use crate::view::text::fit_text;
-use crate::view::theme::{FS_LABEL, FS_SMALL, FS_XL, ICON_MD};
+use crate::view::theme::{FS_LABEL, FS_SMALL, FS_XL, ICON_MD, SPACE_3XL, SPACE_LG, SPACE_MD};
+use crate::view::widgets::controls::ConfirmButton;
 use lumen_i18n::Arg;
 
 const ZOOMS: [(&str, &str); 7] = [
@@ -68,7 +70,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
     let hint = tr(
         "Paste any of these into Claude Code, Codex, or another agent in a project where the skill is installed.",
     );
-    let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(8.0);
+    let mut list = col().size(Size::Grow(1.0), Size::Fixed(0.0)).gap(SPACE_MD);
     let mut list_h = 0.0;
     for (i, prompt) in PROMPTS.iter().enumerate() {
         let quoted = format!("\u{201c}{prompt}\u{201d}");
@@ -114,7 +116,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
                 .child(fixed_label_medium(
                     &tr("Try it — example prompts"),
@@ -700,25 +702,13 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             cols,
             "Cookies",
             "Remove cookies stored for the active browser profile.",
-            vec![action_button(
-                state,
-                kp,
-                "browser.cookies.clear",
-                clear_label(state, false, "Clear cookies…"),
-                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
-            )],
+            vec![clear_button(state, kp, "browser.cookies.clear", "Clear cookies…", BrowserClearKind::Cookies)],
         ),
         settings_action_row(
             cols,
             "Google cookies",
             "Lumen skips device-bound Google cookies. For sign-in problems, clear Google cookies in the active profile and sign in again. Other sites stay signed in.",
-            vec![action_button(
-                state,
-                kp,
-                "browser.google_cookies.clear",
-                clear_label(state, false, "Clear Google cookies…"),
-                |s| clear_on_second_press(s, BrowserClearKind::Cookies),
-            )],
+            vec![clear_button(state, kp, "browser.google_cookies.clear", "Clear Google cookies…", BrowserClearKind::Cookies)],
         ),
     ]);
     // Lumen's own browsing data controls stay below the reference rows.
@@ -735,22 +725,22 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             "Clear browsing data",
             "Removes cookies, cache or site storage from the browser Lumen drives.",
             vec![
-                action_button(
+                clear_button(
                     state,
                     kp,
                     "browser.clear.cookies",
-                    clear_label(state, false, "Cookies"),
-                    |s| clear_on_second_press(s, BrowserClearKind::Cookies),
+                    "Cookies",
+                    BrowserClearKind::Cookies,
                 ),
                 action_button(state, kp, "browser.clear.cache", "Cache", |s| {
                     s.browser_clear_data(BrowserClearKind::Cache);
                 }),
-                action_button(
+                clear_button(
                     state,
                     kp,
                     "browser.clear.all",
-                    clear_label(state, true, "Everything"),
-                    |s| clear_on_second_press(s, BrowserClearKind::All),
+                    "Everything",
+                    BrowserClearKind::All,
                 ),
             ],
         ),
@@ -808,7 +798,7 @@ pub(in crate::view) fn browser_dialog_overlay(
     let header = row()
         .size(Size::Fixed(panel_w), Size::Fixed(52.0))
         .align(Align::Center)
-        .padding(Edges::xy(20.0, 0.0))
+        .padding(Edges::xy(SPACE_3XL, 0.0))
         .child(
             El::text(tr(title), FS_XL, crate::view::theme::fg_text())
                 .semibold()
@@ -825,8 +815,8 @@ pub(in crate::view) fn browser_dialog_overlay(
             .size(Size::Fixed(panel_w), Size::Fixed(64.0))
             .align(Align::Center)
             .justify(Justify::End)
-            .padding(Edges::xy(20.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_3XL, 0.0))
+            .gap(SPACE_MD)
             .children(buttons)
     };
     let close_btn = browser_modal_button(
@@ -864,8 +854,8 @@ pub(in crate::view) fn browser_dialog_overlay(
         }
         let mut body = col()
             .size(Size::Fixed(panel_w), Size::Grow(1.0))
-            .padding(Edges::xy(20.0, 0.0))
-            .gap(10.0)
+            .padding(Edges::xy(SPACE_3XL, 0.0))
+            .gap(SPACE_LG)
             .child(desc_col)
             .child(
                 El::text(
@@ -953,16 +943,19 @@ fn names_or_none(names: &[&str]) -> String {
     }
 }
 
-/// The label of a clear button, asking for the second press once armed.
-fn clear_label<'a>(state: &State, everything: bool, label: &'a str) -> &'a str {
-    let armed = state
-        .settings_ui()
-        .confirm_armed(&crate::state::Confirm::BrowserClear(everything));
-    if armed {
-        "session.undo.confirm_again"
-    } else {
-        label
+/// A clear button that asks for the second press once armed.
+fn clear_button(state: &State, kp: &str, id: &str, label: &str, kind: BrowserClearKind) -> El {
+    let everything = kind == BrowserClearKind::All;
+    ConfirmButton {
+        key: &format!("{kp}settings.{id}"),
+        label: &tr(label),
+        confirm: &tr("session.undo.confirm_again"),
+        armed: state
+            .settings_ui()
+            .confirm_armed(&crate::state::Confirm::BrowserClear(everything)),
+        height: BUTTON_H,
     }
+    .build(state, move |s| clear_on_second_press(s, kind))
 }
 
 /// Stored data cannot be brought back, so clearing it takes two presses.

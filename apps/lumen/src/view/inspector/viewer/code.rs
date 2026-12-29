@@ -1,6 +1,7 @@
 //! The read and edit code rows of the viewer, with gutter, diagnostics and scroll marks.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM};
 
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 pub(super) const MAX_SCROLL_MARKS: usize = 200;
@@ -50,7 +51,7 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
     let line_row = row()
         .size(Size::Grow(1.0), Size::Fixed(row_h))
         .radius(RADIUS_XS)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(0.0)
         .align(Align::Start);
     if current_match {
@@ -178,8 +179,8 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     .fill(sidebar_surface())
                     .border(divider(), 1.0)
                     .radius(RADIUS_XS)
-                    .padding(Edges::xy(10.0, 0.0))
-                    .gap(6.0)
+                    .padding(Edges::xy(SPACE_LG, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         El::mono(sticky.kind.glyph(), FS_CAPTION, accent())
@@ -610,7 +611,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 .child(inner);
             return col()
                 .size(Size::Grow(1.0), Size::Fixed(body_h))
-                .padding(edges(0.0, 8.0, 0.0, 8.0))
+                .padding(edges(0.0, SPACE_MD, 0.0, SPACE_MD))
                 .child(scroller)
                 .children(overlays);
         }
@@ -630,7 +631,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
         .children(children);
     col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(edges(0.0, 8.0, 0.0, 8.0))
+        .padding(edges(0.0, SPACE_MD, 0.0, SPACE_MD))
         .child(rows)
         .children(overlays)
 }

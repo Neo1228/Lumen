@@ -1,6 +1,7 @@
 //! The listening ports popover.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM};
 
 // ---- ports -----------------------------------------------------------------------------------
 
@@ -98,8 +99,8 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(PORTS_HEADER_H))
-                .padding(Edges::xy(8.0, 0.0))
-                .gap(8.0)
+                .padding(Edges::xy(SPACE_MD, 0.0))
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &tr("shell.popovers.ports").to_uppercase(),
@@ -133,7 +134,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
         menu = menu.child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(PORTS_EMPTY_H))
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::Server),
@@ -151,7 +152,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     let section = |title: String| {
         row()
             .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
-            .padding(Edges::xy(8.0, 0.0))
+            .padding(Edges::xy(SPACE_MD, 0.0))
             .align(Align::Center)
             .child(fixed_label_semibold(
                 &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
@@ -188,8 +189,8 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(2.0, 0.0))
-                .gap(2.0)
+                .padding(Edges::xy(SPACE_2XS, 0.0))
+                .gap(SPACE_2XS)
                 .align(Align::Center)
                 .fill(if reveal {
                     fg_u8(ALPHA_TINT)
@@ -199,8 +200,8 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                 .child(
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(FORWARD_ROW_H - 4.0))
-                        .padding(Edges::xy(6.0, 0.0))
-                        .gap(10.0)
+                        .padding(Edges::xy(SPACE_SM, 0.0))
+                        .gap(SPACE_LG)
                         .align(Align::Center)
                         .child(El::icon(icons::svg(AppIcon::Plug), ICON_MD, muted()))
                         .child(
@@ -299,7 +300,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(fixed_label_semibold(
                         &label_shown,
@@ -323,8 +324,8 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H))
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(2.0, 0.0))
-                .gap(2.0)
+                .padding(Edges::xy(SPACE_2XS, 0.0))
+                .gap(SPACE_2XS)
                 .align(Align::Center)
                 .fill(if highlighted || reveal {
                     fg_u8(ALPHA_TINT)
@@ -342,8 +343,8 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                         .focusable(true)
                         .size(Size::Grow(1.0), Size::Fixed(PORT_ROW_H - 4.0))
                         .radius(RADIUS_MD)
-                        .padding(Edges::xy(6.0, 0.0))
-                        .gap(10.0)
+                        .padding(Edges::xy(SPACE_SM, 0.0))
+                        .gap(SPACE_LG)
                         .align(Align::Center)
                         .on_press(move |s: &mut State| s.open_port(port_number))
                         .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
@@ -391,7 +392,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
     menu = menu.child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(PORTS_FOOT_H))
-            .padding(edges(0.0, 8.0, 0.0, 0.0))
+            .padding(edges(0.0, SPACE_MD, 0.0, 0.0))
             .align(Align::Center)
             .child(
                 row()
@@ -401,7 +402,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
                     .focusable(true)
                     .size(Size::Grow(1.0), Size::Fixed(28.0))
                     .radius(RADIUS_MD)
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .center()
                     .fill(if is_hovered(state, "ports.forward") {
                         fg_u8(ALPHA_TINT)
@@ -423,7 +424,7 @@ pub(super) fn ports_panel(state: &State, width: f32, height: f32) -> El {
         .role("dialog")
         .label(tr("shell.popovers.ports"))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_h))
-        .shadow(lumen_framework::Shadow::dialog(t().dark))
+        .shadow(crate::view::theme::Elevation::Dialog.shadow())
         .absolute(
             (width - panel_w - 8.0).max(8.0),
             (height - below - panel_h - 4.0).max(8.0),
@@ -458,7 +459,7 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
         rows.push(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
-                .padding(Edges::xy(8.0, 0.0))
+                .padding(Edges::xy(SPACE_MD, 0.0))
                 .align(Align::Center)
                 .child(fixed_label_semibold(
                     &fit_text(&title.to_uppercase(), FS_3XS, inner - 16.0, true),
@@ -479,14 +480,14 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
             rows.push(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(REMOTE_PORT_ROW_H))
-                    .padding(edges(8.0, 0.0, 2.0, 0.0))
-                    .gap(10.0)
+                    .padding(edges(SPACE_MD, 0.0, SPACE_2XS, 0.0))
+                    .gap(SPACE_LG)
                     .align(Align::Center)
                     .child(El::icon(icons::svg(AppIcon::Server), ICON_MD, muted()))
                     .child(
                         row()
                             .size(Size::Grow(1.0), Size::Fixed(16.0))
-                            .gap(8.0)
+                            .gap(SPACE_MD)
                             .child(fixed_label(&address, FS_SMALL, fg_text(), 16.0))
                             .child(fixed_label(
                                 &fit_text(
@@ -518,7 +519,7 @@ pub(super) fn remote_port_rows(state: &State, inner: f32) -> (Vec<El>, f32) {
             rows.push(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(PORT_SECTION_H))
-                    .padding(Edges::xy(8.0, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(fixed_label(
                         &tr_args(

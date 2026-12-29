@@ -1,6 +1,7 @@
 //! The find, replace, go to line and rename bar above the editor text.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_SM, SPACE_XS};
 
 pub(super) fn toggle(
     state: &State,
@@ -65,7 +66,7 @@ pub(super) fn input_box(
             },
             1.0,
         )
-        .padding(Edges::xy(6.0, 0.0))
+        .padding(Edges::xy(SPACE_SM, 0.0))
         .align(Align::Center)
         .child(El::mono(shown, 12.0, color).size(Size::Grow(1.0), Size::Fixed(16.0)))
         .on_press(move |s: &mut State| s.bar_action(action))
@@ -82,7 +83,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
     let inner = (width - 20.0).max(120.0);
     let mut first = row()
         .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center);
     match bar.kind {
         BarKind::GotoLine => {
@@ -229,7 +230,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
             BarKind::Rename => tr("inspector.editor.rename_symbol"),
         })
         .size(Size::Grow(1.0), Size::Fixed(bar.height()))
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .fill(fg_u8(ALPHA_SOFT))
         .child(first);
     if bar.kind == BarKind::Replace {
@@ -238,7 +239,7 @@ pub(in crate::view::inspector) fn editor_bar(state: &State, view: &BarView, widt
         bar_col = bar_col.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(EDITOR_BAR_H - 4.0))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .align(Align::Center)
                 .child(input_box(
                     &bar.replacement,

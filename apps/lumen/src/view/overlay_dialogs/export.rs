@@ -1,6 +1,7 @@
 //! The export dialog.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XL, SPACE_XS};
 
 // ---- session export ----------------------------------------------------------------
 
@@ -45,7 +46,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .fill(t().background)
         .border(over(t().input, t().background), 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 4.0, 8.0, 4.0))
+        .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
         .gap(0.0);
     for line in path_lines.iter().take(4) {
         path_col = path_col.child(
@@ -55,7 +56,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
     }
     let panel = dialog_surface("export.dialog")
         .padding(Edges::all(PANEL_PAD))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(title_line(&label, inner_w))
         .child(fixed_label_medium(&title, FS_BODY, fg_text(), 20.0))
         .child(fixed_label(&messages, FS_SMALL, muted(), LINE_H_SMALL))
@@ -65,7 +66,7 @@ pub(super) fn export_overlay(state: &State, export: &ExportDialog, width: f32, h
         .child(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(24.0))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .child(switch_control(
                     state,

@@ -1,6 +1,7 @@
 //! The header of a folded run of tool calls.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_SM};
 
 /// The seconds a settled turn's process folds under, `None` while it runs or without tool calls.
 pub(in crate::view) fn worked_fold(msg: &Msg, streaming: bool) -> Option<u32> {
@@ -135,7 +136,7 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             .focusable(true)
             .size(Size::Grow(1.0), Size::Fixed(META_TOGGLE_H))
             .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-            .gap(6.0)
+            .gap(SPACE_SM)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
             .child(El::icon(icons::svg(icon), ICON_MD, dim()))
@@ -169,8 +170,8 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(height))
         .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-        .gap(6.0)
-        .padding(edges(0.0, 2.0, 0.0, 0.0))
+        .gap(SPACE_SM)
+        .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
         .align(Align::Start)
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         .child(

@@ -24,6 +24,7 @@ pub(super) mod window;
 use crate::icons::{self, AppIcon};
 use crate::state::{Msg, RoleKind, Session};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 use crate::view::chat::blocks::InChat;
 use crate::view::chat::code_block::Owner;
 use crate::view::chat::layout::{ScrollSource, TranscriptLayout};
@@ -232,7 +233,7 @@ fn transcript_column_scrolled(
                         1.0,
                     )
                     .radius(RADIUS_2XL)
-                    .gap(4.0)
+                    .gap(SPACE_XS)
                     .center()
                     .child(El::icon(
                         icons::svg(AppIcon::ArrowDown),
@@ -573,7 +574,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
         let mut intro = col()
             .size(Size::Grow(1.0), Size::Fixed(180.0))
             .center()
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 row()
                     .size(Size::Fixed(48.0), Size::Fixed(48.0))
@@ -616,7 +617,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 .checked(expanded)
                 .size(Size::Fixed(chat_w), Size::Fixed(28.0))
                 .radius(crate::view::theme::RADIUS_MD)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .align(Align::Center)
                 .on_press(|s: &mut State| s.toggle_details("background-tasks".into()))
                 .child(crate::view::widgets::disclosure_chevron(
@@ -652,7 +653,7 @@ pub(super) fn system_item(msg: &Msg, chat_w: f32) -> (f32, El) {
     let h = lines.len() as f32 * 20.0 + 16.0;
     let mut col_el = col()
         .size(Size::Grow(1.0), Size::Fixed(h))
-        .padding(Edges::xy(8.0, 8.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
         .gap(0.0);
     for line in lines.iter() {
         col_el = col_el.child(El::text(line.clone(), FS_LABEL, muted()).height(Size::Fixed(20.0)));

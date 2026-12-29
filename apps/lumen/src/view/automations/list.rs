@@ -1,6 +1,7 @@
 //! The automations and runs lists.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32) {
     let tab = state.automation_tab();
@@ -19,7 +20,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
         .label(tr("automations.title"))
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .align(Align::End)
-        .gap(4.0);
+        .gap(SPACE_XS);
     for (kind, len) in [
         (AutomationTab::Automations, tab_len),
         (AutomationTab::Runs, runs_len),
@@ -73,7 +74,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
             Size::Fixed(24.0 + 4.0 + new_w),
             Size::Fixed(HEADER_H - 10.0),
         )
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             icon_button(
@@ -99,7 +100,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
     tabs = tabs
         .child(spacer())
         .child(tab_actions)
-        .padding(edges(0.0, 0.0, 0.0, 10.0));
+        .padding(edges(0.0, 0.0, 0.0, SPACE_LG));
     blocks.push(tabs);
     total += HEADER_H + 1.0;
     blocks.push(hairline(divider(), 1.0));
@@ -111,7 +112,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
             .key("automations.toolbar")
             .size(Size::Fixed(width), Size::Fixed(34.0))
             .align(Align::Center)
-            .gap(8.0);
+            .gap(SPACE_MD);
         tools = tools.child(outline_button(
             state,
             &tr("forge.tasks.filters"),
@@ -122,8 +123,8 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
             row()
                 .size(Size::Fixed(search_w), Size::Fixed(32.0))
                 .align(Align::Center)
-                .gap(6.0)
-                .padding(Edges::xy(10.0, 0.0))
+                .gap(SPACE_SM)
+                .padding(Edges::xy(SPACE_LG, 0.0))
                 .radius(RADIUS_MD)
                 .fill(crate::view::settings::fields::control_fill())
                 .border(crate::view::theme::control_border(), 1.0)
@@ -168,7 +169,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 .key("automations.summary")
                 .size(Size::Fixed(width), Size::Fixed(26.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(fixed_label(
                     &fit_text(&count_line, FS_SMALL, width - 12.0, false),
                     FS_SMALL,
@@ -306,14 +307,14 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
             .build(
                 row()
                     .size(Size::Fixed(card_w), Size::Fixed(card_h))
-                    .padding(Edges::xy(12.0, 10.0))
+                    .padding(Edges::xy(SPACE_XL, SPACE_LG))
                     .radius(RADIUS_MD)
                     .border(divider(), 1.0)
                     .child(
                         described(title).iter().fold(
                             col()
                                 .size(Size::Fixed(text_w), Size::Fixed(card_h - 20.0))
-                                .gap(2.0)
+                                .gap(SPACE_2XS)
                                 .child(fixed_label_semibold(&tr(cat), FS_TINY, muted(), 15.0))
                                 .child(fixed_label_medium(
                                     &fit_text(&tr(title), FS_SMALL, text_w, true),
@@ -333,7 +334,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
             Size::Fixed((card_w * 2.0 + 8.0).min(width)),
             Size::Fixed(2.0 * card_h + 8.0),
         )
-        .gap(8.0);
+        .gap(SPACE_MD);
     rows = rows
         .child(
             row()
@@ -341,7 +342,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
                     Size::Fixed((card_w * 2.0 + 8.0).min(width)),
                     Size::Fixed(card_h),
                 )
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(card(0, templates[0].0, templates[0].1))
                 .child(card(1, templates[1].0, templates[1].1)),
         )
@@ -351,7 +352,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
                     Size::Fixed((card_w * 2.0 + 8.0).min(width)),
                     Size::Fixed(card_h),
                 )
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(card(2, templates[2].0, templates[2].1))
                 .child(card(3, templates[3].0, templates[3].1)),
         );
@@ -359,7 +360,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
         .key("automations.empty")
         .size(Size::Fixed(width), Size::Fixed(226.0 + 2.0 * card_h))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::CircleDot), ICON_XL, muted()))
         .child(empty_line(
             &tr("automations.empty_title"),
@@ -403,7 +404,7 @@ pub(super) fn empty_runs(state: &State, width: f32) -> El {
     let go_label = tr("automations.tab.automations");
     let mut actions = row()
         .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .justify(Justify::Center)
         .child(
             crate::view::widgets::small_button(
@@ -435,7 +436,7 @@ pub(super) fn empty_runs(state: &State, width: f32) -> El {
         .key("automations.runs.empty")
         .size(Size::Fixed(width), Size::Fixed(EMPTY_H))
         .center()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::History), ICON_XL, muted()))
         .child(empty_line(
             &tr("automations.runs.empty_title"),
@@ -513,9 +514,9 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
         } else {
             Color::TRANSPARENT
         })
-        .padding(edges(8.0, 0.0, 6.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(28.0), Size::Fixed(28.0))
@@ -538,7 +539,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
             .build(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(46.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(
                         col()
@@ -589,7 +590,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
         .child(
             row()
                 .size(Size::Fixed(actions_w), Size::Fixed(28.0))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .justify(Justify::End)
                 .child(
@@ -788,9 +789,9 @@ pub(super) fn run_row(
         .radius(RADIUS_MD)
         .fill(t().panel_surface)
         .border(t().border, 1.0)
-        .padding(edges(10.0, 0.0, 6.0, 0.0))
+        .padding(edges(SPACE_LG, 0.0, SPACE_SM, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(
             row()
                 .size(Size::Fixed(8.0), Size::Fixed(8.0))

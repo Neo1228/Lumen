@@ -1,6 +1,7 @@
 //! The preview of what would change.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) const PREVIEW_FILE_H: f32 = 28.0;
 
@@ -479,7 +480,7 @@ pub(super) fn approval_card_preview(
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(
             row()
                 .size(Size::Fixed(14.0), Size::Fixed(24.0))
@@ -545,8 +546,8 @@ pub(super) fn approval_card_preview(
                     .key(format!("approval.path.{id}.{index}"))
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_FILE_H))
                     .fill(mix_alpha(t().foreground, 9.0, 255))
-                    .padding(edges(6.0, 0.0, 4.0, 0.0))
-                    .gap(6.0)
+                    .padding(edges(SPACE_SM, 0.0, SPACE_XS, 0.0))
+                    .gap(SPACE_SM)
                     .align(Align::Center)
                     .child(
                         El::text(
@@ -666,7 +667,7 @@ pub(super) fn approval_card_preview(
                             Size::Fixed(action_w),
                             Size::Fixed(diff_preview::PREVIEW_HUNK_H),
                         )
-                        .gap(6.0)
+                        .gap(SPACE_SM)
                         .align(Align::Center)
                         .child(skip)
                         .child(allow);
@@ -698,14 +699,14 @@ pub(super) fn approval_card_preview(
                 body = body.child(
                     El::mono(path.to_owned(), FS_SMALL, fg_text())
                         .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
-                        .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                        .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
             PreviewItem::Fact(text) => {
                 body = body.child(
                     El::mono(text, FS_SMALL, fg_text())
                         .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
-                        .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                        .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
             PreviewItem::Open { index, path } => {
@@ -714,7 +715,7 @@ pub(super) fn approval_card_preview(
                 body = body.child(
                     row()
                         .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_OPEN_H))
-                        .padding(edges(6.0, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_SM, 0.0, 0.0, 0.0))
                         .align(Align::Center)
                         .child(
                             crate::view::widgets::controls::Button::new(
@@ -736,7 +737,7 @@ pub(super) fn approval_card_preview(
                         muted(),
                     )
                     .size(Size::Fixed(inner_w), Size::Fixed(PREVIEW_NOTE_H))
-                    .padding(edges(6.0, 0.0, 0.0, 0.0)),
+                    .padding(edges(SPACE_SM, 0.0, 0.0, 0.0)),
                 );
             }
         }
@@ -776,7 +777,7 @@ pub(super) fn approval_card_preview(
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(edges(9.0, 8.0, 9.0, 0.0))
+        .padding(edges(9.0, SPACE_MD, 9.0, 0.0))
         .child(header)
         .child(blank(6.0))
         .child(body);

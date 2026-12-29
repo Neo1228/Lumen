@@ -1,6 +1,7 @@
 //! The picker title and search row.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_SM};
 
 pub(super) fn picker_title(kind: PickerKind) -> String {
     match kind {
@@ -144,7 +145,7 @@ pub(super) fn picker_query_row(
         .key("picker.query")
         .size(Size::Grow(1.0), Size::Fixed(22.0))
         .align(Align::Center)
-        .gap(8.0);
+        .gap(SPACE_MD);
     if layout.show_title {
         header = header.child(
             El::text(title, FS_TINY, muted())
@@ -250,7 +251,7 @@ pub(super) fn picker_query_row(
                 row()
                     .size(Size::Fixed(150.0), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(6.0, 0.0))
+                    .padding(Edges::xy(SPACE_SM, 0.0))
                     .align(Align::Center)
                     .child(fixed_label_medium(
                         &label,

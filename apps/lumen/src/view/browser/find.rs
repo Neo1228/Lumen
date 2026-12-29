@@ -1,6 +1,7 @@
 //! Find in page and the main row.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
     let ui = state.browser();
@@ -10,7 +11,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         .fill(find_fill)
         .border(over(t().border, find_fill), 1.0)
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .on_input(|s: &mut State, text: &str| s.browser_find_input(text))
         .on_submit(|s: &mut State, text: &str| s.browser_find_submit(text));
     let show_summary = panel_w >= 420.0;
@@ -28,8 +29,8 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
         .key("browser.find.row")
         .size(Size::Grow(1.0), Size::Fixed(FIND_H))
         .fill(canvas())
-        .padding(edges(12.0, 0.0, 12.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_XL, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             row()

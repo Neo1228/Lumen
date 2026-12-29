@@ -2,6 +2,7 @@
 //! blocks, and the token and cost figures of a turn.
 
 use crate::state::{BreakTotal, Msg, UsageParts};
+use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
@@ -31,7 +32,7 @@ pub(super) const HEADING_WIDTH_RATIO: f32 = 0.88;
 
 /// Bullet / number marker lane and `gap-2` before the item text (NativeChatMarkdown.tsx).
 pub(super) const LIST_MARKER_W_PX: f32 = 12.0;
-pub(super) const LIST_MARKER_GAP_PX: f32 = 8.0;
+pub(super) const LIST_MARKER_GAP_PX: f32 = SPACE_MD;
 /// `space-y-0.75` between list items (NativeChatMarkdown.tsx:190).
 pub(super) const LIST_ITEM_GAP_PX: f32 = 3.0;
 
@@ -39,7 +40,7 @@ pub(super) const LIST_ITEM_GAP_PX: f32 = 3.0;
 pub(super) const QUOTE_MARGIN_PX: f32 = 12.0;
 /// Text starts 14px right of the quote edge (2px border + 12px padding).
 pub(super) const QUOTE_TEXT_INSET_PX: f32 = 14.0;
-pub(super) const QUOTE_TEXT_GAP_PX: f32 = 12.0;
+pub(super) const QUOTE_TEXT_GAP_PX: f32 = SPACE_XL;
 pub(super) const QUOTE_BAR_W_PX: f32 = 2.0;
 pub(super) const QUOTE_BAR_RADIUS_PX: f32 = 1.0;
 pub(super) const QUOTE_PAD_Y_PX: f32 = 0.0;
@@ -54,25 +55,25 @@ pub(super) const CODE_BORDER_PX: f32 = 1.0;
 pub(super) const CODE_FLOATING_ACTIONS_W_PX: f32 = 68.0;
 /// `<pre>` insets: `px-3.5 pt-0.5 pb-3` under a header, `p-3 pr-1.5` without one.
 pub(super) const CODE_PAD_X_PX: f32 = 14.0;
-pub(super) const CODE_PAD_TOP_PX: f32 = 2.0;
-pub(super) const CODE_PAD_BOTTOM_PX: f32 = 12.0;
-pub(super) const CODE_PAD_START_PX: f32 = 12.0;
-pub(super) const CODE_PAD_END_PX: f32 = 6.0;
+pub(super) const CODE_PAD_TOP_PX: f32 = SPACE_2XS;
+pub(super) const CODE_PAD_BOTTOM_PX: f32 = SPACE_XL;
+pub(super) const CODE_PAD_START_PX: f32 = SPACE_XL;
+pub(super) const CODE_PAD_END_PX: f32 = SPACE_SM;
 /// Minimum width of a code block or scrolled row.
 pub(super) const CODE_MIN_W_PX: f32 = 40.0;
 /// `my-3` margin collapse with the previous block.
 pub(super) const CODE_MARGIN_PX: f32 = 12.0;
 /// Header action buttons: two 24px boxes with a 2px gap, inset 6px (`top-1.5 right-1.5`).
 pub(super) const CODE_ACTION_BTN_PX: f32 = 28.0;
-pub(super) const CODE_ACTION_GAP_PX: f32 = 2.0;
+pub(super) const CODE_ACTION_GAP_PX: f32 = SPACE_2XS;
 pub(super) const CODE_ACTIONS_W_PX: f32 = 50.0;
 pub(super) const CODE_ACTION_INSET_PX: f32 = 6.0;
 pub(super) const CODE_ACTION_ICON_PX: f32 = 16.0;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
 /// Header row `h-7.5 px-3 gap-2` (`NativeChatCodeBlock.tsx`).
-pub(super) const CODE_HEADER_PAD_X_PX: f32 = 12.0;
-pub(super) const CODE_HEADER_GAP_PX: f32 = 8.0;
+pub(super) const CODE_HEADER_PAD_X_PX: f32 = SPACE_XL;
+pub(super) const CODE_HEADER_GAP_PX: f32 = SPACE_MD;
 /// Monospace advance as a fraction of the code font size (calibrated against Menlo 12px).
 pub(super) const CODE_CHAR_WIDTH_RATIO: f32 = 0.605;
 /// Minimum characters per unwrapped code row before wrapping.
@@ -200,7 +201,7 @@ pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> 
         .focusable(true)
         .on_press(move |s: &mut State| s.toggle_details(detail_key.clone()))
         // A 24px press target with the line centred in it.
-        .padding(edges(0.0, 4.0, 0.0, 4.0))
+        .padding(edges(0.0, SPACE_XS, 0.0, SPACE_XS))
         .size(lane, Size::Fixed(24.0));
     Some((item, width))
 }

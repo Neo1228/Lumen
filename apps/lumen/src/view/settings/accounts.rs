@@ -12,7 +12,7 @@ use crate::view::settings::rows::{
 };
 use crate::view::text::{fit_text, short_time_ago, text_width_px};
 use crate::view::theme::FS_BODY;
-use crate::view::theme::{FS_LABEL, FS_SMALL, dim, fg_body, green};
+use crate::view::theme::{FS_LABEL, FS_SMALL, SPACE_2XS, SPACE_LG, dim, fg_body, green};
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::small_button;
 use lumen_i18n::Arg;
@@ -81,7 +81,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             let text = col()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),
@@ -93,7 +93,7 @@ fn profile_row(state: &State, kp: &str, cols: SettingsCols, profile: &AccountRow
             let line = row()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .align(Align::Center)
-                .gap(10.0);
+                .gap(SPACE_LG);
             match mark {
                 Some(mark) => line.child(mark),
                 None => line,
@@ -190,7 +190,7 @@ fn cli_entry_row(cols: SettingsCols, name: String, detail: String, trailing: Vec
             col()
                 .size(Size::Grow(1.0), Size::Fixed(40.0))
                 .justify(Justify::Center)
-                .gap(2.0)
+                .gap(SPACE_2XS)
                 .child(
                     El::text(fit_text(&name, 13.0, budget, false), FS_BODY, fg_body())
                         .size(Size::Grow(1.0), Size::Fixed(18.0)),

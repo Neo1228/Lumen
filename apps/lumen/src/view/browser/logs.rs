@@ -1,6 +1,7 @@
 //! The console and network drawer and the footer.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
     let ui = state.browser();
@@ -10,8 +11,8 @@ pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
         .key("browser.logs.header")
         .size(Size::Fixed(width), Size::Fixed(30.0))
         .fill(t().sidebar)
-        .padding(edges(12.0, 0.0, 8.0, 0.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XL, 0.0, SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(
             log_tab_button(
@@ -95,7 +96,7 @@ pub(super) fn log_tab_button(
             Color::TRANSPARENT
         })
         .radius(RADIUS_SM)
-        .padding(edges(8.0, 0.0, 8.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
         .child(El::text(shown, FS_CAPTION, if active { fg_text() } else { muted() }).medium())
 }
@@ -109,12 +110,12 @@ pub(super) fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, emp
     if lines.is_empty() {
         return row()
             .size(Size::Fixed(width), Size::Fixed(height))
-            .padding(edges(12.0, 8.0, 12.0, 0.0))
+            .padding(edges(SPACE_XL, SPACE_MD, SPACE_XL, 0.0))
             .child(El::text(empty, FS_CAPTION, dim()));
     }
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(10.0, 5.0, 10.0, 0.0))
+        .padding(edges(SPACE_LG, 5.0, SPACE_LG, 0.0))
         .gap(0.0)
         .clip();
     for (line, color) in &lines {
@@ -195,7 +196,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
     let mut presets = row()
         .key("browser.devices")
         .size(Size::Grow(1.0), Size::Fixed(28.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center);
     let desktop = tr("browser.desktop");
     let presets_iter = std::iter::once(("off", desktop.as_str())).chain(
@@ -269,7 +270,7 @@ pub(super) fn browser_footer(state: &State, panel_w: f32) -> El {
         .key("browser.footer")
         .size(Size::Grow(1.0), Size::Fixed(36.0))
         .fill(canvas())
-        .padding(edges(12.0, 4.0, 12.0, 4.0))
-        .gap(4.0)
+        .padding(edges(SPACE_XL, SPACE_XS, SPACE_XL, SPACE_XS))
+        .gap(SPACE_XS)
         .child(presets)
 }

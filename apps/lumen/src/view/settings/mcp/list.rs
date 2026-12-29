@@ -1,6 +1,7 @@
 //! The configured MCP servers and their rows.
 
 use super::*;
+use crate::view::theme::SPACE_3XL;
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
     let toggle_name = entry.name.clone();
@@ -269,7 +270,7 @@ pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
     let height = rows.len() as f32 * DESC_LINE_H_PX + 2.0 * PAD_PX;
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(Edges::xy(20.0, PAD_PX))
+        .padding(Edges::xy(SPACE_3XL, PAD_PX))
         .children(rows)
 }
 
@@ -496,7 +497,7 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 yellow(),
             )
             .size(Size::Grow(1.0), Size::Fixed(44.0))
-            .padding(Edges::xy(20.0, 0.0)),
+            .padding(Edges::xy(SPACE_3XL, 0.0)),
         );
     }
     rows

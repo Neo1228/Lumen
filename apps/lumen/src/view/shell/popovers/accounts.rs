@@ -1,6 +1,8 @@
 //! The accounts popover.
 
 use super::*;
+use crate::theme_tokens::SPACE_MD;
+use crate::view::widgets::inline_empty;
 
 pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
     const PANEL_W: f32 = 296.0;
@@ -8,13 +10,12 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
     let inner = PANEL_W - 2.0 * (PAD + 1.0);
     let mut children = Vec::new();
     if rows.is_empty() {
-        children.push(status_text_row(
-            "accounts.empty".to_owned(),
-            &tr("shell.popovers.no_ports"),
-            "",
-            inner,
-            false,
-        ));
+        children.push(
+            row()
+                .key("accounts.empty")
+                .size(Size::Fixed(inner), Size::Fixed(32.0))
+                .child(inline_empty(&tr("shell.popovers.no_accounts"), "", inner)),
+        );
     }
     for account in rows {
         let id = account.id.clone();
@@ -38,8 +39,8 @@ pub(super) fn accounts_panel(state: &State, width: f32, height: f32) -> El {
             .focusable(true)
             .size(Size::Fixed(inner), Size::Fixed(40.0))
             .radius(RADIUS_MD)
-            .padding(Edges::xy(8.0, 0.0))
-            .gap(8.0)
+            .padding(Edges::xy(SPACE_MD, 0.0))
+            .gap(SPACE_MD)
             .align(Align::Center)
             .fill(if account.active {
                 fg_u8(ALPHA_TINT)

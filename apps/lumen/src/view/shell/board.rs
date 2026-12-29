@@ -3,6 +3,7 @@
 
 use crate::state::{BoardRowView, FieldBox};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
@@ -14,6 +15,7 @@ use crate::view::theme::{
     fg_body, fg_text, green, muted, over, red, yellow,
 };
 use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant, OVERFLOW_W, row_overflow};
+use crate::view::widgets::inline_empty;
 use crate::view::widgets::{
     dialog_surface, fixed_label, fixed_label_semibold, is_hovered, modal_overlay, scrim,
 };
@@ -98,7 +100,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
     let comment_w = name_w - name_px - 8.0;
     let mut title = row()
         .size(Size::Fixed(name_w), Size::Fixed(18.0))
-        .gap(8.0)
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(fixed_label_semibold(&name, 13.0, fg_text(), 18.0));
     if !card.comment.is_empty() && comment_w > 40.0 {
@@ -204,8 +206,8 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                     .role("listitem")
                     .checked(card.active)
                     .size(Size::Grow(1.0), Size::Grow(1.0))
-                    .padding(Edges::xy(8.0, 0.0))
-                    .gap(8.0)
+                    .padding(Edges::xy(SPACE_MD, 0.0))
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(
                         col()
@@ -278,7 +280,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         &mut heights,
         col()
             .size(Size::Grow(1.0), Size::Fixed(BOARD_TITLE_H))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .child(fixed_label_semibold(
                 &tr("board.title"),
                 18.0,
@@ -300,14 +302,8 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
         list = list.child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(BOARD_ROW_H))
-                .padding(Edges::xy(8.0, 0.0))
                 .align(Align::Center)
-                .child(fixed_label(
-                    &tr("board.no_workspaces"),
-                    FS_BODY,
-                    muted(),
-                    18.0,
-                )),
+                .child(inline_empty(&tr("board.no_workspaces"), "", inner)),
         );
     }
     for (index, row) in view.rows.iter().enumerate() {
@@ -399,7 +395,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
                         ),
                         1.0,
                     )
-                    .padding(Edges::xy(10.0, 0.0))
+                    .padding(Edges::xy(SPACE_LG, 0.0))
                     .align(Align::Center)
                     .child(body),
                 |s: &mut State| s.board_focus_rows(false),
@@ -425,11 +421,11 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     let prompt_row = if prompt_compact {
         col()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 row()
                     .size(Size::Fixed(inner), Size::Fixed(32.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .child(prompt_label)
                     .child(prompt_field),
@@ -437,7 +433,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
             .child(
                 row()
                     .size(Size::Fixed(inner), Size::Fixed(36.0))
-                    .gap(8.0)
+                    .gap(SPACE_MD)
                     .align(Align::Center)
                     .justify(Justify::End)
                     .child(run_button)
@@ -446,7 +442,7 @@ pub(in crate::view) fn board_dialog(state: &State, width: f32, height: f32) -> O
     } else {
         row()
             .size(Size::Grow(1.0), Size::Fixed(prompt_h))
-            .gap(8.0)
+            .gap(SPACE_MD)
             .align(Align::Center)
             .child(prompt_label)
             .child(prompt_field)

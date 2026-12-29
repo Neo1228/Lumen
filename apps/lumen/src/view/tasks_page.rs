@@ -13,6 +13,7 @@ use crate::view::text::{fit_text, mono_width, text_width_px};
 use crate::view::theme::ALPHA_FAINT;
 use crate::view::theme::{
     ALPHA_ROW_HOVER, ALPHA_SOFT, FS_3XS, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM,
+    SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
 };
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, composer_border, dim, divider, edges, fg_body, fg_text,
@@ -20,7 +21,8 @@ use crate::view::theme::{
 };
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
-    ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface, spacer,
+    empty_state, ghost_hover_fill, hairline, is_hovered, keycap, loading_pane, popover_surface,
+    spacer,
 };
 use lumen_i18n::Arg;
 
@@ -139,7 +141,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         )
         .border(divider(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(2.0))
+        .padding(Edges::all(SPACE_2XS))
         .gap(0.0)
         .align(Align::Center);
     for provider in visible_providers.iter().copied() {
@@ -193,8 +195,8 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             .size(Size::Fixed(scope_w), Size::Fixed(CONTROL_H))
             .border(composer_border(), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(8.0, 0.0, 6.0, 0.0))
-            .gap(6.0)
+            .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+            .gap(SPACE_SM)
             .align(Align::Center)
             .child(
                 El::text(scope_shown, FS_SMALL, fg_text())
@@ -249,7 +251,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
         .size(Size::Fixed(main_w), Size::Fixed(HEADER_H))
         .padding(Edges::xy(GUTTER, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .then_if(!compact_header, |el| {
             el.child(group).child(scope_button).child(external_button)
         })
@@ -296,7 +298,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                             Size::Fixed(CONTROL_H),
                         )
                         .radius(RADIUS_MD)
-                        .gap(6.0)
+                        .gap(SPACE_SM)
                         .center()
                         .child(El::icon(
                             icons::svg(AppIcon::Plus),
@@ -448,7 +450,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
                 )
                 .border(composer_border(), 1.0)
                 .radius(RADIUS_MD)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .center()
                 .child(El::icon(FILTER, ICON_LG, fg_text())),
             |s: &mut State| s.toggle_tasks_filters(),
@@ -500,7 +502,7 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
             row()
                 .size(Size::Fixed(main_w), Size::Fixed(NOTICE_H))
                 .padding(Edges::xy(GUTTER, 0.0))
-                .gap(10.0)
+                .gap(SPACE_LG)
                 .align(Align::Center)
                 .child(El::icon(CIRCLE_ALERT, ICON_MD, muted()))
                 .child(line(shown, FS_BODY - 0.5, muted(), 18.0)),
@@ -555,14 +557,13 @@ pub(super) fn tasks_page(state: &State, main_w: f32, height: f32, key_prefix: &s
     if visible.is_empty() && loading {
         out = out.child(loading_pane(&tr("forge.tasks.loading"), main_w, 160.0));
     } else if visible.is_empty() {
-        out = out.child(
-            col()
-                .size(Size::Fixed(main_w), Size::Fixed(160.0))
-                .center()
-                .gap(6.0)
-                .child(line(tr("forge.tasks.none"), FS_BODY, muted(), 20.0))
-                .child(line(tr("forge.tasks.use_hint"), FS_SMALL, dim(), 18.0)),
-        );
+        out = out.child(empty_state(
+            &tr("forge.tasks.none"),
+            &tr("forge.tasks.use_hint"),
+            None,
+            main_w,
+            160.0,
+        ));
     } else {
         let mut list = col()
             .key(k("tasks.list"))

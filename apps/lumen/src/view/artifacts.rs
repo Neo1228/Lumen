@@ -13,8 +13,8 @@ use crate::view::text::{
 };
 use crate::view::theme::ALPHA_HOVER;
 use crate::view::theme::{
-    FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, accent, cyan, dim, fg_text, green, muted,
-    red,
+    FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
+    SPACE_XL, SPACE_XS, accent, cyan, dim, fg_text, green, muted, red,
 };
 use crate::view::theme::{ICON_MD, RADIUS_LG};
 use crate::view::widgets::chip::Chip;
@@ -103,7 +103,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             .role("list")
             .label(tr("artifacts.title"))
             .size(Size::Fixed(list_w), Size::Fixed(list_h_box))
-            .gap(4.0);
+            .gap(SPACE_XS);
         list = list.child(table_header(list_w));
         for (index, artifact) in entries.iter().take(shown).enumerate() {
             list = list.child(artifact_item(state, list_w, index, artifact));
@@ -123,7 +123,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
             col()
                 .key("artifacts.split")
                 .size(Size::Fixed(width), Size::Fixed(column_h))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .child(list)
                 .child(preview)
         } else {
@@ -131,7 +131,7 @@ pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
                 .key("artifacts.split")
                 .size(Size::Fixed(width), Size::Fixed(column_h))
                 .align(Align::Start)
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .child(list)
                 .child(preview)
         };
@@ -170,9 +170,9 @@ fn search_row(state: &State, width: f32) -> El {
         .fill(crate::view::settings::fields::control_fill())
         .border(crate::view::theme::control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(
             Pressable::new("artifacts.field.search", placeholder).build(
@@ -235,7 +235,7 @@ fn toolbar(state: &State, width: f32, count: usize) -> El {
         .key("artifacts.toolbar")
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
         .align(Align::Center)
-        .gap(6.0);
+        .gap(SPACE_SM);
     for filter in ArtifactActionFilter::ALL {
         let label = action_label(filter);
         let chip_w = (text_width_px(&label, FS_SMALL, false) + 24.0).max(46.0);
@@ -295,9 +295,9 @@ fn selection_bar(state: &State, width: f32, count: usize) -> El {
         .fill(t().panel_surface)
         .border(t().panel_border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0))
         .child(spacer())
         .child(
@@ -346,9 +346,9 @@ fn table_header(width: f32) -> El {
     row()
         .key("artifacts.table.header")
         .size(Size::Fixed(width), Size::Fixed(24.0))
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .child(row().size(Size::Fixed(24.0), Size::Fixed(16.0)))
         .child(
             fixed_label(
@@ -397,9 +397,9 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
         Color::TRANSPARENT
     })
     .radius(RADIUS_MD)
-    .padding(Edges::xy(8.0, 0.0))
+    .padding(Edges::xy(SPACE_MD, 0.0))
     .align(Align::Center)
-    .gap(8.0)
+    .gap(SPACE_MD)
     .on_press(move |s: &mut State| s.artifacts_select(index))
     .child(
         Pressable::new(
@@ -421,7 +421,7 @@ fn artifact_item(state: &State, width: f32, index: usize, artifact: &Artifact) -
         col()
             .size(Size::Fixed(name_w), Size::Fixed(38.0))
             .justify(Justify::Center)
-            .gap(2.0)
+            .gap(SPACE_2XS)
             .child(fixed_label_medium(&path, FS_BODY, fg_text(), 18.0))
             .child(fixed_label(
                 &fit_text(&humanize_tool(&artifact.tool), FS_TINY, name_w, false),
@@ -482,7 +482,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .key("artifacts.preview.header")
             .size(Size::Fixed(width), Size::Fixed(header_h))
             .align(Align::Center)
-            .gap(8.0)
+            .gap(SPACE_MD)
             .child(
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(36.0))
@@ -509,7 +509,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
             .key("artifacts.preview.actions")
             .size(Size::Fixed(width), Size::Fixed(action_h))
             .align(Align::Center)
-            .gap(6.0)
+            .gap(SPACE_SM)
             .child(
                 pill_button(
                     state,
@@ -569,8 +569,8 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
         .fill(t().panel_surface)
         .border(t().panel_border, 1.0)
         .radius(RADIUS_LG)
-        .padding(Edges::xy(10.0, 10.0))
-        .gap(6.0)
+        .padding(Edges::xy(SPACE_LG, SPACE_LG))
+        .gap(SPACE_SM)
         .children(rows);
     (panel, total)
 }
@@ -595,8 +595,8 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         let mut body = col()
             .key("artifacts.preview.body")
             .size(Size::Fixed(width), Size::Fixed(60.0))
-            .gap(4.0)
-            .padding(Edges::xy(4.0, 4.0))
+            .gap(SPACE_XS)
+            .padding(Edges::xy(SPACE_XS, SPACE_XS))
             .child(line(
                 fit_text(error, FS_SMALL, width - 8.0, false),
                 FS_SMALL,
@@ -618,7 +618,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
                 .key("artifacts.preview.body")
                 .size(Size::Fixed(width), Size::Fixed(60.0))
                 .center()
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(fixed_label_semibold(
                     &tr("artifacts.binary"),
                     FS_BODY,
@@ -644,7 +644,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
         .key("artifacts.preview.body")
         .size(Size::Fixed(width), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(Edges::xy(4.0, 4.0));
+        .padding(Edges::xy(SPACE_XS, SPACE_XS));
     for source in &lines {
         let text = fit_mono_left(source.trim_end_matches('\r'), FS_SMALL, width - 12.0);
         // `fit_content` estimates a mono cell at 0.58 em; measure the run instead.
@@ -674,7 +674,7 @@ fn preview_body(preview: Option<&ArtifactPreview>, width: f32) -> (El, f32) {
     let mut col_out = col()
         .key("artifacts.preview.wrap")
         .size(Size::Fixed(width), Size::Fixed(body_h + 18.0))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .child(body)
         .child(fixed_label(
             &fit_text(&truncated_note, FS_TINY, width - 8.0, false),

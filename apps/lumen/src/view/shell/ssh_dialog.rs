@@ -1,5 +1,6 @@
 //! "Add SSH host" dialog drawn over the SSH status popover.
 
+use crate::theme_tokens::SPACE_MD;
 use lumen_state::{SshField, SshForm, SshFormError};
 
 use crate::state::State;
@@ -28,7 +29,7 @@ pub(in crate::view) fn overlay(state: &State, form: &SshForm, width: f32, height
     let (title_el, title_h) = title_block(&title, &tr("terminal_browser.ssh.desc"), INNER);
     let fields_h = 3.0 * FIELD_BLOCK_H + 2.0 * 8.0;
     let fields = col()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .size(Size::Fixed(INNER), Size::Fixed(fields_h))
         .child(field(
             state,

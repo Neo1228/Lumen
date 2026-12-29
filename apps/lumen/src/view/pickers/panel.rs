@@ -1,6 +1,7 @@
 //! The list and frame around a picker.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_XL};
 
 pub(in super::super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
     match state.picker().kind {
@@ -85,7 +86,7 @@ pub(super) fn picker_listbox(title: &str, count: usize, items: Vec<El>, role: &s
         .label(label)
         .access(AccessInfo::default().with_live(Live::Polite))
         .size(Size::Grow(1.0), Size::Grow(1.0))
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .children(items)
 }
 
@@ -131,9 +132,9 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
         } else {
             10.0
         })
-        .padding(Edges::xy(14.0, 12.0))
-        .gap(2.0)
+        .padding(Edges::xy(14.0, SPACE_XL))
+        .gap(SPACE_2XS)
         .then_if(picker_is_dialog(state), |el| {
-            el.shadow(lumen_framework::Shadow::dialog(t().dark))
+            el.shadow(crate::view::theme::Elevation::Dialog.shadow())
         })
 }

@@ -423,6 +423,8 @@ fn a_move_renames_the_file_and_records_both_sides() {
     let (root, result) = renaming(
         "move",
         |root| {
+            #[cfg(not(unix))]
+            let _ = root;
             #[cfg(unix)]
             {
                 use std::os::unix::fs::PermissionsExt;

@@ -9,6 +9,7 @@ use crate::state::{
     AgentMark, AgentMarkState, GroupBy, ViewFilter, WORKSPACE_CARD_GAP, WORKSPACE_GROUP_H,
     WORKSPACE_NOTE_H, WorkspaceLine, WorkspaceRowView, WorkspaceSection,
 };
+use crate::theme_tokens::SPACE_XS;
 use crate::theme_tokens::fg_u8;
 use crate::view::brand as rt;
 use crate::view::i18n::{tr, tr_args};
@@ -62,7 +63,7 @@ pub(in crate::view) fn workspaces_section(
     let mut block = col()
         .key("sidebar.projects")
         .size(Size::Grow(1.0), Size::Fixed(section.height))
-        .padding(edges(SIDEBAR_INSET, 4.0, SIDEBAR_INSET, 0.0))
+        .padding(edges(SIDEBAR_INSET, SPACE_XS, SIDEBAR_INSET, 0.0))
         .child(section_header(
             state,
             section.view.group_by != GroupBy::None,

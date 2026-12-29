@@ -1,13 +1,14 @@
 //! The commit message field, button and status line.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn status_line(state: &State, inner: f32) -> El {
     let snapshot = state.scm_snapshot();
     let mut line = row()
         .size(Size::Fixed(inner), Size::Fixed(20.0))
         .align(Align::Center)
-        .gap(6.0);
+        .gap(SPACE_SM);
     if let Some(operation) = snapshot.and_then(|s| s.operation) {
         return line
             .child(El::icon(
@@ -202,7 +203,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
     let label = fit_text(&primary.label, FS_TINY, (primary_w - 36.0).max(30.0), true);
     let label_w = text_width(&label, FS_TINY, true) + 1.0;
     let has_glyph = glyph.is_some() && !primary.spinning;
-    let mut label_row = row().gap(4.0).align(Align::Center).size(
+    let mut label_row = row().gap(SPACE_XS).align(Align::Center).size(
         Size::Fixed(label_w + if has_glyph { 18.0 } else { 0.0 }),
         Size::Fixed(16.0),
     );
@@ -286,7 +287,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         );
     let mut block = col()
         .size(Size::Fixed(width), Size::Auto)
-        .padding(edges(12.0, 6.0, 12.0, 8.0))
+        .padding(edges(SPACE_XL, SPACE_SM, SPACE_XL, SPACE_MD))
         .gap(0.0)
         .child(field)
         .child(row().size(Size::Fixed(inner), Size::Fixed(11.0)))
@@ -315,7 +316,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         block = block.child(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(row_h))
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .child(text)
                 .child(
                     glyph_button_small(

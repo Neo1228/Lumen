@@ -1,6 +1,7 @@
 //! Port details and the SSH port forward form, drawn instead of the Ports list: a centred 340px
 //! dialog over the same scrim.
 
+use crate::theme_tokens::SPACE_MD;
 use lumen_state::PortView;
 use lumen_state::{ForwardError, ForwardField, ForwardForm, PortsDialog};
 
@@ -95,7 +96,7 @@ fn details_panel(state: &State, view: &PortView) -> (El, f32) {
         ),
     ];
     let value_w = INNER - TERM_W - TERM_GAP;
-    let mut list = col().gap(8.0);
+    let mut list = col().gap(SPACE_MD);
     let list_h = 16.0 * rows.len() as f32 + 8.0 * (rows.len() as f32 - 1.0);
     for (term, value) in rows {
         list = list.child(
@@ -188,7 +189,7 @@ fn forward_panel(state: &State, form: &ForwardForm) -> (El, f32) {
     }
     let (title_el, title_h) = title_block(&title, &description, INNER);
     let fields = col()
-        .gap(8.0)
+        .gap(SPACE_MD)
         .size(
             Size::Fixed(INNER),
             Size::Fixed(4.0 * FIELD_BLOCK_H + 3.0 * 8.0),

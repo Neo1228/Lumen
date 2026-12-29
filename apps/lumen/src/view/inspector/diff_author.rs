@@ -6,7 +6,9 @@ use crate::icons::{self, AppIcon};
 use crate::state::{AuthorFilter, DiffView, LINE_H, LineAuthor};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::theme::{FS_MICRO, ICON_XS, LINE_H_MICRO, dim, edges, muted};
+use crate::view::theme::{
+    FS_MICRO, ICON_XS, LINE_H_MICRO, SPACE_SM, SPACE_XL, SPACE_XS, dim, edges, muted,
+};
 use crate::view::widgets::{segment_group, segment_group_height};
 
 /// Width of the marker column, when the diff has authorship to show.
@@ -125,7 +127,7 @@ pub(super) fn bar(state: &State, diff: &DiffView, width: f32) -> Option<El> {
     let (agent, mine, unknown) = diff.author_counts();
     let mut legend = row()
         .size(Size::Fixed(inner), Size::Fixed(LEGEND_H))
-        .gap(12.0)
+        .gap(SPACE_XL)
         .align(Align::Center)
         .clip();
     for (author, id, count) in [
@@ -136,7 +138,7 @@ pub(super) fn bar(state: &State, diff: &DiffView, width: f32) -> Option<El> {
         let text = format!("{} {count}", tr(id));
         legend = legend.child(
             row()
-                .gap(4.0)
+                .gap(SPACE_XS)
                 .align(Align::Center)
                 .size(Size::Auto, Size::Fixed(LEGEND_H))
                 .child(glyph(author))
@@ -147,7 +149,7 @@ pub(super) fn bar(state: &State, diff: &DiffView, width: f32) -> Option<El> {
     Some(
         col()
             .size(Size::Fixed(width), Size::Fixed(bar_height(diff, width)))
-            .padding(edges(PAD_X, 0.0, PAD_X, 6.0))
+            .padding(edges(PAD_X, 0.0, PAD_X, SPACE_SM))
             .child(
                 row()
                     .size(Size::Fixed(inner), Size::Fixed(segment_h))

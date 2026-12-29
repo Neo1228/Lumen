@@ -1,6 +1,7 @@
 //! Line selection, review note cards and the note draft of the diff rows.
 
 use super::*;
+use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 
 impl Ctx<'_> {
     /// Whether `line` lies inside the range of a saved note.
@@ -94,7 +95,7 @@ impl Ctx<'_> {
         Some(
             row()
                 .size(Size::Fixed(inner), Size::Fixed(height))
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(
                     row()
                         .size(Size::Fixed(2.0), Size::Fixed(height))
@@ -110,7 +111,7 @@ impl Ctx<'_> {
             .fill(mix_alpha(t().muted_foreground, 10.0, 255))
             .border(over(t().border, inspector_surface()), 1.0)
             .radius(RADIUS_MD)
-            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
     }
 
     pub(super) fn note_card(&self, index: usize) -> El {
@@ -127,7 +128,7 @@ impl Ctx<'_> {
         let del_key = format!("scm.diff.note.{id}|note-delete");
         let extra = self.diff.note_extra.get(index).copied().unwrap_or(0.0);
         let quote = self.quote_block(&note.quote, self.width - 16.0 - 16.0);
-        let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(2.0).child(
+        let mut card = self.card_shell(NOTE_H - 8.0 + extra).gap(SPACE_2XS).child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
@@ -186,7 +187,7 @@ impl Ctx<'_> {
         );
         row()
             .size(Size::Fixed(self.width), Size::Fixed(NOTE_H + extra))
-            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
             .child(card)
     }
 
@@ -212,7 +213,7 @@ impl Ctx<'_> {
         };
         let add_hover = is_hovered(self.state, "scm.note.add") && !empty;
         let cancel_hover = is_hovered(self.state, "scm.note.cancel");
-        let mut card = self.card_shell(DRAFT_H - 8.0 + extra).gap(4.0).child(
+        let mut card = self.card_shell(DRAFT_H - 8.0 + extra).gap(SPACE_XS).child(
             El::text(place, FS_MICRO, muted()).size(Size::Grow(1.0), Size::Fixed(LINE_H_MICRO)),
         );
         if let Some(quote) = quote {
@@ -231,7 +232,7 @@ impl Ctx<'_> {
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(24.0))
-                    .gap(6.0)
+                    .gap(SPACE_SM)
                     .justify(Justify::End)
                     .align(Align::Center)
                     .child(
@@ -285,7 +286,7 @@ impl Ctx<'_> {
             );
         row()
             .size(Size::Fixed(self.width), Size::Fixed(DRAFT_H + extra))
-            .padding(edges(8.0, 4.0, 8.0, 4.0))
+            .padding(edges(SPACE_MD, SPACE_XS, SPACE_MD, SPACE_XS))
             .child(card)
     }
 }

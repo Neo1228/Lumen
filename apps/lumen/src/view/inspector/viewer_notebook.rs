@@ -14,7 +14,9 @@ use crate::view::chat::code_block::quiet_headers;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_CAPTION, FS_SMALL, RADIUS_XS, divider, fg_body, muted, red};
+use crate::view::theme::{
+    FS_CAPTION, FS_SMALL, RADIUS_XS, SPACE_SM, SPACE_XS, divider, fg_body, muted, red,
+};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::{is_hovered, small_button};
 use lumen_i18n::Arg;
@@ -192,7 +194,7 @@ fn head(state: &State, index: usize, cell: &Cell, running: bool, width: f32) -> 
     let mut out = row()
         .key(cell_key)
         .size(Size::Fixed(width), Size::Fixed(HEAD_H))
-        .gap(4.0)
+        .gap(SPACE_XS)
         .align(Align::Center)
         .child(El::text(kind, FS_CAPTION, muted()).size(
             Size::Fixed((width - taken - 4.0).max(40.0)),
@@ -207,8 +209,8 @@ fn head(state: &State, index: usize, cell: &Cell, running: bool, width: f32) -> 
 fn toolbar(state: &State, book: &Notebook, width: f32) -> El {
     let mut row_el = row()
         .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .padding(crate::view::theme::edges(PAD, 4.0, PAD, 4.0))
-        .gap(6.0)
+        .padding(crate::view::theme::edges(PAD, SPACE_XS, PAD, SPACE_XS))
+        .gap(SPACE_SM)
         .align(Align::Center)
         .child(
             El::text(book.kernel.clone(), FS_CAPTION, muted())

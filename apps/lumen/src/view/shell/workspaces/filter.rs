@@ -1,6 +1,7 @@
 //! The filter row of the workspace list.
 
 use super::*;
+use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 
 /// Active / Sleeping / Archived chips with the counts the other views hold.
 pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
@@ -31,8 +32,8 @@ pub(super) fn filter_row(state: &State, section: &WorkspaceSection) -> El {
     let mut line = row()
         .key("workspaces.filters")
         .size(Size::Grow(1.0), Size::Fixed(WORKSPACE_NOTE_H))
-        .padding(Edges::xy(8.0, 0.0))
-        .gap(4.0)
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Center);
     for (filter, name, key, aria, count) in chips {
         let text = if count > 0 {

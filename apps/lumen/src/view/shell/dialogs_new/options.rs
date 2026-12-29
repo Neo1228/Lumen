@@ -1,6 +1,7 @@
 //! The options and the create button.
 
 use super::*;
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
 pub(super) fn property_row(key: &str, value: El) -> El {
@@ -38,9 +39,9 @@ pub(super) fn disclosure(
                     Size::Fixed(text_width_px(label, FS_BODY, false) + 1.0 + 8.0 + 14.0 + 8.0),
                     Size::Fixed(h),
                 )
-                .padding(edges(0.0, 0.0, 8.0, 0.0))
+                .padding(edges(0.0, 0.0, SPACE_MD, 0.0))
                 .align(Align::Center)
-                .gap(8.0)
+                .gap(SPACE_MD)
                 .child(fixed_label_medium(
                     label,
                     FS_BODY,
@@ -160,7 +161,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
             .key(format!("newws.also.{index}.row"))
             .checked(project.selected)
             .size(Size::Grow(1.0), Size::Fixed(ALSO_ROW_H))
-            .gap(10.0)
+            .gap(SPACE_LG)
             .align(Align::Center)
             .child(checkbox(project.selected, !project.git))
             .child(
@@ -245,7 +246,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     } else {
         row()
             .size(Size::Fixed(hint_w), Size::Fixed(16.0))
-            .gap(4.0)
+            .gap(SPACE_XS)
             .align(Align::Center)
             .child(El::text("Ctrl", FS_TINY, hint_color).size(Size::Fixed(22.0), Size::Fixed(16.0)))
             .child(El::icon(
@@ -260,7 +261,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
         .radius(RADIUS_MD)
         .fill(fade(fill))
         .center()
-        .gap(12.0)
+        .gap(SPACE_XL)
         .child(
             El::text(label, FS_SMALL, fade(fore))
                 .medium()

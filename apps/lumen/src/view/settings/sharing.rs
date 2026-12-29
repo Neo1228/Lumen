@@ -4,6 +4,7 @@
 
 use crate::state::{SHARE_DESTINATION_LABELS, SHARE_LINKS_LISTED, State};
 use crate::view::prelude::*;
+use crate::view::settings::fields::BUTTON_H;
 use crate::view::settings::fields::named_button;
 use crate::view::settings::how_to::how_to_row;
 use crate::view::settings::i18n::tr;
@@ -11,6 +12,7 @@ use crate::view::settings::rows::{
     SettingsCols, anchored, disclosure_row, settings_action_row, settings_group_marker_desc,
     settings_info_row, settings_select_row,
 };
+use crate::view::widgets::controls::ConfirmButton;
 
 fn link_row(
     state: &State,
@@ -46,28 +48,29 @@ fn link_row(
         },
     )];
     if active {
-        controls.push(named_button(
-            state,
-            kp,
-            &format!("sharing.link.{index}.revoke"),
-            if state
-                .settings_ui()
-                .confirm_armed(&crate::state::Confirm::ShareRevoke(revoke_id.clone()))
-            {
-                "session.undo.confirm_again"
-            } else {
-                "Revoke"
-            },
-            crate::view::i18n::tr_args(
-                "korean.settings.revoke_link_for",
-                &[("name", lumen_i18n::Arg::Str(&link.name))],
+        controls.push(
+            ConfirmButton {
+                key: &format!("{kp}settings.sharing.link.{index}.revoke"),
+                label: &tr("Revoke"),
+                confirm: &tr("session.undo.confirm_again"),
+                armed: state
+                    .settings_ui()
+                    .confirm_armed(&crate::state::Confirm::ShareRevoke(revoke_id.clone())),
+                height: BUTTON_H,
+            }
+            .build_named(
+                state,
+                &crate::view::i18n::tr_args(
+                    "korean.settings.revoke_link_for",
+                    &[("name", lumen_i18n::Arg::Str(&link.name))],
+                ),
+                move |s| {
+                    if s.settings_confirm(crate::state::Confirm::ShareRevoke(revoke_id.clone())) {
+                        s.sharing_revoke(&revoke_id);
+                    }
+                },
             ),
-            move |s| {
-                if s.settings_confirm(crate::state::Confirm::ShareRevoke(revoke_id.clone())) {
-                    s.sharing_revoke(&revoke_id);
-                }
-            },
-        ));
+        );
     }
     settings_action_row(cols, &title, &detail, controls)
 }

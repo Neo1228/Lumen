@@ -9,14 +9,16 @@ use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
-use crate::view::theme::{ALPHA_HOVER, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS};
+use crate::view::theme::{
+    ALPHA_HOVER, CONTROL_MD, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD,
+    SPACE_SM, SPACE_XL,
+};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
+use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
-use crate::view::widgets::{
-    fixed_label, fixed_label_medium, fixed_label_semibold, hairline, is_hovered, spacer,
-};
+use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
 use lumen_i18n::Arg;
 
 const SEARCH_H: f32 = 34.0;
@@ -93,18 +95,10 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
                 .key("history.empty")
                 .size(Size::Fixed(width), Size::Fixed(h))
                 .center()
-                .gap(6.0)
-                .child(fixed_label_semibold(
+                .child(crate::view::widgets::inline_empty(
                     &tr("history.empty_title"),
-                    FS_BODY,
-                    fg_text(),
-                    20.0,
-                ))
-                .child(fixed_label(
                     &tr("history.empty_hint"),
-                    FS_SMALL,
-                    muted(),
-                    18.0,
+                    width,
                 )),
         );
         total += h;
@@ -148,9 +142,9 @@ fn search_row(state: &State, width: f32) -> El {
         .fill(crate::view::settings::fields::control_fill())
         .border(crate::view::theme::control_border(), 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(12.0, 0.0))
+        .padding(Edges::xy(SPACE_XL, 0.0))
         .align(Align::Center)
-        .gap(8.0)
+        .gap(SPACE_MD)
         .on_press(|_s: &mut State| {})
         .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
         .child(line(
@@ -383,9 +377,9 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
         .fill(t().panel_surface)
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::xy(10.0, 0.0))
+        .padding(Edges::xy(SPACE_LG, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(fixed_label_medium(
             &tr_args("history.selected_n", &[("n", Arg::Usize(selected))]),
             FS_SMALL,
@@ -421,18 +415,18 @@ fn bulk_row(state: &State, width: f32, rows: &[HistoryRow], selected: usize) -> 
                 s.history_export_selected();
             }),
         )
-        .child({
-            let delete_label = if armed {
-                tr("history.press_again")
-            } else {
-                tr("history.delete_selected")
-            };
-            pill_button(state, &delete_label, "history.bulk.delete", 116.0, armed).on_press(
-                |s: &mut State| {
-                    s.history_delete_selected_armed();
-                },
-            )
-        })
+        .child(
+            ConfirmButton {
+                key: "history.bulk.delete",
+                label: &tr("history.delete_selected"),
+                confirm: &tr("history.press_again"),
+                armed,
+                height: CONTROL_MD,
+            }
+            .build(state, |s: &mut State| {
+                s.history_delete_selected_armed();
+            }),
+        )
 }
 
 /// The row's selection box: a 16px mark inside a 24px checkbox target.
@@ -504,12 +498,12 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     let mut content = col()
         .size(Size::Fixed(text_w), Size::Fixed(52.0))
         .justify(Justify::Center)
-        .gap(2.0)
+        .gap(SPACE_2XS)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .align(Align::Center)
-                .gap(6.0)
+                .gap(SPACE_SM)
                 .child(fixed_label_medium(
                     &fit_text(&title, FS_BODY, text_w - 60.0, false),
                     FS_BODY,
@@ -590,7 +584,7 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
     row()
         .key(format!("history.row.{index}"))
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
-        .padding(Edges::xy(8.0, 0.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
         .align(Align::Center)
         .gap(GAP)
         .child(checkbox)

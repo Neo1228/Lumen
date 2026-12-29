@@ -89,6 +89,36 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.scene_scm_scope_menu();
     }),
     ("scm-commit", |state| state.scene_scm_commit()),
+    ("scm-history-loading", |state| {
+        state.scene_scm_unloaded(crate::ScmView::History, false);
+    }),
+    ("scm-history-failed", |state| {
+        state.scene_scm_unloaded(crate::ScmView::History, true);
+    }),
+    ("scm-stashes-loading", |state| {
+        state.scene_scm_unloaded(crate::ScmView::Stashes, false);
+    }),
+    ("scm-stashes-failed", |state| {
+        state.scene_scm_unloaded(crate::ScmView::Stashes, true);
+    }),
+    ("scm-branches-loading", |state| {
+        state.scene_scm_unloaded(crate::ScmView::Branches, false);
+    }),
+    ("scm-branches-failed", |state| {
+        state.scene_scm_unloaded(crate::ScmView::Branches, true);
+    }),
+    ("scm-commit-failed", |state| state.scene_scm_commit_failed()),
+    ("forge-checks-failed", |state| {
+        state.scene_forge_tasks();
+        state.scene_forge_checks();
+        state.scene_forge_checks_failed();
+    }),
+    ("forge-projects-failed", |state| {
+        state.scene_forge_projects_failed();
+    }),
+    ("forge-projects-edit-failed", |state| {
+        state.scene_forge_projects_edit_failed();
+    }),
     ("scm-stashes", |state| state.scene_scm_stashes()),
     ("scm-branches", |state| state.scene_scm_branches()),
     ("scm-branches-confirm", |state| {

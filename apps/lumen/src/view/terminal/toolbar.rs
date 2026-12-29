@@ -1,6 +1,7 @@
 //! The terminal toolbar and its floating buttons.
 
 use super::*;
+use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
 /// history, broadcast, find, copy, restart, close/back and the overflow menu.
@@ -65,8 +66,8 @@ pub(super) fn terminal_toolbar(
     let left_budget = (card_w - 18.0 - right_w - 6.0 * (right_n + 2.0)).max(0.0);
     let mut toolbar = row()
         .size(Size::Grow(1.0), Size::Fixed(TERMINAL_TOOLBAR_H))
-        .padding(edges(4.0, 0.0, 6.0, 0.0))
-        .gap(6.0)
+        .padding(edges(SPACE_XS, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_SM)
         .align(Align::Center);
     let icon_w = 14.0;
     let title_budget =
@@ -106,8 +107,8 @@ pub(super) fn terminal_toolbar(
                 row()
                     .size(Size::Fixed(title_budget), Size::Fixed(24.0))
                     .radius(RADIUS_SM)
-                    .padding(Edges::xy(4.0, 0.0))
-                    .gap(4.0)
+                    .padding(Edges::xy(SPACE_XS, 0.0))
+                    .gap(SPACE_XS)
                     .align(Align::Center)
                     .child(fixed_label_medium(
                         &shown,
@@ -186,7 +187,7 @@ pub(super) fn terminal_toolbar(
             .build(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(24.0))
-                    .padding(Edges::xy(8.0, 0.0))
+                    .padding(Edges::xy(SPACE_MD, 0.0))
                     .gap(5.0)
                     .radius(RADIUS_SM)
                     .align(Align::Center),

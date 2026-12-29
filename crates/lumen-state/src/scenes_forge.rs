@@ -3,8 +3,9 @@
 
 use lumen_core::tabs::TabKind;
 use lumen_integrations::forge::{
-    CheckItem, CommentItem, ForgeTask, PrDetail, PrFile, PrStatus, Reaction, ReviewThread,
-    Reviewer, TaskKind, ThreadComment,
+    CheckItem, CommentItem, ForgeTask, PrDetail, PrFile, PrStatus, ProjectOwnerType,
+    ProjectSummary, ProjectTable, ProjectView, Reaction, ReviewThread, Reviewer, TaskKind,
+    ThreadComment,
 };
 
 use crate::State;
@@ -395,5 +396,50 @@ impl State {
         checks.items = scene_checks();
         checks.loading = false;
         checks.error = None;
+    }
+
+    /// The Checks panel when the forge CLI could not list the checks.
+    pub(crate) fn scene_forge_checks_failed(&mut self) {
+        let checks = &mut self.forge.checks;
+        checks.items.clear();
+        checks.error = Some("gh: HTTP 502 Bad Gateway (https://api.github.com/graphql)".to_owned());
+    }
+
+    /// The Projects tab when the project view could not be fetched.
+    pub(crate) fn scene_forge_projects_failed(&mut self) {
+        self.scene_forge_projects();
+        self.forge.tasks.projects.table_error =
+            Some("gh: your token is missing the read:project scope".to_owned());
+    }
+
+    /// The Projects table after a cell edit was rejected.
+    pub(crate) fn scene_forge_projects_edit_failed(&mut self) {
+        self.scene_forge_projects();
+        let projects = &mut self.forge.tasks.projects;
+        projects.table = Some(ProjectTable {
+            title: "Lumen".to_owned(),
+            view: ProjectView {
+                name: "Backlog".to_owned(),
+                layout: "TABLE_LAYOUT".to_owned(),
+                ..ProjectView::default()
+            },
+            ..ProjectTable::default()
+        });
+        projects.mutation_error = Some("Enter a number".to_owned());
+    }
+
+    fn scene_forge_projects(&mut self) {
+        self.scene_forge_tasks();
+        self.forge.tasks.projects_tab = true;
+        let projects = &mut self.forge.tasks.projects;
+        projects.loaded_once = true;
+        projects.active = Some(ProjectSummary {
+            id: "PVT_1".to_owned(),
+            owner: "GitHub".to_owned(),
+            owner_type: ProjectOwnerType::Organization,
+            number: 4,
+            title: "Lumen".to_owned(),
+            url: "https://github.com/orgs/GitHub/projects/4".to_owned(),
+        });
     }
 }

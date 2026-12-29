@@ -1,6 +1,7 @@
 //! Where the new workspace starts from.
 
 use super::*;
+use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 
 /// Icon-only source tabs (`TabsList variant="line"`): the active tab carries a 1px underline
 /// clipped directly above the 1px strip rule.
@@ -51,8 +52,8 @@ pub(super) fn source_tabs(state: &State, active: SourceTab) -> El {
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(TABS_H - 1.0))
-                .padding(edges(4.0, 0.0, 0.0, 0.0))
-                .gap(6.0)
+                .padding(edges(SPACE_XS, 0.0, 0.0, 0.0))
+                .gap(SPACE_SM)
                 .child(tab(
                     "newws.tab.smart",
                     tr("newws.tab_smart"),

@@ -5,6 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::NavOverlay;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::nav_icons;
@@ -281,8 +282,8 @@ fn attention_pill(state: &State) -> Option<El> {
                 Size::Fixed(CHIP_H),
             )
             .radius(RADIUS_LG)
-            .padding(Edges::xy(6.0, 0.0))
-            .gap(4.0)
+            .padding(Edges::xy(SPACE_SM, 0.0))
+            .gap(SPACE_XS)
             .align(Align::Center)
             .fill(if hovered {
                 fg_u8(ALPHA_TINT)

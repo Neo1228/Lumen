@@ -5,6 +5,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -119,8 +120,8 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
     let hide_hover = is_hovered(state, "setup.hide");
     row()
         .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-        .padding(edges(PAD_X, 0.0, 16.0, 0.0))
-        .gap(4.0)
+        .padding(edges(PAD_X, 0.0, SPACE_2XL, 0.0))
+        .gap(SPACE_XS)
         .align(Align::Start)
         .child(
             col()
@@ -194,7 +195,7 @@ fn group_label(title: &str, done: usize, total: usize) -> El {
         .size(Size::Grow(1.0), Size::Fixed(GROUP_H))
         .padding(Edges::xy(0.0, 0.0))
         .align(Align::Center)
-        .gap(6.0)
+        .gap(SPACE_SM)
         .child(fixed_label_medium(
             &title.to_uppercase(),
             FS_TINY,
@@ -275,7 +276,7 @@ fn nav_column(state: &State, view: &SetupGuideView, width: f32, height: f32) -> 
                         .size(Size::Grow(1.0), Size::Fixed(NAV_ROW_H))
                         .radius(RADIUS_MD)
                         .padding(Edges::xy(0.0, 0.0))
-                        .gap(10.0)
+                        .gap(SPACE_LG)
                         .align(Align::Center)
                         .child(row().size(Size::Fixed(0.0), Size::Fixed(1.0)))
                         .child(step_mark(step.done, step.number))
@@ -323,8 +324,8 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .size(Size::Grow(1.0), Size::Fixed(44.0))
         .radius(RADIUS_LG)
         .border(over(t().border, t().dialog_surface), 1.0)
-        .padding(Edges::xy(16.0, 0.0))
-        .gap(8.0)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .gap(SPACE_MD)
         .align(Align::Center)
         .child(El::icon(status_icon, ICON_MD, status_color))
         .child(fixed_label_medium(
@@ -369,7 +370,7 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(28.0))
-                .gap(12.0)
+                .gap(SPACE_XL)
                 .align(Align::Center)
                 .child(El::icon(glyph(view.action), ICON_XL, muted()))
                 .child(fixed_label_semibold(

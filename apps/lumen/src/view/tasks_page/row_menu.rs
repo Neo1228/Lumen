@@ -1,6 +1,7 @@
 //! The actions of one task.
 
 use super::*;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XS};
 
 /// The row's More menu: open in browser, copy the link.
 pub(super) fn row_menu(
@@ -51,7 +52,7 @@ pub(super) fn row_menu(
                     row()
                         .size(Size::Fixed(width - 16.0), Size::Fixed(28.0))
                         .radius(RADIUS_MD)
-                        .padding(edges(8.0, 0.0, 8.0, 0.0))
+                        .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
                         .child(line(label, FS_SMALL, fg_text(), 16.0)),
                     move |s: &mut State| press(s, index),
@@ -116,8 +117,8 @@ pub(super) fn start_buttons(state: &State, index: usize, task: &ForgeTask, key_p
                     .size(Size::Fixed(start_w), Size::Fixed(24.0))
                     .border(border, 1.0)
                     .radius_left(RADIUS_MD)
-                    .padding(edges(10.0, 0.0, 10.0, 0.0))
-                    .gap(4.0)
+                    .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
+                    .gap(SPACE_XS)
                     .center()
                     .child(
                         El::text(label, FS_SMALL, fg_text())
