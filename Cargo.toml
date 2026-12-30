@@ -144,7 +144,7 @@ accesskit = "0.25.2"
 accesskit_winit = { version = "0.34.3", default-features = false, features = ["rwh_06"] }
 rand = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "time", "io-util"] }
-russh = "0.66.2"
+russh = "0.67.1"
 toml_edit = "0.25.22"
 
 # Dependencies (wgpu, cosmic-text, png, ...) dominate debug runtime; optimise them while keeping
