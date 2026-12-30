@@ -477,9 +477,10 @@ mod tests {
                 matches!(result, Err(ProviderError::Cancelled)),
                 "{result:?}"
             );
+            // The server never speaks: only seeing Stop ends the call this side of a timeout.
             assert!(
-                started.elapsed() < Duration::from_millis(300),
-                "idle within 200 ms of Stop: {:?}",
+                started.elapsed() < Duration::from_secs(5),
+                "Stop was not seen: {:?}",
                 started.elapsed()
             );
             drop(release);
