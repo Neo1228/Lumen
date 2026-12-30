@@ -1,12 +1,11 @@
 //! Redaction pass for bundle contents: secrets and absolute home paths never leave this machine.
 //!
-//! The scanner is deliberately pattern based (no regular-expression dependency). It covers the
-//! credential shapes Lumen itself can see: provider keys, forge tokens, cloud access keys, chat
-//! webhooks, private keys, `Authorization` headers and common `name = value` secret assignments,
-//! plus URL credentials and query tokens. Home paths become `~`.
+//! Secrets are what [`lumen_common::secrets::scan`] finds, both tiers, plus `Authorization`
+//! header lines. Home paths become `~`.
 
 use std::path::Path;
 
+use lumen_common::secrets::scan;
 use serde::{Deserialize, Serialize};
 
 /// Counts of what a redaction pass replaced.
@@ -33,49 +32,58 @@ impl RedactionReport {
 /// Redact secrets and home paths from UTF-8 text; non-UTF-8 bytes are returned unchanged.
 #[must_use]
 pub fn redact_text(text: &str, home: Option<&Path>) -> (String, RedactionReport) {
-    let mut out = String::with_capacity(text.len());
+    let mut cleaned = String::with_capacity(text.len());
     let mut report = RedactionReport::default();
-    let mut in_private_key = false;
     for line in text.split_inclusive('\n') {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("-----BEGIN ") && trimmed.contains("PRIVATE KEY-----") {
-            in_private_key = true;
-            out.push_str("[REDACTED PRIVATE KEY]\n");
-            report.secrets += 1;
-            continue;
-        }
-        if in_private_key {
-            if trimmed.starts_with("-----END ") && trimmed.contains("PRIVATE KEY-----") {
-                in_private_key = false;
-            }
-            continue;
-        }
-        let (redacted, hits) = redact_line(line, home);
-        report.secrets += hits.secrets;
+        let content = line.trim_end_matches(['\n', '\r']);
+        let (mut shown, hits) = redact_paths(content, home);
         report.paths += hits.paths;
-        out.push_str(&redacted);
+        if let Some(header) = authorization_header(&shown) {
+            shown = header;
+            report.secrets += 1;
+        }
+        cleaned.push_str(&shown);
+        cleaned.push_str(&line[content.len()..]);
     }
-    if in_private_key {
-        // Unterminated private key block: keep the marker only.
-    }
+    let (out, secrets) = redact_secrets(&cleaned);
+    report.secrets += secrets;
     (out, report)
 }
 
-/// Redact one line, preserving its line ending.
-fn redact_line(line: &str, home: Option<&Path>) -> (String, RedactionReport) {
-    let (content, ending) = match line.strip_suffix("\r\n") {
-        Some(rest) => (rest, "\r\n"),
-        None => match line.strip_suffix('\n') {
-            Some(rest) => (rest, "\n"),
-            None => (line, ""),
-        },
-    };
-    let (mut text, mut report) = redact_paths(content, home);
-    let (next, secrets) = redact_secrets(&text);
-    text = next;
-    report.secrets += secrets;
-    text.push_str(ending);
-    (text, report)
+/// `Authorization: <anything>` with its value replaced, whatever the scheme.
+fn authorization_header(line: &str) -> Option<String> {
+    let trimmed = line.trim_start();
+    let rest = trimmed
+        .get(.."authorization:".len())
+        .filter(|head| head.eq_ignore_ascii_case("authorization:"))
+        .map(|head| &trimmed[head.len()..])?;
+    let lead = &line[..line.len() - trimmed.len()];
+    (!rest.trim().is_empty()).then(|| format!("{lead}Authorization: [REDACTED]"))
+}
+
+/// Replace every finding of the engine; overlapping ones count once.
+fn redact_secrets(text: &str) -> (String, usize) {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    let mut hits = 0;
+    for finding in scan::find(text) {
+        if finding.range.start < done {
+            if finding.range.end > done {
+                done = finding.range.end;
+            }
+            continue;
+        }
+        out.push_str(&text[done..finding.range.start]);
+        done = finding.range.end;
+        hits += 1;
+        if finding.rule == scan::PRIVATE_KEY {
+            out.push_str("[REDACTED PRIVATE KEY]\n");
+        } else {
+            out.push_str("[REDACTED]");
+        }
+    }
+    out.push_str(&text[done..]);
+    (out, hits)
 }
 
 fn redact_paths(line: &str, home: Option<&Path>) -> (String, RedactionReport) {
@@ -169,313 +177,6 @@ fn windows_home_end(text: &str, start: usize) -> Option<usize> {
         }
     }
     None
-}
-
-fn is_token_char(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')
-}
-
-/// Replace token-like values and header/assignment secrets.
-fn redact_secrets(line: &str) -> (String, usize) {
-    let trimmed = line.trim_start();
-    let lower_trimmed = trimmed.to_ascii_lowercase();
-    if let Some(rest) = lower_trimmed.strip_prefix("authorization:")
-        && !rest.trim().is_empty()
-    {
-        let lead = &line[..line.len() - trimmed.len()];
-        return (format!("{lead}Authorization: [REDACTED]"), 1);
-    }
-    let mut out = String::with_capacity(line.len());
-    let bytes = line.as_bytes();
-    let mut i = 0;
-    let mut hits = 0;
-    while i < bytes.len() {
-        if let Some((end, _)) = known_prefix_token(line, i) {
-            out.push_str("[REDACTED]");
-            i = end;
-            hits += 1;
-            continue;
-        }
-        // `Bearer <token>` / `Basic <token>`.
-        if i == 0 || !bytes[i - 1].is_ascii_alphanumeric() {
-            if let Some((end, replacement)) = auth_scheme(line, i) {
-                out.push_str(&replacement);
-                i = end;
-                hits += 1;
-                continue;
-            }
-            if let Some((end, replacement)) = url_credentials(line, i) {
-                out.push_str(&replacement);
-                i = end;
-                hits += 1;
-                continue;
-            }
-            if let Some((end, assignment)) = secret_assignment(line, i) {
-                out.push_str(&assignment);
-                i = end;
-                hits += 1;
-                continue;
-            }
-        }
-        let ch = line[i..].chars().next().unwrap_or('\0');
-        out.push(ch);
-        i += ch.len_utf8();
-    }
-    (out, hits)
-}
-
-/// Recognise well-known token prefixes from `i`.
-fn known_prefix_token(line: &str, i: usize) -> Option<(usize, usize)> {
-    let rest = line.get(i..)?;
-    const PREFIXES: [(&str, usize); 13] = [
-        ("sk-ant-", 16),
-        ("sk-proj-", 16),
-        ("sk-", 20),
-        ("ghp_", 20),
-        ("gho_", 20),
-        ("ghu_", 20),
-        ("ghs_", 20),
-        ("ghr_", 20),
-        ("github_pat_", 20),
-        ("xoxb-", 10),
-        ("xoxa-", 10),
-        ("xoxp-", 10),
-        ("xoxr-", 10),
-    ];
-    for (prefix, min_tail) in PREFIXES {
-        if let Some(tail) = rest.strip_prefix(prefix) {
-            let n = tail.bytes().take_while(|b| is_token_char(*b)).count();
-            if n >= min_tail {
-                return Some((i + prefix.len() + n, prefix.len()));
-            }
-        }
-    }
-    if let Some(tail) = rest.strip_prefix("AIza") {
-        let n = tail.bytes().take_while(|b| is_token_char(*b)).count();
-        if n >= 30 {
-            return Some((i + 4 + n, 4));
-        }
-    }
-    if (rest.starts_with("AKIA") || rest.starts_with("ASIA")) && rest.len() >= 20 {
-        let n = rest
-            .bytes()
-            .take_while(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-            .count();
-        if n >= 20 {
-            return Some((i + n, 4));
-        }
-    }
-    None
-}
-
-fn auth_scheme(line: &str, i: usize) -> Option<(usize, String)> {
-    let rest = line.get(i..)?;
-    // Compare in place: lowercasing the rest at every position is quadratic.
-    let starts = |word: &str| {
-        rest.as_bytes()
-            .get(..word.len())
-            .is_some_and(|head| head.eq_ignore_ascii_case(word.as_bytes()))
-    };
-    let scheme_len = if starts("bearer ") {
-        7
-    } else if starts("basic ") {
-        6
-    } else {
-        return None;
-    };
-    let tail = rest.get(scheme_len..)?;
-    let n = tail.bytes().take_while(|b| is_token_char(*b)).count();
-    if n >= 8 {
-        Some((
-            i + scheme_len + n,
-            format!("{}[REDACTED]", &rest[..scheme_len]),
-        ))
-    } else {
-        None
-    }
-}
-
-/// `scheme://user:password@host` -> `scheme://[REDACTED]@host`.
-fn url_credentials(line: &str, i: usize) -> Option<(usize, String)> {
-    let rest = line.get(i..)?;
-    let head = &rest.as_bytes()[..rest.len().min(15)];
-    let scheme_end = head.windows(3).position(|part| part == b"://")?;
-    if scheme_end == 0 || scheme_end > 12 {
-        return None;
-    }
-    let after = &rest[scheme_end + 3..];
-    let at = after.find('@')?;
-    let authority = &after[..at];
-    if authority.contains('/') || authority.contains(' ') {
-        return None;
-    }
-    if !authority.contains(':') {
-        return None;
-    }
-    Some((
-        i + scheme_end + 3 + at + 1,
-        format!("{}://[REDACTED]@", &rest[..scheme_end]),
-    ))
-}
-
-/// Words that make a name a secret one when they are one of its `_`, `-`, `.` or camel segments.
-const SECRET_WORDS: [&str; 8] = [
-    "apikey",
-    "passwd",
-    "password",
-    "pwd",
-    "secret",
-    "signature",
-    "sig",
-    "token",
-];
-
-/// Neighbouring segments that name a secret together (`api_key`, `accessKey`).
-const SECRET_PAIRS: [(&str, &str); 3] = [("api", "key"), ("access", "key"), ("private", "key")];
-
-fn is_name_char(c: u8) -> bool {
-    c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'.')
-}
-
-fn names_secret(name: &str) -> bool {
-    let mut words: Vec<String> = vec![String::new()];
-    let mut lower_before = false;
-    for c in name.chars() {
-        if matches!(c, '_' | '-' | '.') || (c.is_ascii_uppercase() && lower_before) {
-            words.push(String::new());
-        }
-        lower_before = c.is_ascii_lowercase() || c.is_ascii_digit();
-        if !matches!(c, '_' | '-' | '.')
-            && let Some(word) = words.last_mut()
-        {
-            word.push(c.to_ascii_lowercase());
-        }
-    }
-    words.retain(|word| !word.is_empty());
-    words.iter().any(|w| SECRET_WORDS.contains(&w.as_str()))
-        || words
-            .windows(2)
-            .any(|w| SECRET_PAIRS.contains(&(w[0].as_str(), w[1].as_str())))
-}
-
-/// An unquoted value that is program text reading the secret from elsewhere, not the secret:
-/// a call, a subscript, or a member of a configuration object. `rest` is the line from the value.
-fn is_code_expression(value: &str, rest: &str) -> bool {
-    let path = |text: &str| {
-        text.split('.').all(|part| {
-            part.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
-                && part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        })
-    };
-    if let Some(open) = value.find(['(', '[']) {
-        let close = if value.as_bytes()[open] == b'(' {
-            ')'
-        } else {
-            ']'
-        };
-        return path(&value[..open]) && rest[open..].contains(close);
-    }
-    const RECEIVERS: [&str; 10] = [
-        "args", "cfg", "config", "env", "options", "opts", "process", "self", "settings", "this",
-    ];
-    path(value)
-        && value
-            .split_once('.')
-            .is_some_and(|(first, _)| RECEIVERS.contains(&first))
-}
-
-/// `api_key = "value"` style assignments (also quoted names, as in JSON), and query parameters
-/// like `?token=value`.
-fn secret_assignment(line: &str, i: usize) -> Option<(usize, String)> {
-    let bytes = line.as_bytes();
-    if i > 0 && is_name_char(bytes[i - 1]) {
-        return None;
-    }
-    let rest = line.get(i..)?;
-    let name_len = rest.bytes().take_while(|b| is_name_char(*b)).count();
-    let name = rest.get(..name_len)?;
-    if !names_secret(name) {
-        return None;
-    }
-    let after = &rest[name_len..];
-    let bytes = after.as_bytes();
-    let mut pos = 0;
-    // The closing quote of a quoted name, possibly escaped.
-    if after.starts_with("\\\"") || after.starts_with("\\'") {
-        pos += 2;
-    } else if after.starts_with(['"', '\'']) {
-        pos += 1;
-    }
-    let skip_space = |mut pos: usize| {
-        while pos < bytes.len() && matches!(bytes[pos], b' ' | b'\t') {
-            pos += 1;
-        }
-        pos
-    };
-    pos = skip_space(pos);
-    if !matches!(bytes.get(pos), Some(b'=' | b':')) {
-        return None;
-    }
-    pos = skip_space(pos + 1);
-    if pos >= bytes.len() {
-        return None;
-    }
-    // Do not touch a value that is already redacted or a short English word in prose.
-    if after[pos..].starts_with("\\\"") {
-        pos += 1;
-    }
-    let quote = if matches!(bytes[pos], b'"' | b'\'') {
-        let q = bytes[pos];
-        pos += 1;
-        Some(q)
-    } else {
-        None
-    };
-    let start_content = pos;
-    let end_content = if let Some(q) = quote {
-        bytes[pos..]
-            .iter()
-            .position(|b| *b == q)
-            .map(|offset| pos + offset)
-            .map(|end| end - usize::from(bytes[end - 1] == b'\\' && end > pos))
-            .unwrap_or(bytes.len())
-    } else {
-        bytes[pos..]
-            .iter()
-            .position(|b| {
-                b.is_ascii_whitespace() || matches!(b, b',' | b';' | b'&' | b')' | b'}' | b']')
-            })
-            .map(|offset| pos + offset)
-            .unwrap_or(bytes.len())
-    };
-    let value = &after[start_content..end_content];
-    if quote.is_none() && is_code_expression(value, &after[start_content..]) {
-        return None;
-    }
-    if value.len() < 4
-        || value.starts_with('[')
-        || value == "null"
-        || value == "true"
-        || value == "false"
-        // Counts and limits (`token_limit: 8000`) are not secrets; passwords may be digits.
-        || (value.bytes().all(|b| b.is_ascii_digit()) && !name.to_ascii_lowercase().contains('p'))
-    {
-        return None;
-    }
-    let mut end = end_content;
-    let mut replacement = format!("{}{}[REDACTED]", name, &after[..start_content]);
-    if let Some(q) = quote {
-        // Keep the closing quote, with the backslash that escapes it.
-        if bytes.get(end) == Some(&b'\\') {
-            replacement.push('\\');
-            end += 1;
-        }
-        if bytes.get(end) == Some(&q) {
-            replacement.push(char::from(q));
-            end += 1;
-        }
-    }
-    Some((i + name_len + end, replacement))
 }
 
 /// Redact bytes when they are valid UTF-8; binary data is returned as-is.

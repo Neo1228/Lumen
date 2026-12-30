@@ -16,6 +16,7 @@ impl State {
     /// questions, deleting an automation, clearing browser data, a changed agent definition.
     pub(crate) fn side_confirm_open(&self) -> bool {
         self.scm.confirm.is_some()
+            || self.scm.stop.is_some()
             || self.scm.depth.confirm.is_some()
             || self.automation_delete_target().is_some()
             || (self.preview.browser_ui.open && self.preview.browser_ui.clear_confirm.is_some())
@@ -29,7 +30,9 @@ impl State {
             return false;
         }
         if matches!(key, KeyInput::Escape) {
-            if self.scm.confirm.is_some() {
+            if self.scm.stop.is_some() {
+                self.secret_stop_cancel();
+            } else if self.scm.confirm.is_some() {
                 self.scm.confirm = None;
             } else if self.scm.depth.confirm.is_some() {
                 self.scm.depth.confirm = None;

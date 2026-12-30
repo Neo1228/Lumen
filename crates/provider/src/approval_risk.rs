@@ -3,6 +3,11 @@
 //! "always allow". This is a reading aid, not a sandbox: a program can still do any of these in
 //! ways a command line does not show.
 
+use std::path::{Path, PathBuf};
+
+use lumen_common::secrets::outgoing::{COMMIT_MESSAGE, Outgoing, named_remote, scan};
+use lumen_common::secrets::scan::{Leak, Tier, scan_text};
+
 use crate::types::{ApprovalContext, ApprovalPreview, ChangeKind};
 
 /// Deepest `sh -c "sh -c ..."` nesting that is still read.
@@ -74,16 +79,152 @@ pub fn classify(tool: &str, detail: &str) -> Option<ApprovalRisk> {
                 .then_some(ApprovalRisk::SecretFile)
         }
         _ => {
-            // The built-in harness shows line breaks and tabs escaped.
-            let script = if name == "run_command" && detail.starts_with("run_command ") {
-                body.replace("\\n", "\n").replace("\\t", "\t")
-            } else {
-                body.to_owned()
-            };
+            let script = shell_script(&name, detail, body);
             let cut =
                 script.ends_with("…[truncated]") || script.ends_with("more characters not shown]");
             script_risk(&script, 0).or(cut.then_some(ApprovalRisk::Unseen))
         }
+    }
+}
+
+/// The command line a request's detail shows.
+fn shell_script(name: &str, detail: &str, body: &str) -> String {
+    // The built-in harness shows line breaks and tabs escaped.
+    if name == "run_command" && detail.starts_with("run_command ") {
+        body.replace("\\n", "\n").replace("\\t", "\t")
+    } else {
+        body.to_owned()
+    }
+}
+
+/// The reason an approval card gives when the command of a request for `tool` would commit or
+/// push certain secrets from `cwd`. Reads the repository: not for the UI thread.
+pub(crate) fn secret_reason_for_request(tool: &str, detail: &str, cwd: &Path) -> Option<String> {
+    let name = tool.to_ascii_lowercase();
+    if !matches!(
+        name.as_str(),
+        "bash" | "shell" | "run_command" | "exec_command" | "execute"
+    ) {
+        return None;
+    }
+    let body = detail
+        .strip_prefix(tool)
+        .and_then(|rest| rest.strip_prefix([' ', ':']))
+        .unwrap_or(detail);
+    secret_reason(&shell_script(&name, detail, body), cwd)
+}
+
+/// [`secret_reason_for_request`] for a command line that is at hand unshortened.
+pub(crate) fn secret_reason(script: &str, cwd: &Path) -> Option<String> {
+    let mut leaks = Vec::new();
+    let mut staging = false;
+    script_leaks(script, &mut cwd.to_path_buf(), 0, &mut staging, &mut leaks);
+    leaks.retain(|leak| leak.tier == Tier::Certain);
+    leaks.dedup();
+    if leaks.is_empty() {
+        return None;
+    }
+    let list: Vec<String> = leaks.iter().take(5).map(Leak::label).collect();
+    Some(lumen_i18n::tr_with(
+        "git.secrets.command",
+        &[("list", &list.join(", "))],
+    ))
+}
+
+/// Scan what each `git commit` and `git push` of `script` would take, following `cd` and `-C`.
+fn script_leaks(
+    script: &str,
+    dir: &mut PathBuf,
+    depth: usize,
+    staging: &mut bool,
+    out: &mut Vec<Leak>,
+) {
+    if depth >= MAX_DEPTH {
+        return;
+    }
+    for command in lex(script) {
+        let mut words = command.words.as_slice();
+        while words.first().is_some_and(|w| {
+            is_assignment(w) || matches!(program(w), "env" | "command" | "nohup" | "time" | "sudo")
+        }) {
+            words = &words[1..];
+        }
+        let Some((first, rest)) = words.split_first() else {
+            continue;
+        };
+        match program(first) {
+            "cd" => {
+                if let Some(to) = rest.first() {
+                    dir.push(to);
+                }
+            }
+            "sh" | "bash" | "zsh" | "dash" => {
+                if let Some(at) = rest
+                    .iter()
+                    .position(|w| w.starts_with('-') && !w.starts_with("--") && w.contains('c'))
+                    && let Some(inner) = rest.get(at + 1)
+                {
+                    script_leaks(inner, &mut dir.clone(), depth + 1, staging, out);
+                }
+            }
+            "git" => git_leaks(rest, dir, staging, out),
+            _ => {}
+        }
+    }
+}
+
+fn git_leaks(args: &[String], cwd: &Path, staging: &mut bool, out: &mut Vec<Leak>) {
+    let mut dir = cwd.to_path_buf();
+    let mut args = args;
+    while let Some(first) = args.first().filter(|a| a.starts_with('-')) {
+        let valued = matches!(first.as_str(), "-C" | "-c" | "--git-dir" | "--work-tree");
+        if first == "-C"
+            && let Some(to) = args.get(1)
+        {
+            dir.push(to);
+        }
+        args = args.get(if valued { 2 } else { 1 }..).unwrap_or_default();
+    }
+    let Some((verb, rest)) = args.split_first() else {
+        return;
+    };
+    let what = match verb.as_str() {
+        // The index changes before the commit runs.
+        "add" | "rm" | "mv" => {
+            *staging = true;
+            return;
+        }
+        "push" if !rest.iter().any(|a| a == "--delete" || a == "-d") => {
+            Outgoing::Push(named_remote(rest.iter().map(String::as_str)))
+        }
+        "rebase" | "cherry-pick" | "revert" | "merge" if rest.iter().any(|a| a == "--continue") => {
+            Outgoing::WorkTree
+        }
+        "commit" => {
+            let mut all = *staging;
+            let mut words = rest.iter();
+            while let Some(word) = words.next() {
+                let short = word.starts_with('-') && !word.starts_with("--");
+                if word == "--all" || (short && word.contains('a')) || !word.starts_with('-') {
+                    all = true;
+                }
+                if (word == "--message" || (short && word.ends_with('m')))
+                    && let Some(message) = words.next()
+                {
+                    scan_text(COMMIT_MESSAGE, 1, message, out);
+                }
+            }
+            if all {
+                Outgoing::WorkTree
+            } else {
+                Outgoing::Staged
+            }
+        }
+        _ => return,
+    };
+    // A repository git cannot read has nothing to publish: the command fails by itself.
+    if let Ok(found) = scan(&dir, what) {
+        out.extend(found.leaks);
     }
 }
 
@@ -455,6 +596,41 @@ fn git_risk(args: &[String]) -> Option<ApprovalRisk> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_commit_or_push_with_a_key_is_named_on_the_card() {
+        let dir = lumen_common::testutil::temp_dir("approval-secrets");
+        let git = |args: &[&str]| {
+            let mut command = lumen_common::proc::git_command();
+            command.args(["-c", "user.name=t", "-c", "user.email=t@t"]);
+            command.args(["-c", "commit.gpgsign=false"]);
+            assert!(
+                command
+                    .args(args)
+                    .current_dir(&dir)
+                    .output()
+                    .is_ok_and(|o| o.status.success()),
+                "{args:?}"
+            );
+        };
+        git(&["init", "-q"]);
+        let key = format!("glpat-{}", "Ab3Cd5Ef7Gh9Jk2Lm4Np6");
+        std::fs::write(dir.join("k.txt"), format!("{key}\n")).expect("write");
+        // Nothing staged: a plain commit takes nothing.
+        assert_eq!(secret_reason("git commit -m x", &dir), None);
+        for script in [
+            "git add -A && git commit -m x",
+            "bash -lc 'git commit -am x'",
+        ] {
+            let reason = secret_reason(script, &dir).expect(script);
+            assert!(reason.contains("k.txt:1 (gitlab-token)") && !reason.contains(&key));
+        }
+        git(&["add", "-A"]);
+        assert!(secret_reason_for_request("Bash", "Bash git commit -m x", &dir).is_some());
+        git(&["commit", "-qm", "x"]);
+        assert!(secret_reason("git push origin HEAD", &dir).is_some());
+        assert_eq!(secret_reason("ls && git status", &dir), None);
+    }
 
     fn bash(script: &str) -> Option<ApprovalRisk> {
         classify("Bash", script)

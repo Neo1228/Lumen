@@ -3,6 +3,10 @@
 //! the request's diff (the same path as the commit message). Every host call goes through
 //! [`State::spawn_task`]; the page reloads when a change lands.
 
+use crate::git::secrets::{self, StopKind, Warnings};
+use lumen_common::secrets::outgoing::Scan;
+use lumen_common::secrets::scan::Leak;
+use lumen_git::{Blocked, GitError};
 use lumen_input::KeyInput;
 use lumen_integrations::forge::{
     ForgeKind, ReactTarget, Reaction, TaskKind, forge_for_cwd, parse_remote,
@@ -56,7 +60,11 @@ pub(crate) fn ai_pr_prompt(
         prompt.push_str(&format!("\n\nCurrent description:\n{}", body.trim()));
     }
     prompt.push_str("\n\nDiff:\n");
-    prompt.push_str(diff);
+    // Keys and webhook addresses are not for the model.
+    prompt.push_str(&lumen_common::secrets::scan::redact_certain(
+        diff,
+        "[REDACTED]",
+    ));
     prompt
 }
 
@@ -189,6 +197,11 @@ impl State {
 
     /// Send the editor's changes to the host.
     pub fn pr_edit_save(&mut self) {
+        self.pr_edit_save_with(Vec::new());
+    }
+
+    /// [`State::pr_edit_save`] with findings the user let through.
+    fn pr_edit_save_with(&mut self, accepted: Vec<Leak>) {
         if self.forge.pr.action.is_some() {
             return;
         }
@@ -216,14 +229,34 @@ impl State {
         let task_selector = selector.clone();
         self.spawn_task(
             "forge edit",
-            move || -> Result<String, String> {
-                forge_for_cwd(&cwd)?.edit(&cwd, &task_selector, kind, &edit)
+            move || -> Result<Result<String, String>, Box<Blocked>> {
+                let mut found = Scan::default();
+                secrets::add_request_text(
+                    &mut found,
+                    edit.title.as_deref().unwrap_or_default(),
+                    edit.body.as_deref().unwrap_or_default(),
+                );
+                let mut warnings = Warnings::default();
+                if let Err(GitError::Secrets(blocked)) =
+                    secrets::judge(found, &accepted, true, &mut warnings)
+                {
+                    return Err(blocked);
+                }
+                Ok(forge_for_cwd(&cwd)
+                    .and_then(|forge| forge.edit(&cwd, &task_selector, kind, &edit)))
             },
             move |s, result| {
                 s.forge.pr.action = None;
                 if s.forge.pr.selector != selector {
                     return;
                 }
+                let result = result.unwrap_or_else(|blocked| {
+                    let text = GitError::Secrets(blocked.clone()).to_string();
+                    s.open_secret_stop(StopKind::PullRequestEdit, blocked.leaks, |s, leaks| {
+                        s.pr_edit_save_with(leaks);
+                    });
+                    Err(text)
+                });
                 match result {
                     Ok(_) => {
                         s.forge.pr.editor = None;

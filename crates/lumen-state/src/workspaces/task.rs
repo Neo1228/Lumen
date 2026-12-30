@@ -2,15 +2,19 @@
 //! each repository's changes, and commit, push, pull request and removal for all of them. The
 //! worktrees themselves are handled by [`lumen_workspace::task_group`].
 
+use crate::git::secrets::{Accepted, StopKind};
+use lumen_common::secrets::scan::Leak;
+use lumen_git::GitError;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
-use lumen_integrations::forge::PrCreate;
 use lumen_workspace::task_group::{self, Member, MemberState, Removal, Status, TaskGroup, Unsaved};
+
+mod act;
+use act::act;
 
 use super::FieldView;
 use super::dialog::{NavOverlay, edit_field, field};
@@ -22,8 +26,6 @@ use lumen_i18n::{Arg, tr, tr_args};
 const SIDEBAR_TASKS: usize = 5;
 /// Changed files a repository row lists before summing up the rest.
 const FILES_SHOWN: usize = 4;
-/// How long a push before a pull request and the request itself may take.
-const PR_TIMEOUT: Duration = Duration::from_secs(120);
 
 /// What one action did to one repository.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -106,6 +108,16 @@ struct Outcome {
     /// Set by a removal check: the view asks before removing.
     check: Option<Vec<Unsaved>>,
     removal: Option<Removal>,
+    /// Repositories the secret scan stopped, what it found and the gate that did.
+    stopped: Stopped,
+}
+
+#[derive(Debug, Default)]
+struct Stopped {
+    action: Option<TaskAction>,
+    members: Vec<usize>,
+    leaks: Vec<Leak>,
+    push: bool,
 }
 
 #[derive(Debug, Default)]
@@ -348,6 +360,11 @@ impl State {
 
     /// Run `action` on every repository of the open task, or on the one at `only`.
     pub fn task_run(&mut self, action: TaskAction, only: Option<usize>) {
+        self.task_run_on(action, only.map(|only| vec![only]), Accepted::default());
+    }
+
+    /// [`State::task_run`] on the repositories at `only`, with findings the user let through.
+    fn task_run_on(&mut self, action: TaskAction, only: Option<Vec<usize>>, accepted: Accepted) {
         if self.ws.nav.tasks.job.is_some() {
             return;
         }
@@ -395,16 +412,27 @@ impl State {
                         .map(|member| member.label.clone())
                         .collect();
                     for (index, member) in group.members.iter().enumerate() {
-                        if only.is_some_and(|only| only != index) || !member.ready() {
+                        if only.as_ref().is_some_and(|only| !only.contains(&index))
+                            || !member.ready()
+                        {
                             continue;
                         }
-                        let note = match act(action, &group.name, &names, member, &message) {
-                            Ok(text) => TaskNote { text, ok: true },
-                            Err(err) => TaskNote {
-                                text: lumen_i18n::error_text::localize(&err),
-                                ok: false,
-                            },
-                        };
+                        let note =
+                            match act(action, &group.name, &names, member, &message, &accepted) {
+                                Ok(text) => TaskNote { text, ok: true },
+                                Err(err) => {
+                                    if let GitError::Secrets(blocked) = &err {
+                                        outcome.stopped.action = Some(action);
+                                        outcome.stopped.members.push(index);
+                                        outcome.stopped.leaks.extend(blocked.leaks.iter().cloned());
+                                        outcome.stopped.push = blocked.push;
+                                    }
+                                    TaskNote {
+                                        text: lumen_i18n::error_text::localize(&err.to_string()),
+                                        ok: false,
+                                    }
+                                }
+                            };
                         outcome.notes.insert(member.label.clone(), note);
                     }
                 }
@@ -549,6 +577,22 @@ impl State {
         self.reload_task_groups();
         self.request_workspace_scan();
         self.ws.nav.tasks.statuses = outcome.statuses;
+        let Stopped {
+            action,
+            members,
+            leaks,
+            push,
+        } = outcome.stopped;
+        if let Some(action) = action {
+            let kind = match action {
+                TaskAction::Commit => StopKind::Commit,
+                TaskAction::Push => StopKind::Push,
+                _ => StopKind::PullRequest,
+            };
+            self.open_secret_stop(kind, leaks, move |s, leaks| {
+                s.task_run_on(action, Some(members), Accepted { push, leaks });
+            });
+        }
         if !outcome.notes.is_empty() {
             self.ws.nav.tasks.notes = outcome.notes;
         }
@@ -709,68 +753,5 @@ fn confirm_view(work: &[Unsaved]) -> TaskConfirmView {
     TaskConfirmView {
         destructive: !work.is_empty(),
         lines,
-    }
-}
-
-/// Commit, push or open a pull request for one repository; the text says what happened.
-fn act(
-    action: TaskAction,
-    task: &str,
-    repositories: &[String],
-    member: &Member,
-    message: &str,
-) -> Result<String, String> {
-    match action {
-        TaskAction::Commit => Ok(tr(if task_group::commit_all(member, message)? {
-            "task.result.committed"
-        } else {
-            "task.result.nothing"
-        })),
-        TaskAction::Push => {
-            if task_group::inspect(member).commits == 0 {
-                return Ok(tr("task.result.no_commits"));
-            }
-            task_group::push(member)?;
-            Ok(tr("task.result.pushed"))
-        }
-        TaskAction::PullRequest => {
-            let status = task_group::inspect(member);
-            if status.commits == 0 {
-                return Ok(tr("task.result.no_commits"));
-            }
-            if !status.files.is_empty() {
-                return Err(tr("task.result.commit_first"));
-            }
-            task_group::push(member)?;
-            let base = member
-                .base
-                .strip_prefix("origin/")
-                .unwrap_or(&member.base)
-                .to_owned();
-            let title = if message.is_empty() {
-                task.replace(['-', '_'], " ")
-            } else {
-                message.lines().next().unwrap_or(task).to_owned()
-            };
-            let body = format!(
-                "Part of task `{task}`, which changes: {}.",
-                repositories.join(", ")
-            );
-            let new = PrCreate {
-                title,
-                body,
-                base: (base != "HEAD").then_some(base),
-                ..PrCreate::default()
-            };
-            let url = crate::git::create_request(&member.path, new, None, PR_TIMEOUT)?;
-            let url = url
-                .split_whitespace()
-                .rfind(|word| word.starts_with("http"));
-            Ok(match url {
-                Some(url) => tr_args("task.result.requested", &[("url", Arg::Str(url))]),
-                None => tr("task.result.requested_no_url"),
-            })
-        }
-        TaskAction::Refresh | TaskAction::Resume => Ok(String::new()),
     }
 }

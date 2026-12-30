@@ -405,6 +405,21 @@ impl Turn<'_> {
                     )
                 }
             }
+            PendingAsk::HostRead {
+                rpc_id,
+                path,
+                line,
+                limit,
+            } => {
+                if decision.is_approved() {
+                    self.do_read(&rpc_id, &path, line, limit)
+                } else {
+                    self.reply(
+                        &rpc_id,
+                        Err((INVALID_PARAMS, "read denied by the user".to_string())),
+                    )
+                }
+            }
             PendingAsk::HostTerminal { rpc_id, params } => {
                 if decision.is_approved() {
                     if matches!(decision, ApprovalDecision::ApproveAlways) {

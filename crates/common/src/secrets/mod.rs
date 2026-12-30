@@ -15,7 +15,9 @@
 mod compare;
 mod file;
 mod native;
+pub mod outgoing;
 mod plaintext;
+pub mod scan;
 mod value;
 
 use std::collections::BTreeMap;
@@ -203,11 +205,16 @@ impl SecretStore {
         Self::with_backends(None, data_dir)
     }
 
-    fn read_index(&self) -> BTreeMap<String, Location> {
-        std::fs::read_to_string(&self.index_path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+    /// Only a missing index is empty: any other failure leaves the file as it is, since writing
+    /// over it would lose track of every secret it names.
+    fn read_index(&self) -> Result<BTreeMap<String, Location>, SecretError> {
+        let unreadable =
+            |err: String| SecretError::Unreadable(format!("{}: {err}", self.index_path.display()));
+        match std::fs::read_to_string(&self.index_path) {
+            Ok(text) => serde_json::from_str(&text).map_err(|err| unreadable(err.to_string())),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(BTreeMap::new()),
+            Err(err) => Err(unreadable(err.to_string())),
+        }
     }
 
     fn write_index(&self, index: &BTreeMap<String, Location>) -> Result<(), SecretError> {
@@ -229,7 +236,8 @@ impl SecretStore {
     /// The account name is invalid or the holding backend failed.
     pub fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
         validate(account, None)?;
-        let index = self.read_index();
+        // Reading changes nothing, so an unreadable index still finds the secret.
+        let index = self.read_index().unwrap_or_default();
         match index.get(account) {
             Some(Location::File) => self.file.get(account),
             Some(Location::Native) => match &self.native {
@@ -255,7 +263,7 @@ impl SecretStore {
     /// The name or value is invalid, or both backends failed.
     pub fn put(&self, account: &str, secret: &str) -> Result<Location, SecretError> {
         validate(account, Some(secret))?;
-        let mut index = self.read_index();
+        let mut index = self.read_index()?;
         let mut location = Location::File;
         if let Some(native) = &self.native {
             match native.put(account, secret) {
@@ -282,11 +290,11 @@ impl SecretStore {
     /// A backend or the index could not be updated.
     pub fn delete(&self, account: &str) -> Result<(), SecretError> {
         validate(account, None)?;
+        let mut index = self.read_index()?;
         if let Some(native) = &self.native {
             native.delete(account)?;
         }
         self.file.delete(account)?;
-        let mut index = self.read_index();
         if index.remove(account).is_some() {
             self.write_index(&index)?;
         }
@@ -297,6 +305,7 @@ impl SecretStore {
     #[must_use]
     pub fn list(&self, prefix: &str) -> Vec<EntryInfo> {
         self.read_index()
+            .unwrap_or_default()
             .into_iter()
             .filter(|(account, _)| account.starts_with(prefix))
             .map(|(account, location)| EntryInfo { account, location })
@@ -311,11 +320,17 @@ impl SecretStore {
             file_path: self.file.path().to_path_buf(),
             file_owner_only: !self.file.path().exists() || owner_only(self.file.path()),
             entries: self.list(""),
+            // An unreadable index is what the user has to hear about first.
             last_native_error: self
-                .last_native_error
-                .lock()
-                .ok()
-                .and_then(|slot| slot.clone()),
+                .read_index()
+                .err()
+                .map(|err| err.to_string())
+                .or_else(|| {
+                    self.last_native_error
+                        .lock()
+                        .ok()
+                        .and_then(|slot| slot.clone())
+                }),
         }
     }
 }
@@ -412,6 +427,26 @@ mod tests {
             Box::new(StdArc::clone(tools)),
             SERVICE,
         ))
+    }
+
+    #[test]
+    fn a_damaged_index_is_reported_and_never_written_over() {
+        let dir = dir("damaged");
+        let store = SecretStore::file_only(&dir);
+        let index = dir.join(INDEX_FILE);
+        std::fs::write(&index, b"{ not json \xff").unwrap();
+        for refused in [
+            store.put("github.a", "tok").map(drop),
+            store.delete("github.a"),
+        ] {
+            assert!(
+                matches!(refused, Err(SecretError::Unreadable(_))),
+                "{refused:?}"
+            );
+        }
+        assert_eq!(std::fs::read(&index).unwrap(), b"{ not json \xff");
+        let shown = store.status().last_native_error.unwrap_or_default();
+        assert!(shown.contains(INDEX_FILE), "{shown}");
     }
 
     #[test]

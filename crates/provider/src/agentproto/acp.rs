@@ -189,6 +189,13 @@ enum PendingAsk {
         rpc_id: Value,
         params: Value,
     },
+    /// A read of a secret path.
+    HostRead {
+        rpc_id: Value,
+        path: PathBuf,
+        line: Option<u64>,
+        limit: Option<u64>,
+    },
 }
 
 enum CallErr {

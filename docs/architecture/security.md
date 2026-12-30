@@ -112,11 +112,16 @@ Keys Lumen reads from its provider config or the credential store are never put 
 
 | File | Protection |
 | --- | --- |
-| Remote host key, password, `authorized_keys` | 0600, owner-only from temp-file creation. Loading rejects group/other-readable permissions |
+| Remote host key, password | 0600, owner-only from temp-file creation. Loading rejects group/other-accessible permissions |
+| Remote `authorized_keys` | Written by the user. Loading rejects a file that group or others can write; the server does not start |
 | Companion device tokens | Stored as SHA-256 hashes, constant-time compare, one-time migration from legacy FNV form |
 | MCP, gateway, remote config | `Debug` output masks secrets |
 | Editor temp files | `.lumen-edit-<pid>-<nanos>-<counter>.tmp` then atomic replace |
 | Session store, settings, hook trust, plugin state | `write_private`/`write_atomic` |
+
+### Secret scanning
+
+One scanner (`lumen_common::secrets::scan`) serves the git gates, shares and the phone, logs and crash reports, MCP server messages, bot replies and the diff sent for a commit message or pull request draft. Certain shapes (key prefixes, private keys, webhook addresses) stop or are removed; `name = value` guesses only warn. Ordinary tool output is not rewritten, since the agent edits from it. An ACP agent's `fs/read_text_file` of a secret path asks first.
 
 ## Companion server (PWA)
 
@@ -156,10 +161,11 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 - Default bind `127.0.0.1:2222`; network exposure requires an explicit `--bind`.
 - Creates and keeps an Ed25519 host key in the data directory. Existing keys must be 0600.
 - Auth: public keys from `authorized_keys` or a generated data-directory password (fixed by `LUMEN_REMOTE_PASSWORD`). An empty password means no password and never allows a blank login.
-- `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
+- An `authorized_keys` line with options the server cannot enforce (`from=`, `command=`, ...) is ignored, so that key cannot log in. `restrict` and the `no-*` options are accepted.
+- One connection may hold at most 4 channels.
 - The REPL handles an allowlist only. `!cmd` lines and unlisted slash commands are refused, never forwarded to the model or a shell.
 - Channel queues are bounded (output 256 chunks, input 1024).
-- Unauthenticated connections share a 24 h inactivity timeout.
+- A connection that does not authenticate within 30 s is dropped; idle connections close after 24 h.
 
 ## Local data and contention
 
@@ -170,7 +176,6 @@ Shared HTTP surface of `lumen companion` and `lumen serve`.
 ## Open risks and unverified areas
 
 - Some `lumen-state` APIs still return `Result<_, String>`.
-- Remote `authorized_keys` options are not enforced; unauthenticated connections share a timeout.
 - Companion built-in HTTPS is tested with a rustls client and an opt-in headless Chrome run; a physical phone and an external TLS reverse proxy are still unverified.
 - Windows and Linux permission, sandbox and terminal-daemon paths are not verified at runtime outside CI.
 

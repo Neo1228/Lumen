@@ -1,4 +1,6 @@
 use super::*;
+use crate::git::secrets::{Accepted, StopKind, Warnings};
+use lumen_git::Blocked;
 
 impl State {
     /// Queue `op` and start it when nothing else runs.
@@ -18,38 +20,37 @@ impl State {
         self.scm.ops.running = true;
         self.scm.busy = Some(op.busy);
         let root = self.scm_root();
-        let steps = op.steps.clone();
-        let timeout = op.timeout;
-        let effect = op.effect;
-        let done_text = op.done.clone();
-        let busy = op.busy;
         self.spawn_task(
-            op.label,
-            move || run_steps(&root, &steps, timeout),
-            move |s, result| s.scm_op_finished(busy, effect, &done_text, result),
+            op.label.clone(),
+            move || {
+                let result = run_steps(&root, &op.steps, op.timeout, &op.accepted);
+                (op, result)
+            },
+            |s, (op, result)| s.scm_op_finished(op, result),
         );
     }
 
     pub(super) fn scm_op_finished(
         &mut self,
-        busy: ScmBusy,
-        effect: Effect,
-        done: &str,
-        result: Result<String, GitError>,
+        op: ScmOp,
+        result: Result<(String, Warnings), GitError>,
     ) {
         self.scm.ops.running = false;
         self.scm.busy = None;
         let current = self.task_workspace_is_current();
         match result {
-            Ok(text) => {
+            Ok((text, warnings)) => {
                 if current {
                     self.scm.depth.recovery = None;
-                    self.scm_apply_effect(effect, &text);
-                    let shown = if done.is_empty() {
+                    self.scm_apply_effect(op.effect, &text);
+                    let mut shown = if op.done.is_empty() {
                         headline(&text)
                     } else {
-                        done.to_owned()
+                        op.done
                     };
+                    if let Some(warning) = warnings.text() {
+                        shown = format!("{shown} {warning}");
+                    }
                     self.scm.notice = (!shown.is_empty()).then(|| ScmNotice {
                         kind: NoticeKind::Info,
                         text: shown.clone(),
@@ -57,10 +58,15 @@ impl State {
                     self.status = StatusMessage::success(shown);
                 }
             }
+            Err(GitError::Secrets(blocked)) => {
+                if current {
+                    self.scm_stopped_for_secrets(op, *blocked);
+                }
+            }
             Err(err) => {
                 if current {
                     let said = err.to_string();
-                    let what = match busy {
+                    let what = match op.busy {
                         ScmBusy::Commit => lumen_i18n::tr("state.msg.commit"),
                         ScmBusy::Push => lumen_i18n::tr("state.msg.push"),
                         ScmBusy::Pull => lumen_i18n::tr("state.msg.pull"),
@@ -82,7 +88,7 @@ impl State {
                         ],
                     ));
                     self.scm_depth_after_failure(&said);
-                    self.scm_set_recovery(busy, &said);
+                    self.scm_set_recovery(op.busy, &said);
                     self.scm.notice = Some(ScmNotice {
                         kind: NoticeKind::Error,
                         text: said,
@@ -99,6 +105,34 @@ impl State {
             }
         }
         self.scm_start_next();
+    }
+
+    /// Ask about the findings; going on runs the operation again from the stopped step.
+    fn scm_stopped_for_secrets(&mut self, mut op: ScmOp, blocked: Blocked) {
+        let committed = op.steps[..blocked.step]
+            .iter()
+            .any(|s| matches!(&s.kind, StepKind::Git(a) if a.iter().any(|w| w == "commit")));
+        if committed && op.effect == Effect::Committed {
+            self.scm_apply_effect(op.effect, "");
+            op.effect = Effect::None;
+        }
+        op.steps.drain(..blocked.step);
+        let text = GitError::Secrets(Box::new(blocked.clone())).to_string();
+        self.status = StatusMessage::error(text.clone());
+        self.scm.notice = Some(ScmNotice {
+            kind: NoticeKind::Error,
+            text,
+        });
+        let push = blocked.push;
+        let kind = if push {
+            StopKind::Push
+        } else {
+            StopKind::Commit
+        };
+        self.open_secret_stop(kind, blocked.leaks, move |s, leaks| {
+            op.accepted = Accepted { push, leaks };
+            s.scm_queue(op);
+        });
     }
 
     pub(super) fn scm_apply_effect(&mut self, effect: Effect, output: &str) {
@@ -148,6 +182,7 @@ impl State {
             },
             done: done.to_owned(),
             effect,
+            accepted: Accepted::default(),
         }
     }
 }

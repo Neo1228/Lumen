@@ -282,3 +282,28 @@ fn a_question_reaches_the_client_and_its_typed_answer_reaches_the_agent() {
     assert_eq!(text, "Building.");
     pair.finish();
 }
+
+#[test]
+fn a_commit_with_a_key_is_refused_without_naming_it() {
+    let (_dir, workspace, data_dir) = setup("commit-secret");
+    repository(&workspace);
+    let key = format!("glpat-{}", "Ab3Cd5Ef7Gh9Jk2Lm4Np6");
+    std::fs::write(workspace.join("k.txt"), format!("{key}\n")).expect("write");
+    let mut pair = pair(&workspace, &data_dir);
+    call(&mut pair, "git_stage", json!({"all": true}));
+    for message in ["second", "with a key in it"] {
+        let err = refused(&mut pair, "git_commit", json!({"message": message}));
+        assert!(
+            err.contains("k.txt:1 (gitlab-token)") && !err.contains(&key),
+            "{err}"
+        );
+    }
+    call(&mut pair, "git_unstage", json!({"all": true}));
+    let message = format!("token {key}");
+    let err = refused(&mut pair, "git_commit", json!({"message": message}));
+    assert!(
+        err.contains("commit message:1") && !err.contains(&key),
+        "{err}"
+    );
+    pair.finish();
+}

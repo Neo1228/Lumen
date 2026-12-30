@@ -342,6 +342,7 @@ impl Turn<'_> {
                         Some((rpc_id.clone(), json!({"action": "cancel"})))
                     }
                     PendingAsk::HostWrite { rpc_id, .. }
+                    | PendingAsk::HostRead { rpc_id, .. }
                     | PendingAsk::HostTerminal { rpc_id, .. } => {
                         let message =
                             self.builder

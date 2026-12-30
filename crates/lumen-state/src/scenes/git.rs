@@ -46,6 +46,15 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("scm-turn", |state| state.scene_scm_turn()),
     ("scm-base", |state| state.scene_scm_base_picker()),
     ("scm-confirm", |state| state.scene_scm_confirm()),
+    ("scm-secrets", |state| state.scene_scm_secrets()),
+    ("light-scm-secrets", |state| {
+        state.set_theme(false);
+        state.scene_scm_secrets();
+    }),
+    ("scm-secrets-de", |state| {
+        state.set_language(crate::Lang::De);
+        state.scene_scm_secrets();
+    }),
     ("scm-tree", |state| state.scene_scm_tree()),
     ("scm-wrap", |state| state.scene_scm_wrap()),
     ("scm-full", |state| state.scene_scm_full()),

@@ -546,3 +546,50 @@ fn one_approval_covers_one_command_only() {
     assert_eq!(seen.lock().unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn reading_a_secret_path_asks_first() {
+    let root = lumen_common::testutil::temp_dir("acp-secret-read");
+    std::fs::write(root.join(".env"), "A=1\n").unwrap();
+    let path = root.join(".env").to_string_lossy().to_string();
+    let wire = connect(move |mut agent| {
+        let session = handshake(&mut agent, json!({}));
+        let prompt = agent.expect_method("session/prompt");
+        for (id, allowed) in [(101, false), (102, true)] {
+            agent.send(
+                json!({"jsonrpc": "2.0", "id": id, "method": "fs/read_text_file",
+                "params": {"sessionId": session, "path": path}}),
+            );
+            let reply = loop {
+                let message = agent.read().unwrap();
+                if message.get("id") == Some(&json!(id)) {
+                    break message;
+                }
+            };
+            if allowed {
+                assert_eq!(reply["result"]["content"], "A=1\n", "{reply}");
+            } else {
+                assert!(reply["error"].is_object(), "{reply}");
+            }
+        }
+        end_turn(&mut agent, &prompt, "end_turn");
+    });
+    let answers = Mutex::new(vec![ApprovalDecision::Approve, ApprovalDecision::Deny]);
+    let (hook, seen) = recording_hook(move |_| {
+        answers
+            .lock()
+            .ok()
+            .and_then(|mut list| list.pop())
+            .unwrap_or(ApprovalDecision::Deny)
+    });
+    let mut req = request(HarnessMode::Full, Some(hook));
+    req.cwd = root.to_path_buf();
+    let mut events = Vec::new();
+    run(wire, "Fake", &req, &mut collect(&mut events)).unwrap();
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 2, "even full access asks");
+    assert!(
+        seen.iter()
+            .all(|r| r.detail == ".env" && r.context.explicit)
+    );
+}

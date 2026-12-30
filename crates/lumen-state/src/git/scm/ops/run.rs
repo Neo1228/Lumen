@@ -1,4 +1,5 @@
 use super::*;
+use crate::git::secrets::{Accepted, Warnings, git_gate};
 
 /// One command of an operation.
 #[derive(Clone, Debug)]
@@ -56,6 +57,8 @@ pub(crate) struct ScmOp {
     pub(crate) timeout: Duration,
     pub(crate) done: String,
     pub(crate) effect: Effect,
+    /// Findings the user let through for this operation.
+    pub(crate) accepted: Accepted,
 }
 
 /// The panel's queue of operations; the head one is running.
@@ -93,14 +96,25 @@ pub(super) fn scratch_path(ext: &str) -> PathBuf {
     ))
 }
 
-/// Run `steps` in `root`; the output of the last one, or the first failure.
+/// Run `steps` in `root`; the output of the last one, or the first failure. A commit or push
+/// step passes the secret gate first.
 pub(crate) fn run_steps(
     root: &Path,
     steps: &[Step],
     timeout: Duration,
-) -> Result<String, GitError> {
+    accepted: &Accepted,
+) -> Result<(String, Warnings), GitError> {
     let mut last = String::new();
-    for step in steps {
+    let mut warnings = Warnings::default();
+    for (index, step) in steps.iter().enumerate() {
+        if let StepKind::Git(args) = &step.kind {
+            git_gate(root, args, accepted, &mut warnings).map_err(|mut err| {
+                if let GitError::Secrets(blocked) = &mut err {
+                    blocked.step = index;
+                }
+                err
+            })?;
+        }
         last = run_step(root, step, timeout).map_err(|err| {
             if steps.len() > 1 {
                 GitError::Step(step.label, Box::new(err))
@@ -109,7 +123,7 @@ pub(crate) fn run_steps(
             }
         })?;
     }
-    Ok(last)
+    Ok((last, warnings))
 }
 
 pub(super) fn run_step(root: &Path, step: &Step, timeout: Duration) -> Result<String, GitError> {

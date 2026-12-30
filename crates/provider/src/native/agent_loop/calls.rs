@@ -340,6 +340,13 @@ pub(super) fn run_call(
             None
         };
     let gated = required.is_some();
+    // A commit or push that would carry a key is for a person to decide, in every mode.
+    let required = required.or_else(|| {
+        let command = args.get("command")?.as_str()?;
+        (name == "run_command")
+            .then(|| crate::approval_risk::secret_reason(command, root))
+            .flatten()
+    });
     let selection = match request_approval(
         request.mode,
         name,

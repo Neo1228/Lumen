@@ -37,6 +37,26 @@ fn discard_asks_first_and_cancel_keeps_the_files() {
 }
 
 #[test]
+fn a_stopped_commit_names_the_findings_and_cancel_closes_it() {
+    let (_dir, mut runtime) = scene("scm-secrets", "scm-secrets-ui");
+    runtime.pointer_move(0.0, 0.0);
+    let lines = runtime.state().secret_stop().map(|stop| stop.lines());
+    assert_eq!(
+        lines.as_deref(),
+        Some(
+            [
+                "crates/provider/src/backoff.rs:42 (github-token)".to_owned(),
+                "deploy/notify.sh:7 (webhook-url)".to_owned(),
+            ]
+            .as_slice()
+        )
+    );
+    assert!(is_pressable(&runtime, "scm.secrets.go"));
+    click(&mut runtime, "scm.secrets.cancel");
+    assert!(runtime.state().secret_stop().is_none());
+}
+
+#[test]
 fn full_file_scene_folds_unchanged_lines_and_expands_on_click() {
     let (_dir, mut runtime) = scene("scm-full", "scm-full-ui");
     let fold = first_key(&runtime, "scm.diff.fold.").expect("a folded unchanged region");

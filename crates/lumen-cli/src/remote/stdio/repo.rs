@@ -6,6 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
+use lumen_common::secrets::outgoing::{COMMIT_MESSAGE, Outgoing, scan};
+use lumen_common::secrets::scan::{Leak, Tier, scan_text};
 use lumen_state::State;
 use lumen_workspace::search::{SearchBackend, SearchEvent, SearchOptions, run_search};
 use lumen_workspace::worktree::validate_branch_name;
@@ -199,10 +201,31 @@ pub(super) fn commit(state: &State, message: &str) -> Result<Value, String> {
     if message.len() > MAX_MESSAGE_BYTES {
         return Err(format!("message is longer than {MAX_MESSAGE_BYTES} bytes"));
     }
+    refuse_secrets(state, message)?;
     run(state, &["commit", "-q", "-m", message])?;
     let line = run(state, &["log", "-1", "--format=%h%x09%s"])?;
     let (hash, subject) = line.trim().split_once('\t').unwrap_or((line.trim(), ""));
     Ok(json!({"commit": hash, "subject": subject}))
+}
+
+/// The remote protocol has no way past the secret gate: the desktop asks, a terminal does not
+/// scan.
+fn refuse_secrets(state: &State, message: &str) -> Result<(), String> {
+    let mut leaks = scan(state.cwd(), Outgoing::Staged)?.leaks;
+    scan_text(COMMIT_MESSAGE, 1, message, &mut leaks);
+    let found: Vec<String> = leaks
+        .iter()
+        .filter(|leak| leak.tier == Tier::Certain)
+        .take(5)
+        .map(Leak::label)
+        .collect();
+    if found.is_empty() {
+        return Ok(());
+    }
+    Err(format!(
+        "commit stopped, secret found in {}; if it is intended, commit from the desktop app or a terminal",
+        found.join(", ")
+    ))
 }
 
 /// Local branches, the checked-out one named in `current` (empty when detached).

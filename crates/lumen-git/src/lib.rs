@@ -13,4 +13,4 @@ pub mod notes;
 pub mod scm;
 pub mod status;
 
-pub use error::{GitError, git_command, run_shell_in};
+pub use error::{Blocked, GitError, git_command, run_shell_in};

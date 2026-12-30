@@ -2,8 +2,12 @@
 
 use super::*;
 use crate::State;
+use crate::git::secrets::{self, Accepted, StopKind, Warnings};
 use crate::util::keyword_arg;
 use lumen_common::proc::shell_word;
+use lumen_common::secrets::outgoing::Outgoing;
+use lumen_common::secrets::scan::Leak;
+use lumen_git::{GitError, git_command, run_shell_in};
 
 const GIT_USAGE: &str = "Usage: /git status|panel|diff|log|stage [path]|unstage [path]|commit <msg>|amend [msg]|push|force-push|pull|fetch|sync|pr <title>";
 
@@ -128,7 +132,7 @@ impl State {
         } else {
             vec!["commit", "--amend", "-m", message]
         };
-        self.git_task(&args, |s, result| match result {
+        self.gated_git(&args, Accepted::default(), |s, result| match result {
             Ok(text) => {
                 s.push_system(if text.trim().is_empty() {
                     lumen_i18n::tr("korean.msg.amended_commit")
@@ -149,7 +153,8 @@ impl State {
             self.push_system(lumen_i18n::tr("korean.msg.usage_git_commit_message"));
             return;
         }
-        self.git_task(&["commit", "-m", message], |s, result| match result {
+        let args = ["commit", "-m", message];
+        self.gated_git(&args, Accepted::default(), |s, result| match result {
             Ok(text) => {
                 s.push_system(text);
                 s.save();
@@ -167,7 +172,7 @@ impl State {
         } else {
             vec!["push"]
         };
-        self.git_task(&args, move |s, result| match result {
+        self.gated_git(&args, Accepted::default(), move |s, result| match result {
             Ok(text) => {
                 s.push_system(if text.trim().is_empty() {
                     if force {
@@ -206,22 +211,92 @@ impl State {
             self.push_system(lumen_i18n::tr("korean.msg.usage_git_pr_title"));
             return;
         }
+        self.git_pull_request_gated(title.to_owned(), Vec::new());
+    }
+
+    /// `gh pr create` behind the secret gate: the title and the commits it publishes.
+    fn git_pull_request_gated(&mut self, title: String, accepted: Vec<Leak>) {
         let draft = if self.pane_prefs().pr_draft {
             " --draft"
         } else {
             ""
         };
-        let command = format!("gh pr create --fill{draft} --title {}", shell_word(title));
-        self.shell_task(command, |s, result| match result {
-            Ok(text) => s.push_system(if text.trim().is_empty() {
-                lumen_i18n::tr("korean.msg.pr_command_finished")
-            } else {
-                text
-            }),
-            Err(err) => s.push_system(lumen_i18n::tr_with(
-                "korean.msg.pull_request_create_failed",
-                &[("err", &err)],
-            )),
-        });
+        let command = format!("gh pr create --fill{draft} --title {}", shell_word(&title));
+        let (cwd, timeout) = (self.ws.cwd.clone(), self.ws.shell_timeout);
+        self.spawn_task(
+            command.clone(),
+            move || {
+                let mut warnings = Warnings::default();
+                let result = secrets::read(&cwd, Outgoing::Push(None))
+                    .and_then(|mut found| {
+                        secrets::add_request_text(&mut found, &title, "");
+                        secrets::judge(found, &accepted, true, &mut warnings)
+                    })
+                    .and_then(|()| run_shell_in(&cwd, &command, timeout));
+                (title, result, warnings)
+            },
+            |s, (title, result, warnings)| {
+                if let Some(warning) = warnings.text() {
+                    s.push_system(warning);
+                }
+                match result {
+                    Ok(text) => s.push_system(if text.trim().is_empty() {
+                        lumen_i18n::tr("korean.msg.pr_command_finished")
+                    } else {
+                        text
+                    }),
+                    Err(GitError::Secrets(blocked)) => {
+                        s.push_system(GitError::Secrets(blocked.clone()).to_string());
+                        s.open_secret_stop(StopKind::PullRequest, blocked.leaks, move |s, ok| {
+                            s.git_pull_request_gated(title, ok);
+                        });
+                    }
+                    Err(err) => s.push_system(lumen_i18n::tr_with(
+                        "korean.msg.pull_request_create_failed",
+                        &[("err", &err)],
+                    )),
+                }
+            },
+        );
+    }
+
+    /// [`State::git_task`] behind the secret gate of commit and push.
+    fn gated_git<F>(&mut self, args: &[&str], accepted: Accepted, done: F)
+    where
+        F: FnOnce(&mut State, Result<String, GitError>) + Send + 'static,
+    {
+        let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+        let command = git_command(&words);
+        let (cwd, timeout) = (self.ws.cwd.clone(), self.ws.shell_timeout);
+        self.spawn_task(
+            command.clone(),
+            move || {
+                let mut warnings = Warnings::default();
+                let result = secrets::git_gate(&cwd, &args, &accepted, &mut warnings)
+                    .and_then(|()| run_shell_in(&cwd, &command, timeout));
+                (args, result, warnings)
+            },
+            move |s, (args, result, warnings)| {
+                if let Some(warning) = warnings.text() {
+                    s.push_system(warning);
+                }
+                let Err(GitError::Secrets(blocked)) = result else {
+                    done(s, result);
+                    return;
+                };
+                let push = blocked.push;
+                s.push_system(GitError::Secrets(blocked.clone()).to_string());
+                let kind = if push {
+                    StopKind::Push
+                } else {
+                    StopKind::Commit
+                };
+                s.open_secret_stop(kind, blocked.leaks, move |s, leaks| {
+                    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                    s.gated_git(&args, Accepted { push, leaks }, done);
+                });
+            },
+        );
     }
 }
