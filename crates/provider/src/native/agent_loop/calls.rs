@@ -1,4 +1,5 @@
 use super::*;
+use lumen_workspace::tool_pipeline::ToolCall;
 use std::path::{Path, PathBuf};
 
 /// The arguments as a JSON object, or the message to hand back to the model.
@@ -402,7 +403,7 @@ struct Executed {
 /// Run a call that was admitted and approved, taking the sibling's turn if it changes anything.
 fn execute_call(
     ctx: &StepContext<'_>,
-    tool: &lumen_workspace::tool_pipeline::ToolCall<'_>,
+    tool: &ToolCall<'_>,
     (root, name, args): (&Path, &str, &Value),
     selection: Option<&[String]>,
     (prefetched, mcp): (Option<Traced>, &mut crate::mcp::McpManager),
