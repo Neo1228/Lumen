@@ -196,55 +196,6 @@ pub(super) fn run(
                 text,
             )
         }
-        "tap" => {
-            let x = number(required(parsed, 0, "--x", "x")?, "x")?;
-            let y = number(required(parsed, 1, "--y", "y")?, "y")?;
-            emulators.tap(&target, x, y).map_err(emulator_error)?;
-            emit(json!({ "tapped": [x, y] }), format!("Tapped ({x}, {y})"))
-        }
-        "type" => {
-            let text = positional_or_flag(parsed, 0, "--text")
-                .ok_or_else(|| invalid_argument("text is required"))?;
-            emulators.type_text(&target, text).map_err(emulator_error)?;
-            emit(
-                json!({ "typed": text.chars().count() }),
-                "Typed text".to_owned(),
-            )
-        }
-        "gesture" => {
-            let raw = required(parsed, 0, "--points", "points")?;
-            let points = gesture_points(raw)?;
-            emulators
-                .gesture(&target, &points)
-                .map_err(emulator_error)?;
-            emit(
-                json!({ "points": points.len() }),
-                format!("Sent gesture with {} points", points.len()),
-            )
-        }
-        "button" => {
-            let name = required(parsed, 0, "--name", "name")?;
-            emulators.button(&target, name).map_err(emulator_error)?;
-            emit(json!({ "button": name }), format!("Pressed {name}"))
-        }
-        "rotate" => {
-            let orientation = required(parsed, 0, "--orientation", "orientation")?;
-            emulators
-                .rotate(&target, orientation)
-                .map_err(emulator_error)?;
-            emit(
-                json!({ "orientation": orientation }),
-                format!("Rotated {orientation}"),
-            )
-        }
-        "exec" => {
-            let command = parsed
-                .value("--command")
-                .or_else(|| parsed.positionals.first().map(String::as_str))
-                .ok_or_else(|| invalid_argument("exec requires --command"))?;
-            let output = emulators.exec(&target, command).map_err(emulator_error)?;
-            emit(json!(output), output.trim_end().to_owned())
-        }
         "kill" => {
             let session = emulators.kill(&target).map_err(emulator_error)?;
             emit(
@@ -259,58 +210,13 @@ pub(super) fn run(
                 format!("Shut down {}", session.device),
             )
         }
-        "install" => {
-            let path = required(parsed, 0, "--path", "apkPath")?;
-            let resolved: PathBuf =
-                std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
-            let resolved = resolved.to_string_lossy().into_owned();
-            emulators
-                .install(&target, &resolved, parsed.has("--reinstall"))
-                .map_err(emulator_error)?;
-            emit(
-                json!({ "installed": resolved }),
-                format!("Installed {resolved}"),
-            )
+        "tap" | "type" | "gesture" | "button" | "rotate" | "exec" => {
+            let (value, text) = input_command(sub, &emulators, &target, parsed)?;
+            emit(value, text)
         }
-        "launch" => {
-            let package = required(parsed, 0, "--package", "package")?;
-            emulators
-                .launch(&target, package, parsed.value("--activity"))
-                .map_err(emulator_error)?;
-            emit(
-                json!({ "launched": package }),
-                format!("Launched {package}"),
-            )
-        }
-        "permissions" => {
-            let op_text = required(parsed, 0, "--op", "op")?;
-            let op = PermissionOp::parse(op_text)
-                .ok_or_else(|| invalid_argument("<op> must be grant, revoke, or reset"))?;
-            let package = positional_or_flag(parsed, 1, "--package");
-            let permission = positional_or_flag(parsed, 2, "--permission");
-            if op == PermissionOp::Reset && (package.is_some() || permission.is_some()) {
-                return Err(invalid_argument(
-                    "reset does not accept package or permission",
-                ));
-            }
-            if op != PermissionOp::Reset && permission.is_none() {
-                return Err(invalid_argument(format!(
-                    "<permission> is required for {}",
-                    op.word()
-                )));
-            }
-            if op != PermissionOp::Reset && package.is_none() {
-                return Err(invalid_argument("--package is required"));
-            }
-            emulators
-                .permissions(&target, op, package, permission)
-                .map_err(emulator_error)?;
-            let text = if op == PermissionOp::Reset {
-                "Reset runtime permissions".to_owned()
-            } else {
-                format!("{} {}", op.word(), package.unwrap_or_default())
-            };
-            emit(json!({ "op": op.word() }), text)
+        "install" | "launch" | "permissions" => {
+            let (value, text) = app_command(sub, &emulators, &target, parsed)?;
+            emit(value, text)
         }
         "ax" => {
             let tree = emulators.ax(&target).map_err(emulator_error)?;
@@ -349,6 +255,136 @@ pub(super) fn run(
                     .join("\n")
             };
             emit(json!(rows), text)
+        }
+        other => Err(invalid_argument(format!(
+            "unknown emulator command '{other}'"
+        ))),
+    }
+}
+
+/// Taps, keys and commands sent to the attached device.
+fn input_command(
+    sub: &str,
+    emulators: &Emulators,
+    target: &Target<'_>,
+    parsed: &spec::Parsed,
+) -> Result<(Value, String), CliError> {
+    match sub {
+        "tap" => {
+            let x = number(required(parsed, 0, "--x", "x")?, "x")?;
+            let y = number(required(parsed, 1, "--y", "y")?, "y")?;
+            emulators.tap(&target, x, y).map_err(emulator_error)?;
+            Ok((json!({ "tapped": [x, y] }), format!("Tapped ({x}, {y})")))
+        }
+        "type" => {
+            let text = positional_or_flag(parsed, 0, "--text")
+                .ok_or_else(|| invalid_argument("text is required"))?;
+            emulators.type_text(&target, text).map_err(emulator_error)?;
+            Ok((
+                json!({ "typed": text.chars().count() }),
+                "Typed text".to_owned(),
+            ))
+        }
+        "gesture" => {
+            let raw = required(parsed, 0, "--points", "points")?;
+            let points = gesture_points(raw)?;
+            emulators
+                .gesture(&target, &points)
+                .map_err(emulator_error)?;
+            Ok((
+                json!({ "points": points.len() }),
+                format!("Sent gesture with {} points", points.len()),
+            ))
+        }
+        "button" => {
+            let name = required(parsed, 0, "--name", "name")?;
+            emulators.button(&target, name).map_err(emulator_error)?;
+            Ok((json!({ "button": name }), format!("Pressed {name}")))
+        }
+        "rotate" => {
+            let orientation = required(parsed, 0, "--orientation", "orientation")?;
+            emulators
+                .rotate(&target, orientation)
+                .map_err(emulator_error)?;
+            Ok((
+                json!({ "orientation": orientation }),
+                format!("Rotated {orientation}"),
+            ))
+        }
+        "exec" => {
+            let command = parsed
+                .value("--command")
+                .or_else(|| parsed.positionals.first().map(String::as_str))
+                .ok_or_else(|| invalid_argument("exec requires --command"))?;
+            let output = emulators.exec(&target, command).map_err(emulator_error)?;
+            Ok((json!(output), output.trim_end().to_owned()))
+        }
+        other => Err(invalid_argument(format!(
+            "unknown emulator command '{other}'"
+        ))),
+    }
+}
+
+/// Install, start and permit apps.
+fn app_command(
+    sub: &str,
+    emulators: &Emulators,
+    target: &Target<'_>,
+    parsed: &spec::Parsed,
+) -> Result<(Value, String), CliError> {
+    match sub {
+        "install" => {
+            let path = required(parsed, 0, "--path", "apkPath")?;
+            let resolved: PathBuf =
+                std::path::absolute(path).unwrap_or_else(|_| PathBuf::from(path));
+            let resolved = resolved.to_string_lossy().into_owned();
+            emulators
+                .install(&target, &resolved, parsed.has("--reinstall"))
+                .map_err(emulator_error)?;
+            Ok((
+                json!({ "installed": resolved }),
+                format!("Installed {resolved}"),
+            ))
+        }
+        "launch" => {
+            let package = required(parsed, 0, "--package", "package")?;
+            emulators
+                .launch(&target, package, parsed.value("--activity"))
+                .map_err(emulator_error)?;
+            Ok((
+                json!({ "launched": package }),
+                format!("Launched {package}"),
+            ))
+        }
+        "permissions" => {
+            let op_text = required(parsed, 0, "--op", "op")?;
+            let op = PermissionOp::parse(op_text)
+                .ok_or_else(|| invalid_argument("<op> must be grant, revoke, or reset"))?;
+            let package = positional_or_flag(parsed, 1, "--package");
+            let permission = positional_or_flag(parsed, 2, "--permission");
+            if op == PermissionOp::Reset && (package.is_some() || permission.is_some()) {
+                return Err(invalid_argument(
+                    "reset does not accept package or permission",
+                ));
+            }
+            if op != PermissionOp::Reset && permission.is_none() {
+                return Err(invalid_argument(format!(
+                    "<permission> is required for {}",
+                    op.word()
+                )));
+            }
+            if op != PermissionOp::Reset && package.is_none() {
+                return Err(invalid_argument("--package is required"));
+            }
+            emulators
+                .permissions(&target, op, package, permission)
+                .map_err(emulator_error)?;
+            let text = if op == PermissionOp::Reset {
+                "Reset runtime permissions".to_owned()
+            } else {
+                format!("{} {}", op.word(), package.unwrap_or_default())
+            };
+            Ok((json!({ "op": op.word() }), text))
         }
         other => Err(invalid_argument(format!(
             "unknown emulator command '{other}'"
