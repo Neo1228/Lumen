@@ -70,8 +70,20 @@ impl State {
         let previous = self.frame.pointer;
         self.frame.pointer = (x, y);
         let toast_changed = self.toast_pointer_move(x);
+        let changed = self.drag_pointer_move(x, y) || toast_changed;
+        // The tooltip is anchored to the pointer, so it must follow it while shown.
+        changed
+            || terminal_changed
+            || file_drag_changed
+            || (self.frame.pointer != previous
+                && self.frame.context_menu.is_none()
+                && self.tooltip_ready())
+    }
+
+    /// Apply the active resize or drag, and report whether anything moved.
+    fn drag_pointer_move(&mut self, x: f32, y: f32) -> bool {
         let widths = self.layout_widths();
-        let mut changed = toast_changed;
+        let mut changed = false;
         match self.layout.drag.clone() {
             Drag::Resize(Resize::LeftSidebar) => {
                 let before = self.layout.sidebar_width;
@@ -86,32 +98,7 @@ impl State {
                 self.layout.inspector_width = (self.layout.viewport.0 - x).clamp(220.0, 480.0);
                 changed = differs(before, self.layout.inspector_width);
             }
-            Drag::Resize(Resize::Split(seam_id)) => {
-                let gap = lumen_core::layout::PANE_CARD_GAP;
-                let geometry = self.dock_geometry_abs();
-                if let Some(seam) = geometry.seams.iter().find(|seam| seam.id == seam_id) {
-                    let (raw, usable, min_pane) = match seam.axis {
-                        SplitAxis::Horizontal => (
-                            (x - seam.node_rect.x) / (seam.node_rect.w - gap).max(1.0),
-                            (seam.node_rect.w - gap).max(1.0),
-                            MIN_SPLIT_PANE_W,
-                        ),
-                        SplitAxis::Vertical => (
-                            (y - seam.node_rect.y) / (seam.node_rect.h - gap).max(1.0),
-                            (seam.node_rect.h - gap).max(1.0),
-                            MIN_SPLIT_PANE_H,
-                        ),
-                    };
-                    let ratio = if usable >= min_pane * 2.0 {
-                        raw.clamp(min_pane / usable, 1.0 - min_pane / usable)
-                    } else {
-                        raw
-                    };
-                    let before = self.dock().split_ratio(seam.id);
-                    self.layout.bench.set_split_ratio(seam.id, ratio);
-                    changed = before != self.dock().split_ratio(seam.id);
-                }
-            }
+            Drag::Resize(Resize::Split(seam_id)) => changed = self.drag_split_seam(seam_id, x, y),
             Drag::Tab(TabDrag::Pressed { tab, group, start }) => {
                 // A press that never leaves the slop stays a click.
                 if (x - start.0).hypot(y - start.1) >= TAB_DRAG_SLOP {
@@ -193,13 +180,37 @@ impl State {
             }
             Drag::None => {}
         }
-        // The tooltip is anchored to the pointer, so it must follow it while shown.
         changed
-            || terminal_changed
-            || file_drag_changed
-            || (self.frame.pointer != previous
-                && self.frame.context_menu.is_none()
-                && self.tooltip_ready())
+    }
+
+    /// Move a split seam, keeping both panes usable.
+    fn drag_split_seam(&mut self, seam_id: u32, x: f32, y: f32) -> bool {
+        let mut changed = false;
+        let gap = lumen_core::layout::PANE_CARD_GAP;
+        let geometry = self.dock_geometry_abs();
+        if let Some(seam) = geometry.seams.iter().find(|seam| seam.id == seam_id) {
+            let (raw, usable, min_pane) = match seam.axis {
+                SplitAxis::Horizontal => (
+                    (x - seam.node_rect.x) / (seam.node_rect.w - gap).max(1.0),
+                    (seam.node_rect.w - gap).max(1.0),
+                    MIN_SPLIT_PANE_W,
+                ),
+                SplitAxis::Vertical => (
+                    (y - seam.node_rect.y) / (seam.node_rect.h - gap).max(1.0),
+                    (seam.node_rect.h - gap).max(1.0),
+                    MIN_SPLIT_PANE_H,
+                ),
+            };
+            let ratio = if usable >= min_pane * 2.0 {
+                raw.clamp(min_pane / usable, 1.0 - min_pane / usable)
+            } else {
+                raw
+            };
+            let before = self.dock().split_ratio(seam.id);
+            self.layout.bench.set_split_ratio(seam.id, ratio);
+            changed = before != self.dock().split_ratio(seam.id);
+        }
+        changed
     }
 
     pub fn handle_pointer_down(&mut self, x: f32, y: f32, key: Option<String>) {
@@ -730,6 +741,11 @@ impl State {
         if x <= left_total {
             return;
         }
+        self.scroll_workbench(x, y, delta, left_total);
+    }
+
+    /// The wheel over the center: the pane under the pointer, else the open tab.
+    fn scroll_workbench(&mut self, x: f32, y: f32, delta: f32, left_total: f32) {
         // A page covers the workbench: panes hidden under it must not take the wheel.
         if self.page().is_none() && self.dock().is_split() {
             let geometry = self.dock_geometry_abs();
