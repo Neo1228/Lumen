@@ -14,6 +14,8 @@ pub(crate) mod cold;
 mod companion_tests;
 #[cfg(test)]
 mod edge_tests;
+#[cfg(test)]
+mod future_tests;
 mod journal;
 mod log;
 mod read;
@@ -258,9 +260,12 @@ impl State {
 
     pub(super) fn load(&mut self) -> bool {
         self.sweep_stale_temps();
+        // Before anything is parsed: what follows may fail on what a newer build wrote.
+        self.keep_newer_store();
         let persisted = match parse_persisted(&self.store.path) {
             Ok(persisted) => persisted,
-            Err(LoadFailure::Unreadable) => return self.load_log_fallback(false),
+            Err(LoadFailure::Missing) => return self.load_log_fallback(false),
+            Err(LoadFailure::Unreadable) => return self.load_without_store(),
             // Too large to trust: set it aside like any damaged store.
             Err(failure) => {
                 if let LoadFailure::TooLarge(size) = failure {
@@ -296,25 +301,44 @@ impl State {
                 return false;
             }
         };
-        if persisted.version > PERSIST_VERSION {
-            // Written by a newer build: keep an untouched copy before the first overwrite.
-            let backup = self
-                .store
-                .path
-                .with_extension(format!("json.v{}.bak", persisted.version));
-            if !backup.exists() {
-                let _ = fs::copy(&self.store.path, &backup);
-            }
-            self.status = StatusMessage::info(lumen_i18n::tr_with(
-                "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
-                &[("version", &persisted.version), ("path", &backup.display())],
-            ));
-        }
         let loaded = self.apply_persisted(persisted);
         if loaded {
             self.seed_store_cache();
         }
         loaded
+    }
+
+    /// Keep an untouched copy of a store a newer build wrote, before the first overwrite.
+    fn keep_newer_store(&mut self) {
+        let Some(version) = stored_version(&self.store.path).filter(|v| *v > PERSIST_VERSION)
+        else {
+            return;
+        };
+        let backup = self
+            .store
+            .path
+            .with_extension(format!("json.v{version}.bak"));
+        if !backup.exists() {
+            let _ = fs::copy(&self.store.path, &backup);
+        }
+        self.status = StatusMessage::info(lumen_i18n::tr_with(
+            "korean.msg.store_was_written_by_a_newer_lumen_v_bac",
+            &[("version", &version), ("path", &backup.display())],
+        ));
+    }
+
+    /// The store is there but cannot be read: neither it nor the log is replaced until a later
+    /// start reads it.
+    fn load_without_store(&mut self) -> bool {
+        lumen_core::fsutil::hold(&self.store.path);
+        lumen_core::fsutil::hold(&self.store.log_path);
+        let note = lumen_i18n::tr_with(
+            "state.store.unreadable",
+            &[("path", &self.store.path.display())],
+        );
+        self.status = StatusMessage::error(note.clone());
+        self.host.note(note);
+        self.load_log_fallback(false)
     }
 
     fn load_log_fallback(&mut self, corrupt: bool) -> bool {
@@ -397,6 +421,7 @@ impl State {
             self.host.note(note);
         }
         self.restore_ui_prefs(&persisted);
+        self.store.extra = std::mem::take(persisted.extra.to_mut());
         self.chats.sessions = persisted.sessions;
         self.chats.active = persisted
             .active
@@ -519,6 +544,10 @@ impl Drop for State {
         self.interrupt_turn_for_exit();
         self.stop_dap_and_wait();
         self.flush_saves();
+        // A termination signal cannot ask: say what did not reach the disk.
+        if let SaveStatus::Failed(reason) = self.save_status() {
+            eprintln!("lumen: could not save: {reason}");
+        }
         self.backup_unsaved_buffers();
         if !self.store.session_only_writer {
             // Lands a background draft write and writes a draft typed after the last autosave.
@@ -526,6 +555,20 @@ impl Drop for State {
         }
         self.remove_spill_dir();
     }
+}
+
+/// The `version` a store starts with (the field is written first).
+fn stored_version(path: &Path) -> Option<u32> {
+    use std::io::Read as _;
+    let mut head = [0_u8; 32];
+    let read = fs::File::open(path).ok()?.read(&mut head).ok()?;
+    let head = std::str::from_utf8(&head[..read]).ok()?;
+    let digits = head
+        .trim_start()
+        .strip_prefix("{\"version\":")?
+        .trim_start();
+    let end = digits.find(|c: char| !c.is_ascii_digit())?;
+    digits[..end].parse().ok()
 }
 
 /// Set a damaged store aside as `<name>.corrupt-<unix seconds>` (renamed, never copied or
@@ -548,6 +591,8 @@ fn quarantine(path: &Path) -> Option<PathBuf> {
 pub(crate) struct PersistState {
     pub(crate) path: PathBuf,
     pub(crate) log_path: PathBuf,
+    /// Top-level fields of the store this build does not know, written back as they were.
+    pub(crate) extra: lumen_core::lenient::Extra,
     pub(crate) saved_digest: Cell<u64>,
     pub(crate) saved_companion_digest: Cell<u64>,
     /// This window's share of the phone snapshot.
@@ -601,6 +646,7 @@ impl PersistState {
     pub(crate) fn new(path: PathBuf, log_path: PathBuf) -> Self {
         let data_dir = path.parent().unwrap_or(Path::new("."));
         Self {
+            extra: Default::default(),
             companion: Arc::new(lumen_companion::snapshot_share::CompanionShare::new(
                 data_dir,
             )),

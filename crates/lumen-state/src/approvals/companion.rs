@@ -113,6 +113,7 @@ impl State {
     pub(crate) fn poll_companion_approvals(&mut self) -> bool {
         // Before the phone's answers are read: they may name a bot's or a worker's request.
         let mut changed = self.sync_attention();
+        changed |= self.orchestration_note_waits();
         changed |= self.record_time_outs();
         changed |= self.record_auto_approvals();
         self.publish_chat_cards();

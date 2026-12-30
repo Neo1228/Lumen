@@ -362,132 +362,22 @@ fn call_tool(
     };
     permit(orchestrator, name, args, resolve)?;
     match name {
-        "orchestrate_start" => {
-            let goal = string_arg(args, "goal");
-            let repo = args
-                .get("repo")
-                .and_then(Value::as_str)
-                .map(std::path::PathBuf::from);
-            let base = args.get("base").and_then(Value::as_str).map(str::to_owned);
-            match args.get("plan") {
-                Some(plan) => {
-                    let mut config = orchestrator.config().clone();
-                    config.default_tests_gate = false;
-                    let specs = parse_plan(&plan.to_string(), &config)?;
-                    let workspace = repo
-                        .clone()
-                        .or_else(|| std::env::current_dir().ok())
-                        .unwrap_or_default();
-                    let run = orchestrator.start_with_specs(
-                        &goal,
-                        repo.as_deref(),
-                        base.as_deref(),
-                        specs,
-                        workspace,
-                    )?;
-                    Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
-                }
-                None => {
-                    let run =
-                        orchestrator.start(&goal, repo.as_deref(), base.as_deref(), None, 0)?;
-                    Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
-                }
-            }
-        }
+        "orchestrate_start" => start_run(orchestrator, args),
         "orchestrate_status" => {
             let id = resolve(orchestrator)?;
             let run = orchestrator.run(&id)?;
             Ok(json!(run))
         }
         "orchestrate_list" => Ok(json!({"runs": orchestrator.store().list_runs()?})),
-        "orchestrate_add_task" => {
-            let id = resolve(orchestrator)?;
-            let gate = string_arg(args, "gate");
-            let gates = match gate.trim().to_ascii_lowercase().as_str() {
-                "tests" => vec![crate::model::GateSpec::Tests {
-                    command: orchestrator.config().test_command.clone(),
-                }],
-                "review" => vec![crate::model::GateSpec::default_review()],
-                _ => Vec::new(),
-            };
-            let deps: Vec<String> = args
-                .get("deps")
-                .and_then(Value::as_array)
-                .map(|list| {
-                    list.iter()
-                        .filter_map(|dep| dep.as_str().map(str::to_owned))
-                        .collect()
-                })
-                .unwrap_or_default();
-            let spec = TaskSpec {
-                id: string_arg(args, "id"),
-                title: string_arg(args, "title"),
-                prompt: string_arg(args, "prompt"),
-                deps,
-                agent: string_arg(args, "agent"),
-                gates,
-                max_retries: None,
-                timeout_secs: None,
-            };
-            let task = orchestrator.add_task(&id, spec)?;
-            Ok(json!(task))
-        }
-        "orchestrate_send" => {
-            let id = resolve(orchestrator)?;
-            let kind = MessageKind::parse(&string_arg(args, "kind"));
-            let text = |name| args.get(name).and_then(Value::as_str);
-            let (from, to) = (string_arg(args, "from"), string_arg(args, "to"));
-            let (subject, body) = (string_arg(args, "subject"), string_arg(args, "body"));
-            let message = orchestrator.post(
-                &id,
-                Outgoing {
-                    from: &from,
-                    to: &to,
-                    kind,
-                    subject: &subject,
-                    body: &body,
-                    task_id: text("task"),
-                    reply_to: text("reply_to"),
-                    key: text("key"),
-                },
-            )?;
-            Ok(json!(message))
-        }
+        "orchestrate_add_task" => add_task(orchestrator, &resolve(orchestrator)?, args),
+        "orchestrate_send" => send(orchestrator, &resolve(orchestrator)?, args),
         "orchestrate_inbox" => {
             let id = resolve(orchestrator)?;
             let peek = args.get("peek").and_then(Value::as_bool).unwrap_or(false);
             let messages = orchestrator.inbox(&id, &string_arg(args, "agent"), peek)?;
             Ok(json!({"messages": messages}))
         }
-        "orchestrate_done" => {
-            let id = resolve(orchestrator)?;
-            let task = string_arg(args, "task");
-            let status = string_arg(args, "status");
-            let ok = !matches!(
-                status.trim().to_ascii_lowercase().as_str(),
-                "failed" | "error" | "fail"
-            );
-            let summary = args.get("summary").and_then(Value::as_str);
-            // An agent's own server inherits its dispatch.
-            let env = |name| lumen_common::proc::login_env::var(name).ok();
-            let dispatch = args
-                .get("dispatch")
-                .and_then(Value::as_str)
-                .map(str::to_owned)
-                .or_else(|| {
-                    env("LUMEN_ORCHESTRATION_DISPATCH_ID").filter(|_| {
-                        env("LUMEN_ORCHESTRATION_RUN_ID").as_deref() == Some(id.as_str())
-                            && env("LUMEN_ORCHESTRATION_TASK_ID").as_deref() == Some(task.as_str())
-                    })
-                });
-            let (run, next) =
-                orchestrator.record_done_from(&id, &task, dispatch.as_deref(), ok, summary)?;
-            let run = match next {
-                Some(next) => orchestrator.resume(next)?,
-                None => run,
-            };
-            Ok(json!({"run": run.meta.id, "state": run.state}))
-        }
+        "orchestrate_done" => done(orchestrator, &resolve(orchestrator)?, args),
         "orchestrate_gate" => {
             let id = resolve(orchestrator)?;
             let task = string_arg(args, "task");
@@ -558,6 +448,122 @@ fn call_tool(
         }
         other => Err(format!("unknown tool '{other}'")),
     }
+}
+
+/// `orchestrate_start`: a run from the given plan, or from the coordinator's.
+fn start_run(orchestrator: &mut Orchestrator, args: &Value) -> Result<Value, String> {
+    let goal = string_arg(args, "goal");
+    let repo = args
+        .get("repo")
+        .and_then(Value::as_str)
+        .map(std::path::PathBuf::from);
+    let base = args.get("base").and_then(Value::as_str).map(str::to_owned);
+    match args.get("plan") {
+        Some(plan) => {
+            let mut config = orchestrator.config().clone();
+            config.default_tests_gate = false;
+            let specs = parse_plan(&plan.to_string(), &config)?;
+            let workspace = repo
+                .clone()
+                .or_else(|| std::env::current_dir().ok())
+                .unwrap_or_default();
+            let run = orchestrator.start_with_specs(
+                &goal,
+                repo.as_deref(),
+                base.as_deref(),
+                specs,
+                workspace,
+            )?;
+            Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
+        }
+        None => {
+            let run = orchestrator.start(&goal, repo.as_deref(), base.as_deref(), None, 0)?;
+            Ok(json!({"run": run.meta.id, "state": run.state, "tasks": run.tasks.len()}))
+        }
+    }
+}
+
+fn add_task(orchestrator: &mut Orchestrator, run_id: &str, args: &Value) -> Result<Value, String> {
+    let gate = string_arg(args, "gate");
+    let gates = match gate.trim().to_ascii_lowercase().as_str() {
+        "tests" => vec![crate::model::GateSpec::Tests {
+            command: orchestrator.config().test_command.clone(),
+        }],
+        "review" => vec![crate::model::GateSpec::default_review()],
+        _ => Vec::new(),
+    };
+    let deps: Vec<String> = args
+        .get("deps")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .filter_map(|dep| dep.as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default();
+    let spec = TaskSpec {
+        id: string_arg(args, "id"),
+        title: string_arg(args, "title"),
+        prompt: string_arg(args, "prompt"),
+        deps,
+        agent: string_arg(args, "agent"),
+        gates,
+        max_retries: None,
+        timeout_secs: None,
+    };
+    let task = orchestrator.add_task(run_id, spec)?;
+    Ok(json!(task))
+}
+
+fn send(orchestrator: &mut Orchestrator, run_id: &str, args: &Value) -> Result<Value, String> {
+    let kind = MessageKind::parse(&string_arg(args, "kind"));
+    let text = |name| args.get(name).and_then(Value::as_str);
+    let (from, to) = (string_arg(args, "from"), string_arg(args, "to"));
+    let (subject, body) = (string_arg(args, "subject"), string_arg(args, "body"));
+    let message = orchestrator.post(
+        run_id,
+        Outgoing {
+            from: &from,
+            to: &to,
+            kind,
+            subject: &subject,
+            body: &body,
+            task_id: text("task"),
+            reply_to: text("reply_to"),
+            key: text("key"),
+        },
+    )?;
+    Ok(json!(message))
+}
+
+/// `orchestrate_done`: an agent reports on its task.
+fn done(orchestrator: &mut Orchestrator, run_id: &str, args: &Value) -> Result<Value, String> {
+    let task = string_arg(args, "task");
+    let status = string_arg(args, "status");
+    let ok = !matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "failed" | "error" | "fail"
+    );
+    let summary = args.get("summary").and_then(Value::as_str);
+    // An agent's own server inherits its dispatch.
+    let env = |name| lumen_common::proc::login_env::var(name).ok();
+    let dispatch = args
+        .get("dispatch")
+        .and_then(Value::as_str)
+        .map(str::to_owned)
+        .or_else(|| {
+            env("LUMEN_ORCHESTRATION_DISPATCH_ID").filter(|_| {
+                env("LUMEN_ORCHESTRATION_RUN_ID").as_deref() == Some(run_id)
+                    && env("LUMEN_ORCHESTRATION_TASK_ID").as_deref() == Some(task.as_str())
+            })
+        });
+    let (run, next) =
+        orchestrator.record_done_from(run_id, &task, dispatch.as_deref(), ok, summary)?;
+    let run = match next {
+        Some(next) => orchestrator.resume(next)?,
+        None => run,
+    };
+    Ok(json!({"run": run.meta.id, "state": run.state}))
 }
 
 fn string_arg(args: &Value, key: &str) -> String {

@@ -61,6 +61,7 @@ mod chat_queue;
 mod chat_shake;
 mod checkpoints;
 mod cli_accounts;
+mod cli_install;
 mod clipboard;
 mod clipboard_image;
 mod clock;

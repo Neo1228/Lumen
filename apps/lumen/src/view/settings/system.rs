@@ -21,6 +21,9 @@ use crate::view::theme::{
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use lumen_i18n::Arg;
 
+mod data;
+use data::{clear_rows, data_rows};
+
 /// The quiet "Open ›" at the end of a permission row: nine rows share one look, so none of them
 /// competes with the row's own title, and its name says which permission it opens.
 fn permission_link(
@@ -50,55 +53,6 @@ fn permission_link(
 }
 
 pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let privacy = state.settings_ui().privacy();
-    let dir = state.data_dir().to_string_lossy().to_string();
-    let size = match privacy.bytes() {
-        Some(bytes) => {
-            let text = format_bytes(bytes);
-            if privacy.truncated() {
-                format!("{text}+")
-            } else {
-                text
-            }
-        }
-        None => "…".to_owned(),
-    };
-    let shown = fit_text(
-        &tr_args(
-            "settings.dir_size",
-            &[("dir", Arg::Str(&dir)), ("size", Arg::Str(&size))],
-        ),
-        FS_LABEL,
-        (cols.content_w - 110.0).max(100.0),
-        false,
-    );
-    let armed = |action: Confirm| state.settings_ui().confirm_armed(&action);
-    let clear_row = |id: &'static str,
-                     anchor: &'static str,
-                     title: &str,
-                     desc: &str,
-                     action: Confirm,
-                     run: fn(&mut State)| {
-        let is_armed = armed(action);
-        anchored(
-            state,
-            kp,
-            anchor,
-            settings_action_row(
-                cols,
-                title,
-                desc,
-                vec![destructive_action(
-                    state,
-                    kp,
-                    id,
-                    "settings.clear",
-                    is_armed,
-                    run,
-                )],
-            ),
-        )
-    };
     let opted_in = state.telemetry_pane().enabled;
     let mut rows = vec![
         settings_group_marker_desc("settings_a.privacy.data_sharing_title", ""),
@@ -143,6 +97,31 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
             ),
         ),
     ];
+    rows.extend(permission_rows(state, cols, kp));
+    rows.push(settings_group_marker("settings.telemetry"));
+    rows.push(settings_info_row(
+        "settings.network_use",
+        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con"),
+    ));
+    rows.push(settings_info_row(
+        "settings_b.privacy.telemetry_env",
+        tr("settings_b.privacy.telemetry_env_desc"),
+    ));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
+    ));
+
+    rows.extend(network_rows(state, kp));
+    rows.extend(secret_rows(state, cols, kp));
+    rows.extend(data_rows(state, cols, kp));
+    rows.extend(clear_rows(state, cols, kp));
+    rows.extend(removal_rows(state, cols, kp));
+    rows
+}
+
+/// Links into the system permission pages that exist on this platform.
+fn permission_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = Vec::new();
     // System permissions follow the telemetry card. Buttons exist only where the system has a
     // settings page to open.
     let os = crate::state::DesktopOs::current();
@@ -288,19 +267,12 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
             ),
         ));
     }
-    rows.push(settings_group_marker("settings.telemetry"));
-    rows.push(settings_info_row(
-        "settings.network_use",
-        tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con"),
-    ));
-    rows.push(settings_info_row(
-        "settings_b.privacy.telemetry_env",
-        tr("settings_b.privacy.telemetry_env_desc"),
-    ));
-    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
-        state, cols, kp,
-    ));
+    rows
+}
 
+/// Every configured provider endpoint that can leave the machine.
+fn network_rows(state: &State, kp: &str) -> Vec<El> {
+    let mut rows = Vec::new();
     // SetPanesC43: every configured provider endpoint that can leave the machine.
     rows.push(settings_group_marker_desc(
         "settings.network",
@@ -332,6 +304,12 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
         }
     }
 
+    rows
+}
+
+/// Where API keys are stored and who can read the files.
+fn secret_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = Vec::new();
     // SetPanesC43: where API keys are stored and whether the files are owner-only.
     rows.push(settings_group_marker_desc(
         "settings.secrets",
@@ -444,68 +422,6 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
             ),
         ));
     }
-
-    rows.push(settings_group_marker_desc(
-        "settings.data",
-        "settings.where_lumen_keeps_your_settings_sessions_and_files",
-    ));
-    rows.push(anchored(
-        state,
-        kp,
-        "data-dir",
-        settings_action_row(
-            cols,
-            "settings.data_directory",
-            &shown,
-            vec![action_button(
-                state,
-                kp,
-                "privacy.copy",
-                "settings.copy",
-                move |s| {
-                    let dir = s.data_dir().to_string_lossy().to_string();
-                    s.copy_text(&dir, "data directory");
-                },
-            )],
-        ),
-    ));
-    rows.push(settings_group_marker_desc(
-        "settings.clear_data",
-        "settings.delete_history_and_trust_data_from_this_computer",
-    ));
-    rows.push(clear_row(
-        "privacy.history",
-        "clear-history",
-        "settings.clear_session_history",
-        "settings.deletes_every_session_and_leaves_one_empty_one",
-        Confirm::ClearHistory,
-        State::clear_session_history,
-    ));
-    rows.push(clear_row(
-        "privacy.inbox",
-        "clear-inbox",
-        "settings.clear_notifications",
-        "settings.empties_the_notification_inbox",
-        Confirm::ClearInbox,
-        State::clear_notification_inbox,
-    ));
-    rows.push(clear_row(
-        "privacy.recents",
-        "clear-recents",
-        "settings.clear_recent_files",
-        "settings.forgets_recent_files_and_workspaces",
-        Confirm::ClearRecents,
-        State::clear_recent_history,
-    ));
-    rows.push(clear_row(
-        "privacy.trust",
-        "forget-trust",
-        "settings.forget_workspace_trust",
-        "settings.hooks_and_mcp_servers_must_be_trusted_again_in_every_workspace",
-        Confirm::ForgetTrust,
-        State::forget_workspace_trust,
-    ));
-    rows.extend(removal_rows(state, cols, kp));
     rows
 }
 

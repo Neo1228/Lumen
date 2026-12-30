@@ -192,6 +192,7 @@ pub(super) fn list(dir: &Path) -> Value {
             else {
                 continue;
             };
+            // lossy-read: a log that is only read.
             let text = std::fs::read_to_string(&path).unwrap_or_default();
             let mut events = text
                 .lines()
@@ -509,6 +510,7 @@ impl Follow {
     pub(super) fn pump(&mut self, out: &mut Output<'_>) -> Option<Result<Value, String>> {
         // Read the liveness first: a turn that finishes in between still has its `done` line.
         let alive = is_alive(&self.beat);
+        // lossy-read: a log that is only read.
         let text = std::fs::read_to_string(&self.log).unwrap_or_default();
         let skip = usize::try_from(self.next).unwrap_or(usize::MAX);
         // A request the log already closes was answered or gave up: following the turn again

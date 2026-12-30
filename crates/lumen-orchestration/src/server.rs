@@ -414,88 +414,9 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 Ok(json!({"messages": messages}))
             })
         }
-        ("POST", ["runs", id, "send"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(err) => return Response::err(400, err),
-            };
-            let from = string_field(&body, "from");
-            let to = string_field(&body, "to");
-            let kind = MessageKind::parse(&string_field(&body, "kind"));
-            let subject = string_field(&body, "subject");
-            let text = string_field(&body, "body");
-            let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
-            with_orchestrator(state, |orch| {
-                let message = orch
-                    .post(
-                        id,
-                        Outgoing {
-                            from: &from,
-                            to: &to,
-                            kind,
-                            subject: &subject,
-                            body: &text,
-                            task_id: task.as_deref(),
-                            reply_to: body.get("reply_to").and_then(Value::as_str),
-                            key: body.get("key").and_then(Value::as_str),
-                        },
-                    )
-                    .map_err(http_status)?;
-                Ok(json!(message))
-            })
-        }
-        ("POST", ["runs", id, "done"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(err) => return Response::err(400, err),
-            };
-            let task = string_field(&body, "task");
-            let status = string_field(&body, "status");
-            let ok = !matches!(
-                status.trim().to_ascii_lowercase().as_str(),
-                "failed" | "error" | "fail"
-            );
-            let summary = body
-                .get("summary")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            let dispatch = body
-                .get("dispatch")
-                .and_then(Value::as_str)
-                .map(str::to_owned);
-            with_orchestrator(state, |orch| {
-                let (run, next) = orch
-                    .record_done_from(id, &task, dispatch.as_deref(), ok, summary.as_deref())
-                    .map_err(http_status)?;
-                let run = match next {
-                    Some(next) => orch.take_up(next).map_err(http_status)?,
-                    None => run,
-                };
-                Ok(json!(run))
-            })
-        }
-        ("POST", ["runs", id, "gate"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(err) => return Response::err(400, err),
-            };
-            let task = string_field(&body, "task");
-            let approved = body
-                .get("approved")
-                .and_then(Value::as_bool)
-                .unwrap_or(false);
-            let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
-            with_orchestrator(state, |orch| {
-                let (run, next) = orch
-                    .record_gate(id, &task, approved, note.as_deref())
-                    .map_err(http_status)?;
-                let run = match next {
-                    Some(next) => orch.take_up(next).map_err(http_status)?,
-                    None => run,
-                };
-                Ok(json!(run))
-            })
-        }
+        ("POST", ["runs", id, "send"]) => post_message(request, state, id),
+        ("POST", ["runs", id, "done"]) => post_done(request, state, id),
+        ("POST", ["runs", id, "gate"]) => post_gate(request, state, id),
         ("GET", ["runs", id, "permissions"]) => with_orchestrator(state, |orch| {
             let run = orch.run(id).map_err(http_status)?;
             Ok(json!({"permissions": run.permissions}))
@@ -544,55 +465,137 @@ fn route(request: &Request, state: &ServerState) -> Response {
                 Ok(json!(run))
             })
         }
-        ("POST", ["runs"]) => {
-            let body = match json_body(request) {
-                Ok(body) => body,
-                Err(err) => return Response::err(400, err),
-            };
-            let goal = string_field(&body, "goal");
-            let repo = body
-                .get("repo")
-                .and_then(Value::as_str)
-                .map(std::path::PathBuf::from);
-            let base = body.get("base").and_then(Value::as_str).map(str::to_owned);
-            let plan = match body.get("plan") {
-                Some(plan) => match serde_json::from_value::<Plan>(plan.clone()) {
-                    Ok(plan) => Some(plan.tasks),
-                    Err(err) => return Response::err(400, format!("invalid plan: {err}")),
-                },
-                None => None,
-            };
-            let config = Store::new(&state.data_dir).load_config();
-            let specs = match plan {
-                Some(specs) => {
-                    let _ = config;
-                    specs
-                }
-                None => match crate::decompose::decompose_with_agent(
-                    &config,
-                    &goal,
-                    repo.as_deref(),
-                    "",
-                ) {
-                    Ok(specs) => specs,
-                    Err(err) => return Response::err(400, err),
-                },
-            };
-            let temp = match temp_plan_file(&state.data_dir, &specs) {
-                Ok(path) => path,
-                Err(err) => return Response::err(500, err),
-            };
-            let result = with_orchestrator(state, |orch| {
-                let run = orch
-                    .start(&goal, repo.as_deref(), base.as_deref(), Some(&temp), 0)
-                    .map_err(http_status)?;
-                Ok(json!({"run": run.meta.id, "state": run.state}))
-            });
-            let _ = std::fs::remove_file(&temp);
-            result
-        }
+        ("POST", ["runs"]) => post_run(request, state),
         _ => Response::err(404, "no such route"),
     }
+}
+
+fn post_message(request: &Request, state: &ServerState, id: &str) -> Response {
+    let body = match json_body(request) {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    let from = string_field(&body, "from");
+    let to = string_field(&body, "to");
+    let kind = MessageKind::parse(&string_field(&body, "kind"));
+    let subject = string_field(&body, "subject");
+    let text = string_field(&body, "body");
+    let task = body.get("task").and_then(Value::as_str).map(str::to_owned);
+    with_orchestrator(state, |orch| {
+        let message = orch
+            .post(
+                id,
+                Outgoing {
+                    from: &from,
+                    to: &to,
+                    kind,
+                    subject: &subject,
+                    body: &text,
+                    task_id: task.as_deref(),
+                    reply_to: body.get("reply_to").and_then(Value::as_str),
+                    key: body.get("key").and_then(Value::as_str),
+                },
+            )
+            .map_err(http_status)?;
+        Ok(json!(message))
+    })
+}
+
+fn post_done(request: &Request, state: &ServerState, id: &str) -> Response {
+    let body = match json_body(request) {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    let task = string_field(&body, "task");
+    let status = string_field(&body, "status");
+    let ok = !matches!(
+        status.trim().to_ascii_lowercase().as_str(),
+        "failed" | "error" | "fail"
+    );
+    let summary = body
+        .get("summary")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    let dispatch = body
+        .get("dispatch")
+        .and_then(Value::as_str)
+        .map(str::to_owned);
+    with_orchestrator(state, |orch| {
+        let (run, next) = orch
+            .record_done_from(id, &task, dispatch.as_deref(), ok, summary.as_deref())
+            .map_err(http_status)?;
+        let run = match next {
+            Some(next) => orch.take_up(next).map_err(http_status)?,
+            None => run,
+        };
+        Ok(json!(run))
+    })
+}
+
+fn post_gate(request: &Request, state: &ServerState, id: &str) -> Response {
+    let body = match json_body(request) {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    let task = string_field(&body, "task");
+    let approved = body
+        .get("approved")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let note = body.get("note").and_then(Value::as_str).map(str::to_owned);
+    with_orchestrator(state, |orch| {
+        let (run, next) = orch
+            .record_gate(id, &task, approved, note.as_deref())
+            .map_err(http_status)?;
+        let run = match next {
+            Some(next) => orch.take_up(next).map_err(http_status)?,
+            None => run,
+        };
+        Ok(json!(run))
+    })
+}
+
+fn post_run(request: &Request, state: &ServerState) -> Response {
+    let body = match json_body(request) {
+        Ok(body) => body,
+        Err(err) => return Response::err(400, err),
+    };
+    let goal = string_field(&body, "goal");
+    let repo = body
+        .get("repo")
+        .and_then(Value::as_str)
+        .map(std::path::PathBuf::from);
+    let base = body.get("base").and_then(Value::as_str).map(str::to_owned);
+    let plan = match body.get("plan") {
+        Some(plan) => match serde_json::from_value::<Plan>(plan.clone()) {
+            Ok(plan) => Some(plan.tasks),
+            Err(err) => return Response::err(400, format!("invalid plan: {err}")),
+        },
+        None => None,
+    };
+    let config = Store::new(&state.data_dir).load_config();
+    let specs = match plan {
+        Some(specs) => {
+            let _ = config;
+            specs
+        }
+        None => match crate::decompose::decompose_with_agent(&config, &goal, repo.as_deref(), "") {
+            Ok(specs) => specs,
+            Err(err) => return Response::err(400, err),
+        },
+    };
+    let temp = match temp_plan_file(&state.data_dir, &specs) {
+        Ok(path) => path,
+        Err(err) => return Response::err(500, err),
+    };
+    let result = with_orchestrator(state, |orch| {
+        let run = orch
+            .start(&goal, repo.as_deref(), base.as_deref(), Some(&temp), 0)
+            .map_err(http_status)?;
+        Ok(json!({"run": run.meta.id, "state": run.state}))
+    });
+    let _ = std::fs::remove_file(&temp);
+    result
 }
 
 /// An HTTP call comes from the coordinator, or from the agent whose dispatch key it carries.

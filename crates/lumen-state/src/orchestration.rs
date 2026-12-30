@@ -9,12 +9,17 @@ pub use catalog::{
     orchestration_next_agent,
 };
 mod driver;
+mod fixture;
 mod money;
 mod results;
 mod results_scene;
+mod start;
+mod waits;
 use driver::*;
 pub use money::{ORCHESTRATION_BUDGET_STEP, orchestration_out_of_budget};
 pub use results::{orchestration_conflicted, orchestration_holds};
+pub use start::{ORCHESTRATION_GOAL_KEY, OrchestrationStart};
+pub(crate) use waits::ORCHESTRATION_PANE;
 mod state;
 
 use crate::approval_reading::permission_subject;
@@ -71,4 +76,5 @@ pub(crate) struct OrchestrationUi {
     /// When the drivers were last looked at.
     driven_at: Option<Instant>,
     results: results::ResultsUi,
+    start: start::StartForm,
 }

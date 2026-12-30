@@ -19,6 +19,9 @@ use lumen_workspace::plugins::{self, Plugin};
 use super::{invalid_argument, spec};
 use crate::error::CliError;
 
+mod trust;
+use trust::{set_plugin_enabled, trust_plugin};
+
 fn data_dir_of(data_dir: Option<&Path>) -> PathBuf {
     data_dir.map_or_else(lumen_state::default_data_dir, Path::to_path_buf)
 }
@@ -59,132 +62,12 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         parsed.prepend_positional(action);
     }
     let json_out = parsed.has("--json");
-    let one = |what: &str| -> Result<String, CliError> {
-        match parsed.positionals.as_slice() {
-            [only] => Ok(only.clone()),
-            [] => Err(invalid_argument(format!("plugin {sub} requires {what}"))),
-            _ => Err(invalid_argument(format!("plugin {sub} takes one {what}"))),
-        }
-    };
-    let folder = || -> Result<PathBuf, CliError> {
-        match parsed.positionals.as_slice() {
-            [] => cwd(),
-            [only] => Ok(PathBuf::from(only)),
-            _ => Err(invalid_argument(format!("plugin {sub} takes one folder"))),
-        }
-    };
     let data = data_dir_of(data_dir);
     match sub {
-        "new" => {
-            let id = one("<id>")?;
-            let profile_name = parsed.value("--profile").unwrap_or("declarative");
-            let profile = Profile::parse(profile_name).ok_or_else(|| {
-                invalid_argument(format!(
-                    "--profile must be data, declarative, mcp or command, not '{profile_name}'"
-                ))
-            })?;
-            let parent = parsed
-                .value("--dir")
-                .map_or_else(cwd, |dir| Ok(PathBuf::from(dir)))?;
-            let files = devtools::scaffold(&parent, &id, profile).map_err(io_err)?;
-            if json_out {
-                println!(
-                    "{}",
-                    super::json_result(
-                        &json!({"id": id, "dir": parent.join(&id), "files": files})
-                    )?
-                );
-            } else {
-                println!(
-                    "created {} ({} profile)",
-                    parent.join(&id).display(),
-                    profile.name()
-                );
-                for file in files {
-                    println!("  {file}");
-                }
-                println!("next: cd {id} && lumen plugin validate");
-            }
-            Ok(0)
-        }
-        "create" => {
-            let target = parsed
-                .positionals
-                .first()
-                .map(PathBuf::from)
-                .or_else(|| parsed.value("--dir").map(PathBuf::from));
-            let (parent, inferred_id) = match target {
-                Some(path) if path.file_name().is_none() => (path, None),
-                Some(path) if path.is_dir() => {
-                    let empty =
-                        std::fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none());
-                    if empty && parsed.value("--id").is_none() && parsed.value("--name").is_none() {
-                        let inferred = path
-                            .file_name()
-                            .map(|name| name.to_string_lossy().into_owned());
-                        let parent = path
-                            .parent()
-                            .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
-                        let _ = std::fs::remove_dir(&path);
-                        (parent, inferred)
-                    } else {
-                        (path, None)
-                    }
-                }
-                Some(path) => {
-                    let parent = path
-                        .parent()
-                        .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
-                    let inferred = path
-                        .file_name()
-                        .map(|name| name.to_string_lossy().into_owned());
-                    (parent, inferred)
-                }
-                None => (cwd()?, None),
-            };
-            let id = parsed
-                .value("--id")
-                .map(str::to_owned)
-                .or(inferred_id)
-                .or_else(|| parsed.value("--name").map(slug_id))
-                .ok_or_else(|| {
-                    invalid_argument("plugin create requires a target folder or --id")
-                })?;
-            let template = parsed.value("--template").unwrap_or("declarative");
-            let profile = match template.to_ascii_lowercase().as_str() {
-                "data" | "theme" | "themes" | "language" | "languages" | "icon-theme" => {
-                    Profile::Data
-                }
-                "declarative" | "editor" | "component" | "components" | "panel"
-                | "quick-command" => Profile::Declarative,
-                "mcp" => Profile::Mcp,
-                "command" | "worker" | "worker-panel" | "hook" | "trusted-worker" | "action" => {
-                    Profile::Command
-                }
-                other => Profile::parse(other).ok_or_else(|| {
-                    invalid_argument(format!("unknown plugin template '{template}'"))
-                })?,
-            };
-            let files = devtools::scaffold(&parent, &id, profile).map_err(io_err)?;
-            let dir = parent.join(&id);
-            if json_out {
-                println!(
-                    "{}",
-                    super::json_result(
-                        &json!({"id": id, "dir": dir, "template": template, "files": files})
-                    )?
-                );
-            } else {
-                println!("created {} ({} profile)", dir.display(), profile.name());
-                for file in files {
-                    println!("  {file}");
-                }
-                println!("next: cd {} && lumen plugin validate", dir.display());
-            }
-            Ok(0)
-        }
+        "new" => new_plugin(&parsed, json_out),
+        "create" => create_plugin(&parsed, json_out),
         "validate" => {
-            let report = devtools::validate_dir(&folder()?);
+            let report = devtools::validate_dir(&folder(&parsed, sub)?);
             if json_out {
                 println!("{}", super::json_result(&report_json(&report))?);
             } else {
@@ -192,145 +75,8 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             }
             Ok(if report.is_ok() { 0 } else { 2 })
         }
-        "pack" => {
-            let out = parsed.value("--out").map_or_else(
-                || folder().map(|dir| dir.join("dist")),
-                |dir| Ok(PathBuf::from(dir)),
-            )?;
-            let packed = devtools::pack(&folder()?, &out).map_err(io_err)?;
-            if json_out {
-                println!(
-                    "{}",
-                    super::json_result(
-                        &json!({"path": packed.path, "files": packed.files, "bytes": packed.bytes, "content_hash": packed.content_hash})
-                    )?
-                );
-            } else {
-                println!(
-                    "packed {} files into {} ({} bytes)\ncontent hash {}",
-                    packed.files,
-                    packed.path.display(),
-                    packed.bytes,
-                    packed.content_hash
-                );
-            }
-            Ok(0)
-        }
-        "install" => {
-            let requested = one("<git URL | folder | .zip | catalog id>")?;
-            let approved = parsed.value("--approve");
-            // Catalog ids and `owner/repo[@ref]` shorthands resolve before direct source parsing.
-            let catalog_id = requested.split('@').next().unwrap_or(&requested);
-            let mut installed_from_catalog = None;
-            // With no catalog added, what ships with Lumen stands in; a folder or URL the user
-            // typed is never mistaken for one of its ids.
-            let added = plugins::v2::catalog::load_sources(&data);
-            let seed = (added.is_empty()
-                && parsed.value("--catalog").is_none()
-                && !Path::new(&requested).exists())
-            .then(|| {
-                (
-                    plugins::v2::catalog::bundled_source(),
-                    plugins::v2::catalog::bundled(),
-                )
-            });
-            let found = added
-                .into_iter()
-                .filter(|source| {
-                    parsed
-                        .value("--catalog")
-                        .is_none_or(|name| source.name.eq_ignore_ascii_case(name))
-                })
-                .filter_map(|source| {
-                    let loaded =
-                        plugins::v2::catalog::load_catalog(&lumen_state::PluginNet, &source)
-                            .ok()?;
-                    Some((source, loaded))
-                })
-                .chain(seed)
-                .find(|(_, catalog)| catalog.entries.iter().any(|entry| entry.id == catalog_id));
-            if let Some((source, catalog)) = found {
-                let Some(fingerprint) = approved else {
-                    return Err(CliError::coded(
-                        "approval_required",
-                        "installing executable plugin code from a catalog needs --approve FINGERPRINT",
-                    ));
-                };
-                if fingerprint.trim().is_empty() {
-                    return Err(CliError::coded(
-                        "approval_required",
-                        "--approve needs the approved plugin fingerprint",
-                    ));
-                }
-                let done = plugins::v2::catalog::install_entry(
-                    &data,
-                    &lumen_state::PluginNet,
-                    &SystemGit,
-                    &lumen_version(),
-                    &catalog,
-                    catalog_id,
-                )
-                .map_err(io_err)?;
-                installed_from_catalog = Some((source.name, done));
-            }
-            let done = if let Some((_, done)) = installed_from_catalog {
-                done
-            } else {
-                let source_text = if let Some((owner_repo, ref_part)) = requested.rsplit_once('@') {
-                    if !owner_repo.starts_with("http://")
-                        && !owner_repo.starts_with("https://")
-                        && !owner_repo.starts_with("ssh://")
-                        && !owner_repo.starts_with("git@")
-                        && owner_repo.matches('/').count() == 1
-                    {
-                        format!("https://github.com/{owner_repo}#{ref_part}")
-                    } else {
-                        requested.clone()
-                    }
-                } else if requested.matches('/').count() == 1
-                    && !requested.starts_with('.')
-                    && !Path::new(&requested).exists()
-                    && !requested.starts_with("http")
-                    && !requested.starts_with("git@")
-                {
-                    format!("https://github.com/{requested}")
-                } else {
-                    requested.clone()
-                };
-                let source_text = match parsed.value("--ref") {
-                    Some(reference)
-                        if !source_text.contains('#') && source_text.contains("://") =>
-                    {
-                        format!("{source_text}#{reference}")
-                    }
-                    _ => source_text,
-                };
-                let source = Source::parse(&source_text).map_err(io_err)?;
-                install::install(&data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
-            };
-            if json_out {
-                println!(
-                    "{}",
-                    super::json_result(
-                        &json!({"id": done.id, "version": done.version, "dir": done.dir, "content_hash": done.content_hash, "replaced": done.replaced, "needs_consent": done.needs_consent})
-                    )?
-                );
-            } else {
-                println!(
-                    "installed {} {} in {}",
-                    done.id,
-                    done.version,
-                    done.dir.display()
-                );
-                if done.needs_consent {
-                    println!(
-                        "it does nothing until you consent: lumen plugin trust {}",
-                        done.id
-                    );
-                }
-            }
-            Ok(0)
-        }
+        "pack" => pack_plugin(&parsed, json_out),
+        "install" => install_plugin(&parsed, &data, json_out),
         "list" => {
             let found = plugins::discover(&cwd()?, &data);
             if json_out {
@@ -348,7 +94,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             Ok(0)
         }
         "inspect" => {
-            let id = one("<id>")?;
+            let id = one(&parsed, sub, "<id>")?;
             let found = plugins::discover(&cwd()?, &data);
             let plugin = find(&found, &id)?;
             if json_out {
@@ -358,111 +104,27 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             }
             Ok(0)
         }
-        "trust" => {
-            let id = one("<id>")?;
-            let found = plugins::discover(&cwd()?, &data);
-            let plugin = find(&found, &id)?;
-            match &plugin.v2 {
-                Some(v2) => {
-                    if !parsed.has("--yes") {
-                        print!("{}", inspect_text(plugin));
-                        return Err(CliError::approval_required(
-                            "this plugin asks for the capabilities listed above; run again with --yes to consent",
-                        ));
-                    }
-                    consent::grant(&data, &v2.manifest, &plugin.manifest_hash, None)
-                        .map_err(io_err)?;
-                }
-                None => {
-                    plugins::set_trusted(&data, &id, true, &plugin.manifest_hash).map_err(io_err)?
-                }
-            }
-            println!("trusted {id}");
-            Ok(0)
-        }
+        "trust" => trust_plugin(&parsed, &data),
         "untrust" => {
-            let id = one("<id>")?;
+            let id = one(&parsed, sub, "<id>")?;
             plugins::set_trusted(&data, &id, false, "").map_err(io_err)?;
             consent::revoke(&data, &id).map_err(io_err)?;
             println!("untrusted {id}");
             Ok(0)
         }
-        "enable" | "disable" => {
-            let id = one("<id>")?;
-            if sub == "enable" {
-                let found = plugins::discover(&cwd()?, &data);
-                if let Some(plugin) = found.iter().find(|plugin| plugin.id == id)
-                    && plugin.v2.is_some()
-                    && !plugin.trusted
-                {
-                    let Some(approve) = parsed.value("--approve") else {
-                        return Err(CliError::coded(
-                            "approval_required",
-                            format!(
-                                "plugin '{id}' needs approval before enabling: run lumen plugin trust {id} or pass --approve {}",
-                                plugin.manifest_hash
-                            ),
-                        ));
-                    };
-                    if !approves(&plugin.manifest_hash, approve) {
-                        return Err(CliError::coded(
-                            "approval_required",
-                            format!(
-                                "--approve does not match the plugin fingerprint {}",
-                                plugin.manifest_hash
-                            ),
-                        ));
-                    }
-                    plugins::set_trusted(&data, &id, true, &plugin.manifest_hash)
-                        .map_err(io_err)?;
-                }
-            }
-            plugins::set_enabled(&data, &id, sub == "enable").map_err(io_err)?;
-            println!("{sub}d {id}");
-            Ok(0)
-        }
+        "enable" | "disable" => set_plugin_enabled(&parsed, &data, sub),
         "update" => update(&parsed, &data, json_out),
         "catalog" => catalog(&parsed, &data, json_out),
         "uninstall" => {
-            let id = one("<id>")?;
+            let id = one(&parsed, sub, "<id>")?;
             install::uninstall(&data, &id, parsed.has("--keep-data")).map_err(io_err)?;
             println!("uninstalled {id}");
             Ok(0)
         }
-        "audit" => {
-            let limit = parsed.value("--limit").map_or(Ok(50), |text| {
-                text.parse::<usize>()
-                    .map_err(|_bad| invalid_argument("--limit takes a number"))
-            })?;
-            let id = parsed.positionals.first().map(String::as_str);
-            let entries = Audit::new(&data.join("plugins")).tail(id, limit);
-            for entry in &entries {
-                if json_out {
-                    println!(
-                        "{}",
-                        super::json_result(
-                            &json!({"ts": entry.ts, "plugin": entry.plugin, "method": entry.method, "capability": entry.capability, "outcome": entry.outcome, "detail": entry.detail})
-                        )?
-                    );
-                } else {
-                    println!(
-                        "{}  {}  {}  {}  {}  {}",
-                        entry.ts,
-                        entry.plugin,
-                        entry.outcome,
-                        entry.method,
-                        entry.capability.as_deref().unwrap_or("-"),
-                        entry.detail
-                    );
-                }
-            }
-            if entries.is_empty() && !json_out {
-                println!("no audit entries");
-            }
-            Ok(0)
-        }
+        "audit" => show_audit(&parsed, &data, json_out),
         "logs" => {
-            let id = one("<id>")?;
+            let id = one(&parsed, sub, "<id>")?;
+            // lossy-read: a log that is only printed.
             let text = std::fs::read_to_string(log_path(&data, &id)).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             let skip = lines.len().saturating_sub(200);
@@ -483,6 +145,303 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
             "unknown plugin subcommand '{sub}'"
         ))),
     }
+}
+
+/// The single positional argument a subcommand requires.
+fn one(parsed: &spec::Parsed, sub: &str, what: &str) -> Result<String, CliError> {
+    match parsed.positionals.as_slice() {
+        [only] => Ok(only.clone()),
+        [] => Err(invalid_argument(format!("plugin {sub} requires {what}"))),
+        _ => Err(invalid_argument(format!("plugin {sub} takes one {what}"))),
+    }
+}
+
+/// The plugin folder a subcommand acts on, the current one by default.
+fn folder(parsed: &spec::Parsed, sub: &str) -> Result<PathBuf, CliError> {
+    match parsed.positionals.as_slice() {
+        [] => cwd(),
+        [only] => Ok(PathBuf::from(only)),
+        _ => Err(invalid_argument(format!("plugin {sub} takes one folder"))),
+    }
+}
+
+/// Scaffold a plugin from a profile.
+fn new_plugin(parsed: &spec::Parsed, json_out: bool) -> Result<i32, CliError> {
+    let id = one(parsed, "new", "<id>")?;
+    let profile_name = parsed.value("--profile").unwrap_or("declarative");
+    let profile = Profile::parse(profile_name).ok_or_else(|| {
+        invalid_argument(format!(
+            "--profile must be data, declarative, mcp or command, not '{profile_name}'"
+        ))
+    })?;
+    let parent = parsed
+        .value("--dir")
+        .map_or_else(cwd, |dir| Ok(PathBuf::from(dir)))?;
+    let files = devtools::scaffold(&parent, &id, profile).map_err(io_err)?;
+    if json_out {
+        println!(
+            "{}",
+            super::json_result(&json!({"id": id, "dir": parent.join(&id), "files": files}))?
+        );
+    } else {
+        println!(
+            "created {} ({} profile)",
+            parent.join(&id).display(),
+            profile.name()
+        );
+        for file in files {
+            println!("  {file}");
+        }
+        println!("next: cd {id} && lumen plugin validate");
+    }
+    Ok(0)
+}
+
+/// Scaffold into a target folder, inferring the id from it.
+fn create_plugin(parsed: &spec::Parsed, json_out: bool) -> Result<i32, CliError> {
+    let target = parsed
+        .positionals
+        .first()
+        .map(PathBuf::from)
+        .or_else(|| parsed.value("--dir").map(PathBuf::from));
+    let (parent, inferred_id) = match target {
+        Some(path) if path.file_name().is_none() => (path, None),
+        Some(path) if path.is_dir() => {
+            let empty = std::fs::read_dir(&path).is_ok_and(|mut entries| entries.next().is_none());
+            if empty && parsed.value("--id").is_none() && parsed.value("--name").is_none() {
+                let inferred = path
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned());
+                let parent = path
+                    .parent()
+                    .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
+                let _ = std::fs::remove_dir(&path);
+                (parent, inferred)
+            } else {
+                (path, None)
+            }
+        }
+        Some(path) => {
+            let parent = path
+                .parent()
+                .map_or_else(cwd, |parent| Ok(parent.to_path_buf()))?;
+            let inferred = path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            (parent, inferred)
+        }
+        None => (cwd()?, None),
+    };
+    let id = parsed
+        .value("--id")
+        .map(str::to_owned)
+        .or(inferred_id)
+        .or_else(|| parsed.value("--name").map(slug_id))
+        .ok_or_else(|| invalid_argument("plugin create requires a target folder or --id"))?;
+    let template = parsed.value("--template").unwrap_or("declarative");
+    let profile = match template.to_ascii_lowercase().as_str() {
+        "data" | "theme" | "themes" | "language" | "languages" | "icon-theme" => Profile::Data,
+        "declarative" | "editor" | "component" | "components" | "panel" | "quick-command" => {
+            Profile::Declarative
+        }
+        "mcp" => Profile::Mcp,
+        "command" | "worker" | "worker-panel" | "hook" | "trusted-worker" | "action" => {
+            Profile::Command
+        }
+        other => Profile::parse(other)
+            .ok_or_else(|| invalid_argument(format!("unknown plugin template '{template}'")))?,
+    };
+    let files = devtools::scaffold(&parent, &id, profile).map_err(io_err)?;
+    let dir = parent.join(&id);
+    if json_out {
+        println!(
+            "{}",
+            super::json_result(
+                &json!({"id": id, "dir": dir, "template": template, "files": files})
+            )?
+        );
+    } else {
+        println!("created {} ({} profile)", dir.display(), profile.name());
+        for file in files {
+            println!("  {file}");
+        }
+        println!("next: cd {} && lumen plugin validate", dir.display());
+    }
+    Ok(0)
+}
+
+/// Pack a plugin folder.
+fn pack_plugin(parsed: &spec::Parsed, json_out: bool) -> Result<i32, CliError> {
+    let out = parsed.value("--out").map_or_else(
+        || folder(parsed, "pack").map(|dir| dir.join("dist")),
+        |dir| Ok(PathBuf::from(dir)),
+    )?;
+    let packed = devtools::pack(&folder(parsed, "pack")?, &out).map_err(io_err)?;
+    if json_out {
+        println!(
+            "{}",
+            super::json_result(
+                &json!({"path": packed.path, "files": packed.files, "bytes": packed.bytes, "content_hash": packed.content_hash})
+            )?
+        );
+    } else {
+        println!(
+            "packed {} files into {} ({} bytes)\ncontent hash {}",
+            packed.files,
+            packed.path.display(),
+            packed.bytes,
+            packed.content_hash
+        );
+    }
+    Ok(0)
+}
+
+/// Install from a catalog, git URL, folder or archive.
+fn install_plugin(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {
+    let requested = one(parsed, "install", "<git URL | folder | .zip | catalog id>")?;
+    let approved = parsed.value("--approve");
+    // Catalog ids and `owner/repo[@ref]` shorthands resolve before direct source parsing.
+    let catalog_id = requested.split('@').next().unwrap_or(&requested);
+    let mut installed_from_catalog = None;
+    // With no catalog added, what ships with Lumen stands in; a folder or URL the user
+    // typed is never mistaken for one of its ids.
+    let added = plugins::v2::catalog::load_sources(data);
+    let seed = (added.is_empty()
+        && parsed.value("--catalog").is_none()
+        && !Path::new(&requested).exists())
+    .then(|| {
+        (
+            plugins::v2::catalog::bundled_source(),
+            plugins::v2::catalog::bundled(),
+        )
+    });
+    let found = added
+        .into_iter()
+        .filter(|source| {
+            parsed
+                .value("--catalog")
+                .is_none_or(|name| source.name.eq_ignore_ascii_case(name))
+        })
+        .filter_map(|source| {
+            let loaded =
+                plugins::v2::catalog::load_catalog(&lumen_state::PluginNet, &source).ok()?;
+            Some((source, loaded))
+        })
+        .chain(seed)
+        .find(|(_, catalog)| catalog.entries.iter().any(|entry| entry.id == catalog_id));
+    if let Some((source, catalog)) = found {
+        let Some(fingerprint) = approved else {
+            return Err(CliError::coded(
+                "approval_required",
+                "installing executable plugin code from a catalog needs --approve FINGERPRINT",
+            ));
+        };
+        if fingerprint.trim().is_empty() {
+            return Err(CliError::coded(
+                "approval_required",
+                "--approve needs the approved plugin fingerprint",
+            ));
+        }
+        let done = plugins::v2::catalog::install_entry(
+            data,
+            &lumen_state::PluginNet,
+            &SystemGit,
+            &lumen_version(),
+            &catalog,
+            catalog_id,
+        )
+        .map_err(io_err)?;
+        installed_from_catalog = Some((source.name, done));
+    }
+    let done = if let Some((_, done)) = installed_from_catalog {
+        done
+    } else {
+        let source_text = if let Some((owner_repo, ref_part)) = requested.rsplit_once('@') {
+            if !owner_repo.starts_with("http://")
+                && !owner_repo.starts_with("https://")
+                && !owner_repo.starts_with("ssh://")
+                && !owner_repo.starts_with("git@")
+                && owner_repo.matches('/').count() == 1
+            {
+                format!("https://github.com/{owner_repo}#{ref_part}")
+            } else {
+                requested.clone()
+            }
+        } else if requested.matches('/').count() == 1
+            && !requested.starts_with('.')
+            && !Path::new(&requested).exists()
+            && !requested.starts_with("http")
+            && !requested.starts_with("git@")
+        {
+            format!("https://github.com/{requested}")
+        } else {
+            requested.clone()
+        };
+        let source_text = match parsed.value("--ref") {
+            Some(reference) if !source_text.contains('#') && source_text.contains("://") => {
+                format!("{source_text}#{reference}")
+            }
+            _ => source_text,
+        };
+        let source = Source::parse(&source_text).map_err(io_err)?;
+        install::install(data, &source, &SystemGit, &lumen_version()).map_err(io_err)?
+    };
+    if json_out {
+        println!(
+            "{}",
+            super::json_result(
+                &json!({"id": done.id, "version": done.version, "dir": done.dir, "content_hash": done.content_hash, "replaced": done.replaced, "needs_consent": done.needs_consent})
+            )?
+        );
+    } else {
+        println!(
+            "installed {} {} in {}",
+            done.id,
+            done.version,
+            done.dir.display()
+        );
+        if done.needs_consent {
+            println!(
+                "it does nothing until you consent: lumen plugin trust {}",
+                done.id
+            );
+        }
+    }
+    Ok(0)
+}
+
+/// The recent host calls plugins made.
+fn show_audit(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {
+    let limit = parsed.value("--limit").map_or(Ok(50), |text| {
+        text.parse::<usize>()
+            .map_err(|_bad| invalid_argument("--limit takes a number"))
+    })?;
+    let id = parsed.positionals.first().map(String::as_str);
+    let entries = Audit::new(&data.join("plugins")).tail(id, limit);
+    for entry in &entries {
+        if json_out {
+            println!(
+                "{}",
+                super::json_result(
+                    &json!({"ts": entry.ts, "plugin": entry.plugin, "method": entry.method, "capability": entry.capability, "outcome": entry.outcome, "detail": entry.detail})
+                )?
+            );
+        } else {
+            println!(
+                "{}  {}  {}  {}  {}  {}",
+                entry.ts,
+                entry.plugin,
+                entry.outcome,
+                entry.method,
+                entry.capability.as_deref().unwrap_or("-"),
+                entry.detail
+            );
+        }
+    }
+    if entries.is_empty() && !json_out {
+        println!("no audit entries");
+    }
+    Ok(0)
 }
 
 fn update(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, CliError> {

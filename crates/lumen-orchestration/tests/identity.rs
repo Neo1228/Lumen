@@ -557,6 +557,9 @@ fn two_provider_agents_of_one_driver_are_told_apart_by_their_keys_only() {
         .engine()
         .with_provider_host(Arc::new(host), Duration::from_secs(5));
     orch.tick(&fixture.run).expect("tick");
+    // The worktrees are made off the driver; the next tick starts both agents.
+    orch.await_worktrees(&fixture.run);
+    orch.tick(&fixture.run).expect("tick");
     let key_of = |task: &str| {
         let path = fixture.data.join(task);
         wait_for("a key", || {

@@ -1,7 +1,8 @@
 //! What assistive technology reads of the code view: the rows on screen as one
 //! multiline text with their line boxes, the caret and the selection.
 
-use crate::state::EditorMarks;
+use crate::state::{EditorMarks, State};
+use crate::view::theme::SPACE_LG;
 use lumen_framework::{AccessInfo, El, TextLine, TextLines};
 
 /// One painted row: the columns of its line it shows, and where its bytes start.
@@ -50,6 +51,41 @@ impl EditorText {
             y: 0.0,
             h: 0.0,
         });
+    }
+
+    /// [`Self::push`] for a row of the source view: its key carries the line and the characters,
+    /// and the code starts after the row's padding and the 40 px gutter.
+    pub(super) fn push_code(
+        &mut self,
+        line: usize,
+        columns: (usize, usize),
+        text: &str,
+        last: bool,
+    ) {
+        let key = format!("edit.{line}.{}.{}", columns.0, columns.1);
+        self.push(&key, line, columns, text, last, SPACE_LG + 40.0);
+    }
+
+    /// [`Self::field`] with the editor's font and caret: the rows together are one text field
+    /// while editing; reading, they scroll.
+    pub(super) fn code_field<'a>(
+        self,
+        state: &State,
+        path: &'a str,
+        font_size: f32,
+    ) -> impl FnOnce(El) -> El + use<'a> {
+        let face = TextLines {
+            font_size,
+            mono: true,
+            family: state
+                .settings_ui()
+                .prefs()
+                .editor_font_family()
+                .map(Into::into),
+            holds_caret: !state.terminal_has_focus(),
+            ..TextLines::default()
+        };
+        self.field(path, state.editor_marks().as_ref(), face)
     }
 
     /// Byte of the value at `(line, column)`. A position above or below the

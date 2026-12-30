@@ -193,6 +193,7 @@ impl State {
         self.attention.inbox.insert(
             0,
             InboxEntry {
+                extra: Default::default(),
                 id,
                 session_id: session_id.to_owned(),
                 title: title.to_owned(),

@@ -136,6 +136,15 @@ pub(super) const AUTOSAVE_DRAFT: JobSlot = slot(
     false,
 );
 
+pub(super) const RECOVERY: JobSlot = slot(
+    "unsaved_copies",
+    &[],
+    &[],
+    Some(recovery_pending),
+    recovery_tick,
+    false,
+);
+
 pub(super) const PLATFORM: JobSlot = slot(
     "platform",
     &["UpdateFlow.job", "UpdateFlow.auto_job"],
@@ -285,6 +294,14 @@ fn poll_themes(state: &mut State) -> bool {
 fn autosave_draft(state: &mut State) -> bool {
     state.autosave_draft();
     false
+}
+
+fn recovery_tick(state: &mut State) -> bool {
+    state.recovery_tick()
+}
+
+fn recovery_pending(state: &State) -> bool {
+    state.recovery_pending()
 }
 
 fn draft_pending(state: &State) -> bool {

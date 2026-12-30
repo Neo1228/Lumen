@@ -237,103 +237,100 @@ pub(super) fn report(
     }
 }
 
-impl Orchestrator {
-    /// The task's worktree, its branch and the commit it started from. A worktree that does
-    /// not hold what the task now builds on is left as it is and a new one is made.
-    pub(super) fn ensure_worktree(&self, run: &Run, task: &Task) -> Result<Start, StartProblem> {
-        let Some(repo) = run.meta.repo.as_deref() else {
-            return Ok(Start {
-                dir: self.task_cwd(run, task),
-                branch: String::new(),
-                commit: None,
-                conflicts: Vec::new(),
-            });
+/// Whether every dependency's result is part of `reference`, seen from `dir`.
+fn holds(parents: &[(String, String)], dir: &Path, reference: &str) -> bool {
+    parents
+        .iter()
+        .all(|(_, commit)| snapshot::is_ancestor(dir, commit, reference))
+}
+
+fn head(dir: &Path) -> Option<String> {
+    snapshot::resolve_commit(dir, "HEAD").ok()
+}
+
+/// The worktree the task already has, while it holds what the task now builds on. It only
+/// reads, so the driver asks it directly.
+pub(super) fn kept_worktree(repo: &Path, run: &Run, task: &Task) -> Option<Start> {
+    let existing = Path::new(&task.worktree);
+    // No git runs in a folder that no longer leads to the repository.
+    let usable = !task.worktree.is_empty()
+        && existing.is_dir()
+        && snapshot::own_git_dir(repo, existing).is_some()
+        && holds(&parents(run, task), existing, "HEAD");
+    usable.then(|| Start {
+        dir: existing.to_path_buf(),
+        branch: task.branch.clone(),
+        commit: task.start_commit.clone().or_else(|| head(existing)),
+        conflicts: task.conflicts.clone(),
+    })
+}
+
+/// A new worktree for the task, its branch and the commit it starts from. One that no longer
+/// holds what the task builds on is left as it is.
+pub(super) fn new_worktree(repo: &Path, run: &Run, task: &Task) -> Result<Start, StartProblem> {
+    let parents = parents(run, task);
+    // Merged where a dependency worked, so that its submodules' commits are found.
+    let worked = task
+        .deps
+        .iter()
+        .filter_map(|id| run.task(id))
+        .map(|dependency| Path::new(&dependency.worktree))
+        .find(|folder| folder.is_dir() && !folder.as_os_str().is_empty())
+        .unwrap_or(repo);
+    let (start, conflicts) = start_commit(worked, &parents, task.resolve_conflicts)?;
+    let folder = task_name(&task.id);
+    for attempt in 0..20 {
+        let suffix = match attempt {
+            0 => String::new(),
+            more => format!("-{more}"),
         };
-        let repo = Path::new(repo);
-        let parents = parents(run, task);
-        let holds = |dir: &Path, reference: &str| {
-            parents
-                .iter()
-                .all(|(_, commit)| snapshot::is_ancestor(dir, commit, reference))
+        let branch = if attempt == 0 && !task.branch.is_empty() {
+            task.branch.clone()
+        } else {
+            format!("lumen-orchestrate-{}-{folder}{suffix}", run.short_id())
         };
-        let head = |dir: &Path| snapshot::resolve_commit(dir, "HEAD").ok();
-        let existing = Path::new(&task.worktree);
-        // No git runs in a folder that no longer leads to the repository.
-        if !task.worktree.is_empty()
-            && existing.is_dir()
-            && snapshot::own_git_dir(repo, existing).is_some()
-            && holds(existing, "HEAD")
-        {
-            return Ok(Start {
-                dir: existing.to_path_buf(),
-                branch: task.branch.clone(),
-                commit: task.start_commit.clone().or_else(|| head(existing)),
-                conflicts: task.conflicts.clone(),
-            });
+        let reference = format!("refs/heads/{branch}");
+        let kept = snapshot::resolve_commit(repo, &reference).is_ok();
+        if kept && !holds(&parents, repo, &reference) {
+            continue;
         }
-        // Merged where a dependency worked, so that its submodules' commits are found.
-        let worked = task
-            .deps
-            .iter()
-            .filter_map(|id| run.task(id))
-            .map(|dependency| Path::new(&dependency.worktree))
-            .find(|folder| folder.is_dir() && !folder.as_os_str().is_empty())
-            .unwrap_or(repo);
-        let (start, conflicts) = start_commit(worked, &parents, task.resolve_conflicts)?;
-        let folder = task_name(&task.id);
-        for attempt in 0..20 {
-            let suffix = match attempt {
-                0 => String::new(),
-                more => format!("-{more}"),
-            };
-            let branch = if attempt == 0 && !task.branch.is_empty() {
-                task.branch.clone()
+        let spec = CreateSpec {
+            name: format!("orchestrate-{}-{folder}{suffix}", run.short_id()),
+            branch: branch.clone(),
+            base: start
+                .clone()
+                .or_else(|| run.meta.base_branch.clone())
+                .unwrap_or_default(),
+            fetch: false,
+            sparse: Vec::new(),
+            include_globs: Vec::new(),
+            placement: Placement::default(),
+            home: None,
+        };
+        if spec.destination(repo).is_some_and(|dest| dest.exists()) {
+            continue;
+        }
+        let dest = worktree_scan::create_for_run(repo, &spec)
+            .map_err(|err| format!("worktree create failed: {err}"))?;
+        // A branch kept from before already held the task's start.
+        let start = match (kept, &task.start_commit) {
+            (true, Some(earlier)) => Some(earlier.clone()),
+            _ => start.or_else(|| head(&dest)),
+        };
+        return Ok(Start {
+            dir: dest,
+            branch,
+            commit: start,
+            conflicts: if kept {
+                task.conflicts.clone()
             } else {
-                format!("lumen-orchestrate-{}-{folder}{suffix}", run.short_id())
-            };
-            let reference = format!("refs/heads/{branch}");
-            let kept = snapshot::resolve_commit(repo, &reference).is_ok();
-            if kept && !holds(repo, &reference) {
-                continue;
-            }
-            let spec = CreateSpec {
-                name: format!("orchestrate-{}-{folder}{suffix}", run.short_id()),
-                branch: branch.clone(),
-                base: start
-                    .clone()
-                    .or_else(|| run.meta.base_branch.clone())
-                    .unwrap_or_default(),
-                fetch: false,
-                sparse: Vec::new(),
-                include_globs: Vec::new(),
-                placement: Placement::default(),
-                home: None,
-            };
-            if spec.destination(repo).is_some_and(|dest| dest.exists()) {
-                continue;
-            }
-            let dest = worktree_scan::create_for_run(repo, &spec)
-                .map_err(|err| format!("worktree create failed: {err}"))?;
-            // A branch kept from before already held the task's start.
-            let start = match (kept, &task.start_commit) {
-                (true, Some(earlier)) => Some(earlier.clone()),
-                _ => start.or_else(|| head(&dest)),
-            };
-            return Ok(Start {
-                dir: dest,
-                branch,
-                commit: start,
-                conflicts: if kept {
-                    task.conflicts.clone()
-                } else {
-                    conflicts
-                },
-            });
-        }
-        Err(StartProblem::Other(
-            "no free branch and folder is left for the task".to_owned(),
-        ))
+                conflicts
+            },
+        });
     }
+    Err(StartProblem::Other(
+        "no free branch and folder is left for the task".to_owned(),
+    ))
 }
 
 /// Existing tests and check files the result changes or removes.

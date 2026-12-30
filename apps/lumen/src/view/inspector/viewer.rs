@@ -58,7 +58,6 @@ pub(super) use image::{
     unpremultiply,
 };
 use image::{image_fingerprint, viewer_image_body};
-use lumen_framework::TextLines;
 use row_marks::{RowGeom, editor_row_marks};
 pub(super) use split::split_code_body;
 #[cfg(test)]

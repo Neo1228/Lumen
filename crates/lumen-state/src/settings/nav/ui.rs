@@ -46,6 +46,8 @@ pub struct SettingsUi {
     pub(super) pending_anchor: Option<&'static str>,
     /// The typed API keys are shown instead of dots.
     pub(super) reveal_keys: bool,
+    /// Where "Install the lumen command" would write, while it asks.
+    pub(crate) cli_link: Option<std::path::PathBuf>,
     pub(super) resolved_scroll: Cell<Option<f32>>,
     pub(super) nav_scroll: f32,
     /// Content and visible height of the sidebar list, reported by the view.
@@ -153,6 +155,7 @@ impl SettingsUi {
             fields,
             pending_anchor: None,
             reveal_keys: false,
+            cli_link: None,
             resolved_scroll: Cell::new(None),
             nav_scroll: 0.0,
             nav_extent: Cell::new((0.0, 0.0)),

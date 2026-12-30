@@ -123,6 +123,27 @@ pub(super) fn conversation_right(
         .gap(SPACE_3XL);
     let mut heights: Vec<f32> = Vec::new();
 
+    let mut push = |(section, h): (El, f32)| {
+        column = std::mem::replace(&mut column, col()).child(section);
+        heights.push(h);
+    };
+    push(assignee_section(state, detail, width, key_prefix));
+    if state.forge_pr().kind == lumen_integrations::forge::TaskKind::PullRequest {
+        push(reviewer_section(state, detail, width, key_prefix));
+    }
+    push(label_section(state, detail, width, key_prefix));
+    push(checks_section(state, width, key_prefix));
+    let h = heights.iter().sum::<f32>() + (heights.len().saturating_sub(1)) as f32 * 20.0;
+    column = column.size(Size::Fixed(width), Size::Fixed(h));
+    (column, h)
+}
+
+fn assignee_section(
+    state: &State,
+    detail: &lumen_integrations::forge::PrDetail,
+    width: f32,
+    key_prefix: &str,
+) -> (El, f32) {
     // Assignees.
     let assignees_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Assignees, width, key_prefix);
@@ -165,9 +186,18 @@ pub(super) fn conversation_right(
             + detail.assignees.len() as f32 * 24.0
             + detail.assignees.len().saturating_sub(1) as f32 * 6.0
     };
-    column = column.child(assignees.size(Size::Fixed(width), Size::Fixed(assignees_h)));
-    heights.push(assignees_h);
+    (
+        assignees.size(Size::Fixed(width), Size::Fixed(assignees_h)),
+        assignees_h,
+    )
+}
 
+fn reviewer_section(
+    state: &State,
+    detail: &lumen_integrations::forge::PrDetail,
+    width: f32,
+    key_prefix: &str,
+) -> (El, f32) {
     // Reviewers (pull requests only).
     let reviewers_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Reviewers, width, key_prefix);
@@ -229,11 +259,18 @@ pub(super) fn conversation_right(
             + detail.reviewers.len() as f32 * 24.0
             + detail.reviewers.len().saturating_sub(1) as f32 * 6.0
     };
-    if state.forge_pr().kind == lumen_integrations::forge::TaskKind::PullRequest {
-        column = column.child(reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)));
-        heights.push(reviewers_h);
-    }
+    (
+        reviewers.size(Size::Fixed(width), Size::Fixed(reviewers_h)),
+        reviewers_h,
+    )
+}
 
+fn label_section(
+    state: &State,
+    detail: &lumen_integrations::forge::PrDetail,
+    width: f32,
+    key_prefix: &str,
+) -> (El, f32) {
     // Labels.
     let labels_editor =
         super::super::forge_pr_edit::list_editor(state, PrEditScope::Labels, width, key_prefix);
@@ -290,9 +327,14 @@ pub(super) fn conversation_right(
         labels = labels.child(list);
         20.0 + 6.0 + rows * 22.0 + (rows - 1.0).max(0.0) * 6.0
     };
-    column = column.child(labels.size(Size::Fixed(width), Size::Fixed(labels_h)));
-    heights.push(labels_h);
+    (
+        labels.size(Size::Fixed(width), Size::Fixed(labels_h)),
+        labels_h,
+    )
+}
 
+/// The checks card with refresh and rerun.
+fn checks_section(state: &State, width: f32, key_prefix: &str) -> (El, f32) {
     // Checks card.
     let card_w = width;
     let header_h = 54.0;
@@ -411,54 +453,62 @@ pub(super) fn conversation_right(
         );
     } else {
         for (index, check) in checks.iter().enumerate() {
-            let tone = check_tone(check);
-            let label = tone.label();
-            let label_w = text_width(&label, FS_TINY, false).ceil() + 2.0;
-            let name_budget = (card_w - 2.0 - 24.0 - 14.0 - 12.0 - label_w - 24.0).max(24.0);
-            let shown_name = fit_middle(&check.name, FS_BODY, name_budget, true);
-            let name_w = text_width(&shown_name, FS_BODY, true).ceil() + 2.0;
-            card = card.child(
-                row()
-                    .key(format!("{key_prefix}pr.side_check.{index}"))
-                    .role("listitem")
-                    .focusable(true)
-                    .label(tr_args(
-                        "forge.comment_meta",
-                        &[
-                            ("author", Arg::Str(&check.name)),
-                            ("created_at", Arg::Str(&label)),
-                        ],
-                    ))
-                    .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
-                    .padding(Edges::xy(SPACE_XL, 0.0))
-                    .gap(SPACE_MD)
-                    .align(Align::Center)
-                    .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
-                    .hover_wash(state)
-                    .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
-                    .child(
-                        El::text(shown_name, FS_BODY, fg_text())
-                            .medium()
-                            .size(Size::Fixed(name_w), Size::Fixed(18.0)),
-                    )
-                    .child(spacer())
-                    .child(
-                        El::text(label, FS_TINY, muted())
-                            .size(Size::Fixed(label_w), Size::Fixed(16.0)),
-                    )
-                    .child(El::icon(
-                        icons::svg(AppIcon::ChevronRight),
-                        ICON_SM,
-                        muted(),
-                    )),
-            );
+            card = card.child(side_check_row(
+                state,
+                check,
+                index,
+                (card_w, row_h),
+                key_prefix,
+            ));
         }
     }
-    column = column.child(card);
-    heights.push(checks_h);
-    let h = heights.iter().sum::<f32>() + (heights.len().saturating_sub(1)) as f32 * 20.0;
-    column = column.size(Size::Fixed(width), Size::Fixed(h));
-    (column, h)
+    (card, checks_h)
+}
+
+fn side_check_row(
+    state: &State,
+    check: &lumen_integrations::forge::CheckItem,
+    index: usize,
+    (card_w, row_h): (f32, f32),
+    key_prefix: &str,
+) -> El {
+    let tone = check_tone(check);
+    let label = tone.label();
+    let label_w = text_width(&label, FS_TINY, false).ceil() + 2.0;
+    let name_budget = (card_w - 2.0 - 24.0 - 14.0 - 12.0 - label_w - 24.0).max(24.0);
+    let shown_name = fit_middle(&check.name, FS_BODY, name_budget, true);
+    let name_w = text_width(&shown_name, FS_BODY, true).ceil() + 2.0;
+
+    row()
+        .key(format!("{key_prefix}pr.side_check.{index}"))
+        .role("listitem")
+        .focusable(true)
+        .label(tr_args(
+            "forge.comment_meta",
+            &[
+                ("author", Arg::Str(&check.name)),
+                ("created_at", Arg::Str(&label)),
+            ],
+        ))
+        .size(Size::Fixed(card_w - 2.0), Size::Fixed(row_h))
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.set_forge_pr_tab(PrTab::Checks))
+        .hover_wash(state)
+        .child(El::icon(icons::svg(tone.icon()), ICON_MD, tone.color()))
+        .child(
+            El::text(shown_name, FS_BODY, fg_text())
+                .medium()
+                .size(Size::Fixed(name_w), Size::Fixed(18.0)),
+        )
+        .child(spacer())
+        .child(El::text(label, FS_TINY, muted()).size(Size::Fixed(label_w), Size::Fixed(16.0)))
+        .child(El::icon(
+            icons::svg(AppIcon::ChevronRight),
+            ICON_SM,
+            muted(),
+        ))
 }
 
 /// Label names laid out in rows of chips that fit `width`.

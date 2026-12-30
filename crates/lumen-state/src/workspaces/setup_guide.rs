@@ -163,12 +163,7 @@ fn file(dir: &Path) -> PathBuf {
 
 fn load(dir: &Path) -> BTreeSet<SetupMilestone> {
     let path = file(dir);
-    if !std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES) {
-        return BTreeSet::new();
-    }
-    std::fs::read_to_string(&path)
-        .ok()
-        .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
+    lumen_common::store_file::load_json_capped::<Option<Saved>>(&path, MAX_BYTES)
         .map(|saved| {
             saved
                 .done

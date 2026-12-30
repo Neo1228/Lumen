@@ -10,7 +10,13 @@ use std::time::Duration;
 
 use crate::error::WorkspaceError;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
+#[cfg(test)]
+mod deadline_tests;
+mod exclude;
 mod run;
+use exclude::exclude_folder;
+pub use run::cancellable;
+pub mod apply;
 pub mod snapshot;
 use self::run::{git, quiet_git_ok};
 pub use run::fetch_base;
@@ -739,41 +745,15 @@ fn create_with(root: &Path, spec: &CreateSpec, run: GitOk) -> Result<PathBuf, Wo
     } else {
         vec!["worktree", "add", "-b", &spec.branch, &dest_text, &base_ref]
     };
-    run(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
+    run::all_or_nothing(root, &dest, &spec.branch, run, || {
+        run(root, &args).map_err(|reason| format!("git worktree add failed: {reason}"))?;
+        apply_sparse(&dest, &spec.sparse, run)
+    })?;
     if spec.placement.is_relative(spec.home.as_deref()) {
         exclude_folder(root, spec.placement.dir.trim());
     }
-    apply_sparse(&dest, &spec.sparse, run)?;
     crate::worktree::prepare(root, &dest, &spec.include_globs);
     Ok(lumen_common::paths::canonicalize(&dest).unwrap_or(dest))
-}
-
-/// Keep a worktree folder inside the repository out of `git status` through `.git/info/exclude`.
-fn exclude_folder(root: &Path, folder: &str) {
-    let Ok(out) = git_ok(root, &["rev-parse", "--git-path", "info/exclude"]) else {
-        return;
-    };
-    let path = PathBuf::from(out.trim());
-    let path = if path.is_absolute() {
-        path
-    } else {
-        root.join(path)
-    };
-    let line = format!("/{}/", folder.trim_matches('/'));
-    let existing = fs::read_to_string(&path).unwrap_or_default();
-    if existing.lines().any(|known| known.trim() == line) {
-        return;
-    }
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
-    let mut text = existing;
-    if !text.is_empty() && !text.ends_with('\n') {
-        text.push('\n');
-    }
-    text.push_str(&line);
-    text.push('\n');
-    let _ = fs::write(&path, text);
 }
 
 /// Remove the worktree at `path`; a branch that is fully merged goes with it.

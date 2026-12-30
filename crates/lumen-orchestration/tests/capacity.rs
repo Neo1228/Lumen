@@ -313,3 +313,79 @@ fn a_usage_limit_holds_every_task_of_the_agent_until_its_time() {
     assert_eq!((blocked.until, blocked.program_wide), (Some(until), true));
     assert_eq!(run.task("b").expect("b").dispatches.len(), 0);
 }
+
+#[test]
+fn a_budget_shared_over_the_tasks_takes_silent_agents_through_all_of_them() {
+    let dir = TestDir::new("unmeasured-through");
+    let mut orch = Orchestrator::open(&dir.join("data"));
+    orch.save_config(OrchestrationConfig {
+        worker_agent: lumen_orchestration::AgentConfig {
+            program: "true".to_owned(),
+            args: Vec::new(),
+        },
+        max_concurrent: 1,
+        budget_microusd: 10_000_000,
+        ..OrchestrationConfig::default()
+    })
+    .expect("config");
+    let tasks = ["a", "b", "c", "d", "e"].map(spec).to_vec();
+    let id = start(&mut orch, &dir.join("work"), tasks);
+    let run = orch.drive(&id, 60, 20, false).expect("drive");
+    assert!(run.tasks.iter().all(|task| task.state == TaskState::Passed));
+    let spend = run.spend();
+    assert_eq!(spend.assumed_microusd, 10_000_000, "{spend:?}");
+}
+
+#[test]
+fn what_a_person_chose_for_a_run_wins_over_the_saved_default_after_a_reload() {
+    let dir = TestDir::new("chosen-budget");
+    let data = dir.join("data");
+    let mut orch = Orchestrator::open(&data);
+    let saved = OrchestrationConfig {
+        worker_agent: lumen_orchestration::AgentConfig {
+            program: "true".to_owned(),
+            args: Vec::new(),
+        },
+        max_concurrent: 1,
+        max_agents: 1,
+        budget_microusd: 10_000_000,
+        ..OrchestrationConfig::default()
+    };
+    orch.save_config(saved.clone()).expect("config");
+    orch.use_config(OrchestrationConfig {
+        budget_microusd: 20_000_000,
+        max_concurrent: 2,
+        max_agents: 2,
+        ..saved
+    });
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::write(repo.join("a.txt"), "a").expect("file");
+    lumen_common::testutil::init_repo(&repo);
+    lumen_common::testutil::git(&repo, &["add", "-A"]);
+    lumen_common::testutil::git(&repo, &["commit", "-q", "-m", "init"]);
+    let tasks = ["a", "b"].map(spec).to_vec();
+    let id = orch
+        .start_with_specs("goal", Some(&repo), None, tasks, repo.clone())
+        .expect("run")
+        .meta
+        .id;
+    // Another driver: it has only the saved settings.
+    let mut other = Orchestrator::open(&data);
+    assert_eq!(other.config().budget_microusd, 10_000_000);
+    other.tick(&id).expect("tick");
+    other.await_worktrees(&id);
+    let first = other.tick(&id).expect("tick");
+    assert_eq!(
+        first.dispatched.len(),
+        2,
+        "its own two at once, on two slots: {:?}",
+        first.run.tasks
+    );
+    let run = other.drive(&id, 60, 20, false).expect("drive");
+    assert!(run.tasks.iter().all(|task| task.state == TaskState::Passed));
+    let spend = run.spend();
+    // Half of the run's 20 for the first and half of the rest for the second; under the
+    // saved 10 it would be 7.50.
+    assert_eq!(spend.assumed_microusd, 15_000_000, "{spend:?}");
+}

@@ -416,7 +416,7 @@ impl State {
             },
             ..ProjectTable::default()
         });
-        projects.mutation_error = Some("Enter a number".to_owned());
+        projects.mutation_error = Some(lumen_i18n::tr("forge.msg.number_required"));
     }
 
     fn scene_forge_projects(&mut self) {

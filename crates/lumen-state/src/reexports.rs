@@ -79,7 +79,7 @@ pub use lumen_agents::maintain::CommandKind as AgentCommandKind;
 pub use lumen_agents::{AGENTS as AGENT_CLIS, AgentSpec as AgentCliSpec, spec as agent_spec};
 pub use lumen_orchestration::model::{
     AgentConfig as OrchestrationAgentConfig, AgentRole as OrchestrationRole,
-    Decider as OrchestrationDecider, GateSpec as OrchestrationGate,
+    Decider as OrchestrationDecider, GateSpec as OrchestrationGate, OrchestrationConfig,
     PermissionRequest as OrchestrationPermission,
     PermissionStatus as OrchestrationPermissionStatus, Run as OrchestrationRun,
     RunState as OrchestrationRunState, Spend as OrchestrationSpend, Task as OrchestrationTask,
@@ -185,8 +185,9 @@ pub use crate::notify::{
 };
 pub use crate::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use crate::orchestration::{
-    ORCHESTRATION_AGENTS, ORCHESTRATION_BUDGET_STEP, ORCHESTRATION_STARTERS, OrchestrationNumber,
-    OrchestrationStarter, orchestration_agent_for, orchestration_conflicted, orchestration_holds,
+    ORCHESTRATION_AGENTS, ORCHESTRATION_BUDGET_STEP, ORCHESTRATION_GOAL_KEY,
+    ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStart, OrchestrationStarter,
+    orchestration_agent_for, orchestration_conflicted, orchestration_holds,
     orchestration_next_agent, orchestration_out_of_budget,
 };
 pub use crate::os::shift_prefix;

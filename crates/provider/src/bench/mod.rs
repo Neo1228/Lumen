@@ -382,6 +382,7 @@ fn turn(options: &Options, arm: &Arm, request: ChatRequest) -> Observed {
 
 /// The first check that does not hold.
 fn failed_check(options: &Options, task: &Task, dir: &Path, reply: &str) -> Option<String> {
+    // lossy-read: a bench check.
     let read = |path: &str| std::fs::read_to_string(dir.join(path)).unwrap_or_default();
     task.checks.iter().find_map(|check| match check {
         Check::FileContains { path, text } => (!read(path).contains(text))

@@ -177,11 +177,13 @@ pub(super) fn task_groups(state: &State, run: &Run, width: f32, stack: &mut Stac
         (Group::Waiting, Some("orchestration.group.waiting")),
         (Group::Done, Some("orchestration.group.done")),
     ] {
-        let tasks: Vec<&Task> = run
+        let mut tasks: Vec<&Task> = run
             .tasks
             .iter()
             .filter(|task| group_of(run, task) == group)
             .collect();
+        // A silent agent sorts to the top of its group; nothing else moves a row.
+        tasks.sort_by_key(|task| state.orchestration_silent_minutes(task).is_none());
         if tasks.is_empty() {
             continue;
         }
@@ -210,7 +212,7 @@ pub(super) fn task_groups(state: &State, run: &Run, width: f32, stack: &mut Stac
                 for (card, h) in [
                     Some(card),
                     spec_card(task, width),
-                    result_card(run, task, width),
+                    result_card(state, run, task, width),
                 ]
                 .into_iter()
                 .flatten()

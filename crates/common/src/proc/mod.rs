@@ -26,7 +26,9 @@ pub use identity::{
 #[cfg(windows)]
 pub use job::{Containment, contain};
 pub use login_env::command;
-pub use posix::{Ends, run_posix_bounded, run_user_shell_bounded, shell_quote, shell_word};
+pub use posix::{
+    Ends, run_posix_bounded, run_posix_cancellable, run_user_shell_bounded, shell_quote, shell_word,
+};
 pub use shell_env::{
     IMPORTED_VARS, common_install_dirs, launch_environment, merge_path, parse_env_dump,
     probe_shell_env, shell_environment,
@@ -180,6 +182,8 @@ pub fn git_command() -> Command {
     withhold_lumen_secrets(&mut command);
     // Inside a hook, or with `GIT_DIR` set, git would otherwise act on another repository.
     clear_location_env(&mut command);
+    // Git's default prints a path outside ASCII as octal escapes in quotes.
+    command.args(["-c", "core.quotepath=false"]);
     command
 }
 

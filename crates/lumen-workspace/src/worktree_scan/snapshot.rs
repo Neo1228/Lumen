@@ -347,28 +347,23 @@ impl IndexCopy {
     }
 }
 
-/// Make the commit that holds what the agent left in its worktree, keep it under the run's
-/// ref and, when the worktree still is on the task's branch, move the branch to it.
-pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError> {
+/// Check that the worktree is in a state a commit can hold, and name its git folder, the
+/// commit it is at and the commit the work started from.
+fn check_work(request: &SnapshotRequest<'_>) -> Result<(PathBuf, String, String), SnapshotError> {
     let SnapshotRequest {
         repo,
         worktree,
         start,
         branch,
-        name,
-        message,
+        ..
     } = *request;
     let Some(git_dir) = own_git_dir(repo, worktree) else {
         return Err(SnapshotError::Work(
             "the worktree's .git no longer leads to the repository".to_owned(),
         ));
     };
-    // Named outright for every command: what the worktree's `.git` says later does not count.
-    let (dir, tree) = (
-        git_dir.to_string_lossy().into_owned(),
-        worktree.to_string_lossy().into_owned(),
-    );
-    let home: [(&str, &str); 2] = [("GIT_DIR", &dir), ("GIT_WORK_TREE", &tree)];
+    let (dir, tree) = (git_dir.to_string_lossy(), worktree.to_string_lossy());
+    let home: [(&str, &str); 2] = [("GIT_DIR", &*dir), ("GIT_WORK_TREE", &*tree)];
     let here = |args: &[&str]| output(worktree, &home, args);
     check_settled(&git_dir, &here(&["ls-files", "-u", "-z"])?)?;
     let head = here(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?
@@ -379,8 +374,8 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
             "branch {branch} no longer holds the commit the task started from"
         )));
     }
-    let start = if start.is_empty() { &head } else { start };
-    if let Some(path) = changes(repo, start, &head)?
+    let start = if start.is_empty() { &head } else { start }.to_owned();
+    if let Some(path) = changes(repo, &start, &head)?
         .iter()
         .find(|change| change.status == 'A' && is_private_file(&change.path))
     {
@@ -389,134 +384,191 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
             path.path
         )));
     }
+    Ok((git_dir, head, start))
+}
 
+/// What of the work did not go into the index.
+#[derive(Default)]
+struct Staged {
+    left_out: Vec<String>,
+    incomplete: Vec<String>,
+}
+
+/// The copy of the index the work is gathered in.
+struct Staging<'a> {
+    worktree: &'a Path,
+    git_dir: &'a Path,
+    env: &'a [(&'a str, &'a str)],
+}
+
+impl Staging<'_> {
+    fn git(&self, args: &[&str]) -> Result<String, WorkspaceError> {
+        output(self.worktree, self.env, args)
+    }
+
+    /// Run a command that reads `paths` from its standard input; nothing for none.
+    fn over_paths(&self, args: &[&str], paths: &[&str]) -> Result<(), WorkspaceError> {
+        if paths.is_empty() {
+            return Ok(());
+        }
+        let input = path_list(self.git_dir, paths.iter().copied())?;
+        let done = engine_output(self.worktree, self.env, args, input)?;
+        checked(args, done).map(drop)
+    }
+
+    /// An edit to a file marked "assume unchanged" would be lost without a word.
+    fn look_at_everything(&self) -> Result<(), WorkspaceError> {
+        let tagged = self.git(&["ls-files", "-v", "-z"])?;
+        let assumed: Vec<&str> = listed(&tagged)
+            .filter_map(|entry| {
+                let (tag, path) = entry.split_once(' ')?;
+                tag.chars()
+                    .all(|ch| ch.is_ascii_lowercase())
+                    .then_some(path)
+            })
+            .collect();
+        self.over_paths(
+            &["update-index", "--no-assume-unchanged", "-z", "--stdin"],
+            &assumed,
+        )
+    }
+
+    /// Add what the agent left, except what is too large and what lies in `nested`
+    /// repositories, which git would be pointed into.
+    fn add_files(&self, nested: &[&str]) -> Result<Staged, SnapshotError> {
+        let excluded = |path: &str| format!(":(exclude,literal){path}");
+        let mut outside: Vec<String> = vec![".".to_owned()];
+        outside.extend(nested.iter().map(|path| excluded(path)));
+        // Looked at before `add`, which would already write the objects.
+        let untracked = self.git(&["ls-files", "-o", "--exclude-standard", "-z"])?;
+        let new: Vec<&str> = listed(&untracked).collect();
+        let mut args = vec![
+            "diff-files",
+            "--ignore-submodules=all",
+            "--name-only",
+            "-z",
+            "--",
+        ];
+        args.extend(outside.iter().map(String::as_str));
+        let modified = self.git(&args)?;
+        let mut staged = Staged::default();
+        for path in new.iter().copied().chain(listed(&modified)) {
+            let size = fs::symlink_metadata(self.worktree.join(path)).map_or(0, |meta| meta.len());
+            if size > MAX_SNAPSHOT_FILE_BYTES {
+                staged.left_out.push(path.to_owned());
+                staged
+                    .incomplete
+                    .push(format!("{path} is larger than 20 MB"));
+            }
+        }
+        let too_many = new.len() > MAX_NEW_FILES;
+        if too_many {
+            staged.incomplete.push(format!(
+                "{} new files were left out: more than {MAX_NEW_FILES}",
+                new.len()
+            ));
+        }
+        outside.extend(staged.left_out.iter().map(|path| excluded(path)));
+        let add = [
+            "add",
+            if too_many { "-u" } else { "-A" },
+            "--sparse",
+            "--pathspec-from-file=-",
+            "--pathspec-file-nul",
+        ];
+        let input = path_list(self.git_dir, outside.iter().map(String::as_str))?;
+        let (code, _, said) = engine_output(self.worktree, self.env, &add, input)?;
+        if code != Some(0) {
+            return Err(SnapshotError::Work(format!(
+                "git could not add the work: {}",
+                said.trim()
+            )));
+        }
+        if said.contains("filter") {
+            staged
+                .incomplete
+                .push(format!("a git filter failed: {}", said.trim()));
+        }
+        Ok(staged)
+    }
+
+    /// Keys and settings files the agent made are not taken, staged by it or not.
+    fn drop_private(&self, start: &str) -> Result<Vec<String>, WorkspaceError> {
+        let added = self.git(&[
+            "diff",
+            "--cached",
+            "--name-only",
+            "--diff-filter=A",
+            "--ignore-submodules=dirty",
+            "-z",
+            start,
+        ])?;
+        let private: Vec<&str> = listed(&added)
+            .filter(|path| is_private_file(path))
+            .collect();
+        self.over_paths(
+            &["update-index", "--force-remove", "-z", "--stdin"],
+            &private,
+        )?;
+        Ok(private.iter().map(|&path| path.to_owned()).collect())
+    }
+
+    /// Gather the whole of the work in the index.
+    fn gather(&self, start: &str) -> Result<Staged, SnapshotError> {
+        self.look_at_everything()?;
+        // Repositories inside the work that the index already names: git looks into such a
+        // folder by running there, so nothing is pointed at one.
+        let index = self.git(&["ls-files", "--stage", "-z"])?;
+        let nested: Vec<&str> = gitlinks(&index).collect();
+        let mut staged = self.add_files(&nested)?;
+        for path in &nested {
+            if let Some(why) = keep_submodule(self.worktree, self.git_dir, path, self.env)? {
+                staged.incomplete.push(why);
+            }
+        }
+        staged.left_out.extend(self.drop_private(start)?);
+        Ok(staged)
+    }
+}
+
+/// Make the commit that holds what the agent left in its worktree, keep it under the run's
+/// ref and, when the worktree still is on the task's branch, move the branch to it.
+pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError> {
+    let SnapshotRequest {
+        repo,
+        worktree,
+        branch,
+        name,
+        message,
+        ..
+    } = *request;
+    let (git_dir, head, start) = check_work(request)?;
+    // Named outright for every command: what the worktree's `.git` says later does not count.
+    let (dir, tree) = (git_dir.to_string_lossy(), worktree.to_string_lossy());
+    let home: [(&str, &str); 2] = [("GIT_DIR", &*dir), ("GIT_WORK_TREE", &*tree)];
+    let here = |args: &[&str]| output(worktree, &home, args);
     let copy = IndexCopy::of(worktree, &git_dir, &home)?;
     let index = copy.copy.to_string_lossy().into_owned();
     let mut env: Vec<(&str, &str)> = vec![("GIT_INDEX_FILE", &index)];
     env.extend(home);
     env.extend(IDENTITY);
-    let git = |args: &[&str]| output(worktree, &env, args);
-
-    // An edit to a file marked "assume unchanged" would be lost without a word.
-    let tagged = git(&["ls-files", "-v", "-z"])?;
-    let assumed: Vec<&str> = listed(&tagged)
-        .filter_map(|entry| {
-            let (tag, path) = entry.split_once(' ')?;
-            tag.chars()
-                .all(|ch| ch.is_ascii_lowercase())
-                .then_some(path)
-        })
-        .collect();
-    let over_paths = |args: &[&str], paths: &[&str]| -> Result<String, WorkspaceError> {
-        if paths.is_empty() {
-            return Ok(String::new());
-        }
-        let input = path_list(&git_dir, paths.iter().copied())?;
-        checked(args, engine_output(worktree, &env, args, input)?)
+    let staging = Staging {
+        worktree,
+        git_dir: &git_dir,
+        env: &env,
     };
-    over_paths(
-        &["update-index", "--no-assume-unchanged", "-z", "--stdin"],
-        &assumed,
-    )?;
+    let Staged {
+        left_out,
+        mut incomplete,
+    } = staging.gather(&start)?;
 
-    // Repositories inside the work that the index already names: git looks into such a folder
-    // by running there, so nothing is pointed at one.
-    let staged = git(&["ls-files", "--stage", "-z"])?;
-    let nested: Vec<&str> = gitlinks(&staged).collect();
-    let outside_them = |first: &str| {
-        let mut specs = vec![first.to_owned()];
-        specs.extend(
-            nested
-                .iter()
-                .map(|path| format!(":(exclude,literal){path}")),
-        );
-        specs
-    };
-
-    // Looked at before `add`, which would already write the objects.
-    let untracked = git(&["ls-files", "-o", "--exclude-standard", "-z"])?;
-    let new: Vec<&str> = listed(&untracked).collect();
-    let mut changed_files = vec!["diff-files", "--ignore-submodules=all", "--name-only", "-z"];
-    let specs = outside_them(".");
-    changed_files.push("--");
-    changed_files.extend(specs.iter().map(String::as_str));
-    let modified = git(&changed_files)?;
-    let mut incomplete = Vec::new();
-    let mut left_out: Vec<String> = Vec::new();
-    for path in new.iter().copied().chain(listed(&modified)) {
-        let size = fs::symlink_metadata(worktree.join(path)).map_or(0, |meta| meta.len());
-        if size > MAX_SNAPSHOT_FILE_BYTES {
-            left_out.push(path.to_owned());
-            incomplete.push(format!("{path} is larger than 20 MB"));
-        }
-    }
-    if new.len() > MAX_NEW_FILES {
-        incomplete.push(format!(
-            "{} new files were left out: more than {MAX_NEW_FILES}",
-            new.len()
-        ));
-    }
-
-    let mut pathspecs = outside_them(".");
-    pathspecs.extend(
-        left_out
-            .iter()
-            .map(|path| format!(":(exclude,literal){path}")),
-    );
-    let add = [
-        "add",
-        if new.len() > MAX_NEW_FILES {
-            "-u"
-        } else {
-            "-A"
-        },
-        "--sparse",
-        "--pathspec-from-file=-",
-        "--pathspec-file-nul",
-    ];
-    let input = path_list(&git_dir, pathspecs.iter().map(String::as_str))?;
-    let (code, _, said) = engine_output(worktree, &env, &add, input)?;
-    if code != Some(0) {
-        return Err(SnapshotError::Work(format!(
-            "git could not add the work: {}",
-            said.trim()
-        )));
-    }
-    if said.contains("filter") {
-        incomplete.push(format!("a git filter failed: {}", said.trim()));
-    }
-
-    for path in &nested {
-        if let Some(why) = keep_submodule(worktree, &git_dir, path, &env)? {
-            incomplete.push(why);
-        }
-    }
-
-    // Keys and settings files the agent made are not taken, staged by it or not.
-    let added = git(&[
-        "diff",
-        "--cached",
-        "--name-only",
-        "--diff-filter=A",
-        "--ignore-submodules=dirty",
-        "-z",
-        start,
-    ])?;
-    let private: Vec<&str> = listed(&added)
-        .filter(|path| is_private_file(path))
-        .collect();
-    over_paths(
-        &["update-index", "--force-remove", "-z", "--stdin"],
-        &private,
-    )?;
-    left_out.extend(private.iter().map(|&path| path.to_owned()));
-
-    let tree = git(&["write-tree"])?.trim().to_owned();
+    let written = staging.git(&["write-tree"])?.trim().to_owned();
     let head_tree = line(repo, &["rev-parse", &format!("{head}^{{tree}}")])?;
-    let commit = if tree == head_tree {
+    let commit = if written == head_tree {
         head.clone()
     } else {
-        git(&["commit-tree", &tree, "-p", &head, "-m", message])?
+        staging
+            .git(&["commit-tree", &written, "-p", &head, "-m", message])?
             .trim()
             .to_owned()
     };
@@ -533,7 +585,7 @@ pub fn snapshot(request: &SnapshotRequest<'_>) -> Result<Snapshot, SnapshotError
     let kept = format!("refs/lumen/orchestrate/{name}");
     here(&["update-ref", &kept, &commit])?;
 
-    let changes = changes(repo, start, &commit)?;
+    let changes = changes(repo, &start, &commit)?;
     for change in changes.iter().filter(|change| change.gitlink) {
         incomplete.push(format!(
             "{} is a submodule or a repository of its own",
@@ -627,7 +679,9 @@ pub fn line_counts(dir: &Path, from: &str, to: &str) -> Result<(u64, u64), Works
     let args = ["diff-tree", "-r", "--numstat", "--no-renames", from, to];
     let numbers = output(dir, &[], &args)?;
     Ok(numbers.lines().fold((0, 0), |(added, removed), line| {
-        let mut fields = line.split('\t').map(|field| field.parse::<u64>().unwrap_or(0));
+        let mut fields = line
+            .split('\t')
+            .map(|field| field.parse::<u64>().unwrap_or(0));
         let (more, less) = (fields.next().unwrap_or(0), fields.next().unwrap_or(0));
         (added.saturating_add(more), removed.saturating_add(less))
     }))

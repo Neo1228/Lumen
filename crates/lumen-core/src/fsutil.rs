@@ -1,9 +1,9 @@
 //! Small filesystem helpers shared by the JSON-backed stores.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 pub use lumen_common::fs_atomic::{
-    Step, write_atomic, write_atomic_steps, write_private, write_private_with,
+    Step, hold, release, write_atomic, write_atomic_steps, write_private, write_private_with,
     write_private_with_parents,
 };
 pub use lumen_common::proc::is_executable;
@@ -11,67 +11,10 @@ use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
 
-/// Path of the copy kept for an unreadable store (`automations.json` -> `automations.json.corrupt`).
-pub fn corrupt_copy_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(".corrupt");
-    path.with_file_name(name)
-}
-
-/// Keep an unreadable store aside before an empty default overwrites it on the
-/// next save. The first copy wins, so repeated loads never churn the backup.
-pub fn preserve_corrupt(path: &Path) {
-    let copy = corrupt_copy_path(path);
-    if !copy.exists() {
-        let _ = std::fs::copy(path, copy);
-    }
-}
-
-/// What a store file held. A damaged file never reads like a missing one: the next save would
-/// overwrite it.
-#[derive(Debug, PartialEq, Eq)]
-pub enum Loaded<T> {
-    Missing,
-    Ok(T),
-    /// Unreadable, over the size cap or not parsable. A copy was kept beside the file
-    /// (see [`corrupt_copy_path`]).
-    Corrupt,
-}
-
-impl<T: Default> Loaded<T> {
-    /// The stored value, or the empty one when there is none to use.
-    #[must_use]
-    pub fn or_default(self) -> T {
-        match self {
-            Self::Ok(value) => value,
-            Self::Missing | Self::Corrupt => T::default(),
-        }
-    }
-}
-
-/// Read the store at `path`, at most `cap` bytes, through `parse`; a damaged file is preserved.
-pub fn load_store<T>(path: &Path, cap: u64, parse: impl FnOnce(&[u8]) -> Option<T>) -> Loaded<T> {
-    use std::io::Read as _;
-    let file = match std::fs::File::open(path) {
-        Ok(file) => file,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Loaded::Missing,
-        Err(_) => {
-            preserve_corrupt(path);
-            return Loaded::Corrupt;
-        }
-    };
-    let mut bytes = Vec::new();
-    let read = file.take(cap.saturating_add(1)).read_to_end(&mut bytes);
-    let value = (read.is_ok() && bytes.len() as u64 <= cap)
-        .then(|| parse(&bytes))
-        .flatten();
-    if let Some(value) = value {
-        Loaded::Ok(value)
-    } else {
-        preserve_corrupt(path);
-        Loaded::Corrupt
-    }
-}
+pub use lumen_common::store_file::{
+    Loaded, corrupt_copy_path, load_json, load_json_capped, load_store, preserve_corrupt,
+    read_text, take_unreadable,
+};
 
 /// Let whoever may read the file at `path` also run it; does nothing where files carry no mode.
 pub fn set_executable(path: &Path) -> std::io::Result<()> {
@@ -110,26 +53,77 @@ pub fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)
 }
 
-/// Three-way merge of two JSON objects by top-level key: `mine` where it differs from `base`
-/// (a removed key counts), otherwise `disk`.
+/// Three-way merge of two JSON values: `mine` where it differs from `base` (a removed key or
+/// item counts), otherwise `disk`. Objects merge key by key and lists item by item, so two
+/// windows that each added an entry both keep theirs. Of two changes to one value, `mine` wins.
 #[must_use]
 pub fn merge_keys(base: &Value, mine: &Value, disk: Value) -> Value {
-    let (Value::Object(mine), Value::Object(mut merged)) = (mine, disk) else {
-        return mine.clone();
-    };
-    let base = base.as_object();
-    let removed = base.into_iter().flat_map(|base| base.keys());
-    for key in mine.keys().chain(removed) {
-        let value = mine.get(key);
-        if value == base.and_then(|base| base.get(key)) {
-            continue;
+    match (mine, disk) {
+        (Value::Object(mine), Value::Object(mut merged)) => {
+            let base = base.as_object();
+            let keys: Vec<&String> = mine
+                .keys()
+                .chain(base.into_iter().flat_map(|base| base.keys()))
+                .collect();
+            for key in keys {
+                let value = mine.get(key);
+                let was = base.and_then(|base| base.get(key));
+                if value == was {
+                    continue;
+                }
+                match value {
+                    Some(value) => {
+                        let value = match merged.remove(key) {
+                            Some(theirs) => merge_keys(was.unwrap_or(&Value::Null), value, theirs),
+                            None => value.clone(),
+                        };
+                        merged.insert(key.clone(), value);
+                    }
+                    None => {
+                        merged.remove(key);
+                    }
+                }
+            }
+            Value::Object(merged)
         }
-        match value {
-            Some(value) => merged.insert(key.clone(), value.clone()),
-            None => merged.remove(key),
-        };
+        (Value::Array(mine), Value::Array(disk)) => {
+            let base = base.as_array().map(Vec::as_slice).unwrap_or_default();
+            Value::Array(merge_items(base, mine, disk))
+        }
+        (mine, disk) if mine == base => disk,
+        (mine, _) => mine.clone(),
     }
-    Value::Object(merged)
+}
+
+/// The list form of [`merge_keys`]. The order is that of whoever reordered: mine when I did,
+/// else the disk's; what the other side added follows.
+fn merge_items(base: &[Value], mine: &[Value], disk: Vec<Value>) -> Vec<Value> {
+    let reordered = !mine
+        .iter()
+        .filter(|item| base.contains(item))
+        .eq(base.iter().filter(|item| mine.contains(item)));
+    let removed_by_me = |item: &Value| base.contains(item) && !mine.contains(item);
+    let added_by_me = |item: &&Value| !base.contains(item) && !disk.contains(item);
+    if reordered {
+        let mut merged: Vec<Value> = mine
+            .iter()
+            .filter(|item| !base.contains(item) || disk.contains(item))
+            .cloned()
+            .collect();
+        merged.extend(
+            disk.into_iter()
+                .filter(|item| !base.contains(item) && !mine.contains(item)),
+        );
+        merged
+    } else {
+        let added: Vec<Value> = mine.iter().filter(added_by_me).cloned().collect();
+        let mut merged: Vec<Value> = disk
+            .into_iter()
+            .filter(|item| !removed_by_me(item))
+            .collect();
+        merged.extend(added);
+        merged
+    }
 }
 
 /// How long a save waits for another window to finish writing the same file.
@@ -158,12 +152,12 @@ fn file_stamp(path: &Path) -> Option<(SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-/// The object stored at `path`; `None` when there is none to merge with.
+/// The value stored at `path`; `None` when there is none to merge with.
 fn stored_object(path: &Path, cap: u64) -> Option<Value> {
     let parse = |bytes: &[u8]| {
         serde_json::from_slice::<Value>(bytes)
             .ok()
-            .filter(Value::is_object)
+            .filter(|value| value.is_object() || value.is_array())
     };
     match load_store(path, cap, parse) {
         Loaded::Ok(value) => Some(value),
@@ -199,8 +193,8 @@ impl SharedFile {
         }
         let mut lock_path = path.as_os_str().to_owned();
         lock_path.push(".lock");
-        let _lock = FileLock::acquire(Path::new(&lock_path), SHARED_LOCK_WAIT)
-            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::WouldBlock))?;
+        // Not `FileLock::acquire`: a folder that cannot be written must say so, not "busy".
+        let _lock = lumen_common::fslock::lock_file(Path::new(&lock_path), SHARED_LOCK_WAIT)?;
         if let Some(disk) = stored_object(path, cap) {
             self.adopt(mine, disk, parse)?;
         }
@@ -273,6 +267,22 @@ impl FileLock {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn a_shared_file_in_a_read_only_folder_says_why() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-shared", "readonly");
+        let mode = |bits| std::fs::set_permissions(&*dir, std::fs::Permissions::from_mode(bits));
+        assert!(mode(0o500).is_ok());
+        let mut value = serde_json::json!({});
+        let saved = SharedFile::default().save(&dir.join("x.json"), 64, &mut value, |_| None);
+        assert!(mode(0o700).is_ok());
+        assert_eq!(
+            saved.err().map(|err| err.kind()),
+            Some(std::io::ErrorKind::PermissionDenied)
+        );
+    }
 
     fn temp(tag: &str) -> lumen_common::testutil::TestDir {
         lumen_common::testutil::TestDir::with_prefix("lumen-fsutil", tag)
@@ -428,5 +438,42 @@ mod tests {
         );
         std::fs::write(&path, "1".repeat(32)).unwrap();
         assert_eq!(load_store(&path, 16, parse), Loaded::Corrupt);
+    }
+
+    #[test]
+    fn every_damaged_content_gets_a_copy_and_the_oldest_leaves() {
+        let dir = temp("copies");
+        let path = dir.join("store.json");
+        for text in ["one", "one", "two", "three", "four"] {
+            std::fs::write(&path, text).unwrap();
+            preserve_corrupt(&path);
+        }
+        let kept: Vec<String> = ["corrupt", "corrupt.1", "corrupt.2", "corrupt.3"]
+            .iter()
+            .filter_map(|end| std::fs::read_to_string(dir.join(format!("store.json.{end}"))).ok())
+            .collect();
+        assert_eq!(kept, ["four", "three", "two"]);
+        assert_eq!(take_unreadable().iter().filter(|p| **p == path).count(), 1);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_cannot_be_copied_is_not_replaced() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let dir = temp("held");
+        let path = dir.join("store.json");
+        std::fs::write(&path, "mine").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&path).is_ok() {
+            return; // Running with rights that ignore modes.
+        }
+        let parse = |_: &[u8]| Some(0_u32);
+        assert_eq!(load_store(&path, 16, parse), Loaded::Corrupt);
+        assert!(write_private(&path, "empty").is_err());
+        assert!(write_atomic(&path, "empty").is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "mine");
+        assert_eq!(load_store(&path, 16, parse), Loaded::Ok(0));
+        write_private(&path, "new").unwrap();
     }
 }

@@ -2,7 +2,10 @@
 //! coordinator prompt. Every control writes `<data>/orchestration/config.json` through State.
 
 use crate::icons::{self, AppIcon};
-use crate::state::{ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationRole, SettingsField};
+use crate::state::{
+    ORCHESTRATION_STARTERS, OrchestrationConfig, OrchestrationNumber, OrchestrationRole,
+    SettingsField,
+};
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_2XL, SPACE_MD_PLUS};
 use crate::view::prelude::*;
@@ -415,37 +418,8 @@ fn agent_summary(config: &crate::state::OrchestrationAgentConfig) -> String {
     }
 }
 
-pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
-    let config = state.orchestration_config();
-    let runs = state.orchestration_runs();
-    let concurrency = format!(
-        "{} {}",
-        tr("settings.orchestration_concurrency_desc"),
-        config.max_concurrent
-    );
-    let max_agents = format!(
-        "{} {}",
-        tr("orchestration.settings.max_agents_desc"),
-        config.max_agents
-    );
-    let budget = match config.budget_microusd {
-        0 => tr("orchestration.settings.budget_off"),
-        amount => format!(
-            "{} ${}",
-            tr("orchestration.settings.budget_desc"),
-            amount / 1_000_000
-        ),
-    };
-    let retries = format!(
-        "{} {}",
-        tr("settings.orchestration_retries_desc"),
-        config.max_retries
-    );
-    let timeout = format!(
-        "{} {}s",
-        tr("settings.orchestration_timeout_desc"),
-        config.timeout_secs
-    );
+/// The skill, nesting and approval rows, and how to use the page.
+fn page_rows(state: &State, cols: SettingsCols, kp: &str, config: &OrchestrationConfig) -> Vec<El> {
     let depth_field = text_field(
         state,
         kp,
@@ -453,7 +427,7 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
         "settings.orchestration_depth",
         96.0,
     );
-    let mut rows = vec![
+    vec![
         settings_group_marker(""),
         skill_row(state, kp, cols.content_w),
         anchored(
@@ -516,6 +490,45 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
             "settings.orchestration_howto_desc",
         ),
         starter_grid(state, kp, cols.content_w + 42.0),
+    ]
+}
+
+/// How much runs at once, costs and how long.
+fn runtime_rows(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    config: &OrchestrationConfig,
+) -> Vec<El> {
+    let concurrency = format!(
+        "{} {}",
+        tr("settings.orchestration_concurrency_desc"),
+        config.max_concurrent
+    );
+    let max_agents = format!(
+        "{} {}",
+        tr("orchestration.settings.max_agents_desc"),
+        config.max_agents
+    );
+    let budget = match config.budget_microusd {
+        0 => tr("orchestration.settings.budget_off"),
+        amount => format!(
+            "{} ${}",
+            tr("orchestration.settings.budget_desc"),
+            amount / 1_000_000
+        ),
+    };
+    let retries = format!(
+        "{} {}",
+        tr("settings.orchestration_retries_desc"),
+        config.max_retries
+    );
+    let timeout = format!(
+        "{} {}s",
+        tr("settings.orchestration_timeout_desc"),
+        config.timeout_secs
+    );
+    vec![
         settings_group_marker_desc(
             "settings.orchestration_runtime",
             "settings.orchestration_runtime_desc",
@@ -570,11 +583,20 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
             timeout,
             OrchestrationNumber::Timeout,
         ),
-        settings_group_marker_desc(
-            "settings.orchestration_agents",
-            "settings.orchestration_agents_desc",
-        ),
-    ];
+    ]
+}
+
+/// The program behind each role.
+fn agent_rows(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    config: &OrchestrationConfig,
+) -> Vec<El> {
+    let mut rows = vec![settings_group_marker_desc(
+        "settings.orchestration_agents",
+        "settings.orchestration_agents_desc",
+    )];
     for role in OrchestrationRole::ALL {
         let description = format!(
             "{} {}",
@@ -583,6 +605,13 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
         );
         rows.push(agent_row(state, cols, kp, role, description));
     }
+    rows
+}
+
+/// The default gates and the coordinator prompt.
+fn gate_rows(state: &State, cols: SettingsCols, kp: &str, config: &OrchestrationConfig) -> Vec<El> {
+    let runs = state.orchestration_runs();
+    let mut rows = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.orchestration_gates",
         "settings.orchestration_gates_desc",
@@ -616,7 +645,7 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
     let field_w = (cols.content_w * 0.55).clamp(160.0, 320.0).round();
     rows.push(settings_info_row(
         tr("settings.orchestration_prompt_current").as_str(),
-        config.coordinator_prompt,
+        config.coordinator_prompt.clone(),
     ));
     rows.push(settings_action_row(
         cols,
@@ -689,5 +718,14 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
         tr("settings.orchestration_cli_service").as_str(),
         "lumen orchestrate serve --port 47823\nlumen orchestrate mcp".to_owned(),
     ));
+    rows
+}
+
+pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let config = state.orchestration_config();
+    let mut rows = page_rows(state, cols, kp, &config);
+    rows.extend(runtime_rows(state, cols, kp, &config));
+    rows.extend(agent_rows(state, cols, kp, &config));
+    rows.extend(gate_rows(state, cols, kp, &config));
     rows
 }

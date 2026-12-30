@@ -217,18 +217,7 @@ pub fn record(data_dir: &Path, root: &Path, entries: &[Entry]) -> Result<(), Str
 type Store = BTreeMap<String, BTreeMap<String, String>>;
 
 fn load(data_dir: &Path) -> Store {
-    let Ok(file) = fs::File::open(data_dir.join(STORE_FILE)) else {
-        return Store::new();
-    };
-    let mut text = String::new();
-    if file
-        .take(MAX_STORE_BYTES)
-        .read_to_string(&mut text)
-        .is_err()
-    {
-        return Store::new();
-    }
-    serde_json::from_str(&text).unwrap_or_default()
+    lumen_common::store_file::load_json_capped(&data_dir.join(STORE_FILE), MAX_STORE_BYTES)
 }
 
 fn store_key(root: &Path) -> String {
@@ -417,6 +406,7 @@ impl Scan {
         let config = fs::metadata(git.join("config"))
             .ok()
             .filter(|meta| meta.is_file() && meta.len() <= MAX_FILE_BYTES)
+            // lossy-read: the repository's file, only read.
             .and_then(|_| fs::read_to_string(git.join("config")).ok())
             .unwrap_or_default();
         for line in git_programs(&config) {

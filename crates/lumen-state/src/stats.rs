@@ -689,13 +689,11 @@ impl State {
                 last.cost_usd = cost;
             }
             sessions.push(Session {
+                extra: Default::default(),
                 id: id.to_owned(),
                 parent_id: None,
                 title: title.to_owned(),
-                badge: "ABCDE"
-                    .chars()
-                    .nth(index % 5)
-                    .map_or_else(String::new, |c| c.to_string()),
+                badge: "ABCDE".chars().skip(index % 5).take(1).collect(),
                 badge_color: (index % 5) as u8,
                 messages,
                 updated,

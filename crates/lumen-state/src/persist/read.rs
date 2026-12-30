@@ -45,7 +45,9 @@ const MAX_PARSE_THREADS: usize = 8;
 /// Why [`parse_persisted`] returned nothing.
 #[derive(Debug)]
 pub(crate) enum LoadFailure {
-    /// The file is missing or could not be read.
+    /// There is no file.
+    Missing,
+    /// The file is there and cannot be read.
     Unreadable,
     /// Past [`store_guard_bytes`] (by its size, or by what a file that grew while reading held).
     TooLarge(u64),
@@ -73,7 +75,13 @@ pub(super) struct Element {
 
 /// Parse the session store at `path` (see the module notes).
 pub(crate) fn parse_persisted(path: &Path) -> Result<Persisted, LoadFailure> {
-    let file = File::open(path).map_err(|_unreadable| LoadFailure::Unreadable)?;
+    let file = File::open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::NotFound {
+            LoadFailure::Missing
+        } else {
+            LoadFailure::Unreadable
+        }
+    })?;
     let size = file
         .metadata()
         .map_err(|_unreadable| LoadFailure::Unreadable)?
@@ -687,6 +695,7 @@ mod tests {
 
     fn session(id: &str, messages: usize) -> Session {
         Session {
+            extra: Default::default(),
             id: id.into(),
             parent_id: None,
             title: format!("title of {id}"),
@@ -879,7 +888,7 @@ mod tests {
         let missing = std::env::temp_dir().join("lumen-read-missing/none.json");
         assert!(matches!(
             parse_persisted(&missing),
-            Err(LoadFailure::Unreadable)
+            Err(LoadFailure::Missing)
         ));
     }
 

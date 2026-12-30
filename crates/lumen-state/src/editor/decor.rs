@@ -90,16 +90,21 @@ impl State {
         });
         {
             let cache = self.matches();
-            // Offset where the window starts; line numbers are counted forward from there.
-            let mut first_offset = 0usize;
-            for _ in 0..lines.start {
-                first_offset = text[first_offset..]
-                    .find('\n')
-                    .map_or(text.len(), |i| first_offset + i + 1);
-            }
+            // Offsets of the window; line numbers are counted forward from its start.
+            self.sync_line_index(text);
+            let (first_offset, end_offset) = {
+                let metrics = self.code.tools.metrics.borrow();
+                (
+                    metrics.line_start(lines.start),
+                    metrics.line_start(lines.end),
+                )
+            };
             let first = cache.ranges.partition_point(|r| r.end < first_offset);
             let (mut line, mut line_at) = (lines.start, first_offset);
             for range in &cache.ranges[first..] {
+                if range.start >= end_offset && end_offset < text.len() {
+                    break;
+                }
                 line += text[line_at..range.start.max(line_at)]
                     .matches('\n')
                     .count();

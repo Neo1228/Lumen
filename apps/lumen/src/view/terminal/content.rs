@@ -178,66 +178,14 @@ pub(super) fn terminal_content(
     let Some(live) = live else {
         state.report_terminal_grid(None);
         return match state.terminal_screen() {
-            Some((lines, ..)) => {
-                let rows = usize::from(grid_rows(state, card_h, row_h, exited));
-                let skip = lines.len().saturating_sub(rows);
-                let max_cols = usize::from(grid_cols(card_w, font_size, family));
-                let mut region = region;
-                for line in lines.iter().skip(skip) {
-                    let text: String = line.chars().take(max_cols).collect();
-                    region = region.child(
-                        row().size(Size::Grow(1.0), Size::Fixed(row_h)).child(
-                            mono_el(text, font_size, fg, family)
-                                .size(Size::Grow(1.0), Size::Fixed(row_h)),
-                        ),
-                    );
-                }
-                region
-            }
-            None => {
-                let text = fit_text(
-                    &tr("shell_ux.terminal.not_started"),
-                    FS_SMALL,
-                    (card_w - 52.0).max(80.0),
-                    false,
-                );
-                let text_w = text_width_px(&text, FS_SMALL, false) + 1.0;
-                region.child(
-                    col()
-                        .key(format!("{key_prefix}terminal.empty"))
-                        .size(Size::Grow(1.0), Size::Grow(1.0))
-                        .align(Align::Center)
-                        .justify(Justify::Center)
-                        .gap(SPACE_MD)
-                        .padding(Edges::xy(SPACE_2XL, 0.0))
-                        .child(
-                            row()
-                                .size(Size::Fixed(36.0), Size::Fixed(36.0))
-                                .fill(over(divider(), crate::theme_tokens::terminal_bg()))
-                                .border(divider(), 1.0)
-                                .radius(RADIUS_MD)
-                                .center()
-                                .child(El::icon(
-                                    icons::svg(AppIcon::Terminal),
-                                    ICON_LG_PLUS,
-                                    muted(),
-                                )),
-                        )
-                        .child(
-                            El::text(text, FS_SMALL, muted())
-                                .key(format!("{key_prefix}terminal.empty.text"))
-                                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
-                        )
-                        .child(crate::view::widgets::controls::footer_button(
-                            state,
-                            &format!("{key_prefix}terminal.start"),
-                            &tr("ui_polish.start_terminal"),
-                            crate::view::widgets::controls::ButtonVariant::Primary,
-                            true,
-                            |s: &mut State| s.terminal_restart(),
-                        )),
-                )
-            }
+            Some((lines, ..)) => restored_screen(
+                region,
+                &lines,
+                usize::from(grid_rows(state, card_h, row_h, exited)),
+                usize::from(grid_cols(card_w, font_size, family)),
+                (font_size, row_h, family),
+            ),
+            None => region.child(not_started(state, card_w, key_prefix)),
         };
     };
     let rows = grid_rows(state, card_h, row_h, exited);
@@ -361,6 +309,69 @@ pub(super) fn terminal_content(
         region = region.child(paste_prompt_el(state, paste, card_w, key_prefix));
     }
     region
+}
+
+/// The last screen kept from an ended session.
+fn restored_screen(
+    mut region: El,
+    lines: &[String],
+    rows: usize,
+    max_cols: usize,
+    (font_size, row_h, family): (f32, f32, Option<&str>),
+) -> El {
+    let fg = crate::theme_tokens::terminal_fg();
+    for line in lines.iter().skip(lines.len().saturating_sub(rows)) {
+        let text: String = line.chars().take(max_cols).collect();
+        region =
+            region.child(row().size(Size::Grow(1.0), Size::Fixed(row_h)).child(
+                mono_el(text, font_size, fg, family).size(Size::Grow(1.0), Size::Fixed(row_h)),
+            ));
+    }
+    region
+}
+
+/// The hint and Start button of a terminal that has not run.
+fn not_started(state: &State, card_w: f32, key_prefix: &str) -> El {
+    let text = fit_text(
+        &tr("shell_ux.terminal.not_started"),
+        FS_SMALL,
+        (card_w - 52.0).max(80.0),
+        false,
+    );
+    let text_w = text_width_px(&text, FS_SMALL, false) + 1.0;
+    col()
+        .key(format!("{key_prefix}terminal.empty"))
+        .size(Size::Grow(1.0), Size::Grow(1.0))
+        .align(Align::Center)
+        .justify(Justify::Center)
+        .gap(SPACE_MD)
+        .padding(Edges::xy(SPACE_2XL, 0.0))
+        .child(
+            row()
+                .size(Size::Fixed(36.0), Size::Fixed(36.0))
+                .fill(over(divider(), crate::theme_tokens::terminal_bg()))
+                .border(divider(), 1.0)
+                .radius(RADIUS_MD)
+                .center()
+                .child(El::icon(
+                    icons::svg(AppIcon::Terminal),
+                    ICON_LG_PLUS,
+                    muted(),
+                )),
+        )
+        .child(
+            El::text(text, FS_SMALL, muted())
+                .key(format!("{key_prefix}terminal.empty.text"))
+                .size(Size::Fixed(text_w), Size::Fixed(16.0)),
+        )
+        .child(crate::view::widgets::controls::footer_button(
+            state,
+            &format!("{key_prefix}terminal.start"),
+            &tr("ui_polish.start_terminal"),
+            crate::view::widgets::controls::ButtonVariant::Primary,
+            true,
+            |s: &mut State| s.terminal_restart(),
+        ))
 }
 
 /// Confirmation card for a multi-line paste: line count, preview and Cancel / Paste.

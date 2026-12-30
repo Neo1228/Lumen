@@ -147,7 +147,6 @@ flowchart LR
   COMPUTER["lumen-computer"]
   I18N["lumen-i18n"]
   CLI --> COMP
-  CLI --> COMPUTER
   CLI --> CORE
   CLI --> ORCH
   CLI --> PLATFORM

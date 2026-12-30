@@ -12,6 +12,7 @@ mod list;
 mod permission;
 mod results;
 mod rows;
+mod start;
 
 pub(super) use announce::announcements;
 pub(super) use body::orchestration_body;

@@ -60,6 +60,7 @@ fn read_bounded(path: &Path) -> Option<String> {
     if fs::metadata(path).ok()?.len() > MAX_FILE_BYTES {
         return None;
     }
+    // lossy-read: telemetry buckets are best effort.
     fs::read_to_string(path).ok()
 }
 

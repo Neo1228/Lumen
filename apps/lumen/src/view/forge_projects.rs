@@ -150,6 +150,42 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
         .align(Align::Center)
         .fill(mix(muted(), t().background, 4.0))
         .border(over(divider(), t().background), 1.0);
+    toolbar = toolbar.child(project_picker(state, key_prefix));
+    if projects.table.is_some() || projects.active.is_some() {
+        toolbar = toolbar.child(filter_field(state, inner, key_prefix));
+    }
+    toolbar = toolbar.child(spacer());
+    toolbar = toolbar.children(row_count(state, key_prefix));
+    base = base.child(toolbar_actions(state, toolbar, key_prefix));
+    // ---- view tabs ----
+    let mut body_top = TOOLBAR_H;
+    if projects.active.is_some() && !projects.views.is_empty() {
+        base = base.child(view_tabs(state, main_w, key_prefix));
+        body_top += VIEWS_H;
+    }
+    let body_h = (height - body_top).max(60.0);
+
+    // ---- body ----
+    let body = projects_body(state, (main_w, body_h), key_prefix);
+    base = base.child(body.size(Size::Fixed(main_w), Size::Fixed(body_h)));
+
+    // ---- picker overlay ----
+    if projects.picker_open {
+        base = base.child(picker_overlay(state, main_w, height, key_prefix));
+    }
+    // ---- option popup overlay ----
+    if let Some(edit) = &projects.edit
+        && edit.draft.is_none()
+    {
+        base = base.child(option_overlay(state, edit, main_w, height, key_prefix));
+    }
+    base
+}
+
+/// The button naming the open project.
+fn project_picker(state: &State, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
     let picker_label = match &projects.active {
         Some(project) => {
             let title = if project.title.is_empty() {
@@ -165,152 +201,161 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let picker_w = label_w(&picker_shown, FS_SMALL, true) + 16.0 + 16.0 + 18.0;
     let picker_key = k("projects.picker.btn");
     let picker_hover = is_hovered(state, &picker_key);
-    toolbar = toolbar.child(
-        crate::view::widgets::press::Pressable::new(picker_key, picker_label)
-            .rest(if projects.picker_open || picker_hover {
-                fg_u8(ALPHA_ROW_HOVER)
+
+    crate::view::widgets::press::Pressable::new(picker_key, picker_label)
+        .rest(if projects.picker_open || picker_hover {
+            fg_u8(ALPHA_ROW_HOVER)
+        } else {
+            Color::TRANSPARENT
+        })
+        .build(
+            row()
+                .checked(projects.picker_open)
+                .size(Size::Fixed(picker_w), Size::Fixed(CONTROL_H))
+                .border(composer_border(), 1.0)
+                .radius(RADIUS_MD)
+                .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+                .gap(SPACE_SM)
+                .align(Align::Center)
+                .child(
+                    El::text(picker_shown, FS_SMALL, fg_text())
+                        .medium()
+                        .fit_content()
+                        .height(Size::Fixed(16.0)),
+                )
+                .child(El::icon(CHEVRON_DOWN, ICON_MD, muted())),
+            |s: &mut State| s.toggle_projects_picker(),
+        )
+}
+
+fn filter_field(state: &State, inner: f32, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let search_w = (inner * 0.28).clamp(180.0, 320.0).floor();
+    let focused = projects.input_focus == ProjectInputFocus::Filter;
+    let search_key = k("projects.search");
+    let text = if projects.search.is_empty() {
+        fit_text(
+            &tr("forge.projects.filter_placeholder"),
+            FS_SMALL,
+            search_w - 44.0,
+            false,
+        )
+    } else {
+        let mut tail = projects.search.clone();
+        while text_width_px(&tail, FS_SMALL, false) > search_w - 44.0 && tail.chars().count() > 1 {
+            tail.remove(0);
+        }
+        tail
+    };
+    let mut field = row()
+        .key(search_key)
+        .role("text")
+        .label(tr("forge.projects.filter_aria"))
+        .focusable(true)
+        .size(Size::Fixed(search_w), Size::Fixed(CONTROL_H))
+        .border(
+            if focused {
+                t().chat_focus_ring
+            } else {
+                over(divider(), t().background)
+            },
+            1.0,
+        )
+        .fill(mix(fg_text(), t().background, 2.0))
+        .radius(RADIUS_MD)
+        .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
+        .gap(SPACE_SM)
+        .align(Align::Center)
+        .on_press(|s: &mut State| s.projects_focus_filter())
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
+        .child(
+            El::text(
+                text,
+                FS_SMALL,
+                if projects.search.is_empty() {
+                    dim()
+                } else {
+                    fg_text()
+                },
+            )
+            .fit_content()
+            .height(Size::Fixed(16.0)),
+        );
+    if focused {
+        field = field.child(
+            row()
+                .size(Size::Fixed(1.5), Size::Fixed(14.0))
+                .fill(fg_text())
+                .blink(),
+        );
+    }
+    field = field.child(spacer());
+    if !projects.search.is_empty() {
+        let clear_key = k("projects.search.clear");
+        let clear_hover = is_hovered(state, &clear_key);
+        field = field.child(crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &clear_key,
+                &tr("forge.projects.clear_filter"),
+                icons::svg(AppIcon::Close),
+            )
+            .chip(18.0)
+            .icon_size(ICON_XS_PLUS)
+            .ink(if clear_hover { fg_text() } else { muted() })
+            .fill(if clear_hover {
+                fg_u8(ALPHA_SOFT)
             } else {
                 Color::TRANSPARENT
             })
-            .build(
-                row()
-                    .checked(projects.picker_open)
-                    .size(Size::Fixed(picker_w), Size::Fixed(CONTROL_H))
-                    .border(composer_border(), 1.0)
-                    .radius(RADIUS_MD)
-                    .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
-                    .gap(SPACE_SM)
-                    .align(Align::Center)
-                    .child(
-                        El::text(picker_shown, FS_SMALL, fg_text())
-                            .medium()
-                            .fit_content()
-                            .height(Size::Fixed(16.0)),
-                    )
-                    .child(El::icon(CHEVRON_DOWN, ICON_MD, muted())),
-                |s: &mut State| s.toggle_projects_picker(),
-            ),
+            .radius(RADIUS_SM),
+            |s: &mut State| s.projects_clear_search(),
+        ));
+    }
+    field
+}
+
+/// How many rows the table holds, or how many match the filter.
+fn row_count(state: &State, key_prefix: &str) -> Option<El> {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let table = projects.table.as_ref()?;
+    let count = if projects.search.trim().is_empty() {
+        table.total_count
+    } else {
+        projects.visible_rows().len()
+    };
+    let count_text = tr_args(
+        "a11y_i18n.plural.forge.projects.count",
+        &[("count", Arg::Usize(count))],
     );
-    let has_table = projects.table.is_some();
-    if has_table || projects.active.is_some() {
-        let search_w = (inner * 0.28).clamp(180.0, 320.0).floor();
-        let focused = projects.input_focus == ProjectInputFocus::Filter;
-        let search_key = k("projects.search");
-        let text = if projects.search.is_empty() {
-            fit_text(
-                &tr("forge.projects.filter_placeholder"),
-                FS_SMALL,
-                search_w - 44.0,
-                false,
+    Some(
+        row()
+            .key(k("projects.count"))
+            .role("status")
+            .label(count_text.clone())
+            .size(
+                Size::Fixed(label_w(&count_text, FS_TINY, true) + 16.0),
+                Size::Fixed(20.0),
             )
-        } else {
-            let mut tail = projects.search.clone();
-            while text_width_px(&tail, FS_SMALL, false) > search_w - 44.0
-                && tail.chars().count() > 1
-            {
-                tail.remove(0);
-            }
-            tail
-        };
-        let mut field = row()
-            .key(search_key)
-            .role("text")
-            .label(tr("forge.projects.filter_aria"))
-            .focusable(true)
-            .size(Size::Fixed(search_w), Size::Fixed(CONTROL_H))
-            .border(
-                if focused {
-                    t().chat_focus_ring
-                } else {
-                    over(divider(), t().background)
-                },
-                1.0,
-            )
-            .fill(mix(fg_text(), t().background, 2.0))
-            .radius(RADIUS_MD)
-            .padding(edges(SPACE_MD, 0.0, SPACE_SM, 0.0))
-            .gap(SPACE_SM)
-            .align(Align::Center)
-            .on_press(|s: &mut State| s.projects_focus_filter())
-            .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
+            .fill(mix(muted(), t().background, 8.0))
+            .border(over(divider(), t().background), 1.0)
+            .radius(RADIUS_LG)
+            .center()
             .child(
-                El::text(
-                    text,
-                    FS_SMALL,
-                    if projects.search.is_empty() {
-                        dim()
-                    } else {
-                        fg_text()
-                    },
-                )
-                .fit_content()
-                .height(Size::Fixed(16.0)),
-            );
-        if focused {
-            field = field.child(
-                row()
-                    .size(Size::Fixed(1.5), Size::Fixed(14.0))
-                    .fill(fg_text())
-                    .blink(),
-            );
-        }
-        field = field.child(spacer());
-        if !projects.search.is_empty() {
-            let clear_key = k("projects.search.clear");
-            let clear_hover = is_hovered(state, &clear_key);
-            field = field.child(crate::view::widgets::controls::icon_button(
-                state,
-                IconButtonSpec::new(
-                    &clear_key,
-                    &tr("forge.projects.clear_filter"),
-                    icons::svg(AppIcon::Close),
-                )
-                .chip(18.0)
-                .icon_size(ICON_XS_PLUS)
-                .ink(if clear_hover { fg_text() } else { muted() })
-                .fill(if clear_hover {
-                    fg_u8(ALPHA_SOFT)
-                } else {
-                    Color::TRANSPARENT
-                })
-                .radius(RADIUS_SM),
-                |s: &mut State| s.projects_clear_search(),
-            ));
-        }
-        toolbar = toolbar.child(field);
-    }
-    toolbar = toolbar.child(spacer());
-    if let Some(table) = &projects.table {
-        let count = if projects.search.trim().is_empty() {
-            table.total_count
-        } else {
-            projects.visible_rows().len()
-        };
-        let count_text = tr_args(
-            "a11y_i18n.plural.forge.projects.count",
-            &[("count", Arg::Usize(count))],
-        );
-        toolbar = toolbar.child(
-            row()
-                .key(k("projects.count"))
-                .role("status")
-                .label(count_text.clone())
-                .size(
-                    Size::Fixed(label_w(&count_text, FS_TINY, true) + 16.0),
-                    Size::Fixed(20.0),
-                )
-                .fill(mix(muted(), t().background, 8.0))
-                .border(over(divider(), t().background), 1.0)
-                .radius(RADIUS_LG)
-                .center()
-                .child(
-                    El::text(count_text, FS_TINY, muted())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(15.0)),
-                ),
-        );
-    }
+                El::text(count_text, FS_TINY, muted())
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(15.0)),
+            ),
+    )
+}
+
+/// Open on the web, and refresh.
+fn toolbar_actions(state: &State, toolbar: El, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
     let external_enabled = projects
         .table
         .as_ref()
@@ -319,7 +364,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
     let external_hover = is_hovered(state, &external_key);
     let refresh_key = k("projects.refresh");
     let refresh_hover = is_hovered(state, &refresh_key);
-    toolbar = toolbar
+    toolbar
         .child(crate::view::widgets::controls::icon_button(
             state,
             IconButtonSpec::new(
@@ -357,67 +402,70 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             .radius(RADIUS_MD)
             .busy(projects.table_loading),
             |s: &mut State| s.projects_refresh(),
-        ));
-    base = base.child(toolbar);
+        ))
+}
 
-    // ---- view tabs ----
-    let mut body_top = TOOLBAR_H;
-    if projects.active.is_some() && !projects.views.is_empty() {
-        let mut strip = row()
-            .size(Size::Fixed(main_w), Size::Fixed(VIEWS_H))
-            .padding(Edges::xy(GUTTER, 0.0))
-            .gap(SPACE_SM)
-            .align(Align::Center)
-            .border(over(divider(), t().background), 1.0);
-        for (index, view) in projects.views.iter().enumerate() {
-            let key = k(&format!("projects.view.{index}"));
-            let active = projects.active_view.as_deref() == Some(view.id.as_str());
-            let hovered = is_hovered(state, &key);
-            let shown = fit_text(
-                &view.name,
-                FS_SMALL,
-                (main_w * 0.22).clamp(80.0, 180.0),
-                active,
-            );
-            let w = label_w(&shown, FS_SMALL, active) + 20.0;
-            let id = view.id.clone();
-            let title = format!("{} · {}", view.name, view.layout_label());
-            strip = strip.child(
-                crate::view::widgets::press::Pressable::new(key, title)
-                    .rest(if active {
-                        fg_text()
-                    } else if hovered {
-                        fg_u8(ALPHA_ROW_HOVER)
-                    } else {
-                        Color::TRANSPARENT
-                    })
-                    .build(
-                        row()
-                            .checked(active)
-                            .size(Size::Fixed(w), Size::Fixed(24.0))
-                            .radius(RADIUS_SM)
-                            .center()
-                            .child(
-                                El::text(
-                                    shown,
-                                    FS_SMALL,
-                                    if active { t().background } else { fg_text() },
-                                )
-                                .medium()
-                                .fit_content()
-                                .height(Size::Fixed(16.0)),
-                            ),
-                        move |s: &mut State| s.projects_select_view(&id),
-                    ),
-            );
-        }
-        base = base.child(strip);
-        body_top += VIEWS_H;
+/// One chip per saved view.
+fn view_tabs(state: &State, main_w: f32, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let mut strip = row()
+        .size(Size::Fixed(main_w), Size::Fixed(VIEWS_H))
+        .padding(Edges::xy(GUTTER, 0.0))
+        .gap(SPACE_SM)
+        .align(Align::Center)
+        .border(over(divider(), t().background), 1.0);
+    for (index, view) in projects.views.iter().enumerate() {
+        let key = k(&format!("projects.view.{index}"));
+        let active = projects.active_view.as_deref() == Some(view.id.as_str());
+        let hovered = is_hovered(state, &key);
+        let shown = fit_text(
+            &view.name,
+            FS_SMALL,
+            (main_w * 0.22).clamp(80.0, 180.0),
+            active,
+        );
+        let w = label_w(&shown, FS_SMALL, active) + 20.0;
+        let id = view.id.clone();
+        let title = format!("{} · {}", view.name, view.layout_label());
+        strip = strip.child(
+            crate::view::widgets::press::Pressable::new(key, title)
+                .rest(if active {
+                    fg_text()
+                } else if hovered {
+                    fg_u8(ALPHA_ROW_HOVER)
+                } else {
+                    Color::TRANSPARENT
+                })
+                .build(
+                    row()
+                        .checked(active)
+                        .size(Size::Fixed(w), Size::Fixed(24.0))
+                        .radius(RADIUS_SM)
+                        .center()
+                        .child(
+                            El::text(
+                                shown,
+                                FS_SMALL,
+                                if active { t().background } else { fg_text() },
+                            )
+                            .medium()
+                            .fit_content()
+                            .height(Size::Fixed(16.0)),
+                        ),
+                    move |s: &mut State| s.projects_select_view(&id),
+                ),
+        );
     }
-    let body_h = (height - body_top).max(60.0);
+    strip
+}
 
-    // ---- body ----
-    let body = if let Some(table) = &projects.table {
+/// The view of the table, or what is being waited for.
+fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let inner = (main_w - GUTTER * 2.0).max(200.0);
+    if let Some(table) = &projects.table {
         let mut top = 0.0_f32;
         let mut content = col().size(Size::Fixed(main_w), Size::Fixed(body_h)).clip();
         if let Some(error) = &projects.mutation_error {
@@ -476,18 +524,5 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
             .child(line(tr("forge.projects.loading"), FS_SMALL, muted(), 18.0))
-    };
-    base = base.child(body.size(Size::Fixed(main_w), Size::Fixed(body_h)));
-
-    // ---- picker overlay ----
-    if projects.picker_open {
-        base = base.child(picker_overlay(state, main_w, height, key_prefix));
     }
-    // ---- option popup overlay ----
-    if let Some(edit) = &projects.edit
-        && edit.draft.is_none()
-    {
-        base = base.child(option_overlay(state, edit, main_w, height, key_prefix));
-    }
-    base
 }

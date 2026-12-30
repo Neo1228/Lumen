@@ -357,30 +357,30 @@ impl State {
         let Some(edit) = self.forge.tasks.projects.edit.clone() else {
             return;
         };
-        let Some(draft) = edit.draft.clone() else {
+        let Some(draft) = edit.draft.as_deref().map(str::trim) else {
             return;
         };
         let Some(field) = self.project_field(&edit.field_id) else {
             return;
         };
         let value = match field.data_type.as_str() {
-            "NUMBER" => match draft.trim().parse::<f64>() {
+            "NUMBER" => match draft.parse::<f64>() {
                 Ok(number) if number.is_finite() => ProjectMutationValue::Number(number),
                 _ => {
-                    self.forge.tasks.projects.mutation_error = Some("Enter a number".to_owned());
+                    self.forge.tasks.projects.mutation_error =
+                        Some(lumen_i18n::tr("forge.msg.number_required"));
                     return;
                 }
             },
             "DATE" => {
-                let date = draft.trim();
-                if !valid_date(date) {
+                if !valid_date(draft) {
                     self.forge.tasks.projects.mutation_error =
-                        Some("Enter a date as YYYY-MM-DD".to_owned());
+                        Some(lumen_i18n::tr("forge.msg.date_format"));
                     return;
                 }
-                ProjectMutationValue::Date(date.to_owned())
+                ProjectMutationValue::Date(draft.to_owned())
             }
-            _ => ProjectMutationValue::Text(draft.trim().to_owned()),
+            _ => ProjectMutationValue::Text(draft.to_owned()),
         };
         self.projects_apply_value(edit.item_id, edit.field_id, value);
         self.projects_cancel_edit();

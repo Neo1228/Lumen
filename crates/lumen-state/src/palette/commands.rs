@@ -325,6 +325,11 @@ pub(in super::super) const PALETTE_COMMANDS: &[PaletteCommand] = &[
         shortcut: "",
     },
     PaletteCommand {
+        id: "orchestration_start",
+        label: "Start an orchestration run",
+        shortcut: "",
+    },
+    PaletteCommand {
         id: "mobile",
         label: "Open Mobile",
         shortcut: "",
@@ -705,6 +710,7 @@ impl State {
             "automations" => self.open_page(crate::PageKind::Automations),
             "dashboard" => self.open_page(crate::PageKind::Dashboard),
             "orchestration" => self.open_page(crate::PageKind::Orchestration),
+            "orchestration_start" => self.orchestration_open_start(),
             "mobile" => self.open_mobile_page(),
             "account_profile" => self.accounts_cycle_profile(),
             "about" => self.open_about_dialog(),

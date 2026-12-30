@@ -284,8 +284,9 @@ impl State {
             return Vec::new();
         }
         let mut closed: Vec<(usize, usize)> = self
-            .editor_fold_ranges()
-            .into_iter()
+            .editor_fold_ranges_shared()
+            .iter()
+            .copied()
             .filter(|(first, _)| self.code.tools.folded_lines.contains(first))
             .collect();
         closed.sort_by_key(|(first, _)| *first);

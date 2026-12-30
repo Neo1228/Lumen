@@ -313,29 +313,52 @@ fn stream_turn(
         }
         return turn_from_message(&value, emit);
     }
-    let mut blocks: Vec<Block> = Vec::new();
-    let mut text = String::new();
-    let mut input_tokens = 0u64;
-    let mut output_tokens = 0u64;
-    let mut cached_tokens = 0u64;
-    let mut cache_write_tokens = 0u64;
-    let mut web_searches = 0u64;
-    let mut stop_reason: Option<String> = None;
-    let mut saw_message_stop = false;
+    let mut streamed = Streamed::default();
+    let mut stopped = false;
     while let Some(payload) = resp.next()? {
         let payload = payload.trim();
         if payload.is_empty() {
             continue;
         }
-        let value = parse_event(payload)?;
+        if streamed.event(&parse_event(payload)?, emit)? {
+            stopped = true;
+            break;
+        }
+    }
+    if !stopped && streamed.stop_reason.is_none() {
+        return Err(cut_stream("stream ended without message_stop"));
+    }
+    streamed.finish(emit)
+}
+
+/// A streamed message as far as it has arrived.
+#[derive(Default)]
+struct Streamed {
+    blocks: Vec<Block>,
+    text: String,
+    input_tokens: u64,
+    output_tokens: u64,
+    cached_tokens: u64,
+    cache_write_tokens: u64,
+    web_searches: u64,
+    stop_reason: Option<String>,
+}
+
+impl Streamed {
+    /// Take in one event; `true` at the end of the message.
+    fn event(
+        &mut self,
+        value: &Value,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<bool, ProviderError> {
         match value.get("type").and_then(Value::as_str).unwrap_or("") {
             "message_start" => {
                 if let Some(usage) = value.pointer("/message/usage") {
                     let (input, cached, output, written) = anthropic_usage(usage);
-                    input_tokens = input_tokens.saturating_add(input);
-                    cached_tokens = cached_tokens.saturating_add(cached);
-                    output_tokens = output_tokens.saturating_add(output);
-                    cache_write_tokens = cache_write_tokens.saturating_add(written);
+                    self.input_tokens = self.input_tokens.saturating_add(input);
+                    self.cached_tokens = self.cached_tokens.saturating_add(cached);
+                    self.output_tokens = self.output_tokens.saturating_add(output);
+                    self.cache_write_tokens = self.cache_write_tokens.saturating_add(written);
                 }
             }
             "content_block_start" => {
@@ -345,11 +368,11 @@ fn stream_turn(
                         "more than {MAX_TOOL_CALLS} content blocks in one message"
                     )));
                 }
-                if blocks.len() <= index {
-                    blocks.resize_with(index + 1, Block::default);
+                if self.blocks.len() <= index {
+                    self.blocks.resize_with(index + 1, Block::default);
                 }
                 let block = &value["content_block"];
-                let slot = &mut blocks[index];
+                let slot = &mut self.blocks[index];
                 slot.kind = block
                     .get("type")
                     .and_then(Value::as_str)
@@ -360,7 +383,7 @@ fn stream_turn(
                         if let Some(initial) = block.get("text").and_then(Value::as_str)
                             && !initial.is_empty()
                         {
-                            append_text(&mut text, initial)?;
+                            append_text(&mut self.text, initial)?;
                             slot.text.push_str(initial);
                             emit_piece(emit, initial);
                         }
@@ -403,156 +426,165 @@ fn stream_turn(
                     }
                 }
             }
-            "content_block_delta" => {
-                let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
-                if index >= MAX_TOOL_CALLS {
-                    return Err(ProviderError::Parse(format!(
-                        "more than {MAX_TOOL_CALLS} content blocks in one message"
-                    )));
-                }
-                if blocks.len() <= index {
-                    blocks.resize_with(index + 1, Block::default);
-                }
-                let delta = &value["delta"];
-                match delta.get("type").and_then(Value::as_str).unwrap_or("") {
-                    "text_delta" => {
-                        if let Some(piece) = delta.get("text").and_then(Value::as_str)
-                            && !piece.is_empty()
-                        {
-                            append_text(&mut text, piece)?;
-                            blocks[index].text.push_str(piece);
-                            emit_piece(emit, piece);
-                        }
-                    }
-                    "thinking_delta" => {
-                        if let Some(piece) = delta.get("thinking").and_then(Value::as_str)
-                            && !piece.is_empty()
-                        {
-                            let slot = &mut blocks[index];
-                            if slot.thinking.len().saturating_add(piece.len()) > MAX_TEXT_BYTES {
-                                return Err(ProviderError::Parse(format!(
-                                    "thinking exceeds {MAX_TEXT_BYTES} bytes"
-                                )));
-                            }
-                            slot.thinking.push_str(piece);
-                            emit(ChatEvent::Thought(piece.to_string()));
-                        }
-                    }
-                    "signature_delta" => {
-                        if let Some(piece) = delta.get("signature").and_then(Value::as_str) {
-                            blocks[index].signature.push_str(piece);
-                        }
-                    }
-                    "input_json_delta" => {
-                        if let Some(piece) = delta.get("partial_json").and_then(Value::as_str) {
-                            let slot = &mut blocks[index];
-                            if slot.input_json.len().saturating_add(piece.len())
-                                > MAX_TOOL_INPUT_BYTES
-                            {
-                                return Err(ProviderError::Parse(format!(
-                                    "tool input exceeds {MAX_TOOL_INPUT_BYTES} bytes"
-                                )));
-                            }
-                            slot.input_json.push_str(piece);
-                        }
-                    }
-                    _ => {}
-                }
-            }
+            "content_block_delta" => self.delta(value, emit)?,
             "message_delta" => {
                 if let Some(delta) = value.get("delta")
                     && let Some(reason) = delta.get("stop_reason").and_then(Value::as_str)
                 {
-                    stop_reason = Some(reason.to_string());
+                    self.stop_reason = Some(reason.to_string());
                 }
                 if let Some(usage) = value.get("usage") {
-                    web_searches = web_searches.max(searches(usage));
+                    self.web_searches = self.web_searches.max(searches(usage));
                     if let Some(output) = usage.get("output_tokens").and_then(Value::as_u64) {
-                        output_tokens = output_tokens.max(output);
+                        self.output_tokens = self.output_tokens.max(output);
                     }
                     if let Some(input) = usage.get("input_tokens").and_then(Value::as_u64)
                         && input > 0
                     {
-                        input_tokens = input_tokens.max(input);
+                        self.input_tokens = self.input_tokens.max(input);
                     }
                 }
             }
             "message_stop" => {
-                saw_message_stop = true;
-                break;
+                return Ok(true);
             }
             "error" => return Err(stream_fault(&value["error"])),
             "ping" | "content_block_stop" => {}
             _ => {}
         }
+        Ok(false)
     }
-    if !saw_message_stop && stop_reason.is_none() {
-        return Err(cut_stream("stream ended without message_stop"));
-    }
-    let mut tool_calls = Vec::new();
-    let mut assistant_content: Vec<Value> = Vec::new();
-    for block in blocks {
-        match block.kind.as_str() {
-            "text" if !block.text.is_empty() => {
-                assistant_content.push(json!({"type": "text", "text": block.text}));
-            }
-            "thinking" => {
-                let mut entry = json!({"type": "thinking", "thinking": block.thinking});
-                if !block.signature.is_empty() {
-                    entry["signature"] = Value::String(block.signature);
+
+    /// A piece of one content block.
+    fn delta(
+        &mut self,
+        value: &Value,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<(), ProviderError> {
+        let index = value.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
+        if index >= MAX_TOOL_CALLS {
+            return Err(ProviderError::Parse(format!(
+                "more than {MAX_TOOL_CALLS} content blocks in one message"
+            )));
+        }
+        if self.blocks.len() <= index {
+            self.blocks.resize_with(index + 1, Block::default);
+        }
+        let delta = &value["delta"];
+        match delta.get("type").and_then(Value::as_str).unwrap_or("") {
+            "text_delta" => {
+                if let Some(piece) = delta.get("text").and_then(Value::as_str)
+                    && !piece.is_empty()
+                {
+                    append_text(&mut self.text, piece)?;
+                    self.blocks[index].text.push_str(piece);
+                    emit_piece(emit, piece);
                 }
-                assistant_content.push(entry);
             }
-            // The API requires it back, unchanged, in a turn that goes on.
-            "redacted_thinking" => {
-                assistant_content.push(json!({"type": "redacted_thinking", "data": block.data}));
-            }
-            "server_tool_use" => {
-                let mut entry = block.raw;
-                if !block.input_json.trim().is_empty() {
-                    entry["input"] = serde_json::from_str(&block.input_json).map_err(|err| {
-                        ProviderError::Parse(format!("invalid tool input JSON: {err}"))
-                    })?;
+            "thinking_delta" => {
+                if let Some(piece) = delta.get("thinking").and_then(Value::as_str)
+                    && !piece.is_empty()
+                {
+                    let slot = &mut self.blocks[index];
+                    if slot.thinking.len().saturating_add(piece.len()) > MAX_TEXT_BYTES {
+                        return Err(ProviderError::Parse(format!(
+                            "thinking exceeds {MAX_TEXT_BYTES} bytes"
+                        )));
+                    }
+                    slot.thinking.push_str(piece);
+                    emit(ChatEvent::Thought(piece.to_string()));
                 }
-                emit(searched(&entry));
-                assistant_content.push(entry);
             }
-            "web_search_tool_result" => assistant_content.push(block.raw),
-            // A call of a cut answer is dropped, whatever is left of its input.
-            "tool_use" if stop_of(stop_reason.as_deref()) != Stop::Length => {
-                let input = if block.input_json.trim().is_empty() {
-                    block.input_start.unwrap_or_else(|| json!({}))
-                } else {
-                    serde_json::from_str::<Value>(&block.input_json).map_err(|err| {
-                        ProviderError::Parse(format!("invalid tool input JSON: {err}"))
-                    })?
-                };
-                assistant_content.push(json!({
-                    "type": "tool_use",
-                    "id": block.id,
-                    "name": block.name,
-                    "input": input,
-                }));
-                tool_calls.push(ToolCall {
-                    id: block.id,
-                    name: block.name,
-                    input,
-                });
+            "signature_delta" => {
+                if let Some(piece) = delta.get("signature").and_then(Value::as_str) {
+                    self.blocks[index].signature.push_str(piece);
+                }
+            }
+            "input_json_delta" => {
+                if let Some(piece) = delta.get("partial_json").and_then(Value::as_str) {
+                    let slot = &mut self.blocks[index];
+                    if slot.input_json.len().saturating_add(piece.len()) > MAX_TOOL_INPUT_BYTES {
+                        return Err(ProviderError::Parse(format!(
+                            "tool input exceeds {MAX_TOOL_INPUT_BYTES} bytes"
+                        )));
+                    }
+                    slot.input_json.push_str(piece);
+                }
             }
             _ => {}
         }
+        Ok(())
     }
-    Ok(TurnResult {
-        text,
-        tool_calls,
-        stop_reason,
-        input_tokens,
-        output_tokens,
-        cached_tokens,
-        cache_write_tokens,
-        web_searches,
-        assistant_content,
-    })
+
+    /// The whole message: its text, its calls and the blocks that go back.
+    fn finish(self, emit: &mut dyn FnMut(ChatEvent)) -> Result<TurnResult, ProviderError> {
+        let mut tool_calls = Vec::new();
+        let mut assistant_content: Vec<Value> = Vec::new();
+        for block in self.blocks {
+            match block.kind.as_str() {
+                "text" if !block.text.is_empty() => {
+                    assistant_content.push(json!({"type": "text", "text": block.text}));
+                }
+                "thinking" => {
+                    let mut entry = json!({"type": "thinking", "thinking": block.thinking});
+                    if !block.signature.is_empty() {
+                        entry["signature"] = Value::String(block.signature);
+                    }
+                    assistant_content.push(entry);
+                }
+                // The API requires it back, unchanged, in a turn that goes on.
+                "redacted_thinking" => {
+                    assistant_content
+                        .push(json!({"type": "redacted_thinking", "data": block.data}));
+                }
+                "server_tool_use" => {
+                    let mut entry = block.raw;
+                    if !block.input_json.trim().is_empty() {
+                        entry["input"] =
+                            serde_json::from_str(&block.input_json).map_err(|err| {
+                                ProviderError::Parse(format!("invalid tool input JSON: {err}"))
+                            })?;
+                    }
+                    emit(searched(&entry));
+                    assistant_content.push(entry);
+                }
+                "web_search_tool_result" => assistant_content.push(block.raw),
+                // A call of a cut answer is dropped, whatever is left of its input.
+                "tool_use" if stop_of(self.stop_reason.as_deref()) != Stop::Length => {
+                    let input = if block.input_json.trim().is_empty() {
+                        block.input_start.unwrap_or_else(|| json!({}))
+                    } else {
+                        serde_json::from_str::<Value>(&block.input_json).map_err(|err| {
+                            ProviderError::Parse(format!("invalid tool input JSON: {err}"))
+                        })?
+                    };
+                    assistant_content.push(json!({
+                        "type": "tool_use",
+                        "id": block.id,
+                        "name": block.name,
+                        "input": input,
+                    }));
+                    tool_calls.push(ToolCall {
+                        id: block.id,
+                        name: block.name,
+                        input,
+                    });
+                }
+                _ => {}
+            }
+        }
+        Ok(TurnResult {
+            text: self.text,
+            tool_calls,
+            stop_reason: self.stop_reason,
+            input_tokens: self.input_tokens,
+            output_tokens: self.output_tokens,
+            cached_tokens: self.cached_tokens,
+            cache_write_tokens: self.cache_write_tokens,
+            web_searches: self.web_searches,
+            assistant_content,
+        })
+    }
 }
 
 fn turn_from_message(

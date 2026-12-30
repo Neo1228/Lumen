@@ -67,7 +67,7 @@ impl State {
     }
 
     pub(crate) fn save_nav_prefs(&mut self) {
-        if let Err(err) = prefs::save(&self.ws.nav.dir, &self.ws.nav.list.prefs) {
+        if let Err(err) = prefs::save(&self.ws.nav.dir, &mut self.ws.nav.list.prefs) {
             self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_workspace_list_err",
                 &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
@@ -168,6 +168,7 @@ impl State {
             self.agent_status_workspace_dot(&key) == Some(crate::DotState::NeedsYou);
         let needs_you = main_waiting
             || external_needs_you
+            || self.orchestration_waits_in(path)
             || approvals.iter().any(|a| {
                 matches!(a.owner, crate::approvals::Owner::Agent(id) if self.fleet.folder_of(id) == Some(&item.entry.path))
             })

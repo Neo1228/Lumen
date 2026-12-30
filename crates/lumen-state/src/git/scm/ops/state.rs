@@ -1,6 +1,7 @@
 use super::*;
 use crate::git::secrets::{Accepted, StopKind, Warnings};
 use lumen_git::Blocked;
+use std::sync::atomic::Ordering;
 
 impl State {
     /// Queue `op` and start it when nothing else runs.
@@ -20,14 +21,28 @@ impl State {
         self.scm.ops.running = true;
         self.scm.busy = Some(op.busy);
         let root = self.scm_root();
+        let cancel = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
+        self.scm.ops.cancel = op.can_cancel().then(|| std::sync::Arc::clone(&cancel));
         self.spawn_task(
             op.label.clone(),
             move || {
-                let result = run_steps(&root, &op.steps, op.timeout, &op.accepted);
+                let result = run_steps(&root, &op.steps, op.timeout, &op.accepted, &cancel);
                 (op, result)
             },
             |s, (op, result)| s.scm_op_finished(op, result),
         );
+    }
+
+    /// Stop the running commit, merge, rebase, stash or cherry-pick, its hooks first.
+    /// False when nothing that can be stopped runs.
+    pub fn scm_cancel_running(&mut self) -> bool {
+        let Some(cancel) = &self.scm.ops.cancel else {
+            return false;
+        };
+        cancel.store(true, Ordering::SeqCst);
+        // What was queued behind it was meant to follow a success.
+        self.scm.ops.waiting.clear();
+        true
     }
 
     pub(super) fn scm_op_finished(
@@ -36,6 +51,7 @@ impl State {
         result: Result<(String, Warnings), GitError>,
     ) {
         self.scm.ops.running = false;
+        self.scm.ops.cancel = None;
         self.scm.busy = None;
         let current = self.task_workspace_is_current();
         match result {

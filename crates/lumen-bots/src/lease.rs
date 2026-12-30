@@ -104,10 +104,7 @@ pub fn keep_run_marks(previous: &[Bot], next: &mut [Bot]) {
 }
 
 fn read_restarts(data_dir: &Path) -> HashMap<String, u64> {
-    std::fs::read_to_string(data_dir.join(RESTART_FILE))
-        .ok()
-        .and_then(|text| serde_json::from_str(&text).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json(&data_dir.join(RESTART_FILE))
 }
 
 /// Ask the process that runs the hosts to restart one bot's (its saved tokens changed).

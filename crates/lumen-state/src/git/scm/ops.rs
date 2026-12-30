@@ -36,6 +36,8 @@ const INLINE_PATHS: usize = 30;
 /// What the commit button does now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PrimaryKind {
+    /// Stop the running operation.
+    Cancel,
     Commit,
     Amend,
     Stage,

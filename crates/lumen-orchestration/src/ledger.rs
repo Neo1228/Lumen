@@ -41,6 +41,7 @@ pub fn path(data_dir: &Path, run_id: &str) -> PathBuf {
 }
 
 fn switched_off(data_dir: &Path) -> bool {
+    // lossy-read: another file is what gets written.
     std::fs::read_to_string(data_dir.join("pane_prefs.json"))
         .ok()
         .and_then(|text| serde_json::from_str::<Value>(&text).ok())

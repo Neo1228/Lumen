@@ -1,10 +1,12 @@
 //! Ranking paths against a Quick Open query: our path tiers, ordered within by `frizbee`.
 
+use std::borrow::Cow;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use frizbee::{Config, Match, Matcher, SortStrategy};
+use lumen_common::text::compose_hangul;
 
 use super::{QuickIndex, parse_location};
 
@@ -116,6 +118,10 @@ fn lower_path_into(path: &str, scratch: &mut String) -> usize {
     scratch.push_str(path);
     if scratch.contains('\\') {
         *scratch = scratch.replace('\\', "/");
+    }
+    // macOS keeps names from some tools as separate jamo; a typed query has whole syllables.
+    if let Cow::Owned(composed) = compose_hangul(scratch) {
+        *scratch = composed;
     }
     scratch.make_ascii_lowercase();
     let mut start = 0;
@@ -450,7 +456,7 @@ fn is_subsequence(haystack: &str, needle: &str, ascii: bool) -> bool {
 }
 
 fn normalize_query(query: &str) -> String {
-    query
+    compose_hangul(query)
         .replace('\\', "/")
         .trim()
         .trim_start_matches("./")

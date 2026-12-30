@@ -102,6 +102,16 @@ pub(super) fn local_parts(
         cmd.env("HOME", home);
     }
     set_pane_env(&mut cmd, env);
+    // The `lumen` command of this app, after the user's own entries.
+    if let Some(dir) = lumen_common::cli_tool::binary()
+        .as_deref()
+        .and_then(Path::parent)
+        && let Some(path) = cmd
+            .get_env("PATH")
+            .and_then(|path| lumen_common::cli_tool::path_with(path, dir))
+    {
+        cmd.env("PATH", path);
+    }
     // After every variable is in place: the integration reads and replaces some of them.
     let args = integration::prepare(&mut cmd, program, args, env);
     cmd.args(args);

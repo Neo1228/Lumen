@@ -23,10 +23,7 @@ pub(crate) fn path(state_dir: &Path, bot_id: &str) -> PathBuf {
 }
 
 pub(crate) fn load(path: &Path) -> Vec<Waiting> {
-    std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-        .unwrap_or_default()
+    lumen_common::store_file::load_json(path)
 }
 
 pub(crate) fn save(path: &Path, waiting: &[&Waiting]) -> std::io::Result<()> {

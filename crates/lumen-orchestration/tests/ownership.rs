@@ -215,6 +215,9 @@ fn waits(dir_marker: &str) -> String {
 fn a_second_engine_starts_nothing_and_recover_changes_nothing_while_one_drives() {
     let fixture = Fixture::new("two-engines", vec![spec("a"), spec("b")], &waits("release"));
     let (mut first, mut second) = (fixture.engine(), fixture.engine());
+    // The first tick has the worktrees made, off the driver.
+    first.tick(&fixture.run).expect("tick");
+    first.await_worktrees(&fixture.run);
     assert_eq!(
         first.tick(&fixture.run).expect("tick").dispatched,
         ["a", "b"]

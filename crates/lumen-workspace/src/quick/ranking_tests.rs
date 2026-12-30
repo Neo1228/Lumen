@@ -124,3 +124,20 @@ fn queries_find_their_file_first() {
     // These three are decided by the path tiers, above the fuzzy score.
     assert_eq!(missed, ["cargo", "lock", "tt"]);
 }
+
+#[test]
+fn korean_names_are_listed_in_a_repository_and_match_either_spelling() {
+    let dir = lumen_common::testutil::TestDir::with_prefix("lumen-quick", "korean");
+    lumen_common::testutil::init_repo(&dir);
+    fs::create_dir(dir.join("src")).expect("folder");
+    // The second name is written as separate jamo, as macOS tools do.
+    for name in ["src/회의록.md", "src/\u{1107}\u{1169}\u{1100}\u{1169}.md"] {
+        fs::write(dir.join(name), "").expect("file");
+    }
+    let index = build_index(&dir);
+    for query in ["회의", "보고", "src/보고"] {
+        let found = rank(&index, query, &[], 5);
+        assert_eq!(found.len(), 1, "{query}: {found:?} of {:?}", index.tracked);
+        assert!(dir.join(&found[0]).is_file(), "{found:?}");
+    }
+}

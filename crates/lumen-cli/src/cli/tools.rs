@@ -225,7 +225,8 @@ pub(super) fn run_computer(
     // Stopping needs no workspace and works with computer use switched off. There
     // is deliberately no verb that releases it: an agent could run that.
     if sub == "stop" {
-        lumen_computer::engage_kill_switch(dir).map_err(|err| CliError::coded("io", err))?;
+        lumen_common::kill_switch::engage_kill_switch(dir)
+            .map_err(|err| CliError::coded("io", err))?;
         return out.emit(&json!({"stopped": true}), || {
             println!("computer use stopped; release it in Settings > Browser & computer use");
         });

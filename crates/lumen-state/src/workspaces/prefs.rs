@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+use lumen_core::fsutil::SharedFile;
 use serde::{Deserialize, Serialize};
 
 use super::list::{GroupBy, SortBy, ViewFilter};
@@ -78,6 +79,12 @@ pub(crate) struct Prefs {
     /// keeps a plain folder listed too.
     #[serde(default)]
     pub(crate) folders: BTreeSet<String>,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
+    /// What this window last read or wrote, so that a save keeps other windows' changes.
+    #[serde(skip)]
+    file: SharedFile,
 }
 
 /// A top-level sidebar section that folds: its header stays, its rows hide.
@@ -108,25 +115,19 @@ fn file(dir: &Path) -> PathBuf {
 /// The saved preferences; defaults when there is no file or it cannot be read.
 pub(crate) fn load(dir: &Path) -> Prefs {
     let path = file(dir);
-    let Ok(meta) = std::fs::metadata(&path) else {
-        return Prefs::default();
-    };
-    let parsed = (meta.len() <= MAX_BYTES)
-        .then(|| std::fs::read_to_string(&path).ok())
-        .flatten()
-        .and_then(|text| serde_json::from_str(&text).ok());
-    parsed.unwrap_or_else(|| {
-        // The next save replaces the file; keep what was there.
-        lumen_core::fsutil::preserve_corrupt(&path);
-        Prefs::default()
-    })
+    let mut prefs: Prefs = lumen_common::store_file::load_json_capped(&path, MAX_BYTES);
+    prefs.file = SharedFile::read(&path, &prefs);
+    prefs
 }
 
-/// Write the preferences; the error is the message to show.
-pub(crate) fn save(dir: &Path, prefs: &Prefs) -> Result<(), String> {
-    let text = serde_json::to_string_pretty(prefs).map_err(|err| err.to_string())?;
-    std::fs::create_dir_all(dir).map_err(|err| err.to_string())?;
-    lumen_core::fsutil::write_atomic(&file(dir), text).map_err(|err| err.to_string())
+/// Write the preferences, keeping what other windows changed; the error is the message to show.
+pub(crate) fn save(dir: &Path, prefs: &mut Prefs) -> Result<(), String> {
+    let mut shared = std::mem::take(&mut prefs.file);
+    let saved = shared.save(&file(dir), MAX_BYTES, prefs, |text| {
+        serde_json::from_str(text).ok()
+    });
+    prefs.file = shared;
+    saved.map_err(|err| err.to_string())
 }
 
 /// Whether a workspace is sleeping or archived (hidden from the active list).
@@ -188,7 +189,7 @@ pub fn set_hidden_kind(
         }
         None => {}
     }
-    save(data_dir, &prefs)
+    save(data_dir, &mut prefs)
 }
 
 #[cfg(test)]
@@ -203,7 +204,7 @@ mod tests {
             ..Prefs::default()
         };
         prefs.collapsed.insert("/work/repo".to_owned());
-        assert_eq!(save(&dir, &prefs), Ok(()));
+        assert_eq!(save(&dir, &mut prefs), Ok(()));
         assert_eq!(load(&dir), prefs);
         assert!(std::fs::write(file(&dir), "{not json").is_ok());
         assert_eq!(load(&dir), Prefs::default());

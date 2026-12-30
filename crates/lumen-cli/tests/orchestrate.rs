@@ -79,11 +79,31 @@ fn run_live(
     child.wait_with_output().expect("CLI output")
 }
 
+/// Settings whose agents are a program that does not exist: the app starts no agent, so no
+/// process of this test ever counts as one.
+fn no_agents(data: &Path) {
+    let missing = lumen_orchestration::AgentConfig {
+        program: data.join("no-agent").to_string_lossy().into_owned(),
+        args: Vec::new(),
+    };
+    lumen_orchestration::Orchestrator::open(data)
+        .save_config(lumen_orchestration::OrchestrationConfig {
+            worker_kind: lumen_orchestration::model::AgentKind::Command,
+            reviewer_kind: lumen_orchestration::model::AgentKind::Command,
+            coordinator_agent: missing.clone(),
+            worker_agent: missing.clone(),
+            reviewer_agent: missing,
+            ..lumen_orchestration::OrchestrationConfig::default()
+        })
+        .expect("config");
+}
+
 #[test]
 fn orchestrate_verbs_drive_the_running_app_over_ipc() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-live");
     let data = dir.join("data");
     std::fs::create_dir_all(&data).expect("data");
+    no_agents(&data);
     let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
     let mut state = lumen_state::State::headless_with_data_dir(data.clone());
     let plan = dir.join("plan.json");

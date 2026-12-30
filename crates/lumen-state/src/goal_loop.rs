@@ -305,6 +305,9 @@ mod tests {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-goal", name);
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.ws.cwd = dir.to_path_buf();
+        // A turn a test started by mistake would use the fake model, never an agent CLI.
+        state.models.provider = crate::connections::FIXTURE_PROVIDER.into();
+        state.models.model = crate::connections::FIXTURE_MODEL.into();
         state.handle_command("/goal --check \"make test\"");
         (dir, state)
     }

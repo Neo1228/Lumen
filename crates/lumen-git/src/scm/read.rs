@@ -63,9 +63,47 @@ pub fn git_line(args: &[&str]) -> String {
 
 /// Run `git <args>` in `cwd` and return its standard output; a failure is what git said.
 pub fn git_text(cwd: &Path, args: &[&str], timeout: Duration) -> Result<String, GitError> {
-    let (code, stdout, stderr) =
-        lumen_common::proc::run_posix_bounded(cwd, &git_line(args), timeout)
-            .map_err(GitError::Shell)?;
+    let ran = lumen_common::proc::run_posix_bounded(cwd, &git_line(args), timeout)
+        .map_err(GitError::Shell)?;
+    git_said(args, ran)
+}
+
+/// Whether `git <args>` moves history or the stash, and so runs hooks and must not be cut off:
+/// a kill halfway can leave the person's edits only in a stash.
+#[must_use]
+pub fn rewrites_work(args: &[&str]) -> bool {
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        match *word {
+            "-c" | "-C" => {
+                words.next();
+            }
+            "stash" => return !matches!(words.next(), Some(&"list" | &"show")),
+            "commit" | "merge" | "rebase" | "cherry-pick" | "revert" | "am" | "pull" => {
+                return true;
+            }
+            flag if flag.starts_with('-') => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
+/// [`git_text`] with no deadline, ended only by `cancel`.
+pub fn git_text_cancellable(
+    cwd: &Path,
+    args: &[&str],
+    cancel: &std::sync::atomic::AtomicBool,
+) -> Result<String, GitError> {
+    let ran = lumen_common::proc::run_posix_cancellable(cwd, &git_line(args), cancel)
+        .map_err(GitError::Shell)?;
+    git_said(args, ran)
+}
+
+fn git_said(
+    args: &[&str],
+    (code, stdout, stderr): (Option<i32>, String, String),
+) -> Result<String, GitError> {
     if code == Some(0) {
         return Ok(stdout);
     }

@@ -3,7 +3,7 @@
 use std::ops::Range;
 
 use lumen_editor::editor_tools::LspDiagnostic;
-use lumen_editor::lsp::{PositionEncoding, line_spans};
+use lumen_editor::lsp::{LineSpan as TextSpan, PositionEncoding, line_spans};
 
 use super::decor::{EditorDecor, Squiggle};
 use crate::State;
@@ -45,10 +45,21 @@ impl State {
         let Some(editor) = self.code.editor.as_ref() else {
             return;
         };
+        let mut found = self.editor_diagnostics().peekable();
+        if found.peek().is_none() {
+            return;
+        }
+        let spans = self
+            .code
+            .tools
+            .metrics
+            .borrow_mut()
+            .line_spans(self.code.tools.text_rev, &editor.text);
         underline(
             decor,
             &editor.text,
-            self.editor_diagnostics(),
+            &spans,
+            found,
             self.code.tools.lsp_encoding,
             &lines,
         );
@@ -67,9 +78,11 @@ impl State {
             .filter(|diag| names_file(&diag.path, split.path))
             .peekable();
         if found.peek().is_some() {
+            let text = split.lines.join("\n");
             underline(
                 &mut decor,
-                &split.lines.join("\n"),
+                &text,
+                &line_spans(&text),
                 found,
                 self.code.tools.lsp_encoding,
                 &lines,
@@ -90,11 +103,11 @@ fn names_file(diagnostic: &str, path: &str) -> bool {
 fn underline<'a>(
     decor: &mut EditorDecor,
     text: &str,
+    spans: &[TextSpan],
     diagnostics: impl Iterator<Item = &'a LspDiagnostic>,
     encoding: PositionEncoding,
     rows: &Range<usize>,
 ) {
-    let spans = line_spans(text);
     let mut worst: std::collections::BTreeMap<usize, u8> = std::collections::BTreeMap::new();
     for diag in diagnostics {
         let line = diag.line as usize;

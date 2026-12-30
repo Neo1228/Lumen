@@ -34,6 +34,7 @@ use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
 mod capacity;
 mod checks;
+mod creating;
 mod folder;
 mod gates;
 mod mail;
@@ -157,6 +158,7 @@ pub struct Orchestrator {
     step_hook: Option<StepHook>,
     /// Results and gates not yet applied, oldest first.
     backlog: VecDeque<Owed>,
+    creations: creating::Creations,
     /// Runs `kind: provider` agents and writes their ledger.
     host: Option<Arc<dyn ProviderHost>>,
     permission_wait: Duration,
@@ -193,6 +195,7 @@ impl Orchestrator {
             done_grace: DONE_GRACE,
             step_hook: None,
             backlog: VecDeque::new(),
+            creations: creating::Creations::default(),
             host: installed_host(),
             permission_wait: PERMISSION_WAIT,
         }
@@ -268,6 +271,12 @@ impl Orchestrator {
         &self.config
     }
 
+    /// Use `config` for runs this engine starts from now on, without saving it.
+    pub fn use_config(&mut self, mut config: OrchestrationConfig) {
+        config.sanitize();
+        self.config = config;
+    }
+
     /// Reload settings from disk.
     pub fn reload_config(&mut self) {
         self.config = self.store.load_config();
@@ -334,6 +343,7 @@ impl Orchestrator {
     /// Nothing is running or queued for `run_id` in this engine.
     pub fn idle(&self, run_id: &str) -> bool {
         !self.live.values().any(|(run, _)| run == run_id)
+            && !self.creations.any_of(run_id)
             && !self.backlog.iter().any(|owed| match owed {
                 Owed::Finished(finished) => finished.run_id == run_id,
                 Owed::GateDone(gate) => gate.run_id == run_id,

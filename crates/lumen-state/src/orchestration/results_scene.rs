@@ -38,6 +38,8 @@ impl State {
             commit: "b".to_owned(),
             files: paths(&["src/upload/retry.rs", "tests/upload_retry.rs"]),
             file_count: 2,
+            lines_added: 48,
+            lines_removed: 7,
             checks_changed: paths(&["tests/upload_retry.rs", ".github/workflows/upload.yml"]),
             left_out: paths(&["config/.env.local"]),
             incomplete: paths(&["vendor/transport-protocol-with-a-long-folder-name"]),
@@ -65,6 +67,7 @@ impl State {
         });
         let ended_dispatch = |cost: Option<u64>| Dispatch {
             finished_at: Some(1_700_000_100),
+            started_at: 1_700_000_000,
             status: lumen_orchestration::model::DispatchStatus::Done,
             usage: Some(Usage {
                 cost_microusd: cost,
@@ -104,6 +107,8 @@ impl State {
                 tested: false,
             };
             self.fleet.orchestration.results.preview = Some((key, Ok(combined)));
+            // One row open, to show the card behind a row.
+            self.orchestration_toggle_task("progress");
         }
         self.fleet.orchestration.runs = vec![lumen_orchestration::summarize(&run)];
         self.fleet.orchestration.run = Some(run);
@@ -207,7 +212,9 @@ impl State {
     /// What a person added to the seeded run's budget.
     #[must_use]
     pub fn orchestration_added_budget(&self) -> u64 {
-        Store::new(self.data_dir()).added_budget("r-held").unwrap_or_default()
+        Store::new(self.data_dir())
+            .added_budget("r-held")
+            .unwrap_or_default()
     }
 
     /// Store an ended run whose one task turned `base` of `repo` into `commit`, and open the
@@ -252,6 +259,36 @@ impl State {
             )
             .map_err(|err| err.to_string())?;
         self.open_orchestration_page();
+        Ok(())
+    }
+
+    /// Cancel a seeded task, as a person who gives up on it would.
+    #[cfg(test)]
+    pub(super) fn orchestration_cancel_waiting_for_test(&mut self, task: &str) {
+        let _ = self.orchestration_engine().cancel("r-held", Some(task));
+    }
+
+    /// Set the settings' agents to a coordinator that prints `plan` and workers that cannot
+    /// start, and open the start form on `folder`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the store's reason when the settings cannot be written.
+    pub fn orchestration_seed_planner(
+        &mut self,
+        folder: &std::path::Path,
+        plan: &str,
+    ) -> Result<(), String> {
+        let store = Store::new(self.data_dir());
+        let mut config = store.load_config();
+        config.coordinator_agent = AgentConfig::new("/bin/sh", &["-c", plan]);
+        config.worker_agent = AgentConfig::new("lumen-test-no-agent", &[]);
+        config.reviewer_agent = AgentConfig::new("lumen-test-no-agent", &[]);
+        config.worker_kind = AgentKind::Command;
+        config.reviewer_kind = AgentKind::Command;
+        store.save_config(&config).map_err(|err| err.to_string())?;
+        self.set_workspace(folder);
+        self.orchestration_open_start();
         Ok(())
     }
 }

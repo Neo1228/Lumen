@@ -33,6 +33,7 @@ struct Window {
 
 /// An unreadable file holds nothing: the next response rewrites it.
 fn stored_windows(data_dir: &Path) -> BTreeMap<String, Window> {
+    // lossy-read: a cache the next response rewrites.
     std::fs::read(data_dir.join(WINDOWS_FILE))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())

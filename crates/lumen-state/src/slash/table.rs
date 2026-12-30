@@ -96,7 +96,7 @@ pub(crate) const SLASH_COMMANDS: &[SlashCommand] = &[
     acts(&["/mv"], "/mv <from> <to>", State::slash_mv),
     acts(&["/undelete"], "/undelete", |s, _| s.undelete_last()),
     acts(&["/cancel"], "/cancel", |s, _| {
-        if !s.cancel_file_jobs() {
+        if !s.scm_cancel_running() && !s.cancel_file_jobs() {
             s.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_cancel"));
         }
     }),

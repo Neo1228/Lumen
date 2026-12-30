@@ -231,23 +231,55 @@ pub(in crate::view) fn general_rows(state: &State, cols: SettingsCols, kp: &str)
             state,
             kp,
             "cli",
-            settings_action_row(
-                cols,
-                "settings_a.general.command_line",
-                &cli_path,
-                vec![action_button(
-                    state,
-                    kp,
-                    "cli.copy",
-                    "settings.copy",
-                    move |s| {
-                        s.copy_text(&copy_cli_path, &tr("settings_a.general.command_line"));
-                    },
-                )],
-            ),
+            cli_row(state, cols, kp, &cli_path, copy_cli_path),
         ),
     ]);
     rows
+}
+
+/// The path of the command line tool: copy it, or link it into a folder on `PATH`.
+fn cli_row(state: &State, cols: SettingsCols, kp: &str, path: &str, copy: String) -> El {
+    let title = "settings_a.general.command_line";
+    if let Some(link) = state.cli_link_pending() {
+        let ask = tr_args(
+            "cli.install.ask",
+            &[("path", Arg::Str(&link.display().to_string()))],
+        );
+        return settings_action_row(
+            cols,
+            title,
+            &ask,
+            vec![
+                action_button(state, kp, "cli.link", "cli.install.link", |s| {
+                    s.cli_install_confirm();
+                }),
+                action_button(state, kp, "cli.cancel", "overlay.action.cancel", |s| {
+                    s.cli_install_cancel();
+                }),
+            ],
+        );
+    }
+    let mut buttons = vec![action_button(
+        state,
+        kp,
+        "cli.copy",
+        "settings.copy",
+        move |s| {
+            s.copy_text(&copy, &tr("settings_a.general.command_line"));
+        },
+    )];
+    if cfg!(unix) {
+        buttons.push(action_button(
+            state,
+            kp,
+            "cli.install",
+            "cli.install.button",
+            |s| {
+                s.cli_install_ask();
+            },
+        ));
+    }
+    settings_action_row(cols, title, path, buttons)
 }
 
 /// Export and import of the settings file, with the preview of a pending import.

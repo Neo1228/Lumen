@@ -1,6 +1,7 @@
 //! Starting a run: its plan, its limits and the run it may nest under.
 
 use super::*;
+use crate::decompose::decompose_until;
 
 /// Lower each limit of `config` to that of the run it nests under. A budget or timeout of 0 is
 /// none, so the smallest other value wins.
@@ -89,6 +90,38 @@ impl Orchestrator {
             .into());
         }
         Ok(())
+    }
+
+    /// Ask the coordinator for a plan of `goal` in `repo` and start nothing. The person may
+    /// change it and hand it to [`Self::start_with_specs`].
+    ///
+    /// # Errors
+    ///
+    /// [`OrchestrationError::Untrusted`] while the folder's review is open. Once `stop` is
+    /// set, the coordinator and what it started are killed and the error reads
+    /// [`crate::PLANNING_CANCELLED`].
+    pub fn plan(
+        &self,
+        goal: &str,
+        repo: &Path,
+        stop: &AtomicBool,
+    ) -> Result<Vec<TaskSpec>, OrchestrationError> {
+        self.check_depth(0)?;
+        let goal = goal.trim();
+        if goal.is_empty() {
+            return Err("a goal is required".to_owned().into());
+        }
+        let workspace = lumen_common::paths::canonicalize(repo)
+            .map_err(|err| format!("repo {}: {err}", repo.display()))?;
+        self.check_trust(&workspace, &workspace)?;
+        let run_id = fresh_id("r");
+        Ok(decompose_until(
+            &self.config,
+            goal,
+            Some(&workspace),
+            &run_id,
+            stop,
+        )?)
     }
 
     /// Create a run from an explicit task plan without asking a coordinator agent.

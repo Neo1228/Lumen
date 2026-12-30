@@ -135,10 +135,7 @@ impl TokenStore {
     }
 
     fn read(&self) -> File {
-        std::fs::read_to_string(self.file_path())
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        lumen_common::store_file::load_json(&self.file_path())
     }
 
     fn write(&self, file: &File) -> Result<()> {
