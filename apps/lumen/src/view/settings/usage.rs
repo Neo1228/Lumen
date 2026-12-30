@@ -428,6 +428,17 @@ pub(in crate::view) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -
             "chat_agents.routing.side",
         ),
     ));
+    push_token_usage_rows(&mut rows, usage, analytics);
+    push_session_history_rows(&mut rows, state, cols, kp, (sessions, &notice));
+    rows
+}
+
+/// Totals, cost and the split by provider.
+fn push_token_usage_rows(
+    rows: &mut Vec<El>,
+    usage: &lumen_agent_history::UsageReport,
+    analytics: bool,
+) {
     rows.push(settings_group_marker_desc(
         "Token usage and cost",
         "Totals from enabled external agents, priced per model where a price is known.",
@@ -495,13 +506,22 @@ pub(in crate::view) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -
             ),
         ));
     }
+}
 
+/// The listed sessions of the enabled sources.
+fn push_session_history_rows(
+    rows: &mut Vec<El>,
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    (sessions, notice): (&[SessionMeta], &str),
+) {
     rows.push(settings_group_marker_desc(
         "Session history",
         "Recent sessions from enabled agents. Resume runs the CLI in a terminal tab; Import copies the transcript into a new session.",
     ));
     if !notice.is_empty() {
-        rows.push(settings_info_row("Last action", notice));
+        rows.push(settings_info_row("Last action", notice.to_owned()));
     }
     if sessions.is_empty() {
         rows.push(settings_info_row(
@@ -526,5 +546,4 @@ pub(in crate::view) fn usage_rows(state: &State, cols: SettingsCols, kp: &str) -
             ),
         ));
     }
-    rows
 }
