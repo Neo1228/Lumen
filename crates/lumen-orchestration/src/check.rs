@@ -163,8 +163,12 @@ impl Check {
 
     /// Start the process.
     pub(crate) fn spawn(self) -> Result<RunningCheck, CheckResult> {
-        let launched =
-            Launched::spawn(self.command, &self.program).map_err(CheckResult::unstarted)?;
+        let launched = Launched::spawn(self.command).map_err(|err| {
+            CheckResult::unstarted(format!(
+                "cannot start check command '{}': {err}",
+                self.program
+            ))
+        })?;
         Ok(RunningCheck {
             launched,
             line: self.line,

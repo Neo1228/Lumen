@@ -123,7 +123,8 @@ pub(crate) fn launch_agent(
     // With it Claude Code waits out a usage limit for as long as it takes, and the dispatch
     // hangs; without it the limit comes back and the task waits, holding nothing.
     command.env_remove(RETRY_WATCHDOG);
-    Launched::spawn(command, config.program.trim())
+    Launched::spawn(command)
+        .map_err(|err| format!("cannot start agent '{}': {err}", config.program.trim()))
 }
 
 /// What a waiting caller says about a running process.
@@ -149,15 +150,14 @@ pub(crate) struct Launched {
 }
 
 impl Launched {
-    /// Start `command`, named `program` in errors, with captured output.
-    pub(crate) fn spawn(mut command: Command, program: &str) -> Result<Self, String> {
+    /// Start `command` with captured output.
+    pub(crate) fn spawn(mut command: Command) -> std::io::Result<Self> {
         command.stdin(Stdio::null());
         command.stdout(Stdio::piped());
         command.stderr(Stdio::piped());
         // Own process group: a timeout takes down the agent's descendants too, which otherwise
         // keep the output pipes open and block the reader threads forever.
-        let mut child = lumen_common::proc::spawn_group(&mut command)
-            .map_err(|err| format!("cannot start agent '{program}': {err}"))?;
+        let mut child = lumen_common::proc::spawn_group(&mut command)?;
         #[cfg(windows)]
         let job = lumen_common::proc::contain(&child);
         let stdout_pipe = child.stdout.take();

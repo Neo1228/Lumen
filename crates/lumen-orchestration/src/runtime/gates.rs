@@ -351,7 +351,6 @@ impl Orchestrator {
     }
 }
 
-/// Wait for the started command and run what follows it.
 /// Run a tests command, and once more if it ran and failed.
 fn run_tests(
     note: &Note,
@@ -421,6 +420,7 @@ fn prove(note: &Note, mut judged: Judgement, baseline: Baseline, timeout_secs: u
     judged
 }
 
+/// Wait for the started command and run what follows it.
 fn run_plan(
     note: &Note,
     plan: Plan,

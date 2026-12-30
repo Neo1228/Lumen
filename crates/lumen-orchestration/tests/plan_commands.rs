@@ -181,3 +181,55 @@ fn a_no_takes_the_agents_command_out_and_keeps_the_other_gates() {
     assert_eq!(task.gates.len(), 1);
     assert!(!work.join("ran").exists());
 }
+
+/// Ticks `id` long enough for a command that may run to have run.
+fn settle(orch: &mut Orchestrator, id: &str) {
+    for _ in 0..25 {
+        orch.tick(id).expect("tick");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn a_held_command_stays_held_for_another_process_a_restart_a_retry_and_a_gate_answer() {
+    let dir = TestDir::new("plan-commands-around");
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).expect("workspace");
+    let mut orch = Orchestrator::open(&dir.join("data"));
+    orch.save_config(config()).expect("config");
+    orch.on_an_agents_behalf();
+    let mut checked = spec("b", &["true"]);
+    checked.gates = vec![GateSpec::Spec(
+        serde_json::from_value(serde_json::json!({
+            "goal": "g",
+            "criteria": [{"id": "1", "text": "t", "check": ["sh", "-c", "echo x > ran-b"]}],
+        }))
+        .expect("criterion"),
+    )];
+    let tasks = vec![spec("a", &["sh", "-c", "echo x > ran-a"]), checked];
+    let id = orch
+        .start_with_specs("goal", None, None, tasks, work.clone())
+        .expect("run")
+        .meta
+        .id;
+    settle(&mut orch, &id);
+    drop(orch);
+
+    // The next process is a person's, but nobody said yes to these commands.
+    let mut next = Orchestrator::open(&dir.join("data"));
+    next.recover(&id).expect("recover");
+    settle(&mut next, &id);
+    let _ = next.retry(&id, "a");
+    assert!(next.record_gate(&id, "a", true, None).is_err());
+    settle(&mut next, &id);
+    for ran in ["ran-a", "ran-b"] {
+        assert!(!work.join(ran).exists(), "{ran}");
+    }
+
+    next.approve_commands(&id, &["a".to_owned(), "b".to_owned()])
+        .expect("yes");
+    let _ = next.drive(&id, 5, 20, false);
+    for ran in ["ran-a", "ran-b"] {
+        assert!(work.join(ran).exists(), "{ran} runs after the yes");
+    }
+}

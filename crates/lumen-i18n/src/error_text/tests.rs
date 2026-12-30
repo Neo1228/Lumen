@@ -85,6 +85,7 @@ fn provider_companion_and_orchestration_causes_are_translated() {
         "API error: HTTP 400: claude reported an error",
         "bind 127.0.0.1:8787: Address already in use (os error 48)",
         "cannot start agent 'codex': No such file or directory (os error 2)",
+        "cannot start check command 'pytest': No such file or directory (os error 2)",
         "dependency failed",
     ] {
         let korean = localize_in(Language::Ko, raw);

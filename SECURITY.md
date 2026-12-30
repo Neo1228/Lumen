@@ -82,7 +82,7 @@ A process that drops the value and leaves its agent's process tree is taken for 
 
 A gate that the plan gives to a person is therefore never judged by it.
 
-A plan made by an agent may name only agents Lumen knows, and its check commands, like those of tasks an agent adds, run only after a person has seen them and said yes (in the app, at a terminal, or with `--allow-plan-commands`). This does not limit what a working agent runs itself, and the flag is as good as the person or program that passes it.
+A plan made by an agent may name only agents Lumen knows, and its check commands, like those of tasks an agent adds, run only after a person has seen them and said yes (in the app, at a terminal, or with `--allow-plan-commands`). This does not limit what a working agent runs itself, and the flag is as good as the person or program that passes it. The yes is kept in the run's log in Lumen's data folder, so a program that can write there can also forge it.
 
 Changing what orchestration runs, who may approve, or raising a limit needs a person in the same way (`config --confirm` without a terminal). A program running as you can edit `orchestration/config.json` itself: these rules guard against mistakes and confused agents, not against hostile programs.
 
