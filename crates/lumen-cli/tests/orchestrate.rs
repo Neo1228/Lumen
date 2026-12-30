@@ -585,3 +585,72 @@ fn a_planners_command_is_listed_and_waits_for_the_flag_without_a_terminal() {
     let done = ok_json(&allowed);
     assert_eq!(done["state"], "completed", "{done}");
 }
+
+#[test]
+fn what_runs_is_changed_only_by_a_person() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-settings");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let run = |args: &[&str], role: &str| {
+        let mut command = lumen_common::proc::command(cli_bin());
+        command
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data)
+            .current_dir(&data)
+            .stdin(Stdio::null())
+            .env_remove("LUMEN_ORCHESTRATION_ROLE");
+        if !role.is_empty() {
+            command.env("LUMEN_ORCHESTRATION_ROLE", role);
+        }
+        command.output().expect("CLI")
+    };
+    let config = || lumen_orchestration::Store::new(&data).load_config();
+    let change = ["config", "--test-command", "sh -c true"];
+    assert!(!run(&change, "").status.success());
+    assert!(
+        !run(&["config", "--budget", "0.5", "--confirm"], "worker")
+            .status
+            .success()
+    );
+    assert_ne!(config().test_command, ["sh", "-c", "true"]);
+    let confirmed = run(&["config", "--test-command", "sh -c true", "--confirm"], "");
+    assert!(confirmed.status.success(), "{confirmed:?}");
+    assert_eq!(config().test_command, ["sh", "-c", "true"]);
+    // Lowering a limit and writing a prompt need nobody.
+    let free = run(
+        &["config", "--concurrency", "1", "--worker-prompt", "short"],
+        "",
+    );
+    assert!(free.status.success(), "{free:?}");
+}
+
+#[test]
+fn over_the_running_app_a_change_of_what_runs_waits_for_the_window() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-settings-live");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    no_agents(&data);
+    let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
+    let mut state = lumen_state::State::headless_with_data_dir(data.clone());
+    let asked = run_live(
+        &mut state,
+        &server,
+        &data,
+        &["config", "--test-command", "sh -c true", "--json"],
+    );
+    assert!(!asked.status.success());
+    let said = String::from_utf8_lossy(&asked.stdout).into_owned()
+        + &String::from_utf8_lossy(&asked.stderr);
+    assert!(said.contains("Lumen window"), "{said}");
+    assert_ne!(
+        state.orchestration_config().test_command,
+        ["sh", "-c", "true"]
+    );
+    state.confirm_accept();
+    assert_eq!(
+        state.orchestration_config().test_command,
+        ["sh", "-c", "true"]
+    );
+}

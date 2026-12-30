@@ -11,3 +11,4 @@ section: Added
 - Apply a finished run's changes to your files and undo it; an interrupted run offers Resume.
 - The plan review shows every check command in full with hidden characters spelled out, flags risky ones, names a non-default agent, and removes a planner's command on its own.
 - The goal and task instructions are multi-line fields; Cmd/Ctrl+Enter plans or starts.
+- Check commands an agent added to a run wait under Needs you, to allow or remove there.

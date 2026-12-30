@@ -259,6 +259,34 @@ impl State {
         self.fleet.agents.iter().find(|run| run.id == id)
     }
 
+    /// The provider and model a new agent runs on; `None` after saying why there is none.
+    fn agent_model(&mut self, role: AgentRole) -> Option<(String, String)> {
+        let Some(spec) = self
+            .models
+            .providers
+            .find(&self.models.provider, &self.models.model)
+        else {
+            self.status =
+                StatusMessage::error(lumen_i18n::tr("state.msg.no_model_selected_for_agent"));
+            return None;
+        };
+        if spec.available {
+            return Some((spec.provider.clone(), spec.id.clone()));
+        }
+        let why = lumen_i18n::error_text::localize(&spec.note);
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
+            "state.msg.provider_unavailable_for_arg0_arg1",
+            &[
+                (
+                    "arg0",
+                    lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(role.label()))),
+                ),
+                ("arg1", lumen_i18n::Arg::Str(&why)),
+            ],
+        ));
+        None
+    }
+
     #[allow(
         clippy::too_many_lines,
         reason = "one agent-launch flow: validate, pick provider, spawn and record; splitting hides the shared state checks"
@@ -279,33 +307,7 @@ impl State {
             ));
             return None;
         }
-        let Some(spec) = self
-            .models
-            .providers
-            .find(&self.models.provider, &self.models.model)
-        else {
-            self.status =
-                StatusMessage::error(lumen_i18n::tr("state.msg.no_model_selected_for_agent"));
-            return None;
-        };
-        if !spec.available {
-            self.status = StatusMessage::info(lumen_i18n::tr_args(
-                "state.msg.provider_unavailable_for_arg0_arg1",
-                &[
-                    (
-                        "arg0",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&(role.label()))),
-                    ),
-                    (
-                        "arg1",
-                        lumen_i18n::Arg::Str(&lumen_i18n::error_text::localize(&spec.note)),
-                    ),
-                ],
-            ));
-            return None;
-        }
-        let provider = spec.provider.clone();
-        let model = spec.id.clone();
+        let (provider, model) = self.agent_model(role)?;
         let effort = self.models.effort;
         let mode = if role.read_only() {
             HarnessMode::Plan

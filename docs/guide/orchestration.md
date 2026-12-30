@@ -28,7 +28,7 @@ lumen orchestrate status --json
 
 ## Task graph and scheduling
 
-Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), an optional `agent` program override, `max_retries` and `timeout_secs`. Pending tasks become `ready` when every dependency is `passed`; a failed or cancelled dependency cancels them. Ready tasks are dispatched in insertion order up to `max_concurrent` active tasks. States: `pending`, `ready`, `running`, `verifying`, `review`, `passed`, `failed`, `cancelled`.
+Tasks have a unique `id`, a `prompt`, optional `deps` (which must form a DAG), an optional `agent` program override, `max_retries` and `timeout_secs`. Pending tasks become `ready` when every dependency is `passed`; a failed or cancelled dependency cancels them. Ready tasks are dispatched in insertion order up to `max_concurrent` active tasks. A run that fails starts nothing more: with worktrees being made meanwhile, a task that would have run beside the failing one may never start. States: `pending`, `ready`, `running`, `verifying`, `review`, `passed`, `failed`, `cancelled`.
 
 ## Worktrees and agents
 
@@ -144,6 +144,8 @@ At most `max_agents` agents run at once on this computer, over all runs (4, or 2
 A new installation runs workers and reviewers through the provider backends; set `--worker-kind command` to launch the program itself.
 
 ## Who may do what
+
+Settings that decide what runs or who may allow it need a person: the test command, agent programs, arguments and kinds, turning coordinator or terminal approvals on, and raising a limit (tasks at once, agents, retries, depth, timeout, budget). Prompts and lowered limits are free. At a terminal `config` asks you to type a code back; without one pass `--confirm`; while the app runs, its window asks and the command reports that nothing changed yet. A caller recognised as an agent is refused.
 
 Every surface (the command line, MCP, the HTTP API and the app's control endpoint) is held to the same rules.
 
