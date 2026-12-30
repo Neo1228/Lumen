@@ -179,11 +179,18 @@ pub(super) fn terminal_reference_rows(
     cols: SettingsCols,
     kp: &str,
 ) -> (Vec<El>, usize) {
+    let mut rows = shell_rows(state, cols, kp);
+    let shell_end = rows.len();
+    rows.extend(rendering_rows(state, cols, kp));
+    rows.extend(floating_rows(state, cols, kp));
+    rows.extend(interaction_rows(state, cols, kp));
+    rows.extend(session_rows(state, cols, kp));
+    (rows, shell_end)
+}
+
+/// The shell new panes open.
+fn shell_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let prefs = state.pane_prefs();
-    let small = SettingsCols {
-        small: false,
-        ..cols
-    };
     let shell_custom = prefs.terminal_shell_mode == "custom";
     let shell_w = if cols.stacked {
         (cols.content_w - 8.0).max(120.0)
@@ -258,7 +265,17 @@ pub(super) fn terminal_reference_rows(
         &format!("{kp}settings.term.shell_integration"),
         State::set_terminal_shell_integration,
     ));
-    let shell_end = rows.len();
+    rows
+}
+
+/// How the grid is painted.
+fn rendering_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.rendering",
         "settings.terminal_renderer_behavior_for_live_panes_and_new_panes",
@@ -329,6 +346,13 @@ pub(super) fn terminal_reference_rows(
         ),
         15.0,
     ));
+    rows
+}
+
+/// The floating terminal.
+fn floating_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "terminal_browser.floating.group",
         "terminal_browser.floating.group_desc",
@@ -357,6 +381,17 @@ pub(super) fn terminal_reference_rows(
         ),
         15.0,
     ));
+    rows
+}
+
+/// Scrolling, clipboard and remote typing.
+fn interaction_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.terminal_interaction",
         "settings.scrolling_mouse_and_clipboard_behavior_for_terminal_panes",
@@ -375,55 +410,7 @@ pub(super) fn terminal_reference_rows(
             },
         )],
     ));
-    let gap = 12.0;
-    let card_w = ((cols.content_w - gap) / 2.0).floor().max(120.0);
-    let card_heights = [
-        scroll_mini_card(
-            state,
-            kp,
-            "normal",
-            "settings.normal",
-            "settings.scrollback_wheel_multiplier",
-            prefs.terminal_scroll_normal_x100,
-            50,
-            300,
-            5,
-            0,
-            card_w,
-        ),
-        scroll_mini_card(
-            state,
-            kp,
-            "tui",
-            "settings.tui",
-            "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
-            prefs.terminal_scroll_tui_x100,
-            100,
-            1000,
-            100,
-            2,
-            card_w,
-        ),
-    ];
-    let card_h = card_heights
-        .iter()
-        .filter_map(|card| match card.style.height {
-            Size::Fixed(h) => Some(h),
-            _ => None,
-        })
-        .fold(0.0_f32, f32::max);
-    rows.push(
-        row()
-            .size(Size::Grow(1.0), Size::Fixed(card_h))
-            .align(Align::Start)
-            .justify(Justify::Start)
-            .gap(gap)
-            // The pair stays level: the shorter card takes the taller one's height.
-            .children(card_heights.map(|mut card| {
-                card.style.height = Size::Fixed(card_h);
-                card
-            })),
-    );
+    rows.push(scroll_speed_cards(state, cols, kp));
     rows.push(settings_switch_row(
         state,
         cols,
@@ -547,6 +534,17 @@ pub(super) fn terminal_reference_rows(
         kp,
         State::set_terminal_predicted_style,
     ));
+    rows
+}
+
+/// Restarting the session, and the advanced switches.
+fn session_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let small = SettingsCols {
+        small: false,
+        ..cols
+    };
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker_desc(
         "settings.manage_sessions",
         "settings.restart_the_terminal_session_or_open_a_new_one_when_a_pane_stops_respo",
@@ -628,7 +626,59 @@ pub(super) fn terminal_reference_rows(
         &format!("{kp}settings.term.jis_yen"),
         State::set_terminal_jis_yen,
     ));
-    (rows, shell_end)
+    rows
+}
+
+/// The two wheel multipliers side by side.
+fn scroll_speed_cards(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let prefs = state.pane_prefs();
+    let gap = 12.0;
+    let card_w = ((cols.content_w - gap) / 2.0).floor().max(120.0);
+    let card_heights = [
+        scroll_mini_card(
+            state,
+            kp,
+            "normal",
+            "settings.normal",
+            "settings.scrollback_wheel_multiplier",
+            prefs.terminal_scroll_normal_x100,
+            50,
+            300,
+            5,
+            0,
+            card_w,
+        ),
+        scroll_mini_card(
+            state,
+            kp,
+            "tui",
+            "settings.tui",
+            "settings.discrete_wheel_reports_for_full_screen_terminal_apps",
+            prefs.terminal_scroll_tui_x100,
+            100,
+            1000,
+            100,
+            2,
+            card_w,
+        ),
+    ];
+    let card_h = card_heights
+        .iter()
+        .filter_map(|card| match card.style.height {
+            Size::Fixed(h) => Some(h),
+            _ => None,
+        })
+        .fold(0.0_f32, f32::max);
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(card_h))
+        .align(Align::Start)
+        .justify(Justify::Start)
+        .gap(gap)
+        // The pair stays level: the shorter card takes the taller one's height.
+        .children(card_heights.map(|mut card| {
+            card.style.height = Size::Fixed(card_h);
+            card
+        }))
 }
 
 pub(in crate::view) fn terminal_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
