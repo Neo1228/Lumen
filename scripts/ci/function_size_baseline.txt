@@ -171,7 +171,6 @@
 193 crates/lumen-state/src/workspaces/new_tab.rs new_tab_rows
 152 crates/lumen-workspace/src/plugins/v2/catalog.rs parse_index
 197 crates/provider/src/agentproto/acp/requests.rs permission
-304 crates/provider/src/agentproto/codex/requests.rs on_request
 170 crates/provider/src/anthropic.rs run_turns
 255 crates/provider/src/anthropic.rs stream_turn
 158 crates/provider/src/approval_risk.rs command_risk
@@ -179,8 +178,8 @@
 252 crates/provider/src/direct.rs execute
 157 crates/provider/src/gemini.rs run_turns
 294 crates/provider/src/native/agent_loop/calls.rs run_call
-390 crates/provider/src/native/agent_loop/steps.rs run_steps
+269 crates/provider/src/native/agent_loop/steps.rs run_steps
 153 crates/provider/src/native/agent_tools.rs browser_tool
 168 crates/provider/src/native/defs.rs tool_summary_raw
 230 crates/provider/src/native/patch/apply.rs apply_patch
-306 crates/provider/src/native/patch/plan.rs plan_patch
+158 crates/provider/src/native/patch/plan.rs plan_patch
