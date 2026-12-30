@@ -24,7 +24,8 @@ mod rows;
 mod scan;
 mod view;
 use self::group_sort::{flatten, group_rows, repo_name, sort_rows};
-use self::scan::{dir_name, mark_rank, repo_hidden};
+pub(crate) use self::scan::mark_rank;
+use self::scan::{dir_name, repo_hidden};
 
 /// How often the list rescans while the app is open.
 const SCAN_INTERVAL: Duration = Duration::from_secs(30);

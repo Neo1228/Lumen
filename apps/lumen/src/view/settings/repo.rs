@@ -308,7 +308,7 @@ fn env_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     rows
 }
 
-fn repo_field_row(
+pub(in crate::view::settings) fn repo_field_row(
     state: &State,
     cols: SettingsCols,
     kp: &str,

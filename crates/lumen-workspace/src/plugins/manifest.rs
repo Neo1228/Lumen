@@ -175,7 +175,7 @@ fn as_text<'a>(value: &'a Value, field: &str) -> Res<&'a str> {
         .ok_or_else(|| format!("{field}: expected a string, found {}", kind(value)))
 }
 
-fn kind(value: &Value) -> &'static str {
+pub(super) fn kind(value: &Value) -> &'static str {
     match value {
         Value::Null => "null",
         Value::Bool(_) => "a boolean",

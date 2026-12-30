@@ -1,6 +1,7 @@
 //! What the editor view paints besides text, caret and selection: search matches, the bracket
 //! pair, diagnostic squiggles and gutter dots, a Vim block selection, and the footer line.
 
+use lumen_editor::intel::line_col_of as line_col;
 use std::ops::Range;
 
 use lumen_editor::brackets;
@@ -74,15 +75,6 @@ pub struct EditorFooter {
     pub server: Option<String>,
     /// The server answers `null` or "content modified": it is still loading its workspace.
     pub indexing: bool,
-}
-
-fn line_col(text: &str, offset: usize) -> (usize, usize) {
-    let offset = boundary::floor(text, offset);
-    let start = boundary::line_start(text, offset);
-    (
-        boundary::line_of(text, offset),
-        text[start..offset].chars().count(),
-    )
 }
 
 impl State {

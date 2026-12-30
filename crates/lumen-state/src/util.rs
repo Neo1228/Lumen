@@ -137,3 +137,29 @@ pub(super) fn expand_tilde(input: &str) -> PathBuf {
     lumen_common::paths::expand_tilde(input, home.as_deref())
         .unwrap_or_else(|| PathBuf::from(input))
 }
+
+/// The settings in `text`, keeping the default for each field that does not parse.
+pub(super) fn from_json_keeping_valid_fields<T>(text: &str) -> T
+where
+    T: Default + serde::Serialize + serde::de::DeserializeOwned,
+{
+    let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
+    else {
+        return T::default();
+    };
+    let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(T::default()) else {
+        return T::default();
+    };
+    for (key, value) in file {
+        let Some(slot) = merged.get_mut(&key) else {
+            continue;
+        };
+        let previous = std::mem::replace(slot, value);
+        let broken =
+            serde_json::from_value::<T>(serde_json::Value::Object(merged.clone())).is_err();
+        if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
+            *slot = previous;
+        }
+    }
+    serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
+}

@@ -67,30 +67,6 @@ pub(crate) fn validate_timeout(raw: &str) -> Result<u32, CliError> {
     Ok(seconds)
 }
 
-pub(crate) fn describe_failure(outcome: &lumen_workspace::hooks::HookOutcome) -> String {
-    if outcome.cancelled {
-        return format!("`{}` cancelled", outcome.command);
-    }
-    if outcome.timed_out {
-        return format!("`{}` timed out", outcome.command);
-    }
-    let reason = outcome
-        .stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .or_else(|| {
-            outcome
-                .stdout
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-        })
-        .unwrap_or("failed");
-    let reason: String = reason.chars().take(120).collect();
-    format!("`{}` {reason}", outcome.command)
-}
-
 pub(crate) fn link_kind_label(kind: lumen_state::LinkKind) -> &'static str {
     match kind {
         lumen_state::LinkKind::Issue => "issue",
@@ -361,7 +337,7 @@ pub(crate) fn run_setup_in(
             &mut sink,
         ) {
             if !outcome.ok {
-                warnings.push(describe_failure(&outcome));
+                warnings.push(outcome.failure_line());
             }
         }
     }
@@ -408,7 +384,7 @@ pub(crate) fn run_setup_in(
             &mut sink,
         );
         if !outcome.ok {
-            warnings.push(describe_failure(&outcome));
+            warnings.push(outcome.failure_line());
         }
     }
     warnings

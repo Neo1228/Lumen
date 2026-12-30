@@ -1,5 +1,6 @@
 //! Open/close and keyboard of the context menu, and the focus a popup gives back when it closes.
 
+use crate::app_menu::swallowed_by_menu;
 use lumen_input::KeyInput;
 
 use lumen_core::tabs::TabKind;
@@ -199,7 +200,7 @@ impl State {
         if nav_keys.is_empty() {
             // Not a menu key: the menu closes; editing keys must not reach the draft behind it.
             self.close_context_menu();
-            return swallowed_by_a_menu(key);
+            return swallowed_by_menu(key);
         }
         let rows = self.context_menu_entries(&menu_key);
         let now = self.store.clock.now();
@@ -311,21 +312,4 @@ fn row_at<'a>(rows: &'a [MenuEntry], path: &[usize]) -> Option<&'a MenuEntry> {
         row = row.submenu().get(*index)?;
     }
     Some(row)
-}
-
-/// Keys that must not fall through to the draft or the terminal when a menu closes on them.
-fn swallowed_by_a_menu(key: &KeyInput) -> bool {
-    matches!(
-        key,
-        KeyInput::Backspace
-            | KeyInput::Delete
-            | KeyInput::Newline
-            | KeyInput::Preedit(_)
-            | KeyInput::Copy
-            | KeyInput::Cut
-            | KeyInput::Undo
-            | KeyInput::Redo
-            | KeyInput::SelectAll
-            | KeyInput::Paste
-    )
 }

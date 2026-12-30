@@ -1,5 +1,6 @@
 //! LSP/DAP base-protocol framing (`Content-Length` headers) with bounded buffers.
 
+use lumen_common::text::find_bytes;
 use serde_json::Value;
 
 const HEADER_SEPARATOR: &[u8] = b"\r\n\r\n";
@@ -54,15 +55,6 @@ pub(crate) fn decode_lsp_buffer(buffer: &mut Vec<u8>) -> Option<Value> {
     let value = serde_json::from_slice::<Value>(&buffer[body_start..body_end]).ok();
     buffer.drain(..body_end);
     value
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 fn parse_content_length(headers: &str) -> Option<usize> {

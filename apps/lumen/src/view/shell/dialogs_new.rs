@@ -92,7 +92,7 @@ impl Stack {
     }
 }
 
-fn wash() -> Color {
+pub(in crate::view) fn wash() -> Color {
     // `dark:bg-input/30`.
     if t().dark {
         let input = t().input;

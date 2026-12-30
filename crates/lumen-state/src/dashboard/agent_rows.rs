@@ -1,6 +1,7 @@
 //! One row per agent inside a dashboard card: who it is, what it is doing, which model, how long
 //! ago it changed, with open and stop actions that act on that agent.
 
+use crate::workspaces::list::mark_rank;
 use std::path::{Path, PathBuf};
 
 use lumen_core::tabs::TabKind;
@@ -69,15 +70,6 @@ fn provider_brand(id: &str) -> String {
             let label = lumen_provider::provider_traits(other).label;
             if label.is_empty() { other } else { label }.to_owned()
         }
-    }
-}
-
-fn mark_rank(state: AgentMarkState) -> u8 {
-    match state {
-        AgentMarkState::Waiting => 0,
-        AgentMarkState::Working => 1,
-        AgentMarkState::Failed => 2,
-        AgentMarkState::Done => 3,
     }
 }
 

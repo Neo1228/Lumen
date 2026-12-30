@@ -1,6 +1,7 @@
 //! Updates of ACP v1 that the client opts into: child sessions (`subagents`), identified plans
 //! (`plan`), notices and context compaction (`session.notices`, `session.compaction`).
 
+use lumen_common::text::str_field as text_of;
 use std::time::Duration;
 
 use super::*;
@@ -28,14 +29,6 @@ pub(super) struct Compaction {
     status: String,
     summary: String,
     error: String,
-}
-
-fn text_of(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_string()
 }
 
 fn blocks_text(content: &Value) -> String {

@@ -1,6 +1,7 @@
 //! Artifacts page: files the agent created or changed, grouped by session, with a bounded text
 //! preview, copy path/content and open-in-inspector actions.
 
+use super::history::short_workspace;
 use crate::icons::{self, AppIcon};
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
 use crate::theme_tokens::HAIRLINE;
@@ -38,16 +39,6 @@ fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color)
         .fit_content()
         .height(Size::Fixed(h))
-}
-
-fn short_workspace(path: &str) -> String {
-    let trimmed = path.trim_end_matches(['/', '\\']);
-    trimmed
-        .rsplit(['/', '\\'])
-        .next()
-        .filter(|name| !name.is_empty())
-        .unwrap_or(path)
-        .to_owned()
 }
 
 pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {

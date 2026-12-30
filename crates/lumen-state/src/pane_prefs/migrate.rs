@@ -26,29 +26,8 @@ impl PanePrefs {
         Some(prefs)
     }
 
-    /// Rebuild the prefs from a file that does not parse as a whole: every field that is valid on
-    /// its own is kept, so one bad value does not reset the other ~70 settings.
     pub(super) fn from_json_keeping_valid_fields(text: &str) -> Self {
-        let Ok(serde_json::Value::Object(file)) = serde_json::from_str::<serde_json::Value>(text)
-        else {
-            return Self::default();
-        };
-        let Ok(serde_json::Value::Object(mut merged)) = serde_json::to_value(Self::default())
-        else {
-            return Self::default();
-        };
-        for (key, value) in file {
-            let Some(slot) = merged.get_mut(&key) else {
-                continue;
-            };
-            let previous = std::mem::replace(slot, value);
-            let broken =
-                serde_json::from_value::<Self>(serde_json::Value::Object(merged.clone())).is_err();
-            if let (true, Some(slot)) = (broken, merged.get_mut(&key)) {
-                *slot = previous;
-            }
-        }
-        serde_json::from_value(serde_json::Value::Object(merged)).unwrap_or_default()
+        crate::util::from_json_keeping_valid_fields(text)
     }
 
     /// Map agent ids an earlier version saved (`cursor-agent`) to the catalog's current ids.

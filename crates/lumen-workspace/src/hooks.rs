@@ -76,6 +76,33 @@ pub struct HookOutcome {
     pub stderr: String,
 }
 
+impl HookOutcome {
+    /// One line that names the command and why it failed.
+    #[must_use]
+    pub fn failure_line(&self) -> String {
+        if self.cancelled {
+            return format!("`{}` cancelled", self.command);
+        }
+        if self.timed_out {
+            return format!("`{}` timed out", self.command);
+        }
+        let reason = self
+            .stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .or_else(|| {
+                self.stdout
+                    .lines()
+                    .map(str::trim)
+                    .find(|line| !line.is_empty())
+            })
+            .unwrap_or("failed");
+        let reason: String = reason.chars().take(120).collect();
+        format!("`{}` {reason}", self.command)
+    }
+}
+
 /// Workspace hooks live in `.lumen/hooks.json` under the working directory and run **only after the user
 /// trusted that exact file** for this workspace (`lumen_common::trust`): a cloned repository must not run
 /// commands just because Lumen was opened in it. Until then every entry point here returns nothing and

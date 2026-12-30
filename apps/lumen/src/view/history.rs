@@ -19,6 +19,7 @@ use crate::view::theme::{
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
+use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 
 const SEARCH_H: f32 = 34.0;
@@ -31,12 +32,6 @@ fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
     El::text(text, size, color)
         .fit_content()
         .height(Size::Fixed(h))
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
@@ -364,7 +359,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
     )
 }
 
-fn short_workspace(path: &str) -> String {
+pub(super) fn short_workspace(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
     trimmed
         .rsplit(['/', '\\'])

@@ -4,6 +4,7 @@
 //! poppler, `mutool` from MuPDF, or macOS `qlmanage` for the first page), into PNG files read
 //! and cached in memory. When none is available the metadata parsed here is shown instead.
 
+use lumen_common::text::find_bytes as find_subslice;
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -38,15 +39,6 @@ pub struct PdfInfo {
     pub title: Option<String>,
     pub version: Option<String>,
     pub encrypted: bool,
-}
-
-fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 fn count_pages(bytes: &[u8]) -> usize {

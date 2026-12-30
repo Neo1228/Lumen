@@ -48,7 +48,7 @@ impl SubState {
 }
 
 /// `~` in a replacement stands for the previous replacement string; `\~` is a plain tilde.
-fn expand_tilde(replacement: &str, previous: &str) -> String {
+fn expand_previous_replacement(replacement: &str, previous: &str) -> String {
     let mut out = String::new();
     let mut chars = replacement.chars();
     while let Some(ch) = chars.next() {
@@ -190,7 +190,7 @@ impl Vim {
             }
         };
         // `~` in the replacement is the previous replacement string.
-        let replacement = expand_tilde(&sub.replacement, &previous);
+        let replacement = expand_previous_replacement(&sub.replacement, &previous);
         self.last_sub = Some(Substitute {
             pattern: pattern.clone(),
             replacement: replacement.clone(),

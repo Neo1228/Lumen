@@ -49,7 +49,7 @@ fn call_tools(
     Ok(content)
 }
 
-fn text_of(content: &[Value]) -> String {
+fn joined_text(content: &[Value]) -> String {
     content
         .iter()
         .filter_map(|c| c["text"].as_str())
@@ -58,7 +58,7 @@ fn text_of(content: &[Value]) -> String {
 }
 
 fn finish(out: Out, content: &[Value], parsed: &spec::Parsed) -> Result<i32, CliError> {
-    let text = text_of(content);
+    let text = joined_text(content);
     if let Some(image) = content.iter().find(|c| c["type"] == "image") {
         let file = needed(parsed, "--out", "screenshot")?;
         let bytes =

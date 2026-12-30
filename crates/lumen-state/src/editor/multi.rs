@@ -2,6 +2,7 @@
 //! carets, next-occurrence selection (Cmd+D) and edits applied at every cursor. One such edit is
 //! one transaction of the buffer's history, so it undoes in one step with the carets back.
 
+use lumen_editor::intel::line_col_of as line_column;
 use std::ops::Range;
 
 use lumen_core::textfield::boundary;
@@ -124,15 +125,6 @@ fn word_at(text: &str, caret: usize) -> Option<(usize, usize)> {
         }
     }
     (start < end).then_some((start, end))
-}
-
-fn line_column(text: &str, offset: usize) -> (usize, usize) {
-    let offset = boundary::floor(text, offset);
-    let start = boundary::line_start(text, offset);
-    (
-        boundary::line_of(text, offset),
-        text[start..offset].chars().count(),
-    )
 }
 
 fn offset_at(text: &str, line: usize, column: usize) -> usize {
