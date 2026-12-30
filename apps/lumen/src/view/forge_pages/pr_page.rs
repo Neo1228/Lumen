@@ -15,19 +15,22 @@ fn header_button_w(label: &str, icon: bool) -> f32 {
     text_width(label, 12.0, true).ceil() + 1.0 + icon_w + 16.0 + 2.0
 }
 
-/// Bordered 28px action button of the PR header (`Refresh`, merge options).
+/// Bordered 28px action button of the PR header (`Refresh`, merge options). A disabled one is
+/// faded, takes no focus and takes no press.
 pub(in crate::view) fn header_button(
     state: &State,
     label: &str,
     key: &str,
     icon: Option<AppIcon>,
+    enabled: bool,
 ) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
     let mut spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Outline)
         .height(28.0)
         .width(header_button_w(label, icon.is_some()))
-        .font(FS_SMALL);
+        .font(FS_SMALL)
+        .enabled(enabled);
     if let Some(icon) = icon {
         spec = spec.icon(icon).icon_size(ICON_MD);
     }
@@ -288,7 +291,7 @@ fn pr_top_row(
         if compact {
             header_icon_button(state, &refresh, &refresh_key, AppIcon::Refresh)
         } else {
-            header_button(state, &refresh, &refresh_key, Some(AppIcon::Refresh))
+            header_button(state, &refresh, &refresh_key, Some(AppIcon::Refresh), true)
         }
         .on_press(|s: &mut State| s.reload_forge_pr()),
     );
@@ -331,14 +334,14 @@ fn pr_work_actions(state: &State, mut top: El, compact: bool, key_prefix: &str) 
                 header_icon_button(state, &send, &send_key, AppIcon::Bot)
                     .on_press(|s: &mut State| s.ask_agent_about_issue())
             } else {
-                header_button(state, &send, &send_key, Some(AppIcon::Bot))
+                header_button(state, &send, &send_key, Some(AppIcon::Bot), true)
                     .on_press(|s: &mut State| s.ask_agent_about_issue())
             })
             .child(if compact {
                 header_icon_button(state, &start, &start_key, AppIcon::ArrowRight)
                     .on_press(|s: &mut State| s.start_workspace_from_pr())
             } else {
-                header_button(state, &start, &start_key, Some(AppIcon::ArrowRight))
+                header_button(state, &start, &start_key, Some(AppIcon::ArrowRight), true)
                     .on_press(|s: &mut State| s.start_workspace_from_pr())
             });
     }
@@ -362,6 +365,7 @@ fn pr_work_actions(state: &State, mut top: El, compact: bool, key_prefix: &str) 
                     &tr("git.forge.pr.review"),
                     &format!("{key_prefix}pr.review"),
                     Some(AppIcon::MessageSquare),
+                    true,
                 )
                 .on_press(|s: &mut State| s.open_forge_pr_review())
             });
@@ -380,6 +384,7 @@ fn pr_work_actions(state: &State, mut top: El, compact: bool, key_prefix: &str) 
                 &tr("git.forge.pr.start_workspace"),
                 &format!("{key_prefix}pr.workspace"),
                 Some(AppIcon::ArrowRight),
+                true,
             )
             .on_press(|s: &mut State| s.start_workspace_from_pr())
         });
@@ -402,8 +407,14 @@ fn pr_lifecycle_and_links(state: &State, mut top: El, key_prefix: &str) -> El {
             (PrLifecycle::Close, tr("git.forge.pr.close"))
         };
         top = top.child(
-            header_button(state, &label, &format!("{key_prefix}pr.life.{op:?}"), None)
-                .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
+            header_button(
+                state,
+                &label,
+                &format!("{key_prefix}pr.life.{op:?}"),
+                None,
+                true,
+            )
+            .on_press(move |s: &mut State| s.forge_pr_lifecycle(op)),
         );
     }
     if pr
