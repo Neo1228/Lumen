@@ -16,6 +16,7 @@ use crate::view::theme::{RADIUS_LG, RADIUS_MD, RADIUS_XS};
 use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use external::external_usage_card;
+use lumen_core::pricing::format_usd;
 use lumen_i18n::Arg;
 
 const BLOCK_GAP: f32 = 12.0;
@@ -141,11 +142,7 @@ fn summary_row(width: f32, snapshot: &StatsSnapshot) -> El {
             format_tokens(snapshot.total_tokens()),
             fg_text(),
         ),
-        (
-            tr("stats.cost"),
-            format!("${}", format_cost(snapshot.cost)),
-            fg_text(),
-        ),
+        (tr("stats.cost"), format_usd(snapshot.cost), fg_text()),
         (tr("stats.turns"), snapshot.turns.to_string(), fg_text()),
         (
             tr("stats.sessions"),
@@ -378,12 +375,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         .gap(gap);
     for day in days {
         let value = if day.cost > 0.0 {
-            fit_text(
-                &format!("${}", format_cost(day.cost)),
-                FS_TINY,
-                bar_w.max(38.0),
-                false,
-            )
+            fit_text(&format_usd(day.cost), FS_TINY, bar_w.max(38.0), false)
         } else {
             String::new()
         };
@@ -534,7 +526,7 @@ fn model_row(index: usize, width: f32, model: &ModelStat, max: f32) -> El {
                         .size(Size::Fixed(40.0), Size::Fixed(17.0))
                         .justify(Justify::End)
                         .child(fixed_label(
-                            &format!("${}", format_cost(model.cost)),
+                            &format_usd(model.cost),
                             FS_SMALL,
                             green(),
                             17.0,
@@ -610,7 +602,7 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 "stats.tok",
                 &[("value", Arg::Str(format_tokens(session.tokens).as_str()))],
             );
-            let cost_text = format!("${}", format_cost(session.cost));
+            let cost_text = format_usd(session.cost);
             let usage_text = tr_args(
                 "stats.session_usage",
                 &[
@@ -694,14 +686,4 @@ fn sessions_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
         }
     }
     card("stats.sessions".to_owned(), width, height, rows)
-}
-
-fn format_cost(cost: f64) -> String {
-    if cost == 0.0 {
-        "0.00".to_owned()
-    } else if cost < 0.01 {
-        format!("{cost:.4}")
-    } else {
-        format!("{cost:.2}")
-    }
 }
