@@ -48,10 +48,11 @@ pub fn run_git_bounded(
         .stderr(Stdio::piped());
     let mut child = spawn_group(command)?;
     let now = Instant::now();
-    let deadline = now.checked_add(limits.timeout).unwrap_or(now);
+    // A limit too far off to name is no limit.
+    let deadline = now.checked_add(limits.timeout);
     let group = child.id();
     let mut expired = || {
-        if !cancelled() && Instant::now() < deadline {
+        if !cancelled() && deadline.is_none_or(|at| Instant::now() < at) {
             return false;
         }
         // Asked to end first: git removes its lock files and half-made folders itself.

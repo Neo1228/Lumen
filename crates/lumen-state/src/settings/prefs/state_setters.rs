@@ -1,6 +1,5 @@
 //! State actions that change one preference.
 
-use crate::persist::SharedSettings;
 use super::*;
 
 impl State {

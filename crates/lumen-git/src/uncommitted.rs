@@ -73,7 +73,6 @@ pub fn uncommitted(cwd: &Path, max_bytes: usize) -> Result<(PathBuf, String), St
 
 #[cfg(test)]
 mod tests {
-
     use super::*;
     use lumen_common::testutil::{TestDir, git as run, rerun_with_env};
 
