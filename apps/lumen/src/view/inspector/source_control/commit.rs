@@ -198,7 +198,7 @@ pub(super) fn commit_block(state: &State, width: f32) -> (El, f32) {
         PrimaryKind::Push => Some(icons::svg(AppIcon::ArrowUp)),
         PrimaryKind::Sync => Some(glyphs::SYNC),
         PrimaryKind::Publish => Some(glyphs::PUBLISH),
-        PrimaryKind::Pull => None,
+        PrimaryKind::Pull | PrimaryKind::Cancel => None,
     };
     let label = fit_text(&primary.label, FS_TINY, (primary_w - 36.0).max(30.0), true);
     let label_w = text_width(&label, FS_TINY, true) + 1.0;

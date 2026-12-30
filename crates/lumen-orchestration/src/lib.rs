@@ -29,15 +29,14 @@ pub mod runtime;
 pub mod server;
 pub mod store;
 
-pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
+pub use decompose::{PLANNING_CANCELLED, decompose_with_agent, load_plan_file, parse_plan};
 pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
-    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Combined, Criterion,
-    CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind, DispatchStatus, Event,
-    GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan,
-    Run, RunMeta, RunState, SessionRef, SpecVerifier, Spend, Task, TaskSpec, TaskState, Usage,
-    task_name,
+    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Combined, Criterion, CriterionJudge,
+    CriterionResult, Decider, Dispatch, DispatchKind, DispatchStatus, Event, GateSpec, Message,
+    MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan, Run, RunMeta,
+    RunState, SessionRef, SpecVerifier, Spend, Task, TaskSpec, TaskState, Usage, task_name,
 };
 pub use provider::{
     Approve, PERMISSION_WAIT, ProviderHost, ProviderTask, Verdict, set_provider_host,

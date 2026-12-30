@@ -9,6 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
+use crate::lenient::Extra;
+
 pub use crate::shake::ShakeMark;
 pub use lumen_common::ToolStatus;
 
@@ -17,6 +19,12 @@ pub enum RoleKind {
     User,
     Assistant,
     System,
+}
+
+/// A role a newer build added reads as a note of the system.
+fn role_or_system<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<RoleKind, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(RoleKind::deserialize(value).unwrap_or(RoleKind::System))
 }
 
 /// What a call acts on. The built-in agent's `detail` starts with the tool's own name
@@ -139,6 +147,7 @@ pub struct MsgImage {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Msg {
+    #[serde(deserialize_with = "role_or_system")]
     pub role: RoleKind,
     #[serde(default)]
     pub text: String,
@@ -207,8 +216,10 @@ pub struct Msg {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed_on: Option<Box<FailedOn>>,
     /// Set on a row the app wrote itself that needs its own buttons.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::lenient::or_default")]
     pub notice: Option<MsgNotice>,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 /// What a row written by the app is about.
@@ -271,7 +282,7 @@ fn is_zero(value: &u64) -> bool {
 
 impl Msg {
     fn with_role(role: RoleKind, text: impl Into<String>) -> Self {
-        Self {
+        Self { extra: Default::default(),
             role,
             text: text.into(),
             images: Vec::new(),
@@ -422,6 +433,8 @@ pub struct Session {
     pub updated: u64,
     #[serde(default)]
     pub unread: bool,
+    #[serde(flatten)]
+    pub extra: Extra,
 }
 
 pub const NEW_SESSION_TITLE: &str = "New session";
@@ -797,7 +810,7 @@ mod tests {
     }
 
     fn base(n: usize) -> Session {
-        Session {
+        Session { extra: Default::default(),
             id: "s".into(),
             parent_id: None,
             title: "t".into(),

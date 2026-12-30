@@ -63,6 +63,7 @@ fn desktop(tag: &str) -> (State, TestDir) {
 fn cold_session_state(tag: &str) -> (State, TestDir) {
     let (mut state, dir) = desktop(tag);
     state.chats.sessions.push(Session {
+        extra: Default::default(),
         id: "long-1".into(),
         parent_id: None,
         title: "Long".into(),

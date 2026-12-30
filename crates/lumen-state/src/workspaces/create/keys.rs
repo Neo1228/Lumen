@@ -359,7 +359,8 @@ impl State {
         }
     }
 
-    /// Stop the running setup (the worktree stays; the command is killed).
+    /// Stop what is running. A worktree still being made is removed again; a setup command is
+    /// killed and the worktree stays.
     pub fn cancel_new_workspace_setup(&mut self) {
         if self.ws.nav.create.run.is_some() {
             self.ws.nav.create.cancel.store(true, Ordering::SeqCst);

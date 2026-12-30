@@ -28,9 +28,7 @@ fn settings_path(data_dir: &Path) -> std::path::PathBuf {
 /// The configured upload endpoint, empty when none.
 #[must_use]
 pub fn endpoint(data_dir: &Path) -> String {
-    std::fs::read_to_string(settings_path(data_dir))
-        .ok()
-        .and_then(|text| serde_json::from_str::<Settings>(&text).ok())
+    lumen_common::store_file::load_json::<Option<Settings>>(&settings_path(data_dir))
         .map(|settings| settings.endpoint)
         .unwrap_or_default()
 }

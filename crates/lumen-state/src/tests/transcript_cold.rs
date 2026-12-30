@@ -26,6 +26,7 @@ fn message(n: usize, size: usize) -> Msg {
 /// A long session that is not the active one and was last touched long ago.
 fn add_long_session(state: &mut State, messages: usize, size: usize) -> String {
     let session = Session {
+        extra: Default::default(),
         id: "long-1".into(),
         parent_id: None,
         title: "Long session".into(),

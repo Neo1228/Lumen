@@ -795,10 +795,7 @@ impl State {
     /// Chats whose shake the user took back: the automatic policy leaves them alone. Kept beside
     /// the store rather than in the marks, so undo gives the transcript back byte for byte.
     pub(crate) fn shake_held(&self) -> BTreeSet<String> {
-        std::fs::read(self.host.data_dir.join(HELD_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+        lumen_common::store_file::load_json(&self.host.data_dir.join(HELD_FILE))
     }
 
     pub(crate) fn set_shake_held(&self, session_id: &str, held: bool) {

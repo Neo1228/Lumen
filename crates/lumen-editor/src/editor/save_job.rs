@@ -5,7 +5,9 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use super::{EditorState, decode, hash_bytes, hash_file, modified, resolve_path, write_atomic};
+use super::{
+    EditorState, READ_ONLY, decode, hash_bytes, hash_file, modified, replace, resolve_path,
+};
 
 /// Everything a save needs, detached from the live buffer.
 #[derive(Debug)]
@@ -80,7 +82,14 @@ impl SaveRequest {
                 _ => return Err(DISK_CHANGED.to_owned()),
             }
         }
-        write_atomic(&self.target, &self.bytes)?;
+        match (
+            replace::is_read_only(&self.target),
+            self.expect_hash.is_none(),
+        ) {
+            (false, _) => replace::write(&self.target, &self.bytes)?,
+            (true, true) => replace::write_read_only(&self.target, &self.bytes)?,
+            (true, false) => return Err(READ_ONLY.to_owned()),
+        }
         Ok(SaveReceipt {
             mixed_eols: decode(&self.bytes).ok().and_then(|doc| doc.mixed),
             hash: hash_bytes(&self.bytes),

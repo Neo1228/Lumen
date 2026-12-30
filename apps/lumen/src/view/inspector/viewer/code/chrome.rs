@@ -131,10 +131,13 @@ pub(super) fn scroll_marks(
     let current_match = matches.get(search_index).copied();
     if !matches.is_empty() {
         let stride = (matches.len() / MAX_SCROLL_MARKS).max(1);
-        for (index, line) in matches.iter().enumerate() {
-            if index % stride != 0 && current_match != Some(*line) {
-                continue;
-            }
+        // Every `stride`th hit and the current one; the rest are never visited.
+        let extra = (search_index % stride != 0).then_some(search_index);
+        for (index, line) in (0..matches.len())
+            .step_by(stride)
+            .chain(extra)
+            .filter_map(|index| matches.get(index).map(|line| (index, line)))
+        {
             let color = if current_match == Some(*line) {
                 t().warning_text
             } else {

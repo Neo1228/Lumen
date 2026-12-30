@@ -7,6 +7,7 @@
 
 mod accounts;
 mod agent;
+mod approvals;
 mod ask;
 mod cleanup;
 mod control;
@@ -208,7 +209,7 @@ fn run_with_data_dir(args: &[String], data_dir: Option<&Path>) -> Result<i32, Cl
         "ipc" => control::run_ipc(&args[1..], data_dir),
         "hook" => hook::run_hook(&args[1..], data_dir),
         "workspaces" => control::run_workspaces(&args[1..], data_dir),
-        "approvals" => control::run_approvals(&args[1..], data_dir),
+        "approvals" => approvals::run_approvals(&args[1..], data_dir),
         "window" => live::run_window(&args[1..], data_dir),
         "project" => groups::run_group(args, data_dir),
         "notes" => live::run_notes(&args[1..], data_dir),

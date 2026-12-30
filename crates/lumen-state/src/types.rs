@@ -118,6 +118,9 @@ pub struct InboxEntry {
     pub ts: u64,
     #[serde(default)]
     pub read: bool,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 impl InboxEntry {
@@ -134,6 +137,9 @@ pub struct WorkspaceMeta {
     pub comment: String,
     #[serde(default)]
     pub status: String,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

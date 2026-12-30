@@ -1,5 +1,7 @@
 use super::*;
 use crate::git::secrets::{Accepted, Warnings, git_gate};
+use lumen_git::scm::{git_text_cancellable, rewrites_work};
+use std::sync::atomic::AtomicBool;
 
 /// One command of an operation.
 #[derive(Clone, Debug)]
@@ -61,11 +63,59 @@ pub(crate) struct ScmOp {
     pub(crate) accepted: Accepted,
 }
 
+impl ScmOp {
+    /// Whether a step runs with no deadline, so that the person can cancel it.
+    pub(crate) fn can_cancel(&self) -> bool {
+        self.steps.iter().any(|step| rewrites(&step.kind))
+    }
+}
+
+fn rewrites(kind: &StepKind) -> bool {
+    match kind {
+        StepKind::Git(args) | StepKind::Paths { args, .. } => {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            rewrites_work(&args)
+        }
+        StepKind::DropStash { .. } => true,
+        _ => false,
+    }
+}
+
+/// The newest stash, as commit and subject.
+fn newest_stash(root: &Path, timeout: Duration) -> Option<String> {
+    let args = ["stash", "list", "-1", "--format=%H %gs"];
+    git_text(root, &args, timeout)
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|text| !text.is_empty())
+}
+
+/// `err`, naming a stash that appeared while the command ran and how to get it back: a hook
+/// that was cut off may hold the person's edits there.
+fn naming_new_stash(err: GitError, before: Option<&str>, now: Option<&str>) -> GitError {
+    match now.filter(|now| Some(*now) != before) {
+        Some(stash) => {
+            let (id, subject) = stash.split_once(' ').unwrap_or((stash, ""));
+            let note = lumen_i18n::tr_with(
+                "git.cancel.stash_left",
+                &[
+                    ("subject", &subject),
+                    ("id", &lumen_core::textutil::head(id, 12)),
+                ],
+            );
+            GitError::Local(format!("{err}\n{note}"))
+        }
+        None => err,
+    }
+}
+
 /// The panel's queue of operations; the head one is running.
 #[derive(Debug, Default)]
 pub(crate) struct OpQueue {
     pub(crate) waiting: VecDeque<ScmOp>,
     pub(crate) running: bool,
+    /// Set to stop the running operation, when it can be stopped.
+    pub(crate) cancel: Option<std::sync::Arc<AtomicBool>>,
     /// Branch a plain delete is running for (a forced delete may follow).
     pub(crate) last_delete: Option<String>,
 }
@@ -103,7 +153,12 @@ pub(crate) fn run_steps(
     steps: &[Step],
     timeout: Duration,
     accepted: &Accepted,
+    cancel: &AtomicBool,
 ) -> Result<(String, Warnings), GitError> {
+    let stash_before = steps
+        .iter()
+        .any(|step| rewrites(&step.kind))
+        .then(|| newest_stash(root, timeout));
     let mut last = String::new();
     let mut warnings = Warnings::default();
     for (index, step) in steps.iter().enumerate() {
@@ -115,13 +170,36 @@ pub(crate) fn run_steps(
                 err
             })?;
         }
-        last = run_step(root, step, timeout).map_err(|err| {
+        let ran = match &step.kind {
+            StepKind::Git(args) if rewrites(&step.kind) => {
+                let args: Vec<&str> = args.iter().map(String::as_str).collect();
+                git_text_cancellable(root, &args, cancel)
+            }
+            _ => run_step(root, step, timeout),
+        };
+        last = ran.map_err(|err| {
+            let err = if cancel.load(Ordering::SeqCst) {
+                GitError::Local(lumen_i18n::tr("git.cancel.stopped"))
+            } else {
+                err
+            };
+            let err = match &stash_before {
+                Some(before) => naming_new_stash(
+                    err,
+                    before.as_deref(),
+                    newest_stash(root, timeout).as_deref(),
+                ),
+                None => err,
+            };
             if steps.len() > 1 {
                 GitError::Step(step.label, Box::new(err))
             } else {
                 err
             }
         })?;
+        if cancel.load(Ordering::SeqCst) {
+            break;
+        }
     }
     Ok((last, warnings))
 }
@@ -256,5 +334,106 @@ impl ScmState {
 
     pub(super) fn message_text(&self) -> String {
         self.message.text().trim().to_owned()
+    }
+}
+
+#[cfg(all(test, unix))]
+#[allow(clippy::expect_used, reason = "a failed expect is a failed test")]
+mod tests {
+    use super::*;
+    use lumen_common::testutil::{TestDir, git, init_repo};
+    use std::os::unix::fs::PermissionsExt as _;
+
+    fn repo_with_hook(name: &str, hook: &str) -> (TestDir, PathBuf) {
+        let dir = TestDir::with_prefix("lumen-scm-hook", name);
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).expect("folder");
+        std::fs::write(repo.join("a.txt"), "a\n").expect("file");
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "init"]);
+        let path = repo.join(".git/hooks/pre-commit");
+        std::fs::create_dir_all(repo.join(".git/hooks")).expect("hooks");
+        std::fs::write(&path, format!("#!/bin/sh\n{hook}\n")).expect("hook");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("mode");
+        std::fs::write(repo.join("a.txt"), "staged\n").expect("edit");
+        git(&repo, &["add", "a.txt"]);
+        (dir, repo)
+    }
+
+    fn commit() -> [Step; 1] {
+        [git_step("Commit", &["commit", "-m", "x"])]
+    }
+
+    #[test]
+    fn a_hook_longer_than_the_read_deadline_still_commits() {
+        let (_dir, repo) = repo_with_hook("slow", "sleep 2");
+        let cancel = AtomicBool::new(false);
+        let ran = run_steps(
+            &repo,
+            &commit(),
+            Duration::from_secs(1),
+            &Accepted::default(),
+            &cancel,
+        );
+        assert!(ran.is_ok(), "{:?}", ran.err().map(|e| e.to_string()));
+    }
+
+    #[test]
+    fn cancel_lets_the_hook_clean_up_and_names_the_stash_it_left() {
+        let hook = "trap 'touch trapped; exit 1' TERM\n\
+                    echo unstaged >> a.txt\n\
+                    git stash push -q --keep-index -m hook-backup\n\
+                    touch ready\n\
+                    sleep 30 & wait";
+        let (_dir, repo) = repo_with_hook("cancel", hook);
+        let cancel = std::sync::Arc::new(AtomicBool::new(false));
+        let (flag, ready) = (std::sync::Arc::clone(&cancel), repo.join("ready"));
+        let presser = std::thread::spawn(move || {
+            for _ in 0..600 {
+                if ready.exists() {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            flag.store(true, Ordering::SeqCst);
+        });
+        let started = std::time::Instant::now();
+        let said = run_steps(
+            &repo,
+            &commit(),
+            Duration::from_secs(30),
+            &Accepted::default(),
+            &cancel,
+        )
+        .err()
+        .map(|err| err.to_string())
+        .expect("cancelled");
+        presser.join().expect("presser");
+        assert!(started.elapsed() < Duration::from_secs(20), "{said}");
+        assert!(repo.join("trapped").exists(), "no SIGTERM reached the hook");
+        assert!(
+            said.contains("hook-backup") && said.contains("git stash apply"),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn reads_keep_their_deadline_and_writes_do_not() {
+        for args in [
+            &["commit", "-m", "x"][..],
+            &["-c", "core.editor=true", "rebase", "--continue"],
+            &["stash", "push"],
+            &["cherry-pick", "abc"],
+        ] {
+            assert!(rewrites_work(args), "{args:?}");
+        }
+        for args in [
+            &["status"][..],
+            &["stash", "list"],
+            &["log", "--grep", "merge"],
+        ] {
+            assert!(!rewrites_work(args), "{args:?}");
+        }
     }
 }

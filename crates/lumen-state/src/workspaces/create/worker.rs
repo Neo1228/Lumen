@@ -1,6 +1,7 @@
 //! The worker thread that creates worktrees.
 
 use super::*;
+use lumen_workspace::WorkspaceError;
 
 /// The status line naming a new worktree and its branch.
 pub(crate) fn worktree_status(name: &str, branch: &str) -> StatusMessage {
@@ -53,6 +54,32 @@ pub(crate) fn fetch_first(root: &Path, spec: &mut CreateSpec) -> Option<String> 
     }
 }
 
+/// Fetch the base and make the worktree. Cancel ends either, and a worktree that was not
+/// finished is removed again; what could not be removed is named.
+fn check_out(
+    root: &Path,
+    spec: &mut CreateSpec,
+    cancel: &Arc<AtomicBool>,
+) -> Result<(PathBuf, Option<String>), String> {
+    let asked = Arc::clone(cancel);
+    let (warning, made) = worktree_scan::cancellable(
+        move || asked.load(Ordering::SeqCst),
+        || {
+            let warning = fetch_first(root, spec);
+            (warning, worktree_scan::create(root, spec))
+        },
+    );
+    made.map(|path| (path, warning))
+        .map_err(|error| match error {
+            WorkspaceError::NotRemoved { reason, left } => lumen_i18n::tr_with(
+                "newws.not_removed",
+                &[("items", &left.join(", ")), ("err", &reason)],
+            ),
+            _ if cancel.load(Ordering::SeqCst) => lumen_i18n::tr_source("Setup cancelled"),
+            other => other.to_string(),
+        })
+}
+
 /// Worker half: create the worktree, then run the trusted setup hooks and repository setup
 /// script inside it, streaming their output into the dialog log.
 pub(crate) fn create_worker(
@@ -62,7 +89,7 @@ pub(crate) fn create_worker(
     data_dir: &Path,
     progress: &Mutex<String>,
     log: &Mutex<SetupLog>,
-    cancel: &AtomicBool,
+    cancel: &Arc<AtomicBool>,
 ) -> Result<Created, String> {
     let cancelled = lumen_i18n::tr_source("Setup cancelled");
     let say = |text: &str| {
@@ -84,12 +111,12 @@ pub(crate) fn create_worker(
     push(&initial);
     let mut spec = spec.clone();
     let mut warnings = Vec::new();
-    if let Some(warning) = fetch_first(root, &mut spec) {
+    let (path, warning) = check_out(root, &mut spec, cancel)?;
+    if let Some(warning) = warning {
         push(&warning);
         warnings.push(warning);
     }
     let spec = &spec;
-    let path = worktree_scan::create(root, spec)?;
     push(&lumen_i18n::tr("korean.msg.worktree_created"));
     if !run_setup {
         return Ok(Created::one(path, warnings));
@@ -223,7 +250,7 @@ pub(crate) fn resume_task(
     data_dir: &Path,
     name: &str,
 ) -> Result<(TaskGroup, Vec<(String, String)>), String> {
-    let cancel = AtomicBool::new(false);
+    let cancel = Arc::new(AtomicBool::new(false));
     let progress = Mutex::new(String::new());
     let log = Mutex::new(SetupLog::default());
     let report = task_group::run(
@@ -272,5 +299,46 @@ pub(crate) fn problem_text(problem: &Problem) -> String {
         text
     } else {
         format!("{}: {text}", problem.label)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::time::Duration;
+
+    use lumen_common::testutil::{TestDir, git, init_repo};
+
+    use super::*;
+
+    #[test]
+    fn cancel_ends_the_checkout_and_removes_what_it_made() {
+        let dir = TestDir::new("create-cancel");
+        let repo = dir.join("repo");
+        std::fs::create_dir_all(&repo).expect("repo");
+        std::fs::write(repo.join("a.txt"), "a").expect("file");
+        std::fs::write(repo.join(".gitattributes"), "*.txt filter=slow").expect("attributes");
+        init_repo(&repo);
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-q", "-m", "init"]);
+        git(&repo, &["config", "filter.slow.smudge", "sleep 5; cat"]);
+        let mut spec = CreateSpec {
+            name: "slow".to_owned(),
+            branch: "slow".to_owned(),
+            ..CreateSpec::default()
+        };
+        let cancel = Arc::new(AtomicBool::new(false));
+        let later = Arc::clone(&cancel);
+        let timer = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(700));
+            later.store(true, Ordering::SeqCst);
+        });
+        let made = check_out(&repo, &mut spec, &cancel);
+        timer.join().expect("timer");
+        assert_eq!(
+            made.expect_err("cancelled"),
+            lumen_i18n::tr_source("Setup cancelled")
+        );
+        assert!(!spec.destination(&repo).expect("destination").exists());
+        assert_eq!(worktree_scan::list(&repo).expect("list").len(), 1);
     }
 }

@@ -450,6 +450,7 @@ pub fn take_startup_requests(data_dir: &Path, pid: u32) -> Vec<CliRequest> {
         let _ = std::fs::remove_file(&path);
         return Vec::new();
     }
+    // lossy-read: one-shot requests, removed once read.
     let bytes = std::fs::read(&path).unwrap_or_default();
     let _ = std::fs::remove_file(&path);
     serde_json::from_slice::<Vec<CliRequest>>(&bytes).unwrap_or_default()

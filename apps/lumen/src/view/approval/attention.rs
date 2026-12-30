@@ -319,6 +319,22 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
             true,
         ))
         .child(spacer());
+    if let Some(expires) = item.expires {
+        let minutes = expires
+            .saturating_sub(lumen_core::timeutil::now_secs())
+            .div_ceil(60);
+        let left = tr_args(
+            "surfaces.attention.minutes_left",
+            &[("n", Arg::Usize(minutes as usize))],
+        );
+        announce.push_str(". ");
+        announce.push_str(&left);
+        header = header.child(
+            El::text(left, FS_SMALL, muted())
+                .fit_content()
+                .height(Size::Fixed(LINE_H)),
+        );
+    }
     if !tool.is_empty() {
         header = header.child(
             El::text(

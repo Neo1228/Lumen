@@ -30,7 +30,7 @@ Drop an image file (PNG, JPEG, GIF or WebP) on the chat, paste its path into the
 | `auto` | Approve mutating tool calls automatically |
 | `deny` | Refuse mutating tool calls |
 
-Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. A pending approval request is denied after 300 seconds. **Stop** denies all waiting requests.
+Switch with `/mode <plan|build|full>` and `/approvals <auto|ask|deny>`. While the desktop window is open, a pending approval waits for you. In headless, SSH and bot runs it is denied after 300 seconds, and a card for such a request shows the minutes left. **Stop**, closing the chat and quitting end waiting requests.
 
 ## Providers and models
 

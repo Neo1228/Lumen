@@ -397,6 +397,16 @@ impl State {
         true
     }
 
+    fn settings_save_dictation(&mut self, field: SettingsField) {
+        let text = self.app.settings_ui.text(field).to_owned();
+        match field {
+            SettingsField::DictationEndpoint => self.set_dictation_endpoint(&text),
+            SettingsField::DictationModel => self.set_dictation_model(&text),
+            _ => self.set_dictation_whisper_model(&text),
+        }
+        self.settings_blur();
+    }
+
     pub(super) fn settings_save_endpoint(&mut self, field: SettingsField) {
         let endpoint = self.app.settings_ui.text(field).to_owned();
         if field == SettingsField::TelemetryEndpoint {
@@ -533,21 +543,9 @@ impl State {
                 self.import_shortcuts(&path);
                 self.settings_blur();
             }
-            SettingsField::DictationEndpoint => {
-                let endpoint = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_endpoint(&endpoint);
-                self.settings_blur();
-            }
-            SettingsField::DictationModel => {
-                let model = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_model(&model);
-                self.settings_blur();
-            }
-            SettingsField::DictationWhisperModel => {
-                let path = self.app.settings_ui.text(field).to_owned();
-                self.set_dictation_whisper_model(&path);
-                self.settings_blur();
-            }
+            SettingsField::DictationEndpoint
+            | SettingsField::DictationModel
+            | SettingsField::DictationWhisperModel => self.settings_save_dictation(field),
             SettingsField::TelemetryEndpoint | SettingsField::CrashEndpoint => {
                 self.settings_save_endpoint(field);
             }

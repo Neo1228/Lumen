@@ -107,21 +107,7 @@ fn key(kind: Kind, workspace: &Path) -> String {
 }
 
 fn load(data_dir: &Path) -> Map<String, Value> {
-    let Ok(file) = fs::File::open(data_dir.join(STORE_FILE)) else {
-        return Map::new();
-    };
-    let mut text = String::new();
-    if file
-        .take(MAX_STORE_BYTES)
-        .read_to_string(&mut text)
-        .is_err()
-    {
-        return Map::new();
-    }
-    serde_json::from_str::<Value>(&text)
-        .ok()
-        .and_then(|value| value.as_object().cloned())
-        .unwrap_or_default()
+    crate::store_file::load_json_capped(&data_dir.join(STORE_FILE), MAX_STORE_BYTES)
 }
 
 /// Read `files` (those that exist) of `workspace` and decide whether they may run.

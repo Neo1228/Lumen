@@ -236,15 +236,38 @@ fn cmd_status(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     };
     if let Some(value) = live(dir, "orchestration.status", live_params)? {
         let run = live_run(value)?;
-        print_run_details(&run, args.json())?;
+        print_status(&run, dir, args.json())?;
         return Ok(0);
     }
     let mut orchestrator = Orchestrator::open(dir);
     let run_id = resolve_run_id(&orchestrator, args.value("--run"))?;
     orchestrator.poll(&run_id).map_err(runtime)?;
     let run = orchestrator.run(&run_id).map_err(runtime)?;
-    print_run_details(&run, args.json())?;
+    print_status(&run, dir, args.json())?;
     Ok(0)
+}
+
+/// The run's details and, for a person, the limits it was started with.
+fn print_status(run: &lumen_orchestration::Run, dir: &Path, as_json: bool) -> Result<(), CliError> {
+    print_run_details(run, as_json)?;
+    if !as_json {
+        let added = Store::new(dir)
+            .added_budget(&run.meta.id)
+            .map_err(runtime)?;
+        println!("{}", limits_line(&run.meta.config, added));
+    }
+    Ok(())
+}
+
+fn limits_line(config: &OrchestrationConfig, added: u64) -> String {
+    let budget = match config.budget_microusd.saturating_add(added) {
+        0 => "off".to_owned(),
+        amount => format!("${:.2}", amount as f64 / 1_000_000.0),
+    };
+    format!(
+        "limits: {} tasks at once, {} agents on this computer, budget {budget}",
+        config.max_concurrent, config.max_agents
+    )
 }
 
 fn one_line(text: &str, max: usize) -> String {
@@ -316,6 +339,9 @@ fn cmd_tick(rest: &[String], dir: &Path) -> Result<i32, CliError> {
                 .map_err(runtime)?
         } else {
             orchestrator.tick(&run_id).map_err(runtime)?;
+            if orchestrator.await_worktrees(&run_id) {
+                orchestrator.tick(&run_id).map_err(runtime)?;
+            }
             // This process ends with the command: collect what the tick started.
             orchestrator.settle(&run_id).map_err(runtime)?
         }

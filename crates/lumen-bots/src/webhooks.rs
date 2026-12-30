@@ -122,9 +122,11 @@ fn remove_claim(path: &Path) {
 }
 
 fn read_handled(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join(HANDLED_FILE))
-        .map(|text| text.lines().map(str::to_owned).collect())
-        .unwrap_or_default()
+    lumen_common::store_file::read_text(&root.join(HANDLED_FILE))
+        .lines()
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// FNV-1a: stable across builds, and safe as a file name whatever the provider sent.

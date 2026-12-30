@@ -145,6 +145,10 @@ fn tune_malloc() {
 
 #[allow(clippy::print_stdout)] // `--help` prints the subcommand list before the framework's flags.
 fn main() {
+    // Before anything opens files, for the window, the CLI and the daemons alike.
+    if let Err(err) = lumen_core::open_files::raise_limit() {
+        eprintln!("lumen: could not raise the open-file limit: {err}");
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     // Started by `ssh` to ask the running window for a passphrase or a confirmation.
     if let Some(code) = state::askpass_helper(&args) {

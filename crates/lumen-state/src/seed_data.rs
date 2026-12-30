@@ -5,6 +5,7 @@ use lumen_core::timeutil::now_secs;
 
 pub(super) fn session(title: &str, badge: &str, color: u8, messages: Vec<Msg>) -> Session {
     Session {
+        extra: Default::default(),
         id: String::new(),
         parent_id: None,
         title: title.into(),

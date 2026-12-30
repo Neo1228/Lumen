@@ -628,48 +628,4 @@ mod thread_tests {
 }
 
 #[cfg(test)]
-mod native_tests {
-    use super::*;
-
-    /// Every batch until `path` is reported.
-    fn until(watcher: &WatchThread, path: &Path) -> Vec<WatchEvent> {
-        let mut seen = Vec::new();
-        lumen_common::testutil::wait_for("the change", || {
-            seen.extend(watcher.poll());
-            seen.iter().any(|event| event.path == path)
-        });
-        seen
-    }
-
-    #[test]
-    fn changes_are_notified_from_shown_folders_and_not_from_build_output() {
-        let dir = lumen_common::testutil::TestDir::new("watch-native");
-        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
-        fs::create_dir(root.join("target")).expect("target");
-        let watcher = WatchThread::spawn(root.clone()).expect("thread");
-        let marker = root.join("ready");
-        lumen_common::testutil::wait_for("the watch", || {
-            fs::write(&marker, "x").expect("write");
-            !watcher.poll().is_empty()
-        });
-        fs::write(root.join("target/out"), "x").expect("build output");
-        fs::write(root.join("a.txt"), "x").expect("write");
-        let seen = until(&watcher, &root.join("a.txt"));
-        assert!(
-            !seen
-                .iter()
-                .any(|event| event.path == root.join("target/out"))
-        );
-
-        // The root is deleted and made again: changes in the new one still arrive.
-        fs::remove_dir_all(&root).expect("remove");
-        fs::create_dir(&root).expect("again");
-        lumen_common::testutil::wait_for("the new root", || {
-            fs::write(root.join("b.txt"), "x").expect("write");
-            watcher
-                .poll()
-                .iter()
-                .any(|event| event.path == root.join("b.txt"))
-        });
-    }
-}
+mod native_tests;

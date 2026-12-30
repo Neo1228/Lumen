@@ -330,6 +330,10 @@ impl State {
             return self.open_pr_notice(target);
         }
         if let Some((workspace, pane_key)) = parse_pane_target(target) {
+            if let Some(run) = pane_key.strip_prefix(crate::orchestration::ORCHESTRATION_PANE) {
+                self.open_orchestration_run(run);
+                return true;
+            }
             return self.focus_agent_pane(workspace, pane_key);
         }
         match self

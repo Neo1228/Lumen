@@ -79,6 +79,7 @@ impl State {
         let fork_id = fresh_session_id(serial);
         let title = format!("{} (fork)", shorten(&source.title, 48));
         let fork = Session {
+            extra: Default::default(),
             id: fork_id.clone(),
             parent_id: Some(source.id.clone()),
             title: title.clone(),

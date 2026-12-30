@@ -81,7 +81,7 @@ fn applying_puts_every_result_in_the_files_and_undo_refuses_after_an_edit() {
     write(&repo, "c.txt", "new\nmine\n");
     let refused = undo(&data, "r-1").unwrap_err();
     assert!(
-        matches!(&refused, Refusal::Edited(files) if files == &["c.txt"]),
+        matches!(&refused, Refusal::Git(Refused::Edited(files)) if files == &["c.txt"]),
         "{refused:?}"
     );
     assert_eq!(read(&repo, "a.txt"), "one\ntwo\n");
@@ -99,7 +99,10 @@ fn applying_changes_nothing_when_the_files_differ() {
     let (_dir, repo, data) = finished_run();
     write(&repo, "a.txt", "mine\n");
     let refused = apply(&data, "r-1").unwrap_err();
-    assert!(matches!(refused, Refusal::Differs(_)), "{refused:?}");
+    assert!(
+        matches!(refused, Refusal::Git(Refused::Differs(_))),
+        "{refused:?}"
+    );
     assert_eq!(read(&repo, "a.txt"), "mine\n");
     assert!(repo.join("gone.txt").exists() && !repo.join("c.txt").exists());
 }

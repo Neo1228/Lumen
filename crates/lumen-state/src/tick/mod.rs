@@ -109,7 +109,27 @@ impl State {
         changed |= self.shutdown_signal_tick();
         changed |= self.login_env_tick();
         self.purge_tick();
+        changed |= self.unreadable_store_tick();
         changed
+    }
+
+    /// Say once which stores could not be read and what became of them.
+    fn unreadable_store_tick(&mut self) -> bool {
+        let found = lumen_core::fsutil::take_unreadable();
+        let Some(path) = found.last() else {
+            return false;
+        };
+        let copy = lumen_core::fsutil::corrupt_copy_path(path);
+        let key = if copy.is_file() {
+            "state.store.copied"
+        } else {
+            "state.store.kept"
+        };
+        self.status = StatusMessage::error(lumen_i18n::tr_with(
+            key,
+            &[("path", &path.display()), ("copy", &copy.display())],
+        ));
+        true
     }
 
     /// A termination signal asks the window to close, once, through the usual close path.

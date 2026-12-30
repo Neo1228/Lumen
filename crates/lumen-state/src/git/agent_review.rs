@@ -2,19 +2,16 @@
 //! uncommitted changes, and what it finds becomes review notes. One round, no follow-up.
 
 use std::path::{Component, Path, PathBuf};
-use std::process::Stdio;
-use std::time::Duration;
 
-use lumen_common::proc::{CaptureLimits, WaitOutcome, capture, engine_git, spawn_group};
 use lumen_core::timeutil::now_secs;
 use lumen_git::notes::{MAX_NOTE_CHARS, NoteSide, ReviewNote, load_notes};
+use lumen_git::uncommitted::uncommitted;
 use lumen_i18n::{Arg, tr, tr_args};
 
 use crate::State;
 use crate::agents::{AgentRole, RunState};
 use crate::status::StatusMessage;
 
-const GIT_TIMEOUT: Duration = Duration::from_secs(60);
 /// Bytes read from each git command; the reviewer reads the files for the rest.
 const MAX_DIFF_BYTES: usize = 60_000;
 const MAX_FINDINGS: usize = 50;
@@ -89,50 +86,9 @@ fn prompt(focus: &str, diff: &str) -> String {
     format!("{INSTRUCTIONS}{focus}\n\n{fence}diff\n{diff}\n{fence}")
 }
 
-/// Run git in `dir` with what a repository's configuration may start turned off, reading at
-/// most `MAX_DIFF_BYTES`. The flag says the output was cut.
-fn git(dir: &Path, args: &[&str]) -> Result<(String, bool), String> {
-    let mut command = engine_git();
-    command
-        .args(args)
-        // No index write, so no `post-index-change` hook and no lock in the user's way.
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(dir)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    let mut child = spawn_group(&mut command).map_err(|err| err.to_string())?;
-    let out = capture(
-        &mut child,
-        CaptureLimits {
-            timeout: GIT_TIMEOUT,
-            max_bytes: MAX_DIFF_BYTES,
-            grace: Duration::from_secs(2),
-            timeout_grace: Duration::from_secs(1),
-        },
-    );
-    if !matches!(out.outcome, WaitOutcome::Exited(status) if status.success()) {
-        return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
-    }
-    Ok((
-        String::from_utf8_lossy(&out.stdout).into_owned(),
-        out.stdout_truncated,
-    ))
-}
-
-/// Worker half: the diff against `HEAD`, the untracked files and the saved notes.
+/// Worker half: the changes and the saved notes.
 fn read_changes(cwd: &Path, data_dir: &Path) -> Result<Changes, String> {
-    let root = PathBuf::from(git(cwd, &["rev-parse", "--show-toplevel"])?.0.trim());
-    // No external diff or text converter: those are programs the repository configures.
-    let (mut diff, cut) = git(&root, &["diff", "--no-ext-diff", "--no-textconv", "HEAD"])?;
-    if cut {
-        diff.push_str("\n[diff cut; read the files for the rest]");
-    }
-    let (untracked, _) = git(&root, &["ls-files", "--others", "--exclude-standard"])?;
-    if !untracked.trim().is_empty() {
-        diff.push_str("\nNew untracked files (read them):\n");
-        diff.extend(untracked.lines().take(200).flat_map(|line| [line, "\n"]));
-    }
+    let (root, diff) = uncommitted(cwd, MAX_DIFF_BYTES)?;
     let notes = load_notes(data_dir, &root);
     Ok(Changes {
         diff: lumen_share::redact_text(&diff, None).0,
@@ -301,6 +257,7 @@ mod tests {
         let dir = lumen_common::testutil::TestDir::with_prefix("lumen-review", "notes");
         let mut state = State::new_with_data_dir(dir.join("data"));
         state.ws.cwd = dir.to_path_buf();
+        state.models.provider = crate::connections::FIXTURE_PROVIDER.into();
         state.scm.notes.install(&dir, Vec::new());
         state.fleet.agents.push(crate::agents::AgentRun {
             id: 7,

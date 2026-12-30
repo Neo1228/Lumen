@@ -80,10 +80,8 @@ impl State {
     /// and stays quiet.
     pub fn mobile_restore(&mut self) {
         self.app.settings_ui.mobile.restore_pending = false;
-        let choice: ServerChoice = std::fs::read(self.host.data_dir.join(SERVER_FILE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default();
+        let choice: ServerChoice =
+            lumen_common::store_file::load_json(&self.host.data_dir.join(SERVER_FILE));
         if !choice.running
             || self.app.settings_ui.mobile.server.is_some()
             || companion_owned_elsewhere(&self.host.data_dir)

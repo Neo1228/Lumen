@@ -1,6 +1,49 @@
 //! Running git for worktrees, with a deadline and capped output.
 
+use std::cell::RefCell;
+use std::time::Instant;
+
 use super::*;
+
+/// Longest a command that writes a tree runs: a checkout of a large repository, or one that
+/// downloads its large files, takes minutes. The caller can cancel it sooner.
+const WRITE_TIMEOUT: Duration = Duration::from_secs(60 * 60);
+
+type Cancel = Box<dyn Fn() -> bool>;
+
+thread_local! {
+    static CANCEL: RefCell<Option<Cancel>> = const { RefCell::new(None) };
+}
+
+/// Run `work`, ending the git commands of this thread that write a tree once `cancel` says so.
+pub fn cancellable<T>(cancel: impl Fn() -> bool + 'static, work: impl FnOnce() -> T) -> T {
+    let before = CANCEL.replace(Some(Box::new(cancel)));
+    let done = work();
+    CANCEL.set(before);
+    done
+}
+
+/// Run `work` out of reach of a cancellation: what it cleans up has to be cleaned up.
+pub(super) fn uncancelled<T>(work: impl FnOnce() -> T) -> T {
+    let before = CANCEL.take();
+    let done = work();
+    CANCEL.set(before);
+    done
+}
+
+/// Whether the command changes files or waits for the network, so that its time depends on
+/// the size of the repository.
+fn takes_long(args: &[&str]) -> bool {
+    match args {
+        ["worktree", verb, ..] => matches!(*verb, "add" | "remove"),
+        ["apply", rest @ ..] => !rest.contains(&"--check"),
+        [verb, ..] => matches!(
+            *verb,
+            "add" | "merge" | "checkout" | "sparse-checkout" | "fetch"
+        ),
+        [] => false,
+    }
+}
 
 pub(super) fn git(
     path: &Path,
@@ -60,14 +103,31 @@ fn run_git(
         .stderr(Stdio::piped());
     let mut child =
         proc::spawn_group(&mut command).map_err(|error| format!("could not run git: {error}"))?;
-    let captured = proc::capture(
+    let limit = if takes_long(args) {
+        WRITE_TIMEOUT
+    } else {
+        GIT_TIMEOUT
+    };
+    let (group, long) = (child.id(), limit == WRITE_TIMEOUT);
+    let deadline = Instant::now() + limit;
+    let mut expired = || {
+        let cancelled = long && CANCEL.with_borrow(|cancel| cancel.as_ref().is_some_and(|c| c()));
+        if !cancelled && Instant::now() < deadline {
+            return false;
+        }
+        // Asked to end first: git removes its lock files and half-made folders itself.
+        let _ = proc::end_group(group, None, proc::TERM_GRACE);
+        true
+    };
+    let captured = proc::capture_until(
         &mut child,
         CaptureLimits {
-            timeout: GIT_TIMEOUT,
+            timeout: limit,
             max_bytes: MAX_GIT_BYTES,
             grace: GIT_GRACE,
             timeout_grace: GIT_GRACE,
         },
+        &mut expired,
     );
     match captured.outcome {
         WaitOutcome::Exited(status) => Ok((
@@ -75,9 +135,9 @@ fn run_git(
             String::from_utf8_lossy(&captured.stdout).into_owned(),
             String::from_utf8_lossy(&captured.stderr).into_owned(),
         )),
-        WaitOutcome::TimedOut => {
-            Err(format!("git timed out after {}s", GIT_TIMEOUT.as_secs()).into())
-        }
+        WaitOutcome::TimedOut => Err("git was cancelled or did not finish in time"
+            .to_owned()
+            .into()),
         WaitOutcome::Failed(error) => Err(format!("could not wait for git: {error}").into()),
     }
 }
@@ -89,4 +149,55 @@ fn run_git(
 /// Returns git's reason when there is no remote or the fetch fails.
 pub fn fetch_base(root: &Path, base: &str) -> Result<String, WorkspaceError> {
     fetch_base_with(root, base, git_ok)
+}
+
+/// Run `add`, which makes the worktree `dest` on `branch`; when it fails or is cancelled, take
+/// back what it made and nothing that was there before.
+pub(super) fn all_or_nothing(
+    root: &Path,
+    dest: &Path,
+    branch: &str,
+    run: GitOk,
+    add: impl FnOnce() -> Result<(), WorkspaceError>,
+) -> Result<(), WorkspaceError> {
+    let reference = format!("refs/heads/{branch}");
+    let branch_before = git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok();
+    // A folder with something in it, or a registration, is someone's: `add` refuses both.
+    let empty_before = fs::read_dir(dest).map(|mut entries| entries.next().is_none());
+    let registered = list(root)?.iter().any(|entry| entry.path == dest);
+    let theirs = registered || matches!(empty_before, Ok(false));
+    add().map_err(|error| {
+        let left = uncancelled(|| {
+            let mut left = Vec::new();
+            let folder = dest.to_string_lossy().into_owned();
+            if !theirs {
+                // Twice: git locks a worktree while it is being made.
+                let _ = run(root, &["worktree", "remove", "-f", "-f", &folder]);
+                let _ = fs::remove_dir_all(dest);
+                if empty_before.is_ok() {
+                    let _ = fs::create_dir(dest);
+                } else if dest.exists() {
+                    left.push(folder.clone());
+                }
+                if list(root).is_ok_and(|all| all.iter().any(|entry| entry.path == dest)) {
+                    left.push(format!("git worktree {folder}"));
+                }
+            }
+            if !branch_before {
+                let _ = run(root, &["branch", "-D", branch]);
+                if git_ok(root, &["rev-parse", "--verify", "--quiet", &reference]).is_ok() {
+                    left.push(format!("branch {branch}"));
+                }
+            }
+            left
+        });
+        if left.is_empty() {
+            error
+        } else {
+            WorkspaceError::NotRemoved {
+                reason: error.to_string(),
+                left,
+            }
+        }
+    })
 }

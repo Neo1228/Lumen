@@ -73,6 +73,7 @@ struct Boot {
 }
 
 fn read(data_dir: &Path) -> Boot {
+    // lossy-read: a boot counter.
     fs::read(data_dir.join(BOOT_FILE))
         .ok()
         .and_then(|bytes| serde_json::from_slice(&bytes).ok())

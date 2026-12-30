@@ -1,5 +1,7 @@
 use super::*;
 
+const SKILLS_STATE_MAX_BYTES: u64 = 64 * 1024;
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub(super) struct SkillsFile {
     #[serde(default)]
@@ -15,6 +17,7 @@ pub(crate) struct SkillsState {
     pub(super) disabled_loaded: bool,
     pub(super) disabled: HashSet<String>,
     pub(super) installed: Vec<InstalledSkill>,
+    file: lumen_core::fsutil::SharedFile,
     pub(super) freshness: HashMap<String, SkillFreshness>,
     pub(crate) filter: SkillFilter,
     pub(crate) tab: SkillTab,
@@ -50,6 +53,7 @@ impl Default for SkillsState {
             disabled_loaded: false,
             disabled: HashSet::new(),
             installed: Vec::new(),
+            file: Default::default(),
             freshness: HashMap::new(),
             filter: SkillFilter::default(),
             tab: SkillTab::default(),
@@ -116,26 +120,31 @@ impl State {
         }
         self.pages.skills.disabled_loaded = true;
         let path = self.skills_state_path();
-        let Some(text) = crate::persist::read_capped_at(&path, 64 * 1024).ok() else {
-            return;
-        };
-        if let Ok(file) = serde_json::from_str::<SkillsFile>(&text) {
-            self.pages.skills.disabled = file.disabled.into_iter().collect();
-            self.pages.skills.installed = file.installed;
-        }
+        let file: SkillsFile =
+            lumen_common::store_file::load_json_capped(&path, SKILLS_STATE_MAX_BYTES);
+        self.pages.skills.file = lumen_core::fsutil::SharedFile::read(&path, &file);
+        self.pages.skills.disabled = file.disabled.into_iter().collect();
+        self.pages.skills.installed = file.installed;
     }
 
     pub(super) fn skills_save_disabled(&mut self) {
+        let path = self.skills_state_path();
         let mut list: Vec<String> = self.pages.skills.disabled.iter().cloned().collect();
         list.sort();
-        let file = SkillsFile {
+        let mut file = SkillsFile {
             disabled: list,
             installed: self.pages.skills.installed.clone(),
         };
-        let Ok(text) = serde_json::to_string_pretty(&file) else {
-            return;
-        };
-        if let Err(err) = lumen_core::fsutil::write_private(&self.skills_state_path(), text) {
+        let saved = self
+            .pages
+            .skills
+            .file
+            .save(&path, SKILLS_STATE_MAX_BYTES, &mut file, |text| {
+                serde_json::from_str(text).ok()
+            });
+        self.pages.skills.disabled = file.disabled.into_iter().collect();
+        self.pages.skills.installed = file.installed;
+        if let Err(err) = saved {
             self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "state.msg.could_not_save_skill_state_err",
                 &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],

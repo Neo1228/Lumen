@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use lumen_core::jobs::{Job, JobPoll};
-use lumen_editor::editor::{DISK_CHANGED, SaveReceipt};
+use lumen_editor::editor::{DISK_CHANGED, READ_ONLY, SaveReceipt};
 
 use std::path::Path;
 
@@ -245,14 +245,18 @@ impl State {
             }
             Err(err) => {
                 let conflict = err == DISK_CHANGED;
-                if conflict && let Some(editor) = self.editor_state_for_path(&done.path) {
+                if (conflict || err == READ_ONLY)
+                    && let Some(editor) = self.editor_state_for_path(&done.path)
+                {
                     editor.mark_conflict();
                 }
                 self.code.tools.after_save = None;
                 if !foreground {
                     return;
                 }
-                if conflict {
+                if err == READ_ONLY {
+                    self.ask_about_read_only(&done.path);
+                } else if conflict {
                     self.status = StatusMessage::info(lumen_i18n::tr_args(
                         "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
                         &[(

@@ -8,10 +8,7 @@ const FILE: &str = "web-search.json";
 /// The stored choice. No file, or one that cannot be understood, is off.
 #[must_use]
 pub fn load(data_dir: &Path) -> bool {
-    std::fs::read(data_dir.join(FILE))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
-        .is_some_and(|value| value["enabled"] == true)
+    crate::store_file::load_json::<serde_json::Value>(&data_dir.join(FILE))["enabled"] == true
 }
 
 /// Store the choice for `data_dir`.

@@ -188,65 +188,35 @@ pub(super) fn run_call(
 ) -> (Answer, bool) {
     let PendingCall { id, name, .. } = &call;
     let request = ctx.request;
-    let answer = |text: String| Answer {
-        id: id.clone(),
-        name: name.clone(),
-        text,
-        image: None,
-    };
     let args = match parse_args(&call) {
         Ok(args) => args,
         Err(detail) => {
             let detail = detail.to_string();
-            emit(ChatEvent::Tool(ToolActivity {
-                id: row_id.to_owned(),
-                parent: String::new(),
-                name: name.clone(),
-                detail: truncate_chars(&call.args_string, 160),
-                status: ToolStatus::Error,
-                result: bounded_tool_result(&detail),
-            }));
-            return (answer(detail), true);
+            return refuse(
+                emit,
+                row_id,
+                name,
+                id,
+                truncate_chars(&call.args_string, 160),
+                ToolStatus::Error,
+                detail,
+            );
         }
     };
     let summary = tool_summary(name, &args);
     if plan_denied(request.mode, name, &args) {
         let detail = plan_denial_detail(name);
-        emit(ChatEvent::Tool(ToolActivity {
-            id: row_id.to_owned(),
-            parent: String::new(),
-            name: name.clone(),
-            detail: summary,
-            status: ToolStatus::Denied,
-            result: bounded_tool_result(&detail),
-        }));
-        return (answer(detail), true);
+        return refuse(emit, row_id, name, id, summary, ToolStatus::Denied, detail);
     }
     if let Some(detail) = Pipeline::forbidden(name, &args) {
-        emit(ChatEvent::Tool(ToolActivity {
-            id: row_id.to_owned(),
-            parent: String::new(),
-            name: name.clone(),
-            detail: summary,
-            status: ToolStatus::Denied,
-            result: bounded_tool_result(&detail),
-        }));
-        return (answer(detail), true);
+        return refuse(emit, row_id, name, id, summary, ToolStatus::Denied, detail);
     }
     // The folder this call works in: the working directory or another chosen repository.
     let root = match root_for_call(ctx.root, &request.extra_roots, name, &args) {
         Ok(root) => root,
         Err(detail) => {
             let detail = super::super::user_input::current().scrub(detail.to_string());
-            emit(ChatEvent::Tool(ToolActivity {
-                id: row_id.to_owned(),
-                parent: String::new(),
-                name: name.clone(),
-                detail: summary,
-                status: ToolStatus::Error,
-                result: bounded_tool_result(&detail),
-            }));
-            return (answer(detail), true);
+            return refuse(emit, row_id, name, id, summary, ToolStatus::Error, detail);
         }
     };
     let patched = gate::patched_files(ctx.gates, root, name, &args);
@@ -254,15 +224,7 @@ pub(super) fn run_call(
     let required = match gate::screened(ctx.pipeline.admit(&tool)) {
         Ok(required) => required,
         Err(detail) => {
-            emit(ChatEvent::Tool(ToolActivity {
-                id: row_id.to_owned(),
-                parent: String::new(),
-                name: name.clone(),
-                detail: summary,
-                status: ToolStatus::Denied,
-                result: bounded_tool_result(&detail),
-            }));
-            return (answer(detail), true);
+            return refuse(emit, row_id, name, id, summary, ToolStatus::Denied, detail);
         }
     };
     // What changes the workspace, the desktop or the browser; siblings take turns at these.
@@ -270,15 +232,7 @@ pub(super) fn run_call(
     let sibling = ctx.sibling.filter(|_| changes_something);
     // Do not ask the user about a write that would be refused anyway.
     if let Some(message) = sibling.and_then(|sibling| sibling.conflict(root, name, &args)) {
-        emit(ChatEvent::Tool(ToolActivity {
-            id: row_id.to_owned(),
-            parent: String::new(),
-            name: name.clone(),
-            detail: summary,
-            status: ToolStatus::Error,
-            result: bounded_tool_result(&message),
-        }));
-        return (answer(message), true);
+        return refuse(emit, row_id, name, id, summary, ToolStatus::Error, message);
     }
     let preview =
         if asks_first(request.mode) && requires_approval(name, &args) && request.approval.is_some()
@@ -290,15 +244,7 @@ pub(super) fn run_call(
                     preview
                 }),
                 Err(message) => {
-                    emit(ChatEvent::Tool(ToolActivity {
-                        id: row_id.to_owned(),
-                        parent: String::new(),
-                        name: name.clone(),
-                        detail: summary,
-                        status: ToolStatus::Error,
-                        result: bounded_tool_result(&message),
-                    }));
-                    return (answer(message), true);
+                    return refuse(emit, row_id, name, id, summary, ToolStatus::Error, message);
                 }
             }
         } else {
@@ -324,15 +270,7 @@ pub(super) fn run_call(
         Ok(selection) => selection,
         Err(detail) => {
             let detail = detail.to_string();
-            emit(ChatEvent::Tool(ToolActivity {
-                id: row_id.to_owned(),
-                parent: String::new(),
-                name: name.clone(),
-                detail: summary,
-                status: ToolStatus::Denied,
-                result: bounded_tool_result(&detail),
-            }));
-            return (answer(detail), true);
+            return refuse(emit, row_id, name, id, summary, ToolStatus::Denied, detail);
         }
     };
     if !announced {
@@ -347,16 +285,87 @@ pub(super) fn run_call(
     }
     if is_cancelled(request) {
         let detail = "Request cancelled".to_string();
-        emit(ChatEvent::Tool(ToolActivity {
-            id: row_id.to_owned(),
-            parent: String::new(),
-            name: name.clone(),
-            detail: summary,
-            status: ToolStatus::Denied,
-            result: detail.clone(),
-        }));
-        return (answer(detail), true);
+        return refuse(emit, row_id, name, id, summary, ToolStatus::Denied, detail);
     }
+    let approved = Approved {
+        args,
+        summary,
+        root: root.to_path_buf(),
+        patched,
+        sibling,
+        gated,
+        selection,
+    };
+    perform(call, approved, ctx, row_id, mcp, emit, prefetched)
+}
+
+/// The answer and the row of a call that does not run.
+fn refuse(
+    emit: &mut dyn FnMut(ChatEvent),
+    row_id: &str,
+    name: &str,
+    id: &str,
+    summary: String,
+    status: ToolStatus,
+    detail: String,
+) -> (Answer, bool) {
+    emit(ChatEvent::Tool(ToolActivity {
+        id: row_id.to_owned(),
+        parent: String::new(),
+        name: name.to_owned(),
+        detail: summary,
+        status,
+        result: bounded_tool_result(&detail),
+    }));
+    let answer = Answer {
+        id: id.to_owned(),
+        name: name.to_owned(),
+        text: detail,
+        image: None,
+    };
+    (answer, true)
+}
+
+/// A call that was screened and approved, ready to run.
+struct Approved<'a> {
+    args: Value,
+    summary: String,
+    root: std::path::PathBuf,
+    patched: Vec<String>,
+    /// Set when the call changes something a sibling may see.
+    sibling: Option<&'a Sibling>,
+    /// Whether an approval was demanded.
+    gated: bool,
+    selection: Option<Vec<String>>,
+}
+
+/// Run an approved call and report its result.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the call, its context and the sink are all explicit"
+)]
+fn perform(
+    call: PendingCall,
+    approved: Approved<'_>,
+    ctx: &StepContext<'_>,
+    row_id: &str,
+    mcp: &mut crate::mcp::McpManager,
+    emit: &mut dyn FnMut(ChatEvent),
+    prefetched: Option<Traced>,
+) -> (Answer, bool) {
+    let PendingCall { id, name, .. } = &call;
+    let request = ctx.request;
+    let Approved {
+        args,
+        summary,
+        root,
+        patched,
+        sibling,
+        gated,
+        selection,
+    } = approved;
+    let root = root.as_path();
+    let tool = ctx.tool_call(name, &args, &patched, root);
     let mut auto_approved = crate::native::auto_approved_rule(request.mode, name, &args, gated)
         .map(|by| ChatEvent::AutoApproved {
             tool: name.clone(),

@@ -117,9 +117,7 @@ impl State {
                 .map_or(0.0, |tally| tally.usd);
         let path = self.host.data_dir.join(DAY_FILE);
         let lock = FileLock::acquire(&path.with_extension("lock"), LOCK_WAIT);
-        let mut stored: DayTally = std::fs::read(&path)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        let mut stored: DayTally = lumen_common::store_file::load_json::<Option<DayTally>>(&path)
             .filter(|tally: &DayTally| tally.day == today)
             .unwrap_or_else(|| DayTally {
                 day: today.clone(),

@@ -94,6 +94,7 @@ impl State {
         reply.cost_usd = 0.0753;
         crate::cost::add_detail(&mut reply, 2_700, Some(lumen_provider::Purpose::Compaction));
         self.chats.sessions = vec![crate::model::Session {
+            extra: Default::default(),
             id: session.to_owned(),
             parent_id: None,
             title: "Upload retry".to_owned(),

@@ -129,7 +129,7 @@ pub(super) fn consent_body(
     }
     let column = column.size(Size::Fixed(width), Size::Fixed(height));
     // Every command is listed in full, so the list scrolls and the buttons stay on screen.
-    let view_h = (window_h - CONSENT_CHROME_H).max(80.0);
+    let view_h = (window_h - CONSENT_CHROME_H).max(80.0).min(height);
     let (viewport, viewport_h, _) = scroll_body(state, "confirm.consent", column, width, view_h);
     (viewport, viewport_h)
 }
@@ -278,26 +278,15 @@ pub(super) fn confirm_overlay(
         FS_BODY,
         |s: &mut State| s.confirm_cancel(),
     ));
-    if confirm.kind.has_save_all() {
-        let quitting = confirm.kind == ConfirmKind::QuitUnsaved;
+    if let Some(label) = confirm.kind.alt_label() {
         footer_items.push(dialog_button_sized(
             state,
             "confirm.save_all",
-            &tr(if quitting {
-                "editor_files.quit.save_all"
-            } else {
-                "editor_files.switch.save_all"
-            }),
+            &tr(label),
             ButtonTone::Primary,
             focus == ConfirmFocus::Alt,
             FS_BODY,
-            move |s: &mut State| {
-                if quitting {
-                    s.quit_saving_all();
-                } else {
-                    s.switch_saving_all();
-                }
-            },
+            |s: &mut State| s.confirm_alt(),
         ));
     }
     footer_items.push(dialog_button_sized(

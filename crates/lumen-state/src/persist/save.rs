@@ -399,6 +399,7 @@ impl State {
             hide_turn_diffs: self.transcript.hide_turn_diffs,
             remote_schemas: self.code.remote_schemas,
             tool_models: self.models.chat_only_picked && self.models.provider == "opengateway",
+            extra: Cow::Borrowed(&self.store.extra),
         }
     }
 

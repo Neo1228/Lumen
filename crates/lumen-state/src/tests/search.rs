@@ -153,6 +153,7 @@ fn session(n: usize, messages: usize) -> Session {
         })
         .collect();
     Session {
+        extra: Default::default(),
         id: format!("bulk-{n}"),
         parent_id: None,
         title: format!("Session {n}"),

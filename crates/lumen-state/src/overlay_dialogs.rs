@@ -26,6 +26,7 @@ use lumen_i18n::{Arg, tr, tr_args};
 use lumen_integrations::links::attach::{LinkTab, WorkspaceLink, append_link, parse_reference};
 
 mod confirm;
+mod confirm_input;
 mod edit_details;
 mod export;
 mod notifications;
@@ -79,12 +80,8 @@ impl OverlayDialogs {
     /// Load persisted dismissals from `data_dir`, ignoring missing or damaged files.
     pub(crate) fn load(data_dir: &std::path::Path) -> Self {
         let state_file = data_dir.join(FILE);
-        let persisted = fs::metadata(&state_file)
-            .ok()
-            .filter(|meta| meta.len() <= MAX_BYTES)
-            .and_then(|_| fs::read_to_string(&state_file).ok())
-            .and_then(|text| serde_json::from_str::<Persisted>(&text).ok())
-            .unwrap_or_default();
+        let persisted: Persisted =
+            lumen_common::store_file::load_json_capped(&state_file, MAX_BYTES);
         let update = UpdateDialog {
             open: false,
             popover: false,

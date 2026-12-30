@@ -111,12 +111,7 @@ impl OnboardingState {
     /// Read the marker for `data_dir`; a missing or damaged marker means "not seen yet".
     pub(crate) fn load(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
-        let saved = fs::metadata(&path)
-            .ok()
-            .filter(|meta| meta.len() <= MAX_BYTES)
-            .and_then(|_| fs::read_to_string(&path).ok())
-            .and_then(|text| serde_json::from_str::<Saved>(&text).ok())
-            .unwrap_or_default();
+        let saved: Saved = lumen_common::store_file::load_json_capped(&path, MAX_BYTES);
         Self {
             seen: saved.seen,
             active: false,

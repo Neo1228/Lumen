@@ -75,6 +75,7 @@ impl Store {
         }
         if waiter.is_none() {
             let counter = dir.join("seq");
+            // lossy-read: a sequence number.
             let seq = fs::read_to_string(&counter)
                 .ok()
                 .and_then(|text| text.trim().parse::<u64>().ok())

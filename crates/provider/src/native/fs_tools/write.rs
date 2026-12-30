@@ -62,6 +62,7 @@ pub(super) fn bounded_old_bytes(target: &Path) -> Option<Vec<u8>> {
     if !meta.is_file() || meta.len() > MAX_FILE_CONTENT_BYTES as u64 {
         return None;
     }
+    // lossy-read: the old bytes, for the diff only.
     fs::read(target).ok()
 }
 

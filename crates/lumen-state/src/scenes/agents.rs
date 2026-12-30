@@ -46,6 +46,26 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.set_language(crate::Lang::De);
         state.scene_orchestration_results(false);
     }),
+    ("ko-orchestration-results", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_orchestration_results(false);
+    }),
+    ("orchestration-start", |state| {
+        state.set_theme(true);
+        state.scene_orchestration_start();
+    }),
+    ("light-orchestration-start", |state| {
+        state.set_theme(false);
+        state.scene_orchestration_start();
+    }),
+    ("de-orchestration-start", |state| {
+        state.set_language(crate::Lang::De);
+        state.scene_orchestration_start();
+    }),
+    ("ko-orchestration-start", |state| {
+        state.set_language(crate::Lang::Ko);
+        state.scene_orchestration_start();
+    }),
     ("de-orchestration-ended", |state| {
         state.set_language(crate::Lang::De);
         state.scene_orchestration_results(true);

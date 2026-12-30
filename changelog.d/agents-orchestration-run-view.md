@@ -1,7 +1,11 @@
 section: Added
+- Start a run from the Orchestration page or the command palette: type a goal, read and edit the plan, then Go.
 - The Orchestration page lists tasks in groups, says why a task waits, and shows each finished task's files, conflicts and warnings.
 - A finished task that holds its dependents has a card under Needs you, with Accept and Cancel waiting tasks.
 - Conflicting results are shown before you apply, and a task blocked by them offers to let its agent resolve them.
 - Costs are shown per task and run, or as not known; a run out of budget offers to add $5.
 - A new setting limits how many agents run at once on this computer.
+- Tasks are rows that open into cards, with changed lines, age and how long a silent agent has said nothing.
+- A run that waits for you also shows in the inbox, the dashboard and the Dock badge.
+- Each result, and the combined preview, opens in the diff viewer before you accept or apply.
 - Apply a finished run's changes to your files and undo it; an interrupted run offers Resume.

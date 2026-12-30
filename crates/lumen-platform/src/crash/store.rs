@@ -159,13 +159,7 @@ impl Store {
     }
 
     fn read(&self) -> File {
-        if std::fs::metadata(&self.path).is_ok_and(|meta| meta.len() > MAX_FILE_BYTES) {
-            return File::default();
-        }
-        std::fs::read_to_string(&self.path)
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default()
+        lumen_common::store_file::load_json_capped(&self.path, MAX_FILE_BYTES)
     }
 
     fn write(&self, mut file: File) -> Result<()> {

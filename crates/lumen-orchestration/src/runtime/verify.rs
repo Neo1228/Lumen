@@ -62,15 +62,10 @@ impl Orchestrator {
         })
     }
 
-    /// How many tasks of `run` may work at once: a nested run never more than its own limit.
+    /// How many tasks of `run` may work at once: what it was started with, so that another
+    /// driver keeps to it. A nested run was lowered to its parent's at the start.
     pub(super) fn concurrency(&self, run: &Run) -> u32 {
-        match run.meta.parent {
-            Some(_) => self
-                .config
-                .max_concurrent
-                .min(run.meta.config.max_concurrent),
-            None => self.config.max_concurrent,
-        }
+        run.meta.config.max_concurrent
     }
 
     /// Say on the task why it was not dispatched. Writes nothing when it already says so.
@@ -134,7 +129,7 @@ impl Orchestrator {
         if kind == DispatchKind::Reviewer {
             return self.handle_review(finished, task.current_spec());
         }
-        let report = match worker_report(&finished.output, self.config.worker_kind) {
+        let report = match worker_report(&finished.output, run.meta.config.worker_kind) {
             Ok(report) => report,
             Err(why) => return self.fail_dispatch(finished, &why),
         };
@@ -183,9 +178,10 @@ impl Orchestrator {
     ) -> Result<bool, OrchestrationError> {
         let run_id = finished.run_id.as_str();
         let next = fresh_id("d");
-        let in_process = self.config.worker_kind == AgentKind::Provider;
+        let kind = self.store.load_run(run_id)?.meta.config.worker_kind;
+        let in_process = kind == AgentKind::Provider;
         let program = self.worker_agent(task).program;
-        let capped = self.takes_cost_cap(self.config.worker_kind, &program);
+        let capped = self.takes_cost_cap(kind, &program);
         let relaunched = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if !is_active(&run, &task.id, &finished.dispatch_id)
@@ -422,12 +418,16 @@ impl Orchestrator {
         if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, &task)? {
             return Ok(false);
         }
+        let Some(made) = self.worktree_for(&run, &task) else {
+            self.wait_for_worktree(run_id, task_id)?;
+            return Ok(false);
+        };
         let results::Start {
             dir: worktree,
             branch,
             commit: start,
             conflicts,
-        } = match self.ensure_worktree(&run, &task) {
+        } = match made {
             Ok(made) => made,
             Err(problem) => {
                 let (failure, err, conflicted) = match problem {
@@ -519,9 +519,10 @@ impl Orchestrator {
         task_id: &str,
         launch: WorkerLaunch<'_>,
     ) -> Result<Recorded, OrchestrationError> {
-        let in_process = self.config.worker_kind == AgentKind::Provider;
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
+            let kind = run.meta.config.worker_kind;
+            let in_process = kind == AgentKind::Provider;
             if run.cancelled
                 || graph::free_slots(&run, self.concurrency(&run)) == 0
                 || run.task(task_id).is_none_or(|task| {
@@ -530,7 +531,7 @@ impl Orchestrator {
             {
                 return Ok(Recorded::No);
             }
-            let capped = self.takes_cost_cap(self.config.worker_kind, &launch.agent);
+            let capped = self.takes_cost_cap(kind, &launch.agent);
             let Share::Reserve(reserved) = self.share(&run, &launch.agent, capped)? else {
                 return Ok(Recorded::OverBudget);
             };

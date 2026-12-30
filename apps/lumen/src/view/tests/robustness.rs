@@ -270,7 +270,7 @@ fn long_unicode_state(dir: &TempDir) -> State {
     );
     let title = "very_long_session_title_without_spaces_日本語_😀_e\u{301}_مرحبا_".repeat(6);
     state.raw().sessions.clear();
-    state.raw().sessions.push(Session {
+    state.raw().sessions.push(Session { extra: Default::default(),
         id: "long-1".into(),
         parent_id: None,
         title,
@@ -283,7 +283,7 @@ fn long_unicode_state(dir: &TempDir) -> State {
         updated: 1_700_000_000,
         unread: false,
     });
-    state.raw().sessions.push(Session {
+    state.raw().sessions.push(Session { extra: Default::default(),
         id: "long-2".into(),
         parent_id: None,
         title: "👨‍👩‍👧‍👦".repeat(40),
@@ -848,7 +848,7 @@ fn huge_chat_transcript_audit() {
                 ))
             });
         }
-        raw.sessions.push(Session {
+        raw.sessions.push(Session { extra: Default::default(),
             id: "huge-1".into(),
             parent_id: None,
             title: "Huge transcript".into(),
