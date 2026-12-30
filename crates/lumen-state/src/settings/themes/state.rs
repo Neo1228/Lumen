@@ -1,5 +1,6 @@
 //! State actions for themes and terminal colour schemes.
 
+use crate::persist::SharedSettings;
 use super::*;
 
 impl State {

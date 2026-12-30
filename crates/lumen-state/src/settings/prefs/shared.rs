@@ -1,5 +1,6 @@
 //! Picking up what another window saved to the settings files.
 
+use crate::persist::SharedSettings;
 use std::sync::atomic::Ordering;
 
 use crate::State;

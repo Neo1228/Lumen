@@ -2,6 +2,7 @@
 //! other tools made show in the list (Worktrees from other tools) and the apps of the workspace
 //! "Open in" menu. They live in `general.json` beside `preferences.json`.
 
+use crate::persist::SharedSettings;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
