@@ -81,7 +81,6 @@
 247 apps/lumen/src/view/settings/bots_items.rs item_pane
 157 apps/lumen/src/view/settings/browser.rs browser_dialog_overlay
 212 apps/lumen/src/view/settings/general.rs general_rows
-209 apps/lumen/src/view/settings/general/appearance.rs interface_rows
 224 apps/lumen/src/view/settings/general_sub/open_in.rs app_row
 189 apps/lumen/src/view/settings/general_sub/open_in.rs open_in_rows
 207 apps/lumen/src/view/settings/general_sub/worktrees.rs worktree_rows
@@ -95,7 +94,6 @@
 207 apps/lumen/src/view/settings/plugin_detail.rs detail_rows
 171 apps/lumen/src/view/settings/remote.rs session_rows
 166 apps/lumen/src/view/settings/remote_panel.rs controls
-160 apps/lumen/src/view/settings/repo/projects.rs project_rows
 167 apps/lumen/src/view/settings/sharing.rs sharing_rows
 244 apps/lumen/src/view/settings/shortcuts/list.rs shortcut_row
 166 apps/lumen/src/view/settings/surface_tiles.rs chat_preview
@@ -176,7 +174,7 @@
 252 crates/provider/src/direct.rs execute
 157 crates/provider/src/gemini.rs run_turns
 294 crates/provider/src/native/agent_loop/calls.rs run_call
-269 crates/provider/src/native/agent_loop/steps.rs run_steps
+390 crates/provider/src/native/agent_loop/steps.rs run_steps
 153 crates/provider/src/native/agent_tools.rs browser_tool
 168 crates/provider/src/native/defs.rs tool_summary_raw
 230 crates/provider/src/native/patch/apply.rs apply_patch

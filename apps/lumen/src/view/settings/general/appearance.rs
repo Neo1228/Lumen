@@ -216,7 +216,7 @@ fn interface_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
             .map(|lang| (lang.native_name(), lang.catalog_key(), *lang)),
     )
     .collect();
-    vec![
+    let mut rows = vec![
         settings_group_marker("settings.general.interface"),
         anchored(
             state,
@@ -292,6 +292,19 @@ fn interface_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
                 State::set_app_font_family_index,
             ),
         ),
+    ];
+    rows.extend(display_rows(state, cols, kp));
+    rows
+}
+
+/// Status bar, zoom, motion and translucency.
+fn display_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let pane_prefs = state.pane_prefs();
+    vec![
         anchored(
             state,
             kp,
