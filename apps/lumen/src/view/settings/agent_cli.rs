@@ -163,12 +163,6 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
         })
         .collect();
 
-    let hibernate_options: Vec<(&str, &str, bool, u32)> = HIBERNATE_STEPS
-        .iter()
-        .map(|&(label, key, minutes)| {
-            (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
-        })
-        .collect();
     // The reference order: surface tiles, the New agents group (default agent and permissions),
     // the detection catalog, then Lumen's chat defaults and the other agent groups.
     let mut rows = vec![
@@ -211,6 +205,21 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
             ),
         ),
     ];
+    rows.extend(installed_agent_rows(state, cols, kp, installed));
+    rows.extend(super::agent::chat_defaults_rows(state, cols, kp));
+    push_agent_run_rows(&mut rows, state, cols, kp);
+    rows
+}
+
+/// The detection catalog: a permission choice per installed agent, with Refresh.
+fn installed_agent_rows(
+    state: &State,
+    cols: SettingsCols,
+    kp: &str,
+    installed: Vec<(usize, &crate::state::AgentCli)>,
+) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let mut rows = Vec::new();
     // The detection catalog: a bare card with the empty message and Refresh, or the installed
     // agents above the Refresh row. `agents-cli` is the "Choose per agent" scroll target.
     let refresh = |state: &State, kp: &str| {
@@ -291,7 +300,18 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
             vec![refresh(state, kp)],
         ));
     }
-    rows.extend(super::agent::chat_defaults_rows(state, cols, kp));
+    rows
+}
+
+/// How agents run on this computer: trust, sleep, updates, status and resuming.
+fn push_agent_run_rows(rows: &mut Vec<El>, state: &State, cols: SettingsCols, kp: &str) {
+    let prefs = state.pane_prefs();
+    let hibernate_options: Vec<(&str, &str, bool, u32)> = HIBERNATE_STEPS
+        .iter()
+        .map(|&(label, key, minutes)| {
+            (label, key, prefs.hibernate_idle_minutes == minutes, minutes)
+        })
+        .collect();
     rows.push(settings_group_marker("This computer"));
     rows.extend([
         anchored(
@@ -402,5 +422,4 @@ pub(in crate::view) fn agent_cli_rows(state: &State, cols: SettingsCols, kp: &st
             State::set_continue_after_limit,
         ),
     ));
-    rows
 }
