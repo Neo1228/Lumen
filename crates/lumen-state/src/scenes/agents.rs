@@ -179,7 +179,9 @@ impl State {
         // This window's own folder: the scene rewrites the skill after approving it, so a shared
         // one lets another process restore the text in between and no change shows.
         let root = self.host.data_dir.join("lumen-scene-review");
-        let skill = root.join(".claude/skills/release-notes");
+        // Joined part by part: the review is looked up by the listed path, which has the system's
+        // own separators.
+        let skill = root.join(".claude").join("skills").join("release-notes");
         let write = |path: &std::path::Path, text: &str| {
             if let Some(parent) = path.parent() {
                 let _ = fs::create_dir_all(parent);

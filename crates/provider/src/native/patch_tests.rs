@@ -548,6 +548,7 @@ fn a_move_is_as_guarded_as_a_write_and_a_delete() {
         (moving(".git/config", "stolen"), "refuses to modify"),
         (moving("old/run.sh", "../out.sh"), "escapes"),
         (moving("old/none.sh", "new.sh"), "does not exist"),
+        #[cfg(unix)]
         (moving("old/run.sh", "linked.sh"), "are the same file"),
         (
             "*** Update File: old/run.sh\n*** Move to: new.sh\n".to_owned(),
@@ -571,6 +572,22 @@ fn a_move_is_as_guarded_as_a_write_and_a_delete() {
         assert_eq!(
             read(&root, "old/run.sh").as_deref(),
             Some("#!/usr/bin/env sh\necho one\n")
+        );
+    }
+    #[cfg(windows)]
+    {
+        let (root, _) = renaming(
+            "move-linked",
+            |root| {
+                let _ = fs::hard_link(root.join("old/run.sh"), root.join("linked.sh"));
+            },
+            &moving("old/run.sh", "linked.sh"),
+            None,
+        );
+        assert_eq!(
+            read(&root, "linked.sh").as_deref(),
+            Some("#!/usr/bin/env sh\necho two\n"),
+            "a hard link is replaced, never lost"
         );
     }
     // Approving only one side would duplicate the file or lose it.

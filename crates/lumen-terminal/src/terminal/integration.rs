@@ -242,8 +242,16 @@ mod tests {
         assert!(std::fs::read_dir(&*dir).unwrap().next().is_none());
 
         let script = dir.join("lumen.bash").to_string_lossy().into_owned();
+        let (bash, script) = if cfg!(windows) {
+            (
+                r"C:\Program Files\Git\bin\bash.exe",
+                script.replace('\\', "/"),
+            )
+        } else {
+            ("/opt/homebrew/bin/bash", script)
+        };
         assert_eq!(
-            args_for("/opt/homebrew/bin/bash", &["-l"], Some(&dir)),
+            args_for(bash, &["-l"], Some(&dir)),
             ["--init-file", script.as_str()]
         );
     }

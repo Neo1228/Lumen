@@ -10,6 +10,7 @@ use std::path::{Path, PathBuf};
 use lumen_common::secrets::SecretStore;
 
 use lumen_agent_status::{self as hooks, InstallState};
+use lumen_platform::url_scheme::{self, Registration, Runner};
 
 /// What kind of thing an [`Entry`] is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -162,8 +163,14 @@ pub fn inventory(data_dir: &Path, home: &Path, secrets: &SecretStore) -> Invento
 }
 
 /// Remove what `inventory` lists (all but [`Category::Kept`]). Returns one line per failure.
+/// `system` runs the registry commands of the Windows link handler.
 #[must_use]
-pub fn remove(inventory: &Inventory, home: &Path, secrets: &SecretStore) -> Vec<String> {
+pub fn remove(
+    inventory: &Inventory,
+    home: &Path,
+    secrets: &SecretStore,
+    system: &mut dyn Runner,
+) -> Vec<String> {
     let mut failures = Vec::new();
     let data_dir = &inventory.data_dir;
     // Hooks and secrets first: their records live in the data directory.
@@ -184,12 +191,12 @@ pub fn remove(inventory: &Inventory, home: &Path, secrets: &SecretStore) -> Vec<
                     }
                 }
                 Category::Secret => secrets.delete(&entry.name).map_err(|e| e.to_string()),
-                Category::LinkHandler => match lumen_platform::url_scheme::unregister_current() {
-                    lumen_platform::url_scheme::Registration::Failed => {
-                        Err("could not remove the link handler".to_owned())
+                Category::LinkHandler => {
+                    match url_scheme::unregister(std::env::consts::OS, system) {
+                        Registration::Failed => Err("could not remove the link handler".to_owned()),
+                        _ => Ok(()),
                     }
-                    _ => Ok(()),
-                },
+                }
                 Category::Data => {
                     let path = Path::new(&entry.name);
                     let is_dir = fs::symlink_metadata(path).is_ok_and(|meta| meta.is_dir());
@@ -239,7 +246,16 @@ mod tests {
         assert!(found.entries.iter().any(|e| e.category == Category::Hook));
         assert!(found.entries.iter().any(|e| e.category == Category::Secret));
         assert!(found.entries.iter().any(|e| e.category == Category::Kept));
-        assert_eq!(remove(&found, &home, &secrets), Vec::<String>::new());
+        let mut registry = |_: &str, _: &[String]| {
+            Ok(url_scheme::Output {
+                success: true,
+                stdout: String::new(),
+            })
+        };
+        assert_eq!(
+            remove(&found, &home, &secrets, &mut registry),
+            Vec::<String>::new()
+        );
         assert!(!data.join("preferences.json").exists());
         assert!(data.join("worktrees/app/feature/work.txt").exists());
         assert!(home.join("project/.git").exists());

@@ -87,7 +87,9 @@ pub(super) fn read_current(
     }
 }
 
-/// Whether both paths name one file on disk (a case-only spelling, or a hard link).
+/// Whether both paths name one file on disk: a case-only spelling, or on Unix a hard link. Windows
+/// exposes no stable file id, so a hard link there counts as another file; the rename then writes
+/// that name before it deletes the old one, and no content is lost.
 fn same_file(a: &Path, b: &Path) -> bool {
     #[cfg(unix)]
     {

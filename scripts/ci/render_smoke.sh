@@ -187,7 +187,7 @@ scene dark-chat-subagents dark \
   'key=chat\.transcript role=list' 'key=thread\.tool\.[^ ]+ role=button label="'
 # Approval of a diff.
 scene approval-diff any \
-  'key=approval\.card\.[0-9]+ role=alert label="Apply this patch' \
+  'key=approval\.card\.[0-9]+ role=alert label="Edits [0-9]+ files in ' \
   'key=approval\.hunk\.[^ ]+ role=button label="Allow hunk"' \
   -- \
   'key=approval\.file\.[^ ]+ role=button label="Allow file"' \

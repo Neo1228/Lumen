@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use lumen_common::secrets::SecretStore;
+use lumen_platform::url_scheme::{Runner, SystemRunner};
 use lumen_state::data_removal::{self, Category, Inventory};
 use serde_json::{Value, json};
 
@@ -69,7 +70,8 @@ fn emit(found: &Inventory, removed: bool, json_out: bool) -> Result<i32, CliErro
     Ok(0)
 }
 
-/// Run against explicit folders; `running` is whether a window holds the data directory.
+/// Run against explicit folders; `running` is whether a window holds the data directory, and
+/// `system` runs the registry commands of the Windows link handler.
 fn uninstall(
     data_dir: &Path,
     home: &Path,
@@ -77,6 +79,7 @@ fn uninstall(
     yes: bool,
     running: bool,
     json_out: bool,
+    system: &mut dyn Runner,
 ) -> Result<i32, CliError> {
     let found = data_removal::inventory(data_dir, home, secrets);
     if !yes {
@@ -88,7 +91,7 @@ fn uninstall(
             "quit Lumen first, then run `lumen uninstall --yes`".to_owned(),
         ));
     }
-    let failures = data_removal::remove(&found, home, secrets);
+    let failures = data_removal::remove(&found, home, secrets, system);
     if !failures.is_empty() {
         return Err(CliError::coded("uninstall_failed", failures.join("; ")));
     }
@@ -131,6 +134,7 @@ pub(super) fn run(args: &[String], data_dir: Option<&Path>) -> Result<i32, CliEr
         yes,
         running,
         args.iter().any(|arg| arg == "--json"),
+        &mut SystemRunner,
     )
 }
 
@@ -145,17 +149,20 @@ mod tests {
         std::fs::create_dir_all(&data).expect("data");
         std::fs::write(data.join("preferences.json"), "{}").expect("prefs");
         let secrets = SecretStore::file_only(&data);
-        assert_eq!(
-            uninstall(&data, &home, &secrets, false, false, false).ok(),
-            Some(0)
-        );
+        let run = |yes, running| {
+            let mut registry = |_: &str, _: &[String]| {
+                Ok(lumen_platform::url_scheme::Output {
+                    success: true,
+                    stdout: String::new(),
+                })
+            };
+            uninstall(&data, &home, &secrets, yes, running, false, &mut registry)
+        };
+        assert_eq!(run(false, false).ok(), Some(0));
         assert!(data.join("preferences.json").exists());
-        assert!(uninstall(&data, &home, &secrets, true, true, false).is_err());
+        assert!(run(true, true).is_err());
         assert!(data.join("preferences.json").exists());
-        assert_eq!(
-            uninstall(&data, &home, &secrets, true, false, false).ok(),
-            Some(0)
-        );
+        assert_eq!(run(true, false).ok(), Some(0));
         assert!(!data.exists());
     }
 
