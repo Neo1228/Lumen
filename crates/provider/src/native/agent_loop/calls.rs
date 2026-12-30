@@ -1,6 +1,4 @@
 use super::*;
-use lumen_workspace::tool_pipeline::ToolCall;
-use std::path::{Path, PathBuf};
 
 /// The arguments as a JSON object, or the message to hand back to the model.
 pub(super) fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
@@ -17,7 +15,7 @@ pub(super) fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
 /// Per-request context a tool call needs.
 pub(super) struct StepContext<'a> {
     pub(super) request: &'a ChatRequest,
-    pub(super) root: &'a Path,
+    pub(super) root: &'a std::path::Path,
     pub(super) depth: usize,
     /// Set in a subagent: how it shares the workspace and the provider with its siblings.
     pub(super) sibling: Option<&'a Sibling>,
@@ -35,7 +33,7 @@ impl StepContext<'_> {
         name: &'c str,
         args: &'c Value,
         patched: &'c [String],
-        root: &'c Path,
+        root: &'c std::path::Path,
     ) -> ToolCall<'c> {
         ToolCall {
             agent: gate::BUILTIN_AGENT,
@@ -144,8 +142,8 @@ pub(super) fn run_reads_together(
 
 /// A finished listing or search in another repository says which folder its paths belong to.
 pub(super) fn labelled(
-    primary: &Path,
-    root: &Path,
+    primary: &std::path::Path,
+    root: &std::path::Path,
     name: &str,
     outcome: ToolOutcome,
 ) -> ToolOutcome {
@@ -214,11 +212,25 @@ pub(super) fn run_call(
     let summary = tool_summary(name, &args);
     if plan_denied(request.mode, name, &args) {
         let detail = plan_denial_detail(name);
-        emit(finished(row_id, name, summary, ToolStatus::Denied, &detail));
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+            result: bounded_tool_result(&detail),
+        }));
         return (answer(detail), true);
     }
     if let Some(detail) = Pipeline::forbidden(name, &args) {
-        emit(finished(row_id, name, summary, ToolStatus::Denied, &detail));
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+            result: bounded_tool_result(&detail),
+        }));
         return (answer(detail), true);
     }
     // The folder this call works in: the working directory or another chosen repository.
@@ -226,7 +238,14 @@ pub(super) fn run_call(
         Ok(root) => root,
         Err(detail) => {
             let detail = super::super::user_input::current().scrub(detail.to_string());
-            emit(finished(row_id, name, summary, ToolStatus::Error, &detail));
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Error,
+                result: bounded_tool_result(&detail),
+            }));
             return (answer(detail), true);
         }
     };
@@ -235,7 +254,14 @@ pub(super) fn run_call(
     let required = match gate::screened(ctx.pipeline.admit(&tool)) {
         Ok(required) => required,
         Err(detail) => {
-            emit(finished(row_id, name, summary, ToolStatus::Denied, &detail));
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: bounded_tool_result(&detail),
+            }));
             return (answer(detail), true);
         }
     };
@@ -244,7 +270,14 @@ pub(super) fn run_call(
     let sibling = ctx.sibling.filter(|_| changes_something);
     // Do not ask the user about a write that would be refused anyway.
     if let Some(message) = sibling.and_then(|sibling| sibling.conflict(root, name, &args)) {
-        emit(finished(row_id, name, summary, ToolStatus::Error, &message));
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Error,
+            result: bounded_tool_result(&message),
+        }));
         return (answer(message), true);
     }
     let preview =
@@ -257,7 +290,14 @@ pub(super) fn run_call(
                     preview
                 }),
                 Err(message) => {
-                    emit(finished(row_id, name, summary, ToolStatus::Error, &message));
+                    emit(ChatEvent::Tool(ToolActivity {
+                        id: row_id.to_owned(),
+                        parent: String::new(),
+                        name: name.clone(),
+                        detail: summary,
+                        status: ToolStatus::Error,
+                        result: bounded_tool_result(&message),
+                    }));
                     return (answer(message), true);
                 }
             }
@@ -284,7 +324,14 @@ pub(super) fn run_call(
         Ok(selection) => selection,
         Err(detail) => {
             let detail = detail.to_string();
-            emit(finished(row_id, name, summary, ToolStatus::Denied, &detail));
+            emit(ChatEvent::Tool(ToolActivity {
+                id: row_id.to_owned(),
+                parent: String::new(),
+                name: name.clone(),
+                detail: summary,
+                status: ToolStatus::Denied,
+                result: bounded_tool_result(&detail),
+            }));
             return (answer(detail), true);
         }
     };
@@ -310,36 +357,98 @@ pub(super) fn run_call(
         }));
         return (answer(detail), true);
     }
-    let auto_approved =
-        crate::native::auto_approved_rule(request.mode, name, &args, gated).map(|by| {
-            ChatEvent::AutoApproved {
-                tool: name.clone(),
-                detail: summary.clone(),
-                by,
-            }
+    let mut auto_approved = crate::native::auto_approved_rule(request.mode, name, &args, gated)
+        .map(|by| ChatEvent::AutoApproved {
+            tool: name.clone(),
+            detail: summary.clone(),
+            by,
         });
-    let done = execute_call(
-        ctx,
-        &tool,
-        (root, name, &args),
-        selection.as_deref(),
-        (prefetched, mcp),
-        emit,
-    );
-    if done.ran
-        && let Some(ran) = auto_approved
-    {
+    let mut edited = Vec::new();
+    let mut undone = None;
+    let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
+        // Siblings take turns here too: one must not watch the files while another writes them.
+        let turn = sibling.map(Sibling::take_turn);
+        if matches!(turn, Some(None)) {
+            auto_approved = None;
+            ("stopped before the tool ran".to_string(), ToolStatus::Error)
+        } else {
+            let watched = ctx.pipeline.watch(&tool);
+            let answer = match super::super::cancel::scope(&request.cancel, || {
+                mcp.call_tool_reporting(name, &args, &mut |line| emit(ChatEvent::Status(line)))
+            }) {
+                Ok(text) => (text, ToolStatus::Done),
+                Err(err) => (err.to_string(), ToolStatus::Error),
+            };
+            undone = watched.settle(&[]);
+            answer
+        }
+    } else if super::super::user_input::is_user_input(name) {
+        super::super::user_input::run(name, &args, request)
+    } else {
+        if let Some(sibling) = ctx.sibling
+            && reads_one_file(name)
+            && prefetched.is_none()
+        {
+            sibling.note_read(root, &args);
+        }
+        let turn = sibling.map(Sibling::take_turn);
+        // A sibling may have changed the file while this call waited for approval or its turn.
+        let refusal = match &turn {
+            Some(None) => Some("stopped before the tool ran".to_string()),
+            _ => sibling.and_then(|sibling| sibling.conflict(root, name, &args)),
+        };
+        if let Some(message) = refusal {
+            auto_approved = None;
+            (message, ToolStatus::Error)
+        } else {
+            let watched = ctx.pipeline.watch(&tool);
+            let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
+                super::super::cancel::scope(&request.cancel, || {
+                    let (outcome, changes) =
+                        execute_tool_traced(root, request.mode, name, &args, selection.as_deref());
+                    (labelled(ctx.root, root, name, outcome), changes)
+                })
+            });
+            let changed: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
+            undone = watched.settle(&changed);
+            if let Some(reverted) = &undone {
+                changes.retain(|change| {
+                    !reverted
+                        .paths
+                        .iter()
+                        .any(|path| path.ends_with(&change.path))
+                });
+            }
+            if let Some(sibling) = sibling
+                && (matches!(outcome, ToolOutcome::Done(_)) || !changes.is_empty())
+            {
+                sibling.note_changes(root, name, &args, &changes);
+            }
+            edited = edited_files(root, name, &changes);
+            absolute_changes(ctx.root, root, &mut changes);
+            super::super::user_input::current().scrub_changes(&mut changes);
+            // Sent while the turn is held, so changes are recorded in the order they happened.
+            for change in changes {
+                emit(ChatEvent::FileChange(change));
+            }
+            match outcome {
+                ToolOutcome::Done(text) => (text, ToolStatus::Done),
+                ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
+                ToolOutcome::Error(text) => (text, ToolStatus::Error),
+            }
+        }
+    };
+    if let Some(ran) = auto_approved {
         emit(ran);
     }
-    let (mut result, mut status, reverted) = (done.text, done.status, done.reverted);
     // Everything hooks, the model, the transcript and the logs get from here on.
     let vault = super::super::user_input::current();
-    if let Some(report) = post_edit_errors(request.diagnostics.as_ref(), &done.edited) {
+    if let Some(report) = post_edit_errors(request.diagnostics.as_ref(), &edited) {
         result.push_str(&report);
     }
     result = vault.scrub(result);
-    if let Some(note) = reverted {
-        result.push_str(&note);
+    if let Some(reverted) = undone {
+        result.push_str(&reverted.note);
         status = ToolStatus::Error;
     }
     let (shown, image) = super::super::agent_tools::split_image_result(&result);
@@ -368,131 +477,4 @@ pub(super) fn run_call(
         image: image.map(|(mime, data)| (mime.to_owned(), data.to_owned())),
     };
     (answer, status == ToolStatus::Error)
-}
-
-/// The activity row of a call that has ended.
-fn finished(
-    row_id: &str,
-    name: &str,
-    summary: String,
-    status: ToolStatus,
-    result: &str,
-) -> ChatEvent {
-    ChatEvent::Tool(ToolActivity {
-        id: row_id.to_owned(),
-        parent: String::new(),
-        name: name.to_owned(),
-        detail: summary,
-        status,
-        result: bounded_tool_result(result),
-    })
-}
-
-/// What running an admitted call came to.
-struct Executed {
-    text: String,
-    status: ToolStatus,
-    /// Files the diagnostics check again.
-    edited: Vec<PathBuf>,
-    /// Why a gate took the changes back.
-    reverted: Option<String>,
-    /// False when the call was stopped before the tool started.
-    ran: bool,
-}
-
-/// Run a call that was admitted and approved, taking the sibling's turn if it changes anything.
-fn execute_call(
-    ctx: &StepContext<'_>,
-    tool: &ToolCall<'_>,
-    (root, name, args): (&Path, &str, &Value),
-    selection: Option<&[String]>,
-    (prefetched, mcp): (Option<Traced>, &mut crate::mcp::McpManager),
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Executed {
-    let request = ctx.request;
-    let changes_something = requires_approval(name, args) || name == "todo";
-    let sibling = ctx.sibling.filter(|_| changes_something);
-    let mut edited = Vec::new();
-    let mut undone = None;
-    let mut ran = true;
-    let (text, status) = if crate::mcp::runs_on_mcp(name) {
-        // Siblings take turns here too: one must not watch the files while another writes them.
-        let turn = sibling.map(Sibling::take_turn);
-        if matches!(turn, Some(None)) {
-            ran = false;
-            ("stopped before the tool ran".to_string(), ToolStatus::Error)
-        } else {
-            let watched = ctx.pipeline.watch(tool);
-            let answer = match super::super::cancel::scope(&request.cancel, || {
-                mcp.call_tool_reporting(name, args, &mut |line| emit(ChatEvent::Status(line)))
-            }) {
-                Ok(text) => (text, ToolStatus::Done),
-                Err(err) => (err.to_string(), ToolStatus::Error),
-            };
-            undone = watched.settle(&[]);
-            answer
-        }
-    } else if super::super::user_input::is_user_input(name) {
-        super::super::user_input::run(name, args, request)
-    } else {
-        if let Some(sibling) = ctx.sibling
-            && reads_one_file(name)
-            && prefetched.is_none()
-        {
-            sibling.note_read(root, args);
-        }
-        let turn = sibling.map(Sibling::take_turn);
-        // A sibling may have changed the file while this call waited for approval or its turn.
-        let refusal = match &turn {
-            Some(None) => Some("stopped before the tool ran".to_string()),
-            _ => sibling.and_then(|sibling| sibling.conflict(root, name, args)),
-        };
-        if let Some(message) = refusal {
-            ran = false;
-            (message, ToolStatus::Error)
-        } else {
-            let watched = ctx.pipeline.watch(tool);
-            let (outcome, mut changes) = prefetched.unwrap_or_else(|| {
-                super::super::cancel::scope(&request.cancel, || {
-                    let (outcome, changes) =
-                        execute_tool_traced(root, request.mode, name, args, selection);
-                    (labelled(ctx.root, root, name, outcome), changes)
-                })
-            });
-            let changed: Vec<String> = changes.iter().map(|change| change.path.clone()).collect();
-            undone = watched.settle(&changed);
-            if let Some(reverted) = &undone {
-                changes.retain(|change| {
-                    !reverted
-                        .paths
-                        .iter()
-                        .any(|path| path.ends_with(&change.path))
-                });
-            }
-            if let Some(sibling) = sibling
-                && (matches!(outcome, ToolOutcome::Done(_)) || !changes.is_empty())
-            {
-                sibling.note_changes(root, name, args, &changes);
-            }
-            edited = edited_files(root, name, &changes);
-            absolute_changes(ctx.root, root, &mut changes);
-            super::super::user_input::current().scrub_changes(&mut changes);
-            // Sent while the turn is held, so changes are recorded in the order they happened.
-            for change in changes {
-                emit(ChatEvent::FileChange(change));
-            }
-            match outcome {
-                ToolOutcome::Done(text) => (text, ToolStatus::Done),
-                ToolOutcome::Denied(text) => (text, ToolStatus::Denied),
-                ToolOutcome::Error(text) => (text, ToolStatus::Error),
-            }
-        }
-    };
-    Executed {
-        text,
-        status,
-        edited,
-        reverted: undone.map(|reverted| reverted.note),
-        ran,
-    }
 }
