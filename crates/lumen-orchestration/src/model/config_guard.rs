@@ -1,5 +1,5 @@
-//! Which changes of the settings need a person: those of what runs, of who may allow it, and
-//! those that raise a limit. The rest, prompts among them, anyone who may configure changes.
+//! Which changes of the settings need a person: those of what runs, of who may allow it, those
+//! that take a check away, and those that raise a limit. The rest, prompts among them, anyone who may configure changes.
 
 use super::OrchestrationConfig;
 use crate::check::command_line;
@@ -60,6 +60,22 @@ impl OrchestrationConfig {
             }
         }
         for (name, now, new) in [
+            (
+                "default_tests_gate",
+                self.default_tests_gate,
+                next.default_tests_gate,
+            ),
+            (
+                "default_review_gate",
+                self.default_review_gate,
+                next.default_review_gate,
+            ),
+        ] {
+            if now && !new {
+                found.push((name, "off".to_owned()));
+            }
+        }
+        for (name, now, new) in [
             ("max_concurrent", self.max_concurrent, next.max_concurrent),
             ("max_agents", self.max_agents, next.max_agents),
             ("max_retries", self.max_retries, next.max_retries),
@@ -97,6 +113,7 @@ mod tests {
     fn what_runs_and_raised_limits_need_a_person_and_the_rest_does_not() {
         let now = OrchestrationConfig {
             budget_microusd: 10,
+            default_tests_gate: true,
             ..OrchestrationConfig::default()
         };
         let mut next = now.clone();
@@ -104,10 +121,12 @@ mod tests {
         next.max_concurrent = 1;
         next.budget_microusd = 5;
         next.terminal_approvals = false;
+        next.default_review_gate = true;
         assert!(now.changes_for_a_person(&next).is_empty());
         next.test_command = vec!["sh".to_owned()];
         next.worker_agent.args.push("--all".to_owned());
         next.budget_microusd = 0;
+        next.default_tests_gate = false;
         next.max_retries = now.max_retries + 1;
         let names: Vec<_> = now
             .changes_for_a_person(&next)
@@ -119,6 +138,7 @@ mod tests {
             [
                 "test_command",
                 "worker_agent",
+                "default_tests_gate",
                 "max_retries",
                 "budget_microusd"
             ]

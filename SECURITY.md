@@ -84,7 +84,7 @@ A gate that the plan gives to a person is therefore never judged by it.
 
 A plan made by an agent may name only agents Lumen knows, and its check commands, like those of tasks an agent adds, run only after a person has seen them and said yes (in the app, at a terminal, or with `--allow-plan-commands`). This does not limit what a working agent runs itself, and the flag is as good as the person or program that passes it. The yes is kept in the run's log in Lumen's data folder, so a program that can write there can also forge it.
 
-Changing what orchestration runs, who may approve, or raising a limit needs a person in the same way (`config --confirm` without a terminal). A program running as you can edit `orchestration/config.json` itself: these rules guard against mistakes and confused agents, not against hostile programs.
+Changing what orchestration runs or who may approve, turning a check off, or raising a limit needs a person in the same way (`config --confirm` without a terminal). A program running as you can edit `orchestration/config.json` itself: these rules guard against mistakes and confused agents, not against hostile programs.
 
 Lumen cannot prove that a command typed in a terminal came from a person. An agent with a shell can create a terminal and type into it. Approvals made that way are recorded as "from a terminal, not verified", and `terminal_approvals` turns them off. Approvals made in the app window are recorded as yours, but Lumen cannot stop a program that controls your desktop or edits Lumen's files from imitating them.
 

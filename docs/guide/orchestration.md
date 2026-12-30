@@ -145,7 +145,7 @@ A new installation runs workers and reviewers through the provider backends; set
 
 ## Who may do what
 
-Settings that decide what runs or who may allow it need a person: the test command, agent programs, arguments and kinds, turning coordinator or terminal approvals on, and raising a limit (tasks at once, agents, retries, depth, timeout, budget). Prompts and lowered limits are free. At a terminal `config` asks you to type a code back; without one pass `--confirm`; while the app runs, its window asks and the command reports that nothing changed yet. A caller recognised as an agent is refused.
+Settings that decide what runs or who may allow it need a person: the test command, agent programs, arguments and kinds, turning coordinator or terminal approvals on, turning the tests or review step off, and raising a limit (tasks at once, agents, retries, depth, timeout, budget). Prompts and lowered limits are free. At a terminal `config` asks you to type a code back; without one pass `--confirm`; while the app runs, its window asks and the command reports that nothing changed yet. A caller recognised as an agent is refused.
 
 Every surface (the command line, MCP, the HTTP API and the app's control endpoint) is held to the same rules.
 
