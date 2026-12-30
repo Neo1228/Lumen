@@ -32,7 +32,6 @@
 166 apps/lumen/src/view/evidence.rs lines_of
 209 apps/lumen/src/view/forge_pages/conversation.rs conversation_left
 349 apps/lumen/src/view/forge_pages/details.rs conversation_right
-641 apps/lumen/src/view/forge_pages/pr_page.rs pr_page
 291 apps/lumen/src/view/forge_pr_files/header.rs file_header
 164 apps/lumen/src/view/forge_pr_files/header.rs files_toolbar
 180 apps/lumen/src/view/forge_pr_files/threads.rs thread_card
