@@ -2,7 +2,6 @@
 //! preview, copy path/content and open-in-inspector actions.
 
 use super::history::short_workspace;
-use crate::icons::{self, AppIcon};
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
@@ -14,13 +13,15 @@ use crate::view::text::{
     fit_mono_left, fit_text, format_bytes, humanize_tool, mono_width, text_width_px,
 };
 use crate::view::theme::ALPHA_HOVER;
+use crate::view::theme::RADIUS_LG;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_SMALL, RADIUS_MD, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
     SPACE_XL, SPACE_XS, accent, cyan, dim, fg_text, green, muted, red,
 };
-use crate::view::theme::{ICON_MD, RADIUS_LG};
 use crate::view::widgets::chip::Chip;
 use crate::view::widgets::press::Pressable;
+use crate::view::widgets::search_frame;
+use crate::view::widgets::text_line as line;
 use crate::view::widgets::{
     self, checkbox, fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered, spacer,
 };
@@ -34,12 +35,6 @@ const ITEM_LIMIT: usize = 60;
 const PREVIEW_LINES: usize = 60;
 /// Page width under which the preview stacks below the list.
 const STACK_BELOW_W: f32 = 560.0;
-
-fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
-}
 
 pub(super) fn artifacts_body(state: &State, width: f32) -> (El, f32) {
     let entries = state.artifacts();
@@ -156,26 +151,16 @@ fn search_row(state: &State, width: f32) -> El {
         },
         None,
     );
-    let mut row_el = row()
-        .key("artifacts.search")
-        .size(Size::Fixed(width), Size::Fixed(TOOLBAR_H))
-        .fill(crate::view::settings::fields::control_fill())
-        .border(crate::view::theme::control_border(), 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_LG, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
-        .child(
-            Pressable::new("artifacts.field.search", placeholder).build(
-                row()
-                    .role("text")
-                    .size(Size::Grow(1.0), Size::Fixed(24.0))
-                    .align(Align::Center)
-                    .child(body),
-                |_s: &mut State| {},
-            ),
-        );
+    let mut row_el = search_frame(width).key("artifacts.search").child(
+        Pressable::new("artifacts.field.search", placeholder).build(
+            row()
+                .role("text")
+                .size(Size::Grow(1.0), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(body),
+            |_s: &mut State| {},
+        ),
+    );
     if !field.is_empty() {
         row_el = row_el.child(
             pill_button(

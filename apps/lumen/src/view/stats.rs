@@ -13,6 +13,7 @@ use crate::view::theme::{
     accent, cyan, dim, divider, fg_text, green, muted, red,
 };
 use crate::view::theme::{RADIUS_LG, RADIUS_MD, RADIUS_XS};
+use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, spacer};
 use external::external_usage_card;
 use lumen_i18n::Arg;
@@ -33,12 +34,6 @@ const SUMMARY_H: f32 = 84.0;
 const TOOLBAR_H: f32 = 38.0;
 const MODEL_ROW_H: f32 = 42.0;
 const SESSION_ROW_H: f32 = 44.0;
-
-fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
-}
 
 fn card(key: String, width: f32, height: f32, rows: Vec<El>) -> El {
     col()

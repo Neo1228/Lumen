@@ -2,12 +2,44 @@
 
 use super::keys;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, text_width_px_weight};
+use crate::view::text::{fit_text, text_width_px, text_width_px_weight, wrap_to_width};
 use crate::view::theme::ICON_SM;
 
 /// Quick Open footer keycap: an 18px pill in the muted tone with 10px medium text.
 pub(in crate::view) fn keycap(key: &str) -> El {
     keys::key_cap(key, keys::KeyStyle::pill())
+}
+
+/// One line that takes its own width at a fixed height.
+pub(in crate::view) fn text_line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
+    El::text(text, size, color)
+        .fit_content()
+        .height(Size::Fixed(h))
+}
+
+/// One line cut to `width` with an ellipsis, in a box of that width.
+pub(in crate::view) fn fitted_line(text: &str, size: f32, color: Color, width: f32, h: f32) -> El {
+    El::text(fit_text(text, size, width, false), size, color)
+        .size(Size::Fixed(width), Size::Fixed(h))
+}
+
+/// `text` wrapped to `width`, one box of `line_h` per line, with the height of the block. Each box
+/// is as wide as its words, so a line that ends in an ellipsis is not read as a cut one.
+pub(in crate::view) fn paragraph(
+    text: &str,
+    size: f32,
+    color: Color,
+    width: f32,
+    line_h: f32,
+) -> (El, f32) {
+    let lines = wrap_to_width(text, size, width, false);
+    let height = lines.len() as f32 * line_h;
+    let mut block = col().size(Size::Fixed(width), Size::Fixed(height));
+    for line in lines {
+        let w = (text_width_px(&line, size, false) + 1.0).min(width);
+        block = block.child(El::text(line, size, color).size(Size::Fixed(w), Size::Fixed(line_h)));
+    }
+    (block, height)
 }
 
 /// Regular label sized to its measured width (+1px slack) and fixed height `h`.

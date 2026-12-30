@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::widgets::paragraph;
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
     row()
@@ -185,13 +186,7 @@ pub(super) fn wrapped_h(text: &str, w: f32, font: f32) -> f32 {
 
 /// Text wrapped to `w`, one fixed-height line per row.
 pub(super) fn wrapped(text: &str, w: f32, font: f32, color: Color) -> El {
-    let lines = wrap_to_width(text, font, w, false);
-    let line_h = (font * 1.45).round();
-    let mut block = col().size(Size::Fixed(w), Size::Fixed(line_h * lines.len() as f32));
-    for line in &lines {
-        block = block.child(fixed_label(line, font, color, line_h));
-    }
-    block
+    paragraph(text, font, color, w, (font * 1.45).round()).0
 }
 
 pub(super) fn comes_with(

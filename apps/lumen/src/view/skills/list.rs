@@ -1,7 +1,9 @@
 //! The skills list and its filters.
 
 use super::*;
-use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::widgets::search_box;
+pub(super) use crate::view::widgets::text_line as line;
 
 /// Why the list is empty: a search that matches nothing, or nothing installed yet.
 fn empty_note(state: &State, width: f32) -> El {
@@ -14,12 +16,6 @@ fn empty_note(state: &State, width: f32) -> El {
         tr("skills.empty_new_hint")
     );
     crate::view::widgets::inline_empty(&tr("skills.empty_title"), &hint, width)
-}
-
-pub(super) fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
 }
 
 pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
@@ -88,7 +84,7 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     blocks.push(tabs);
     total_h += tabs_h + GAP;
     blocks.push(search_row(state, width));
-    total_h += SEARCH_H + GAP;
+    total_h += crate::view::widgets::SEARCH_BOX_H + GAP;
     blocks.push(toolbar(state, width, enabled, total));
     total_h += TOOLBAR_H + GAP;
     blocks.push(
@@ -133,47 +129,19 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
 }
 
 pub(super) fn search_row(state: &State, width: f32) -> El {
-    let query = state.skills_query().to_owned();
+    let query = state.skills_query();
+    let clear = (!query.is_empty()).then(|| {
+        pill_button(
+            state,
+            &tr("skills.clear"),
+            "skills.search.clear",
+            56.0,
+            false,
+        )
+        .on_press(|s: &mut State| s.skills_clear_query())
+    });
     let placeholder = tr("skills.search_placeholder");
-    let shown = if query.is_empty() {
-        placeholder.clone()
-    } else {
-        query.clone()
-    };
-    let mut el = row()
-        .key("skills.search")
-        .role("textbox")
-        .focusable(true)
-        .label(placeholder)
-        .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
-        .fill(t().input)
-        .border(t().ring, 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .on_press(|_s: &mut State| {})
-        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
-        .child(line(
-            fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
-            FS_BODY,
-            if query.is_empty() { dim() } else { fg_text() },
-            18.0,
-        ))
-        .child(spacer());
-    if !query.is_empty() {
-        el = el.child(
-            pill_button(
-                state,
-                &tr("skills.clear"),
-                "skills.search.clear",
-                56.0,
-                false,
-            )
-            .on_press(|s: &mut State| s.skills_clear_query()),
-        );
-    }
-    el
+    search_box("skills.search", placeholder, query, width, clear)
 }
 
 pub(super) fn toolbar(state: &State, width: f32, enabled: usize, total: usize) -> El {
