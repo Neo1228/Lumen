@@ -648,6 +648,8 @@ fn over_the_running_app_a_change_of_what_runs_waits_for_the_window() {
         state.orchestration_config().test_command,
         ["sh", "-c", "true"]
     );
+    let shown = state.confirm_state().expect("a question").body.clone();
+    assert!(shown.contains("Test command: sh -c true"), "{shown}");
     state.confirm_accept();
     assert_eq!(
         state.orchestration_config().test_command,

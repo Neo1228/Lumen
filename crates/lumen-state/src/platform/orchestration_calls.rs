@@ -138,6 +138,49 @@ fn spec_param(params: &Value, config: &OrchestrationConfig) -> Result<TaskSpec, 
 /// The reply to a recorded report, and what it leaves the window to do.
 type Reported = (Reply, Option<Box<After>>);
 
+/// A changed setting as the Settings page names it, with its new value.
+fn change_line(name: &str, value: &str) -> String {
+    let id = match name {
+        "test_command" => "orchestration.settings_ask.test_command",
+        "coordinator_agent" => "settings.orchestration_role_coordinator",
+        "worker_agent" | "worker_kind" => "settings.orchestration_role_worker",
+        "reviewer_agent" | "reviewer_kind" => "settings.orchestration_role_reviewer",
+        "coordinator_approvals" => "settings.orchestration_approvals",
+        "terminal_approvals" => "orchestration.settings_ask.terminal_approvals",
+        "default_tests_gate" => "settings.orchestration_tests_gate",
+        "default_review_gate" => "settings.orchestration_review_gate",
+        "max_concurrent" => "settings.orchestration_concurrency",
+        "max_agents" => "orchestration.settings.max_agents",
+        "max_retries" => "settings.orchestration_retries",
+        "max_worker_depth" => "settings.orchestration_depth",
+        "budget_microusd" => "orchestration.settings.budget",
+        "timeout_secs" => "settings.orchestration_timeout",
+        _ => return format!("{name}: {}", lumen_core::visible::reveal(value)),
+    };
+    let shown = match (name, value) {
+        ("budget_microusd" | "timeout_secs", "0") => {
+            lumen_i18n::tr("orchestration.settings.budget_off")
+        }
+        ("budget_microusd", spent) => spent
+            .parse()
+            .map_or_else(|_| spent.to_owned(), lumen_core::pricing::usd),
+        ("timeout_secs", secs) => format!("{secs}s"),
+        (
+            "coordinator_approvals"
+            | "terminal_approvals"
+            | "default_tests_gate"
+            | "default_review_gate",
+            state,
+        ) => lumen_i18n::tr(if state == "on" {
+            "settings.on"
+        } else {
+            "settings.off"
+        }),
+        (_, other) => lumen_core::visible::reveal(other).into_owned(),
+    };
+    format!("{}: {shown}", lumen_i18n::tr(id))
+}
+
 impl State {
     /// Run one `orchestration.*` IPC method; `None` for any other method.
     pub(crate) fn ipc_orchestration(&mut self, method: &str, params: &Value) -> Option<Reply> {
@@ -265,7 +308,7 @@ impl State {
     ) {
         let listed: Vec<String> = changes
             .iter()
-            .map(|(name, value)| format!("{name}: {}", lumen_core::visible::reveal(value)))
+            .map(|(name, value)| change_line(name, value))
             .collect();
         self.set_confirm(crate::ConfirmState {
             kind: crate::ConfirmKind::OrchestrationSettings { config },
