@@ -62,9 +62,6 @@ pub(super) fn board_view(
         }
     }
     state.kanban_reset(Board::Projects);
-    let drag = state
-        .kanban_drag()
-        .filter(|drag| drag.board == Board::Projects);
     let col_gap = 10.0;
     let inner = (main_w - GUTTER * 2.0).max(200.0);
     let n = columns.len().max(1) as f32;
@@ -79,99 +76,9 @@ pub(super) fn board_view(
         .align(Align::Start)
         .clip();
     let mut max_col_h = 120.0_f32;
-    for (ci, (col_key, label, color, _)) in columns.iter().enumerate() {
-        let col_rows: Vec<(usize, &ProjectRow)> = rows
-            .iter()
-            .enumerate()
-            .filter(|(_, row)| {
-                let value_key = match row.value(&field.id) {
-                    Some(ProjectFieldValue::SingleSelect { option_id, .. }) => option_id.clone(),
-                    Some(ProjectFieldValue::Iteration { iteration_id, .. }) => iteration_id.clone(),
-                    Some(value) => value.display(),
-                    None => String::new(),
-                };
-                &value_key == col_key
-            })
-            .collect();
-        let card_h = 88.0;
-        let cards = col_rows.len() as f32;
-        let col_h = 42.0 + cards * card_h + (cards.max(1.0) - 1.0) * 8.0 + 10.0;
+    for (ci, lane) in columns.iter().enumerate() {
+        let (column, col_h) = board_lane(state, table, (ci, lane), (&rows, col_w), key_prefix);
         max_col_h = max_col_h.max(col_h);
-        let dot = option_color(color);
-        let lane_key = k(&format!("projects.lane.{ci}"));
-        state.kanban_lane(&lane_key, Board::Projects, col_key);
-        let drop_here = drag
-            .as_ref()
-            .is_some_and(|drag| drag.over.as_deref() == Some(col_key.as_str()));
-        let mut column = col()
-            .key(lane_key)
-            .size(Size::Fixed(col_w), Size::Fixed(col_h))
-            .fill(if drop_here {
-                mix(t().accent, t().background, 18.0)
-            } else {
-                mix(muted(), t().background, 5.0)
-            })
-            .border(
-                if drop_here {
-                    t().ring
-                } else {
-                    over(divider(), t().background)
-                },
-                1.0,
-            )
-            .radius(RADIUS_MD)
-            .padding(Edges::xy(SPACE_MD, SPACE_MD))
-            .gap(SPACE_MD);
-        let shown_label = fit_text(label, FS_SMALL, col_w - 46.0, true);
-        let count_text = format!("{}", col_rows.len());
-        column = column.child(
-            row()
-                .size(Size::Fixed(col_w - 16.0), Size::Fixed(26.0))
-                .gap(SPACE_SM)
-                .align(Align::Center)
-                .child(
-                    row()
-                        .size(Size::Fixed(8.0), Size::Fixed(8.0))
-                        .fill(dot)
-                        .radius(RADIUS_XS),
-                )
-                .child(
-                    El::text(shown_label, FS_SMALL, fg_text())
-                        .medium()
-                        .fit_content()
-                        .height(Size::Fixed(16.0)),
-                )
-                .child(spacer())
-                .child(text_line(count_text, FS_TINY, muted(), 14.0)),
-        );
-        if col_rows.is_empty() {
-            column = column.child(
-                row()
-                    .size(Size::Fixed(col_w - 16.0), Size::Fixed(40.0))
-                    .center()
-                    .child(text_line(
-                        tr("forge.projects.no_items"),
-                        FS_TINY,
-                        dim(),
-                        14.0,
-                    )),
-            );
-        }
-        for (card_index, (row_index, row)) in col_rows.iter().enumerate() {
-            let card = board_card(
-                state,
-                row,
-                *row_index,
-                col_key,
-                field,
-                ci,
-                card_index,
-                col_w - 16.0,
-                card_h,
-                key_prefix,
-            );
-            column = column.child(card);
-        }
         board = board.child(column);
     }
     let content_h = max_col_h + 24.0;
@@ -184,6 +91,116 @@ pub(super) fn board_view(
         height,
         main_w,
     )
+}
+
+/// One lane of the board with its cards, and its height.
+fn board_lane(
+    state: &State,
+    table: &Table,
+    (ci, (col_key, label, color, _)): (usize, &(String, String, String, String)),
+    (rows, col_w): (&[ProjectRow], f32),
+    key_prefix: &str,
+) -> (El, f32) {
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let Some(field) = table.view.board_field() else {
+        return (col(), 0.0);
+    };
+    let drag = state
+        .kanban_drag()
+        .filter(|drag| drag.board == Board::Projects);
+    let col_rows: Vec<(usize, &ProjectRow)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            let value_key = match row.value(&field.id) {
+                Some(ProjectFieldValue::SingleSelect { option_id, .. }) => option_id.clone(),
+                Some(ProjectFieldValue::Iteration { iteration_id, .. }) => iteration_id.clone(),
+                Some(value) => value.display(),
+                None => String::new(),
+            };
+            &value_key == col_key
+        })
+        .collect();
+    let card_h = 88.0;
+    let cards = col_rows.len() as f32;
+    let col_h = 42.0 + cards * card_h + (cards.max(1.0) - 1.0) * 8.0 + 10.0;
+
+    let dot = option_color(color);
+    let lane_key = k(&format!("projects.lane.{ci}"));
+    state.kanban_lane(&lane_key, Board::Projects, col_key);
+    let drop_here = drag
+        .as_ref()
+        .is_some_and(|drag| drag.over.as_deref() == Some(col_key.as_str()));
+    let mut column = col()
+        .key(lane_key)
+        .size(Size::Fixed(col_w), Size::Fixed(col_h))
+        .fill(if drop_here {
+            mix(t().accent, t().background, 18.0)
+        } else {
+            mix(muted(), t().background, 5.0)
+        })
+        .border(
+            if drop_here {
+                t().ring
+            } else {
+                over(divider(), t().background)
+            },
+            1.0,
+        )
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_MD, SPACE_MD))
+        .gap(SPACE_MD);
+    let shown_label = fit_text(label, FS_SMALL, col_w - 46.0, true);
+    let count_text = format!("{}", col_rows.len());
+    column = column.child(
+        row()
+            .size(Size::Fixed(col_w - 16.0), Size::Fixed(26.0))
+            .gap(SPACE_SM)
+            .align(Align::Center)
+            .child(
+                row()
+                    .size(Size::Fixed(8.0), Size::Fixed(8.0))
+                    .fill(dot)
+                    .radius(RADIUS_XS),
+            )
+            .child(
+                El::text(shown_label, FS_SMALL, fg_text())
+                    .medium()
+                    .fit_content()
+                    .height(Size::Fixed(16.0)),
+            )
+            .child(spacer())
+            .child(text_line(count_text, FS_TINY, muted(), 14.0)),
+    );
+    if col_rows.is_empty() {
+        column = column.child(
+            row()
+                .size(Size::Fixed(col_w - 16.0), Size::Fixed(40.0))
+                .center()
+                .child(text_line(
+                    tr("forge.projects.no_items"),
+                    FS_TINY,
+                    dim(),
+                    14.0,
+                )),
+        );
+    }
+    for (card_index, (row_index, row)) in col_rows.iter().enumerate() {
+        let card = board_card(
+            state,
+            row,
+            *row_index,
+            col_key,
+            field,
+            ci,
+            card_index,
+            col_w - 16.0,
+            card_h,
+            key_prefix,
+        );
+        column = column.child(card);
+    }
+    (column, col_h)
 }
 
 #[allow(clippy::too_many_arguments, reason = "geometry of one board card")]

@@ -311,24 +311,56 @@ pub(super) fn wrap_filters(chips: Vec<(El, f32)>, width: f32) -> (El, f32) {
 
 /// The Filters popover under the button: state, draft and the people and labels in the loaded rows.
 pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefix: &str) -> El {
+    let width = 320.0_f32.min(main_w - 2.0 * GUTTER);
+    let inner = width - 2.0 * 12.0;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let body = popover_surface(k("tasks.filters.panel"))
+        .role("dialog")
+        .label(tr("forge.tasks.filters_aria"))
+        .padding(Edges::all(SPACE_XL))
+        .gap(SPACE_MD);
+    let h = 24.0;
+
+    let (body, h) = state_filters(state, (body, h), inner, key_prefix);
+    let (body, h) = people_filters(state, (body, h), inner, key_prefix);
+    let panel_h = h.min(height - HEADER_H - TABS_H - 24.0).max(80.0);
+    let x = (main_w - GUTTER - width).max(GUTTER);
+    let y = HEADER_H + 1.0 + TABS_H - 6.0;
+    let scrim = row()
+        .key(k("tasks.filters.scrim"))
+        .role("button")
+        .label(tr("forge.tasks.filters_aria"))
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .on_press(|s: &mut State| s.close_tasks_filters());
+    row()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(1)
+        .child(scrim)
+        .child(
+            body.size(Size::Fixed(width), Size::Fixed(panel_h))
+                .clip()
+                .absolute(x, y),
+        )
+}
+
+/// Open, closed, merged and draft chips.
+fn state_filters(
+    state: &State,
+    (mut body, mut h): (El, f32),
+    inner: f32,
+    key_prefix: &str,
+) -> (El, f32) {
     let tasks = state.forge_tasks();
     let query = tasks.parsed_query();
     let kind = tasks.tab_kind();
-    let width = 320.0_f32.min(main_w - 2.0 * GUTTER);
-    let inner = width - 2.0 * 12.0;
     let k = |name: &str| format!("{key_prefix}{name}");
     let heading = |text: String| {
         El::text(text, FS_TINY, muted())
             .medium()
             .size(Size::Fixed(inner), Size::Fixed(14.0))
     };
-    let mut body = popover_surface(k("tasks.filters.panel"))
-        .role("dialog")
-        .label(tr("forge.tasks.filters_aria"))
-        .padding(Edges::all(SPACE_XL))
-        .gap(SPACE_MD);
-    let mut h = 24.0;
-
     // State.
     let mut state_chips = Vec::new();
     let mut states = vec![
@@ -380,6 +412,25 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
         h += 14.0 + 8.0 + bh + 8.0;
     }
 
+    (body, h)
+}
+
+/// People and labels taken from the rows already loaded.
+fn people_filters(
+    state: &State,
+    (mut body, mut h): (El, f32),
+    inner: f32,
+    key_prefix: &str,
+) -> (El, f32) {
+    let tasks = state.forge_tasks();
+    let query = tasks.parsed_query();
+    let kind = tasks.tab_kind();
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let heading = |text: String| {
+        El::text(text, FS_TINY, muted())
+            .medium()
+            .size(Size::Fixed(inner), Size::Fixed(14.0))
+    };
     // People and labels from the rows already loaded.
     let pool = tasks.pool();
     let distinct = |values: Vec<String>| {
@@ -449,24 +500,5 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
         body = body.child(block);
         h += bh + 8.0;
     }
-    let panel_h = h.min(height - HEADER_H - TABS_H - 24.0).max(80.0);
-    let x = (main_w - GUTTER - width).max(GUTTER);
-    let y = HEADER_H + 1.0 + TABS_H - 6.0;
-    let scrim = row()
-        .key(k("tasks.filters.scrim"))
-        .role("button")
-        .label(tr("forge.tasks.filters_aria"))
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .absolute(0.0, 0.0)
-        .on_press(|s: &mut State| s.close_tasks_filters());
-    row()
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .absolute(0.0, 0.0)
-        .layer(1)
-        .child(scrim)
-        .child(
-            body.size(Size::Fixed(width), Size::Fixed(panel_h))
-                .clip()
-                .absolute(x, y),
-        )
+    (body, h)
 }
