@@ -281,7 +281,35 @@ impl State {
             };
             self.selection_pointer_down_ext(x, y, shift, count);
         }
-        match key.as_deref() {
+        self.pointer_down_row(key.as_deref(), (x, y), (shift, cmd), clicks);
+        self.layout.drag = Drag::None;
+        if self.terms.floating.open
+            && let Some(edge) = key.as_deref().and_then(FloatingEdge::from_key)
+            && !(self.terms.floating.maximized && edge.is_resize())
+        {
+            if edge.is_resize() && self.terms.floating.maximized {
+                return;
+            }
+            let origin = self.floating_terminal_bounds();
+            self.layout.drag = Drag::Floating {
+                edge,
+                start: (x, y),
+                origin,
+            };
+            return;
+        }
+        self.pointer_down_layout(key.as_deref(), (x, y), shift || cmd);
+    }
+
+    /// What a press on a row or field does.
+    fn pointer_down_row(
+        &mut self,
+        key: Option<&str>,
+        (x, y): (f32, f32),
+        (shift, cmd): (bool, bool),
+        clicks: Option<u8>,
+    ) {
+        match key {
             Some(row) if row.starts_with("file.") || row.starts_with("dir.") => {
                 if let Some((path, is_dir)) = self.file_key_target(row) {
                     self.files.tree.open_preview_click = !is_dir && clicks.unwrap_or(1) == 1;
@@ -353,23 +381,11 @@ impl State {
             }
             _ => {}
         }
-        self.layout.drag = Drag::None;
-        if self.terms.floating.open
-            && let Some(edge) = key.as_deref().and_then(FloatingEdge::from_key)
-            && !(self.terms.floating.maximized && edge.is_resize())
-        {
-            if edge.is_resize() && self.terms.floating.maximized {
-                return;
-            }
-            let origin = self.floating_terminal_bounds();
-            self.layout.drag = Drag::Floating {
-                edge,
-                start: (x, y),
-                origin,
-            };
-            return;
-        }
-        if let Some(key_text) = key.as_deref().filter(|k| k.starts_with("resize.")) {
+    }
+
+    /// Start a resize or drag, and move the focus to the pressed pane.
+    fn pointer_down_layout(&mut self, key: Option<&str>, (x, y): (f32, f32), modified: bool) {
+        if let Some(key_text) = key.filter(|k| k.starts_with("resize.")) {
             self.focus_resize_seam(key_text);
         }
         let widths = self.layout_widths();
@@ -398,7 +414,7 @@ impl State {
                 return;
             }
         }
-        let key_group = key.as_deref().and_then(|key_text| {
+        let key_group = key.and_then(|key_text| {
             group_from_dock_key(key_text)
                 .or_else(|| parse_dock_tab_key(key_text).map(|(group, _)| group))
         });
@@ -417,18 +433,17 @@ impl State {
         } else if key.is_some() {
             self.set_focused_group(PRIMARY_GROUP);
         }
-        if let Some(key_text) = key.as_deref()
+        if let Some(key_text) = key
             && let Some((group, _)) = parse_dock_tab_key(key_text)
         {
             self.set_focused_group(group);
         }
-        if let Some(key_text) = key.as_deref()
+        if let Some(key_text) = key
             && self.kanban_press(key_text, (x, y))
         {
             return;
         }
         if let Some(index) = key
-            .as_deref()
             .and_then(|key_text| {
                 key_text
                     .strip_prefix("ws.open.")
@@ -437,7 +452,7 @@ impl State {
             .and_then(|index| index.parse::<usize>().ok())
             && let Some(row) = self.workspace_row_view(index)
         {
-            if shift || cmd {
+            if modified {
                 return;
             }
             self.layout.drag = Drag::Workspace(WorkspaceDrag::Pressed {
@@ -447,7 +462,6 @@ impl State {
             return;
         }
         if let Some(index) = key
-            .as_deref()
             .and_then(|key_text| key_text.strip_prefix("workspaces.repo."))
             .and_then(|index| index.parse::<usize>().ok())
             && let Some(group) = self.workspace_list_view().groups.into_iter().nth(index)
@@ -458,7 +472,7 @@ impl State {
             });
             return;
         }
-        if let Some((group, tab)) = key.as_deref().and_then(parse_dock_tab_key)
+        if let Some((group, tab)) = key.and_then(parse_dock_tab_key)
             && self.layout.bench.group_of(&tab) == Some(group)
         {
             self.layout.drag = Drag::Tab(TabDrag::Pressed {
