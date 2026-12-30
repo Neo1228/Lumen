@@ -79,45 +79,23 @@ fn run_live(
     child.wait_with_output().expect("CLI output")
 }
 
-/// A provider host whose every turn fails at once: no agent program is involved.
-struct NoReviewer;
-
-impl lumen_orchestration::ProviderHost for NoReviewer {
-    fn run(
-        &self,
-        _task: &lumen_orchestration::ProviderTask,
-    ) -> lumen_orchestration::agent::AgentOutput {
-        lumen_orchestration::agent::AgentOutput {
-            code: Some(1),
-            stdout: String::new(),
-            stderr: "scripted: no reviewer".to_owned(),
-            timed_out: false,
-            usage: None,
-            session: None,
-            blocked: None,
-        }
-    }
-
-    fn append_ledger(&self, _path: &Path, _lines: &str) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-fn wait_until_no_agent_works(state: &mut lumen_state::State, data: &Path, run_id: &str) {
-    let store = lumen_orchestration::Store::new(data);
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while store
-        .load_run(run_id)
-        .expect("run")
-        .tasks
-        .iter()
-        .flat_map(|task| &task.dispatches)
-        .any(|dispatch| dispatch.status == lumen_orchestration::model::DispatchStatus::Running)
-    {
-        assert!(Instant::now() < deadline, "the reviewer went on");
-        state.tick();
-        std::thread::sleep(Duration::from_millis(5));
-    }
+/// Settings whose agents are a program that does not exist: the app starts no agent, so no
+/// process of this test ever counts as one.
+fn no_agents(data: &Path) {
+    let missing = lumen_orchestration::AgentConfig {
+        program: data.join("no-agent").to_string_lossy().into_owned(),
+        args: Vec::new(),
+    };
+    lumen_orchestration::Orchestrator::open(data)
+        .save_config(lumen_orchestration::OrchestrationConfig {
+            worker_kind: lumen_orchestration::model::AgentKind::Command,
+            reviewer_kind: lumen_orchestration::model::AgentKind::Command,
+            coordinator_agent: missing.clone(),
+            worker_agent: missing.clone(),
+            reviewer_agent: missing,
+            ..lumen_orchestration::OrchestrationConfig::default()
+        })
+        .expect("config");
 }
 
 #[test]
@@ -125,8 +103,7 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
     let dir = TestDir::with_prefix("lumen-cli", "orch-live");
     let data = dir.join("data");
     std::fs::create_dir_all(&data).expect("data");
-    // Installed before the app installs its own: the reviewer the app starts is scripted.
-    lumen_orchestration::set_provider_host(std::sync::Arc::new(NoReviewer));
+    no_agents(&data);
     let server = lumen_platform::ipc::Server::start(&data, "9.9.9").expect("ipc server");
     let mut state = lumen_state::State::headless_with_data_dir(data.clone());
     let plan = dir.join("plan.json");
@@ -207,8 +184,6 @@ fn orchestrate_verbs_drive_the_running_app_over_ipc() {
         ],
     ));
     assert_eq!(review["tasks"][0]["state"], "review");
-    // The person decides once the reviewer has given up.
-    wait_until_no_agent_works(&mut state, &data, &run_id);
     let approved = ok_json(&run_live(
         &mut state,
         &server,
