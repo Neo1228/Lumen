@@ -61,7 +61,7 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 - HTTP, file, and child-process reads are bounded.
 - Agent processes and terminals inherit your environment, your provider keys included, but not Lumen's own credentials. The terminal daemon's process gets only the variables it needs to run.
 - A terminal shell may set such a variable again from its startup files: a `LUMEN_GITEA_TOKEN` exported in your profile is there in a login shell (the macOS default), and elsewhere if the shell's own rc file exports it; one that only the app's environment had is not.
-- Third-party GitHub Actions are pinned to full commit SHAs; `actions/*` and `github/*` are followed by major tag. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
+- Every GitHub Action is pinned to a full commit SHA. Dependabot waits before proposing a new release, except for security updates. CodeQL scans Rust and the workflows weekly.
 - Built-in tool shell commands use a scrubbed environment, workspace cwd, 120 s default timeout (600 s maximum), and `.git` write protection outside `Full`.
 - `lumen ask` defaults to `--approvals deny`.
 - Remote SSH REPL exposes an allowlist and refuses `!cmd` or arbitrary shell commands.
@@ -71,7 +71,8 @@ The full model is in [docs/architecture/security.md](docs/architecture/security.
 These are known limitations, not hidden:
 
 - Policy path checks are lexical; symlink resolution belongs to the OS sandbox.
-- Remote `authorized_keys` options (`from=`, `command=`) are accepted but not enforced.
+- A remote `authorized_keys` line with an option the server cannot enforce (`from=`, `command=`) is ignored, so that key cannot sign in.
+- On macOS, keys Lumen stores in the Keychain are written with the system's `security` tool. Any program that runs as you outside a sandbox, an agent CLI included, can read them with the same tool, and macOS does not ask. Lumen's command sandbox blocks this. Use keys with a spending limit.
 - On a non-loopback bind the companion server serves HTTPS with its own local CA; phones verify the certificate fingerprint when pairing. `--insecure-http` turns this off and `--tls-proxy` leaves TLS to a reverse proxy. See [Companion TLS](docs/architecture/companion-tls.md).
 - Real-device PWA, real TLS proxy, VoiceOver, and Windows/Linux runtime paths are not fully verified.
 - The updater trusts exactly one signing key and has no revocation list: a leaked key cannot be withdrawn from installed copies (see below).

@@ -13,6 +13,9 @@ use std::ops::Range;
 
 mod loose;
 mod possible;
+mod prefixes;
+
+use prefixes::{PREFIXES, STARTS};
 
 pub use loose::redact_loose;
 
@@ -363,30 +366,6 @@ fn run_len(text: &str, keep: impl Fn(u8) -> bool) -> usize {
     text.bytes().take_while(|b| keep(*b)).count()
 }
 
-/// Prefix, shortest tail and rule of a provider key.
-const PREFIXES: [(&str, usize, &str); 20] = [
-    ("sk-ant-", 16, "anthropic-key"),
-    ("sk-proj-", 16, "openai-key"),
-    ("sk-", 16, "api-secret-key"),
-    ("sk_live_", 16, "stripe-key"),
-    ("rk_live_", 16, "stripe-key"),
-    ("ghp_", 20, "github-token"),
-    ("gho_", 20, "github-token"),
-    ("ghu_", 20, "github-token"),
-    ("ghs_", 20, "github-token"),
-    ("ghr_", 20, "github-token"),
-    ("github_pat_", 20, "github-token"),
-    ("glpat-", 20, "gitlab-token"),
-    ("npm_", 30, "npm-token"),
-    ("hf_", 30, "huggingface-token"),
-    ("xoxb-", 10, "slack-token"),
-    ("xoxa-", 10, "slack-token"),
-    ("xoxp-", 10, "slack-token"),
-    ("xoxr-", 10, "slack-token"),
-    ("xapp-", 10, "slack-token"),
-    ("AIza", 30, "google-api-key"),
-];
-
 /// The provider key starting at byte `i`: its end and rule, or with no rule the end of a run
 /// that holds none, so that one long line is read once.
 fn prefixed_key(line: &str, i: usize) -> Option<(usize, Option<&'static str>)> {
@@ -407,8 +386,8 @@ fn prefixed_key(line: &str, i: usize) -> Option<(usize, Option<&'static str>)> {
             continue;
         };
         let n = run_len(tail, is_key_char);
-        // A bare `sk-` run of lowercase words is a CSS class or a slug, not a key.
-        let worded = prefix == "sk-"
+        // After these a run of lowercase words is a CSS class, a slug or a function name.
+        let worded = matches!(prefix, "sk-" | "gsk_" | "jina_")
             && !tail.as_bytes()[..n]
                 .iter()
                 .any(|b| b.is_ascii_digit() || b.is_ascii_uppercase());
@@ -454,10 +433,7 @@ fn certain_in_line(line: &str, mut report: impl FnMut(&'static str, Range<usize>
             || (i >= 2 && bytes[i - 2] == b'\\' && matches!(bytes[i - 1], b'n' | b't' | b'r'))
             || (i >= 3 && bytes[i - 3] == b'%');
         if boundary
-            && matches!(
-                bytes[i],
-                b's' | b'r' | b'g' | b'n' | b'h' | b'x' | b'A' | b'e'
-            )
+            && STARTS[usize::from(bytes[i])]
             && let Some((end, rule)) = prefixed_key(line, i)
         {
             if let Some(rule) = rule {

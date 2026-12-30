@@ -61,10 +61,45 @@ fn certain_shapes_are_found_with_line_and_range() {
 }
 
 #[test]
+fn every_prefix_is_found_at_its_shortest_and_not_below() {
+    for (row, (prefix, min, rule)) in PREFIXES.iter().enumerate() {
+        let secret = key(prefix, *min);
+        assert_eq!(
+            rules(&format!("비밀 {secret}")),
+            [(*rule, Tier::Certain)],
+            "{prefix}"
+        );
+        let short = key(prefix, min - 1);
+        assert!(
+            rules(&short)
+                .iter()
+                .all(|(_, tier)| *tier == Tier::Possible),
+            "{prefix}"
+        );
+        // A row behind a shorter prefix of itself would never be reached.
+        assert!(
+            PREFIXES[..row].iter().all(|(p, ..)| !prefix.starts_with(p)),
+            "{prefix}"
+        );
+    }
+}
+
+#[test]
+fn a_token_of_lowercase_letters_is_still_a_token() {
+    for (prefix, rule) in [("xoxb-", "slack-token"), ("ghp_", "github-token")] {
+        let secret = format!("{prefix}{}", "abcdefghij".repeat(3));
+        assert_eq!(rules(&secret), [(rule, Tier::Certain)], "{prefix}");
+    }
+}
+
+#[test]
 fn ordinary_text_has_no_certain_finding() {
     for text in [
         "task-list-item-with-a-very-long-css-class-name",
         ".sk-cube-grid-animation-delay-wrapper",
+        "gsk_render_node_get_the_bounds_of_every_child_node_in_order(node)",
+        "napi_create_reference_with_a_finalizer_callback(env)",
+        "SG.regions.where(name).limit",
         "let marker = \"-----BEGIN PRIVATE KEY-----\";",
         "https://hooks.slack.com/services/",
         "const AKIA_PREFIX: &str = \"AKIA\";",
