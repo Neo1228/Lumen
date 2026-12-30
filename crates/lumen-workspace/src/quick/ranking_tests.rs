@@ -141,3 +141,16 @@ fn korean_names_are_listed_in_a_repository_and_match_either_spelling() {
         assert!(dir.join(&found[0]).is_file(), "{found:?}");
     }
 }
+
+/// Git on Linux and Windows lists such a name as it is stored.
+#[test]
+fn a_name_of_separate_jamo_is_found_as_listed() {
+    let stored = "src/\u{1107}\u{1169}\u{1100}\u{1169}\u{1109}\u{1165}.md";
+    let index = QuickIndex {
+        tracked: vec!["src/main.rs".to_owned(), stored.to_owned()],
+        ..QuickIndex::default()
+    };
+    for query in ["보고", "src/보고", "보고서"] {
+        assert_eq!(rank(&index, query, &[], 5), [stored], "{query}");
+    }
+}

@@ -176,7 +176,15 @@ fn identity(path: &Path) -> Option<(u64, u64)> {
     path.metadata().ok().map(|meta| (meta.dev(), meta.ino()))
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+fn identity(path: &Path) -> Option<(u64, u64)> {
+    // The handle is closed again at once: an open one would keep the folder from going away.
+    let folder = winapi_util::Handle::from_path_any(path).ok()?;
+    let info = winapi_util::file::information(&folder).ok()?;
+    Some((info.volume_serial_number(), info.file_index()))
+}
+
+#[cfg(not(any(unix, windows)))]
 fn identity(path: &Path) -> Option<(u64, u64)> {
     path.is_dir().then_some((0, 0))
 }

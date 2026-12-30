@@ -195,7 +195,9 @@ mod tests {
     use crate::native::fs_tools::ToolOutcome;
     use crate::native::shell::tool_run_command;
     use crate::types::{ApprovalDecision, ApprovalHook, HarnessMode};
-    use lumen_common::sandbox::{Support, scoped_level, scoped_options};
+    #[cfg(target_os = "macos")]
+    use lumen_common::sandbox::scoped_options;
+    use lumen_common::sandbox::{Support, scoped_level};
     use lumen_common::testutil::TestDir;
     use std::sync::{Arc, Mutex};
 

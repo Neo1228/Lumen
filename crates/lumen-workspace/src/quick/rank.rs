@@ -305,7 +305,9 @@ impl<'q, 'p> Ranking<'q, 'p> {
     }
 
     fn add(&mut self, paths: &'p [String], ignored: bool) {
-        let found = self.matcher.match_list(paths);
+        // Names of separate jamo, as `lower_path_into` reads them.
+        let composed: Vec<Cow<'_, str>> = paths.iter().map(|path| compose_hangul(path)).collect();
+        let found = self.matcher.match_list(&composed);
         for hit in &found {
             let Some(path) = paths.get(hit.index as usize) else {
                 continue;
@@ -325,16 +327,13 @@ impl<'q, 'p> Ranking<'q, 'p> {
             return;
         };
         let mut matched = found.iter().map(|hit| hit.index as usize).peekable();
-        let missed: Vec<&String> = paths
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| matched.next_if_eq(at).is_none())
-            .map(|(_, path)| path)
+        let missed: Vec<usize> = (0..paths.len())
+            .filter(|at| matched.next_if_eq(at).is_none())
             .collect();
-        let names: Vec<&str> = missed.iter().map(|path| file_name(path)).collect();
+        let names: Vec<&str> = missed.iter().map(|&at| file_name(&composed[at])).collect();
         for hit in typos.match_list(&names) {
-            if let Some(&path) = missed.get(hit.index as usize) {
-                self.push(path, typo_score(hit), ignored);
+            if let Some(&at) = missed.get(hit.index as usize) {
+                self.push(&paths[at], typo_score(hit), ignored);
             }
         }
     }

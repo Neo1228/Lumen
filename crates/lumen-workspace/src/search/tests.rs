@@ -324,6 +324,8 @@ fn walker_files_are_what_git_lists() {
         .args(["--exact", "--nocapture"])
         .env(FIXTURE, &*base)
         .env("HOME", base.join("home"))
+        // Home on Windows, for the walker; git asks for `HOME` first there too.
+        .env("USERPROFILE", base.join("home"))
         .env("XDG_CONFIG_HOME", base.join("home/.config"))
         .env("GIT_CONFIG_NOSYSTEM", "1")
         .env_remove("GIT_CONFIG_GLOBAL")

@@ -6,7 +6,8 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 crates() {
-  cargo tree --locked -p lumen --target "$1" -e normal,build --prefix none --format '{p}' "${@:2}" |
+  # CI asks for colours, which would hide the `(*)` of a crate listed before.
+  cargo --color never tree --locked -p lumen --target "$1" -e normal,build --prefix none --format '{p}' "${@:2}" |
     sed 's/ (\*)$//' | LC_ALL=C sort -u
 }
 arm="$(crates aarch64-apple-darwin "$@")"
