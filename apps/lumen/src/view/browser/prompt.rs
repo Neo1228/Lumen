@@ -52,43 +52,7 @@ pub(super) fn browser_prompt_layer(
             .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
             .size(Size::Fixed(inner_w), Size::Fixed(28.0))
     };
-    let (title, body) = match prompt.kind {
-        PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::Prompt => (
-            if prompt.origin.is_empty() {
-                tr("terminal_browser.prompt.says_anonymous")
-            } else {
-                tr_args(
-                    "terminal_browser.prompt.says",
-                    &[("origin", Arg::Str(&prompt.origin))],
-                )
-            },
-            prompt.message.clone(),
-        ),
-        PagePromptKind::BeforeUnload => (
-            tr("terminal_browser.prompt.leave_title"),
-            tr("terminal_browser.prompt.leave_body"),
-        ),
-        PagePromptKind::HttpAuth { .. } => (
-            tr("terminal_browser.prompt.auth_sign_in"),
-            tr_args(
-                "terminal_browser.prompt.auth_description",
-                &[("origin", Arg::Str(&prompt.origin))],
-            ),
-        ),
-        PagePromptKind::FileChooser { multiple } => (
-            tr(if multiple {
-                "terminal_browser.prompt.file_title_many"
-            } else {
-                "terminal_browser.prompt.file_title_one"
-            }),
-            tr(match (ui.file_chooser, multiple) {
-                (true, true) => "upload.hint_many",
-                (true, false) => "upload.hint_one",
-                (false, true) => "terminal_browser.prompt.file_hint_many",
-                (false, false) => "terminal_browser.prompt.file_hint_one",
-            }),
-        ),
-    };
+    let (title, body) = prompt_text(prompt, ui.file_chooser);
     // Absolute cards do not size to their content: add the child heights up front. When the page
     // area is short (small window, logs open) the card tightens so its buttons stay visible.
     let title_lines = crate::view::text::wrap_to_width(&title, FS_BODY, inner_w, false)
@@ -222,6 +186,68 @@ pub(super) fn browser_prompt_layer(
         }
         _ => {}
     }
+    let buttons = prompt_buttons(state, prompt, inner_w);
+    card = card.child(buttons);
+    // The scrim and the card are siblings so both paint above the page content.
+    col()
+        .key("browser.prompt")
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(4)
+        .child(
+            row()
+                .key("browser.prompt.scrim")
+                .size(Size::Fixed(width), Size::Fixed(height))
+                .absolute(0.0, 0.0)
+                .fill(over(crate::view::brand::black(110), canvas())),
+        )
+        .child(card)
+}
+
+/// The heading and the message of one kind of dialog.
+fn prompt_text(prompt: &PagePrompt, file_chooser: bool) -> (String, String) {
+    match prompt.kind {
+        PagePromptKind::Alert | PagePromptKind::Confirm | PagePromptKind::Prompt => (
+            if prompt.origin.is_empty() {
+                tr("terminal_browser.prompt.says_anonymous")
+            } else {
+                tr_args(
+                    "terminal_browser.prompt.says",
+                    &[("origin", Arg::Str(&prompt.origin))],
+                )
+            },
+            prompt.message.clone(),
+        ),
+        PagePromptKind::BeforeUnload => (
+            tr("terminal_browser.prompt.leave_title"),
+            tr("terminal_browser.prompt.leave_body"),
+        ),
+        PagePromptKind::HttpAuth { .. } => (
+            tr("terminal_browser.prompt.auth_sign_in"),
+            tr_args(
+                "terminal_browser.prompt.auth_description",
+                &[("origin", Arg::Str(&prompt.origin))],
+            ),
+        ),
+        PagePromptKind::FileChooser { multiple } => (
+            tr(if multiple {
+                "terminal_browser.prompt.file_title_many"
+            } else {
+                "terminal_browser.prompt.file_title_one"
+            }),
+            tr(match (file_chooser, multiple) {
+                (true, true) => "upload.hint_many",
+                (true, false) => "upload.hint_one",
+                (false, true) => "terminal_browser.prompt.file_hint_many",
+                (false, false) => "terminal_browser.prompt.file_hint_one",
+            }),
+        ),
+    }
+}
+
+/// Cancel and the confirming button, named for the dialog.
+fn prompt_buttons(state: &State, prompt: &PagePrompt, inner_w: f32) -> El {
+    let ui = state.browser();
     let (cancel, confirm) = match prompt.kind {
         PagePromptKind::Alert => (None, tr("terminal_browser.prompt.ok")),
         PagePromptKind::Confirm | PagePromptKind::Prompt => (
@@ -272,19 +298,5 @@ pub(super) fn browser_prompt_layer(
             }
         },
     ));
-    card = card.child(buttons);
-    // The scrim and the card are siblings so both paint above the page content.
-    col()
-        .key("browser.prompt")
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .absolute(0.0, 0.0)
-        .layer(4)
-        .child(
-            row()
-                .key("browser.prompt.scrim")
-                .size(Size::Fixed(width), Size::Fixed(height))
-                .absolute(0.0, 0.0)
-                .fill(over(crate::view::brand::black(110), canvas())),
-        )
-        .child(card)
+    buttons
 }
