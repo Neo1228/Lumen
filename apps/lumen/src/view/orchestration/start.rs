@@ -188,7 +188,9 @@ fn plan_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, blocks: &
 /// One command in full, hidden characters spelled out, with the warning the approval card
 /// gives it.
 fn command_block(line: &str, risk: Option<ApprovalRisk>, width: f32) -> (El, f32) {
-    let cells = (width / mono_width("0", FS_SMALL).max(1.0)).floor().max(8.0);
+    let cells = (width / mono_width("0", FS_SMALL).max(1.0))
+        .floor()
+        .max(8.0);
     let shown = reveal(line);
     let rows = approval_rows(&shown, cells as usize);
     let mut height = 18.0 * rows.len() as f32;
@@ -218,7 +220,12 @@ pub(super) fn commands_card(state: &State, run: &Run, width: f32) -> Option<(El,
     let mut shown: Vec<String> = Vec::new();
     for (task, line) in waiting {
         if !shown.contains(&task) {
-            rows.push(fixed_label_semibold(&reveal(&task), FS_SMALL, fg_text(), 18.0));
+            rows.push(fixed_label_semibold(
+                &reveal(&task),
+                FS_SMALL,
+                fg_text(),
+                18.0,
+            ));
             height += 18.0;
             shown.push(task);
         }
