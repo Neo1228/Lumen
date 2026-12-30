@@ -137,7 +137,10 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
         ),
     ];
     // A build with a release key ignores the setting.
-    if lumen_platform::updater::BUILTIN_PUBLIC_KEY.trim().is_empty() {
+    if lumen_platform::updater::BUILTIN_PUBLIC_KEY
+        .trim()
+        .is_empty()
+    {
         rows.push(settings_switch_row(
             state,
             cols,
