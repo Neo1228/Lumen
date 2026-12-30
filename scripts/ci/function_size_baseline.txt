@@ -42,7 +42,6 @@
 293 apps/lumen/src/view/forge_projects/pickers.rs picker_overlay
 239 apps/lumen/src/view/forge_projects/table.rs table_view
 268 apps/lumen/src/view/image_lightbox.rs image_lightbox_overlay
-450 apps/lumen/src/view/inbox/page.rs inbox_page
 181 apps/lumen/src/view/inspector/debug.rs debug_panel
 250 apps/lumen/src/view/inspector/debug.rs section_rows
 254 apps/lumen/src/view/inspector/diff/header.rs header
@@ -93,7 +92,6 @@
 333 apps/lumen/src/view/settings/extensions.rs plugins_rows
 212 apps/lumen/src/view/settings/general.rs general_rows
 389 apps/lumen/src/view/settings/general/appearance.rs appearance_rows
-452 apps/lumen/src/view/settings/general/notifications.rs notifications_rows
 224 apps/lumen/src/view/settings/general_sub/open_in.rs app_row
 189 apps/lumen/src/view/settings/general_sub/open_in.rs open_in_rows
 207 apps/lumen/src/view/settings/general_sub/worktrees.rs worktree_rows
@@ -113,7 +111,6 @@
 244 apps/lumen/src/view/settings/shortcuts/list.rs shortcut_row
 166 apps/lumen/src/view/settings/surface_tiles.rs chat_preview
 209 apps/lumen/src/view/settings/system.rs advanced_rows
-459 apps/lumen/src/view/settings/system.rs privacy_rows
 275 apps/lumen/src/view/settings/usage.rs usage_rows
 241 apps/lumen/src/view/shell/board.rs board_dialog
 211 apps/lumen/src/view/shell/board.rs board_row
@@ -132,7 +129,6 @@
 283 apps/lumen/src/view/skills/list.rs skill_row
 309 apps/lumen/src/view/slash_popup.rs slash_popup
 174 apps/lumen/src/view/stats/external.rs external_usage_card
-487 apps/lumen/src/view/tasks_page.rs tasks_page
 155 apps/lumen/src/view/tasks_page/filters.rs filters_popover
 194 apps/lumen/src/view/tasks_page/table.rs task_row
 223 apps/lumen/src/view/terminal/content.rs terminal_content

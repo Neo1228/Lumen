@@ -100,20 +100,27 @@ pub(super) fn sound_options(
 }
 
 pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = event_rows(state, cols, kp);
+    rows.extend(where_rows(state, cols, kp));
+    rows.extend(sound_rows(state, cols, kp));
+    rows.extend(system_rows(state, cols, kp));
+    rows
+}
+
+/// A switch with an optional glyph, greyed while notifications are off.
+fn event_row<'a>(
+    state: &'a State,
+    cols: SettingsCols,
+    kp: &'a str,
+) -> impl Fn(Option<AppIcon>, &str, &str, bool, &str, fn(&mut State, bool)) -> El + 'a {
     use crate::view::settings::rows::settings_switch_row_ex;
-    let prefs = state.settings_ui().prefs();
     let enabled = state.settings().notifications;
-    let small = SettingsCols {
-        small: true,
-        ..cols
-    };
-    let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
-    let event_row = |icon: Option<AppIcon>,
-                     title: &str,
-                     desc: &str,
-                     on: bool,
-                     id: &str,
-                     action: fn(&mut State, bool)| {
+    move |icon: Option<AppIcon>,
+          title: &str,
+          desc: &str,
+          on: bool,
+          id: &str,
+          action: fn(&mut State, bool)| {
         anchored(
             state,
             kp,
@@ -130,7 +137,15 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
                 action,
             ),
         )
-    };
+    }
+}
+
+/// The master switch, which events notify, and the performance notices.
+fn event_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    use crate::view::settings::rows::settings_switch_row_ex;
+    let prefs = state.settings_ui().prefs();
+    let enabled = state.settings().notifications;
+    let event_row = event_row(state, cols, kp);
     let mut rows = vec![
         settings_group_marker(""),
         anchored(
@@ -245,6 +260,14 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
             State::set_perf_history_notice,
         ),
     ));
+    rows
+}
+
+/// Where and when banners show.
+fn where_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.settings_ui().prefs();
+    let event_row = event_row(state, cols, kp);
+    let mut rows = Vec::new();
     rows.push(settings_group_marker("ui_polish.notify.group_where"));
     rows.extend([
         // Text only: the other rows of this group have no glyph that fits.
@@ -317,6 +340,19 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
             quiet_time_row(state, cols, kp, false),
         ));
     }
+    rows
+}
+
+/// Sounds, their files and volume.
+fn sound_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.settings_ui().prefs();
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let (turn_keys, agent_keys) = (sound_keys("turn"), sound_keys("agent"));
+    let event_row = event_row(state, cols, kp);
+    let mut rows = Vec::new();
     rows.push(settings_group_marker("ui_polish.notify.group_sound"));
     // Rows that would do nothing without a sound player are left out.
     let sound_ok = state.notification_status().sound_supported;
@@ -438,6 +474,13 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
             ),
         ));
     }
+    rows
+}
+
+/// The test button, system permission and muted workspaces.
+fn system_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let enabled = state.settings().notifications;
+    let mut rows = Vec::new();
     rows.push(settings_group_marker("ui_polish.notify.group_system"));
     rows.push(anchored(
         state,
