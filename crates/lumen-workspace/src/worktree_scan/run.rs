@@ -19,6 +19,24 @@ pub(super) fn quiet_git_ok(path: &Path, args: &[&str]) -> Result<String, Workspa
     Err(WorkspaceError::Message(failure_reason(&err).to_owned()))
 }
 
+/// Git run for the engine itself, with `env` added: exit code, standard output and error.
+pub(super) fn engine_output(
+    path: &Path,
+    env: &[(&str, &str)],
+    args: &[&str],
+) -> Result<(Option<i32>, String, String), WorkspaceError> {
+    let mut command = proc::engine_git();
+    command
+        .args([
+            "-c",
+            "core.splitIndex=false",
+            "-c",
+            "core.untrackedCache=false",
+        ])
+        .envs(env.iter().copied());
+    run_git(command, path, args)
+}
+
 fn run_git(
     mut command: std::process::Command,
     path: &Path,

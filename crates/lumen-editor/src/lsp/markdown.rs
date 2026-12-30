@@ -1,7 +1,8 @@
 //! The Markdown a server puts in hover, signature and completion documentation, reduced to what
 //! a small popup draws: fenced code, headings, bullets, rules and paragraphs with inline code,
-//! bold, italic and links. Not a full CommonMark parser: no tables, no HTML, no nesting.
+//! bold, italic and links. Read by `pulldown-cmark`; tables and raw HTML show as text.
 
+use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
 use serde_json::Value;
 
 /// How a run of inline text is drawn.
@@ -48,260 +49,136 @@ pub enum Block {
 /// Longest document the popups keep (bytes of source text).
 const MAX_SOURCE: usize = 8000;
 
-/// Inline spans of one line of Markdown.
-pub fn parse_inline(line: &str) -> Vec<Span> {
-    let chars: Vec<char> = line.chars().collect();
-    let mut spans: Vec<Span> = Vec::new();
-    let mut plain = String::new();
-    let flush = |plain: &mut String, spans: &mut Vec<Span>| {
-        if !plain.is_empty() {
-            spans.push(Span::new(std::mem::take(plain), Style::Plain));
-        }
-    };
-    let mut i = 0;
-    while i < chars.len() {
-        let ch = chars[i];
-        match ch {
-            '\\' if chars.get(i + 1).is_some_and(char::is_ascii_punctuation) => {
-                plain.push(chars[i + 1]);
-                i += 2;
-            }
-            '`' => {
-                let ticks = chars[i..].iter().take_while(|c| **c == '`').count();
-                match find_run(&chars, i + ticks, '`', ticks) {
-                    Some(end) => {
-                        flush(&mut plain, &mut spans);
-                        let body: String = chars[i + ticks..end].iter().collect();
-                        spans.push(Span::new(body.trim().to_owned(), Style::Code));
-                        i = end + ticks;
-                    }
-                    None => {
-                        plain.extend(std::iter::repeat_n('`', ticks));
-                        i += ticks;
-                    }
-                }
-            }
-            '*' | '_' if chars.get(i + 1) == Some(&ch) && emphasis_opens(&chars, i, 2) => {
-                match find_run(&chars, i + 2, ch, 2) {
-                    Some(end) if end > i + 2 => {
-                        flush(&mut plain, &mut spans);
-                        let body: String = chars[i + 2..end].iter().collect();
-                        spans.push(Span::new(body, Style::Bold));
-                        i = end + 2;
-                    }
-                    _ => {
-                        plain.push(ch);
-                        i += 1;
-                    }
-                }
-            }
-            '*' if emphasis_opens(&chars, i, 1) => match find_run(&chars, i + 1, '*', 1) {
-                Some(end) if end > i + 1 => {
-                    flush(&mut plain, &mut spans);
-                    let body: String = chars[i + 1..end].iter().collect();
-                    spans.push(Span::new(body, Style::Italic));
-                    i = end + 1;
-                }
-                _ => {
-                    plain.push(ch);
-                    i += 1;
-                }
-            },
-            '[' => match link_at(&chars, i) {
-                Some((text, next)) => {
-                    flush(&mut plain, &mut spans);
-                    let inner = parse_inline(&text);
-                    // A link around inline code keeps the code look.
-                    if inner.iter().any(|s| s.style == Style::Code) {
-                        spans.extend(inner);
-                    } else {
-                        spans.push(Span::new(text, Style::Link));
-                    }
-                    i = next;
-                }
-                None => {
-                    plain.push(ch);
-                    i += 1;
-                }
-            },
-            _ => {
-                plain.push(ch);
-                i += 1;
-            }
+/// Spans of one block being read, and the inline marks open around the next run.
+#[derive(Default)]
+struct Reader {
+    blocks: Vec<Block>,
+    spans: Vec<Span>,
+    marks: Vec<Style>,
+    /// Next number of each open list, outermost first; `None` for bullets.
+    lists: Vec<Option<u64>>,
+    /// The spans belong to a list item that has no block yet.
+    item: bool,
+    heading: bool,
+}
+
+impl Reader {
+    fn push(&mut self, text: &str, style: Style) {
+        match self.spans.last_mut() {
+            Some(last) if last.style == style && style != Style::Code => last.text.push_str(text),
+            _ => self.spans.push(Span::new(text, style)),
         }
     }
-    flush(&mut plain, &mut spans);
-    spans
-}
 
-/// Whether an emphasis run of `width` marks at `at` may open: followed by a non-space and not
-/// preceded by a letter or digit (so `snake_case` and `2 * 3` stay as they are).
-fn emphasis_opens(chars: &[char], at: usize, width: usize) -> bool {
-    let after = chars.get(at + width);
-    let before = at.checked_sub(1).and_then(|b| chars.get(b));
-    after.is_some_and(|c| !c.is_whitespace() && *c != chars[at])
-        && before.is_none_or(|c| !c.is_alphanumeric())
-}
-
-/// Index of the first run of exactly `count` `mark`s at or after `from`.
-fn find_run(chars: &[char], from: usize, mark: char, count: usize) -> Option<usize> {
-    let mut i = from;
-    while i < chars.len() {
-        if chars[i] == mark {
-            let run = chars[i..].iter().take_while(|c| **c == mark).count();
-            if run == count {
-                return Some(i);
-            }
-            i += run;
+    /// Text in the look of the marks around it: a link wins over bold and italic.
+    fn text(&mut self, text: &str) {
+        let style = if self.marks.contains(&Style::Link) {
+            Style::Link
         } else {
-            i += 1;
+            self.marks.last().copied().unwrap_or(Style::Plain)
+        };
+        self.push(text, style);
+    }
+
+    /// End the block the spans belong to.
+    fn flush(&mut self) {
+        let spans = std::mem::take(&mut self.spans);
+        let bullet = std::mem::take(&mut self.item) && self.lists.last() == Some(&None);
+        if spans.is_empty() {
+            return;
         }
+        self.blocks.push(if self.heading {
+            Block::Heading(spans)
+        } else if bullet {
+            Block::Bullet(spans)
+        } else {
+            Block::Paragraph(spans)
+        });
     }
-    None
 }
 
-/// `[text](target)` at `at`: the text and the index after the closing parenthesis.
-fn link_at(chars: &[char], at: usize) -> Option<(String, usize)> {
-    let mut depth = 0usize;
-    let mut close = None;
-    for (offset, c) in chars[at..].iter().enumerate() {
-        match c {
-            '[' => depth += 1,
-            ']' => {
-                depth -= 1;
-                if depth == 0 {
-                    close = Some(at + offset);
-                    break;
-                }
-            }
-            _ => {}
-        }
-    }
-    let close = close?;
-    if chars.get(close + 1) != Some(&'(') {
-        return None;
-    }
-    let mut paren = 0usize;
-    for (offset, c) in chars[close + 1..].iter().enumerate() {
-        match c {
-            '(' => paren += 1,
-            ')' => {
-                paren -= 1;
-                if paren == 0 {
-                    let text: String = chars[at + 1..close].iter().collect();
-                    return Some((text, close + 1 + offset + 1));
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
-fn fence_of(line: &str) -> Option<(char, usize, &str)> {
-    let trimmed = line.trim_start();
-    let mark = trimmed.chars().next().filter(|c| matches!(c, '`' | '~'))?;
-    let run = trimmed.chars().take_while(|c| *c == mark).count();
-    (run >= 3).then(|| (mark, run, trimmed[run..].trim()))
-}
-
-fn is_rule(line: &str) -> bool {
-    let compact: String = line.chars().filter(|c| !c.is_whitespace()).collect();
-    compact.len() >= 3
-        && compact
-            .chars()
-            .all(|c| c == compact.chars().next().unwrap_or(' '))
-        && matches!(compact.chars().next(), Some('-' | '*' | '_'))
-}
-
-/// Parse Markdown source into blocks. Consecutive prose lines of one paragraph are joined.
+/// Parse Markdown source into blocks: `CommonMark`, raw HTML kept as text, nested lists flat.
 pub fn parse_markdown(source: &str) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut paragraph: Vec<String> = Vec::new();
-    let mut lines = source.lines();
-    let flush = |paragraph: &mut Vec<String>, blocks: &mut Vec<Block>| {
-        if !paragraph.is_empty() {
-            blocks.push(Block::Paragraph(parse_inline(&paragraph.join(" "))));
-            paragraph.clear();
-        }
-    };
-    while let Some(line) = lines.next() {
-        if let Some((mark, run, language)) = fence_of(line) {
-            flush(&mut paragraph, &mut blocks);
-            let mut code = Vec::new();
-            for inner in lines.by_ref() {
-                if fence_of(inner)
-                    .is_some_and(|(m, r, rest)| m == mark && r >= run && rest.is_empty())
-                {
-                    break;
-                }
-                code.push(inner.trim_end().to_owned());
+    let mut reader = Reader::default();
+    let mut events = Parser::new(source);
+    while let Some(event) = events.next() {
+        match event {
+            Event::Start(Tag::Paragraph) => {}
+            Event::Start(Tag::Heading { .. }) => {
+                reader.flush();
+                reader.heading = true;
             }
-            blocks.push(Block::Code {
-                language: language
-                    .split([' ', ',', '{'])
-                    .next()
-                    .unwrap_or("")
-                    .to_owned(),
-                lines: code,
-            });
-            continue;
-        }
-        let trimmed = line.trim();
-        if trimmed.is_empty() {
-            flush(&mut paragraph, &mut blocks);
-        } else if is_rule(trimmed) && !trimmed.starts_with("* ") {
-            flush(&mut paragraph, &mut blocks);
-            blocks.push(Block::Rule);
-        } else if let Some(title) = heading_of(trimmed) {
-            flush(&mut paragraph, &mut blocks);
-            blocks.push(Block::Heading(parse_inline(title)));
-        } else if let Some(item) = bullet_of(trimmed) {
-            flush(&mut paragraph, &mut blocks);
-            blocks.push(Block::Bullet(parse_inline(item)));
-        } else if paragraph.is_empty()
-            && let Some(first) = line.strip_prefix("    ")
-        {
-            // An indented code block.
-            let mut code = vec![first.trim_end().to_owned()];
-            loop {
-                let mut rest = lines.clone();
-                match rest.next().and_then(|next| next.strip_prefix("    ")) {
-                    Some(stripped) => {
-                        code.push(stripped.trim_end().to_owned());
-                        lines = rest;
+            Event::End(TagEnd::Heading(_)) => {
+                reader.flush();
+                reader.heading = false;
+            }
+            Event::Start(Tag::List(start)) => {
+                reader.flush();
+                reader.lists.push(start);
+            }
+            Event::End(TagEnd::List(_)) => {
+                reader.lists.pop();
+            }
+            Event::Start(Tag::Item) => {
+                reader.flush();
+                reader.item = true;
+                if let Some(Some(number)) = reader.lists.last_mut() {
+                    let marker = format!("{number}. ");
+                    *number = number.saturating_add(1);
+                    reader.push(&marker, Style::Plain);
+                }
+            }
+            Event::End(TagEnd::Paragraph | TagEnd::Item) => reader.flush(),
+            Event::End(TagEnd::HtmlBlock) => {
+                if let Some(last) = reader.spans.last_mut() {
+                    last.text.truncate(last.text.trim_end().len());
+                }
+                reader.flush();
+            }
+            Event::Start(Tag::CodeBlock(kind)) => {
+                reader.flush();
+                let language = match &kind {
+                    CodeBlockKind::Fenced(info) => {
+                        info.split([' ', ',', '{']).next().unwrap_or("").to_owned()
                     }
-                    None => break,
+                    CodeBlockKind::Indented => String::new(),
+                };
+                let mut code = String::new();
+                for event in events.by_ref() {
+                    match event {
+                        Event::Text(text) => code.push_str(&text),
+                        Event::End(TagEnd::CodeBlock) => break,
+                        _ => {}
+                    }
                 }
+                reader.blocks.push(Block::Code {
+                    language,
+                    lines: code
+                        .lines()
+                        .map(|line| line.trim_end().to_owned())
+                        .collect(),
+                });
             }
-            blocks.push(Block::Code {
-                language: String::new(),
-                lines: code,
-            });
-        } else {
-            paragraph.push(trimmed.to_owned());
+            Event::Rule => {
+                reader.flush();
+                reader.blocks.push(Block::Rule);
+            }
+            Event::Start(Tag::Emphasis) => reader.marks.push(Style::Italic),
+            Event::Start(Tag::Strong) => reader.marks.push(Style::Bold),
+            Event::Start(Tag::Link { .. }) => reader.marks.push(Style::Link),
+            Event::End(TagEnd::Emphasis | TagEnd::Strong | TagEnd::Link) => {
+                reader.marks.pop();
+            }
+            // Code keeps its look inside a link or emphasis.
+            Event::Code(code) => reader.push(&code, Style::Code),
+            Event::Text(text) | Event::InlineHtml(text) => reader.text(&text),
+            Event::Html(html) => reader.text(&html.replace('\n', " ")),
+            Event::SoftBreak | Event::HardBreak => reader.text(" "),
+            _ => {}
         }
     }
-    flush(&mut paragraph, &mut blocks);
-    blocks
-}
-
-fn heading_of(line: &str) -> Option<&str> {
-    let hashes = line.chars().take_while(|c| *c == '#').count();
-    (1..=6)
-        .contains(&hashes)
-        .then(|| line[hashes..].strip_prefix(' '))
-        .flatten()
-        .map(str::trim)
-}
-
-fn bullet_of(line: &str) -> Option<&str> {
-    for marker in ["- ", "* ", "+ "] {
-        if let Some(rest) = line.strip_prefix(marker) {
-            return Some(rest.trim());
-        }
-    }
-    None
+    reader.flush();
+    reader.blocks
 }
 
 /// Hover or signature contents (`MarkedString`, `MarkupContent` or an array of them) as blocks.
@@ -523,10 +400,18 @@ mod tests {
         Span::new(text, style)
     }
 
+    /// The runs of a one-paragraph document.
+    fn inline(line: &str) -> Vec<Span> {
+        match parse_markdown(line).into_iter().next() {
+            Some(Block::Paragraph(spans)) => spans,
+            other => panic!("not a paragraph: {other:?}"),
+        }
+    }
+
     #[test]
     fn inline_marks_become_styled_runs_and_stray_marks_stay() {
         assert_eq!(
-            parse_inline("a `b c` **d** *e* [f](http://x) \\_g_ snake_case 2 * 3"),
+            inline("a `b c` **d** *e* [f](http://x) \\_g_ snake_case 2 * 3"),
             vec![
                 s("a ", Style::Plain),
                 s("b c", Style::Code),
@@ -540,11 +425,11 @@ mod tests {
             ]
         );
         assert_eq!(
-            parse_inline("[`Option`](https://doc/x)"),
+            inline("[`Option`](https://doc/x)"),
             vec![s("Option", Style::Code)]
         );
         assert_eq!(
-            parse_inline("unclosed `tick and **bold"),
+            inline("unclosed `tick and **bold"),
             vec![s("unclosed `tick and **bold", Style::Plain)]
         );
     }
@@ -552,9 +437,9 @@ mod tests {
     #[test]
     fn documents_split_into_code_headings_bullets_rules_and_paragraphs() {
         let blocks = parse_markdown(
-            "```rust\nfn x()\n```\n\n---\n\n# Title\nfirst line\nsecond line\n\n- one\n- two `x`\n\n    indented\n    code\n~~~\ntilde\n~~~",
+            "```rust\nfn x()\n```\n\n---\n\n# Title\nfirst line\nsecond line\n\n- one\n- two `x`\n\nafter\n\n    indented\n    code\n~~~\ntilde\n~~~",
         );
-        assert_eq!(blocks.len(), 8, "{blocks:?}");
+        assert_eq!(blocks.len(), 9, "{blocks:?}");
         assert_eq!(
             blocks[0],
             Block::Code {
@@ -573,19 +458,47 @@ mod tests {
             blocks[5],
             Block::Bullet(vec![s("two ", Style::Plain), s("x", Style::Code)])
         );
+        // Unindented, so it ends the list; the indented code after it is not the item's text.
+        assert_eq!(blocks[6], Block::Paragraph(vec![s("after", Style::Plain)]));
         assert_eq!(
-            blocks[6],
+            blocks[7],
             Block::Code {
                 language: String::new(),
                 lines: vec!["indented".into(), "code".into()]
             }
         );
         assert_eq!(
-            blocks[7],
+            blocks[8],
             Block::Code {
                 language: String::new(),
                 lines: vec!["tilde".into()]
             }
+        );
+    }
+
+    #[test]
+    fn fences_and_nested_lists_follow_commonmark() {
+        let code = |language: &str, lines: &[&str]| Block::Code {
+            language: language.into(),
+            lines: lines.iter().map(|line| (*line).to_owned()).collect(),
+        };
+        assert_eq!(
+            parse_markdown("````md\n```rust\n```\n````\n~~~\n```\n~~~"),
+            vec![code("md", &["```rust", "```"]), code("", &["```"])]
+        );
+        let bullet = |text: &str| Block::Bullet(vec![s(text, Style::Plain)]);
+        assert_eq!(
+            parse_markdown("- a\n  - b\n- c\n\n2. d"),
+            vec![
+                bullet("a"),
+                bullet("b"),
+                bullet("c"),
+                Block::Paragraph(vec![s("2. d", Style::Plain)]),
+            ]
+        );
+        assert_eq!(
+            plain_text(&parse_markdown("a <b>x</b>\n\n<div>\ny\n</div>")),
+            "a <b>x</b>\n<div> y </div>"
         );
     }
 

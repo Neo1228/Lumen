@@ -1,5 +1,7 @@
 //! Starting the process of a recorded dispatch, and handing it to the thread that waits.
 
+use lumen_common::proc::turn_env::TurnEnv;
+
 use super::*;
 use crate::agent::Watch;
 use crate::store::{DriverLock, secure_token};
@@ -65,6 +67,7 @@ impl Orchestrator {
     fn spawn_provider(
         &self,
         request: SpawnRequest,
+        env: TurnEnv,
         report: Finished,
         lock: Arc<DriverLock>,
         watch: impl FnMut() -> Watch + Send + 'static,
@@ -80,6 +83,7 @@ impl Orchestrator {
         let timeout =
             (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
         let tx = self.tx.clone();
+        let folder = self.folder_hold(&request.run_id, &request.task_id);
         let data_dir = self.store.data_dir().to_path_buf();
         let permission_wait = self.permission_wait;
         let grace = self.done_grace;
@@ -107,14 +111,17 @@ impl Orchestrator {
                     permission_wait,
                 ),
                 cancel,
+                env: env.clone(),
             };
             let stuck = || {
                 let (store, run_id, task_id) = stuck_at;
                 // Best effort: the task stays held whether or not it can say so.
                 let _ = note_stuck(&store, &run_id, &task_id);
             };
-            let output = run_provider(host.as_ref(), &task, timeout, grace, watch, stuck);
-            drop(lock);
+            let mut output = run_provider(host.as_ref(), &task, timeout, grace, watch, stuck);
+            output.stdout = env.redact(&output.stdout);
+            output.stderr = env.redact(&output.stderr);
+            drop((lock, folder));
             let _ = tx.send(Report::Agent(Finished { output, ..report }));
         });
     }
@@ -131,12 +138,10 @@ impl Orchestrator {
                 .into());
         };
         // A new key for every process; the log keeps only its hash.
-        let proof = (request.kind == AgentKind::Command).then(secure_token);
-        if let Some(proof) = &proof {
-            self.record_key(&request, proof)?;
-        }
+        let proof = secure_token();
+        self.record_key(&request, &proof)?;
         if request.kind == AgentKind::Provider {
-            // Its shell does not get the run's environment: the engine reads the answer.
+            // The engine reads the answer of a provider agent: it reports nothing itself.
             request.prompt.push_str(
                 "\nDo not run `lumen orchestrate done`: end your answer with a short summary, the engine reads it.\n",
             );
@@ -169,10 +174,7 @@ impl Orchestrator {
         let timeout =
             (request.timeout_secs != 0).then(|| Duration::from_secs(request.timeout_secs));
         let watch = self.watch(&request);
-        let mut env = self.agent_env(&request);
-        if let Some(proof) = &proof {
-            env = env.set(PROOF_VAR, proof.clone());
-        }
+        let env = self.agent_env(&request).set(PROOF_VAR, proof.clone());
         match request.kind {
             AgentKind::Command => {
                 let launched = match launch_agent(
@@ -195,18 +197,25 @@ impl Orchestrator {
                     return Ok(());
                 }
                 self.step(DispatchStep::PidRecorded);
+                let folder = self.folder_hold(&request.run_id, &request.task_id);
                 thread::spawn(move || {
                     let mut output = launched.wait(timeout, watch);
                     // What the agent printed is kept and shown: its key is not.
-                    if let Some(proof) = proof {
-                        output.stdout = output.stdout.replace(&proof, "[dispatch key]");
-                        output.stderr = output.stderr.replace(&proof, "[dispatch key]");
-                    }
-                    drop(lock);
+                    output.stdout = output.stdout.replace(&proof, "[dispatch key]");
+                    output.stderr = output.stderr.replace(&proof, "[dispatch key]");
+                    drop((lock, folder));
                     let _ = tx.send(Report::Agent(Finished { output, ..report }));
                 });
             }
-            AgentKind::Provider => self.spawn_provider(request, report, lock, watch),
+            AgentKind::Provider => {
+                let vars = env
+                    .vars
+                    .into_iter()
+                    .filter(|(name, _)| name != "LUMEN_PROMPT")
+                    .collect();
+                let env = TurnEnv::new(vars, &[PROOF_VAR]);
+                self.spawn_provider(request, env, report, lock, watch);
+            }
         }
         self.step(DispatchStep::HandedOver);
         Ok(())

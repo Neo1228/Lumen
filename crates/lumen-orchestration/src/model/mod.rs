@@ -25,6 +25,7 @@ mod failure;
 mod gate;
 mod message;
 mod permission;
+mod result;
 mod run;
 mod task;
 
@@ -38,5 +39,6 @@ pub use gate::{
 };
 pub use message::{Message, MessageKind};
 pub use permission::{Decider, PermissionRequest, PermissionStatus};
+pub use result::{MAX_RESULT_FILES, TaskResult};
 pub use run::{RUN_FORMAT, Run, RunMeta, RunState};
 pub use task::{Blocked, Plan, Task, TaskSpec, TaskState, task_name};

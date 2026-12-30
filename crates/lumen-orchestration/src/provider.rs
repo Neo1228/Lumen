@@ -10,6 +10,8 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use lumen_common::proc::turn_env::TurnEnv;
+
 use crate::agent::{AgentOutput, Watch};
 use crate::model::{AgentConfig, Decider, PermissionStatus};
 use crate::runtime::Orchestrator;
@@ -46,6 +48,8 @@ pub struct ProviderTask {
     /// Set when the task is cancelled or out of time.
     pub cancel: Arc<AtomicBool>,
     pub approve: Approve,
+    /// What tells the processes of this turn which dispatch they work for.
+    pub env: TurnEnv,
 }
 
 impl std::fmt::Debug for ProviderTask {

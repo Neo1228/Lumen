@@ -54,6 +54,9 @@ pub struct RunMeta {
     /// The dispatch whose agent started this run, as `run/task/dispatch`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// The commit of the base branch when the run started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_commit: Option<String>,
 }
 
 impl Default for RunMeta {
@@ -70,6 +73,7 @@ impl Default for RunMeta {
             config: OrchestrationConfig::default(),
             format: RUN_FORMAT,
             parent: None,
+            base_commit: None,
         }
     }
 }

@@ -6,8 +6,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::model::{
-    Criterion, Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskSpec,
-    TaskState, clip,
+    Criterion, Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, RunState, Task, TaskResult,
+    TaskSpec, TaskState, clip,
 };
 
 mod owed;
@@ -195,6 +195,8 @@ pub fn task_from_spec(
         gate_run: None,
         blocked: None,
         flaky: false,
+        start_commit: None,
+        result: None,
         feedback: None,
         not_before: None,
         infra_failures: 0,
@@ -208,9 +210,10 @@ const DEPENDENCY_FAILED: &str = "dependency failed";
 /// Move Pending tasks whose dependencies are all Passed to Ready; cancel tasks with a failed or
 /// cancelled dependency. Returns the ids that changed.
 pub fn refresh_ready(run: &mut Run) -> Vec<String> {
-    let mut states: HashMap<String, TaskState> = HashMap::new();
+    let mut states: HashMap<String, (TaskState, Option<String>)> = HashMap::new();
     for task in &run.tasks {
-        states.insert(task.id.clone(), task.state);
+        let held = task.result.as_ref().and_then(TaskResult::holds);
+        states.insert(task.id.clone(), (task.state, held));
     }
     let mut changed = Vec::new();
     for task in &mut run.tasks {
@@ -219,11 +222,19 @@ pub fn refresh_ready(run: &mut Run) -> Vec<String> {
         }
         let mut blocked = false;
         let mut waiting = false;
+        let mut held = None;
         for dep in &task.deps {
-            match states.get(dep).copied().unwrap_or(TaskState::Failed) {
-                TaskState::Passed => {}
-                TaskState::Failed | TaskState::Cancelled => blocked = true,
-                _ => waiting = true,
+            match states.get(dep) {
+                Some((TaskState::Passed, None)) => {}
+                Some((TaskState::Passed, Some(why))) => {
+                    waiting = true;
+                    held = Some(format!(
+                        "waits for you to accept the result of {dep} ({why}): \
+                         gate --task {dep} --approve"
+                    ));
+                }
+                None | Some((TaskState::Failed | TaskState::Cancelled, _)) => blocked = true,
+                Some(_) => waiting = true,
             }
         }
         if blocked {
@@ -232,6 +243,10 @@ pub fn refresh_ready(run: &mut Run) -> Vec<String> {
             changed.push(task.id.clone());
         } else if !waiting {
             task.state = TaskState::Ready;
+            task.error = None;
+            changed.push(task.id.clone());
+        } else if held.is_some() && task.error != held {
+            task.error = held;
             changed.push(task.id.clone());
         }
     }

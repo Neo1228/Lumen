@@ -5,6 +5,13 @@ use super::*;
 impl Orchestrator {
     /// Refresh ready/terminal states and persist every changed task.
     pub(super) fn refresh_and_persist(&self, run_id: &str) -> Result<Run, OrchestrationError> {
+        let run = self.persist_derived(run_id)?;
+        // A task that just ended lets its folder go at once, whoever drives the next step.
+        self.keep_folders(&run);
+        Ok(run)
+    }
+
+    fn persist_derived(&self, run_id: &str) -> Result<Run, OrchestrationError> {
         self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if run.read_only {
@@ -253,18 +260,17 @@ impl Orchestrator {
                 )));
             }
         }
+        let taken = if ok {
+            self.take_result(run_id, task_id)?
+        } else {
+            results::Taken::Nothing
+        };
         let outcome = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if stale(&run) {
                 return Err(refused());
             }
-            let outcome = graph::complete_worker(
-                &mut run,
-                task_id,
-                ok,
-                summary.map(str::to_owned),
-                now_secs(),
-            );
+            let outcome = results::report(&mut run, task_id, ok, summary.map(str::to_owned), taken);
             Self::persist_outcome(store, run_id, &mut run, task_id)?;
             Ok(outcome)
         })?;

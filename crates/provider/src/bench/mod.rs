@@ -447,6 +447,7 @@ fn run_one(options: &Options, job: &Job<'_>, nonce: u64) -> Result<RunRecord, St
         mcp_servers: Vec::new(),
         budget: Default::default(),
         side: false,
+        env: Default::default(),
     };
     let started = Instant::now();
     let mut seen = turn(options, job.arm, request.clone());

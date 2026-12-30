@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     AcceptanceSpec, CriterionResult, Dispatch, DispatchStatus, GateRun, GateSpec, SpecVerifier,
+    TaskResult,
 };
 
 /// What a task is doing right now.
@@ -151,6 +152,12 @@ pub struct Task {
     /// Its gate failed and then passed on the same commit.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flaky: bool,
+    /// The commit the task's worktree started from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_commit: Option<String>,
+    /// What the latest work of the task came to in git.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<TaskResult>,
 }
 
 fn default_task_retries() -> u32 {

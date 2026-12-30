@@ -54,6 +54,8 @@ enum Judgement {
         passed: bool,
         flaky: bool,
         output: String,
+        /// The added tests passed on the code from before the task too.
+        proves_nothing: bool,
     },
     Spec {
         spec: AcceptanceSpec,
@@ -74,11 +76,19 @@ enum Plan {
     Tests {
         command: Vec<String>,
         checks: VecDeque<Result<Check, CheckResult>>,
+        baseline: Option<Box<Baseline>>,
     },
     Spec {
         spec: AcceptanceSpec,
         checks: VecDeque<(u32, Result<Check, CheckResult>)>,
     },
+}
+
+/// The tests the task added, to be run on the code from before it.
+struct Baseline {
+    check: Result<Check, CheckResult>,
+    repo: PathBuf,
+    folder: PathBuf,
 }
 
 /// What the gate thread needs to note the process it starts.
@@ -169,6 +179,11 @@ impl Orchestrator {
             return Ok(());
         };
         let cwd = self.task_cwd(&run, task);
+        // Its commands read and write the folder: not while another task works there.
+        if !self.claim_folder(&run, task_id, &cwd)? {
+            return Ok(());
+        }
+        let folder = self.folder_hold(run_id, task_id);
         let gated = Gated::of(task, cwd);
         let note = Note {
             store: Store::new(self.store.data_dir()),
@@ -183,6 +198,7 @@ impl Orchestrator {
         let mut plan = match task.gates.get(index) {
             Some(GateSpec::Tests { command }) => Plan::Tests {
                 command: command.clone(),
+                baseline: self.baseline(&run, task, command).map(Box::new),
                 checks: std::iter::once(prepare(command))
                     .chain(self.config.gate_rerun.then(|| prepare(command)))
                     .collect(),
@@ -212,7 +228,7 @@ impl Orchestrator {
         let tx = self.tx.clone();
         thread::spawn(move || {
             let judged = run_plan(&note, plan, started, gated.timeout_secs);
-            drop(lock);
+            drop((lock, folder));
             let _ = tx.send(Report::Gate(GateDone {
                 run_id: note.run_id,
                 task_id: note.task_id,
@@ -221,6 +237,35 @@ impl Orchestrator {
             }));
         });
         Ok(())
+    }
+
+    /// A worktree of the task's start holding only its new tests, when it added tests and
+    /// changed something else too. Best effort: without it there is no warning.
+    fn baseline(&self, run: &Run, task: &Task, command: &[String]) -> Option<Baseline> {
+        let result = task.result.as_ref()?;
+        let repo = PathBuf::from(run.meta.repo.as_deref()?);
+        let added = u64::try_from(result.new_tests.len()).unwrap_or(u64::MAX);
+        if added == 0 || result.file_count <= added || result.start.is_empty() {
+            return None;
+        }
+        let folder = self
+            .store
+            .data_dir()
+            .join("orchestration/scratch")
+            .join(format!("{}-{}", run.meta.id, task_name(&task.id)));
+        snapshot::scratch(
+            &repo,
+            &folder,
+            &result.start,
+            &result.commit,
+            &result.new_tests,
+        )
+        .ok()?;
+        Some(Baseline {
+            check: Check::prepare(self.store.data_dir(), command, &folder),
+            repo,
+            folder,
+        })
     }
 
     /// Record what the commands of a gate came to; returns the gate that follows.
@@ -250,7 +295,11 @@ impl Orchestrator {
                     passed,
                     flaky,
                     output,
+                    proves_nothing,
                 } => {
+                    if let Some(result) = &mut task.result {
+                        result.tests_prove_nothing = *proves_nothing;
+                    }
                     task.flaky |= *flaky;
                     graph::complete_gate(&mut run, task_id, *passed, Some(output.clone()), now)
                 }
@@ -300,6 +349,64 @@ impl Orchestrator {
 }
 
 /// Wait for the started command and run what follows it.
+/// Run a tests command, and once more if it ran and failed.
+fn run_tests(
+    note: &Note,
+    command: &[String],
+    mut checks: VecDeque<Result<Check, CheckResult>>,
+    running: Result<RunningCheck, CheckResult>,
+    timeout_secs: u64,
+) -> Judgement {
+    let first = note.finish(running, timeout_secs);
+    if first.unstarted {
+        return Judgement::Unstarted(first.output);
+    }
+    let rerun = !first.passed && !first.timed_out && first.code.is_some() && !note.stop();
+    let Some(again) = checks.pop_front().filter(|_| rerun) else {
+        return Judgement::Tests {
+            passed: first.passed,
+            flaky: false,
+            output: first.report(command),
+            proves_nothing: false,
+        };
+    };
+    let second = note.finish(note.start(again), timeout_secs);
+    let output = if second.passed {
+        format!(
+            "passed on the second run\n{}\nfirst run:\n{}",
+            second.report(command),
+            first.report(command)
+        )
+    } else {
+        second.report(command)
+    };
+    Judgement::Tests {
+        passed: second.passed,
+        flaky: second.passed,
+        output,
+        proves_nothing: false,
+    }
+}
+
+/// Run the added tests on the old code: passing there, they say nothing about the change.
+fn prove(note: &Note, mut judged: Judgement, baseline: Baseline, timeout_secs: u64) -> Judgement {
+    if let Judgement::Tests {
+        passed: true,
+        output,
+        proves_nothing,
+        ..
+    } = &mut judged
+    {
+        let before = note.finish(note.start(baseline.check), timeout_secs);
+        if before.passed && !before.unstarted {
+            *proves_nothing = true;
+            output.push_str("\nwarning: the new tests also pass without the change");
+        }
+    }
+    snapshot::remove_scratch(&baseline.repo, &baseline.folder);
+    judged
+}
+
 fn run_plan(
     note: &Note,
     plan: Plan,
@@ -309,38 +416,16 @@ fn run_plan(
     match plan {
         Plan::Tests {
             command,
-            mut checks,
+            checks,
+            baseline,
         } => {
             let Some(running) = started else {
                 return Judgement::Unstarted("the tests command did not start".to_owned());
             };
-            let first = note.finish(running, timeout_secs);
-            if first.unstarted {
-                return Judgement::Unstarted(first.output);
-            }
-            // A command that ran and failed gets one more run on the same work.
-            let rerun = !first.passed && !first.timed_out && first.code.is_some() && !note.stop();
-            let Some(again) = checks.pop_front().filter(|_| rerun) else {
-                return Judgement::Tests {
-                    passed: first.passed,
-                    flaky: false,
-                    output: first.report(&command),
-                };
-            };
-            let second = note.finish(note.start(again), timeout_secs);
-            let output = if second.passed {
-                format!(
-                    "passed on the second run\n{}\nfirst run:\n{}",
-                    second.report(&command),
-                    first.report(&command)
-                )
-            } else {
-                second.report(&command)
-            };
-            Judgement::Tests {
-                passed: second.passed,
-                flaky: second.passed,
-                output,
+            let judged = run_tests(note, &command, checks, running, timeout_secs);
+            match baseline {
+                Some(baseline) => prove(note, judged, *baseline, timeout_secs),
+                None => judged,
             }
         }
         Plan::Spec { spec, checks } => {

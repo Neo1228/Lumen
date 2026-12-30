@@ -9,7 +9,9 @@ use std::io::IsTerminal as _;
 use lumen_common::proc::{GroupState, ancestry, group_state, login_env, machine_id};
 
 use crate::error::OrchestrationError;
-use crate::model::{Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, SpecVerifier, Task};
+use crate::model::{
+    Dispatch, DispatchKind, DispatchStatus, GateSpec, Run, SpecVerifier, Task, TaskState,
+};
 use crate::store::Store;
 
 /// The variable that hands an agent process the key of its dispatch. Its name holds none of the
@@ -164,7 +166,7 @@ pub fn identify(store: &Store, caller: &Caller) -> Result<Actor, OrchestrationEr
         .proof
         .as_deref()
         .map(|proof| lumen_common::hash::sha256_hex(proof.as_bytes()));
-    let (mut keyed, mut descends) = (None, None);
+    let (mut keyed, mut descends) = (None, Vec::new());
     if hash.is_some() || !caller.processes.is_empty() {
         for run_id in store.list_run_ids()? {
             let found = store.inspect_run(&run_id, |run| {
@@ -177,7 +179,7 @@ pub fn identify(store: &Store, caller: &Caller) -> Result<Actor, OrchestrationEr
                             keyed = Some(agent_of(task, run, dispatch));
                         }
                         if runs_the_caller(dispatch, caller) {
-                            descends = Some(agent_of(task, run, dispatch));
+                            descends.push(agent_of(task, run, dispatch));
                         }
                     }
                 }
@@ -189,14 +191,21 @@ pub fn identify(store: &Store, caller: &Caller) -> Result<Actor, OrchestrationEr
     if hash.is_some() && keyed.is_none() {
         return Err(refused("the dispatch key is unknown or closed"));
     }
-    if let (Some(keyed), Some(descends)) = (&keyed, &descends)
-        && keyed.dispatch_id != descends.dispatch_id
+    if let Some(keyed) = &keyed
+        && !descends.is_empty()
+        && !descends
+            .iter()
+            .any(|agent| agent.dispatch_id == keyed.dispatch_id)
     {
         return Err(refused("the dispatch key belongs to another agent"));
     }
-    Ok(match keyed.or(descends) {
+    // Several dispatches in one driver look alike from outside: without a key the caller is
+    // an agent, and which one is not guessed.
+    let ambiguous = keyed.is_none() && descends.len() > 1;
+    let found = keyed.or_else(|| descends.pop().filter(|_| !ambiguous));
+    Ok(match found {
         Some(agent) => Actor::Agent(Some(agent)),
-        None if caller.marked => Actor::Agent(None),
+        None if caller.marked || ambiguous => Actor::Agent(None),
         None if caller.surface == (Surface::Cli { confirmed: true }) => Actor::Terminal,
         None => Actor::Coordinator,
     })
@@ -215,7 +224,13 @@ fn has_live_dispatch(task: &Task) -> bool {
 
 /// Whether the gate the task waits at is a person's to judge.
 fn for_a_person(task: &Task) -> bool {
-    matches!(
+    // Accepting a held result is a person's too.
+    let held = task.state == TaskState::Passed
+        && task
+            .result
+            .as_ref()
+            .is_some_and(|result| result.holds().is_some());
+    held || matches!(
         task.gates.get(task.gate_index as usize),
         Some(GateSpec::Spec(spec)) if spec.verify == SpecVerifier::Person
     )

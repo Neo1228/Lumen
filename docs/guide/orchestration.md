@@ -113,6 +113,14 @@ Check commands, including those of `tests` gates, run like an agent's own comman
 
 Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md). **View evidence** on the Orchestration page opens it.
 
+## Results and working folders
+
+When a worker reports success, what it left in its worktree becomes one commit on the task's branch (also kept at `refs/lumen/orchestrate/<run>/<task>`), so the worktree is clean and your own checkout is not touched. New key and `.env` files and files over 20 MB stay out of the commit. A task starts from its dependency's commit, or from a merge of several; a conflict blocks it.
+
+Its dependents wait for you when a task changed or removed existing tests or a file that decides what a check runs, left files out, or the commit may be incomplete. Accept with `lumen orchestrate gate --task ID --approve`. `status` also says when added tests pass without the change, and which results conflict. Nothing is merged for you: take a result with `git merge --squash <branch>`.
+
+Only one task works in a folder at a time, across runs; without a repository that makes tasks take turns. A run started by an agent in its task's folder works under that task's hold.
+
 ## Who may do what
 
 Every surface (the command line, MCP, the HTTP API and the app's control endpoint) is held to the same rules.

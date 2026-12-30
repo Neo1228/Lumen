@@ -1,5 +1,23 @@
-//! Small markdown subset for the Lumen transcript: headings, paragraphs,
-//! bullets, quotes, pipe tables, fenced code blocks, and inline bold/italic/code spans.
+//! Markdown for the Lumen transcript: `CommonMark` blocks and pipe tables (`pulldown-cmark`),
+//! and inline bold, italic, code and link spans ([`inline_spans`]). Raw HTML stays text.
+
+use std::borrow::Cow;
+use std::ops::Range;
+
+use pulldown_cmark::{
+    CodeBlockKind, DefaultBrokenLinkCallback, Event, OffsetIter, Options, Parser, Tag, TagEnd,
+};
+
+/// One line of a list: how deep it sits and how it is marked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListItem {
+    /// 0 for the outermost list.
+    pub depth: u8,
+    /// The number of an ordered item; `None` for a bullet.
+    pub number: Option<usize>,
+    /// Inline markdown.
+    pub text: String,
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Block {
@@ -8,12 +26,8 @@ pub enum Block {
         text: String,
     },
     Paragraph(String),
-    Bullets(Vec<String>),
-    /// `1. one` / `2) two` items; `start` is the first item's number.
-    Ordered {
-        start: usize,
-        items: Vec<String>,
-    },
+    /// A list with the lists nested in it, in reading order.
+    List(Vec<ListItem>),
     Quote(String),
     Table {
         headers: Vec<String>,
@@ -56,139 +70,404 @@ pub fn split_front_matter(text: &str) -> Option<(&str, &str)> {
 }
 
 pub fn parse_blocks(text: &str) -> Vec<Block> {
-    let mut blocks = Vec::new();
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
-        let trimmed = line.trim_end();
-        if let Some(rest) = trimmed.strip_prefix("```") {
-            let lang = rest.trim().to_owned();
-            let mut source = String::new();
-            for code_line in lines.by_ref() {
-                if code_line.trim_start().starts_with("```") {
-                    break;
-                }
-                if !source.is_empty() {
-                    source.push('\n');
-                }
-                source.push_str(code_line);
-            }
-            blocks.push(Block::Code { lang, source });
-            continue;
-        }
-        if trimmed.trim().is_empty() {
-            continue;
-        }
-        if trimmed.starts_with('#') {
-            let hashes = trimmed.chars().take_while(|ch| *ch == '#').count();
-            let rest = &trimmed[hashes..];
-            let text = rest.trim();
-            // CommonMark ATX headings: 1-6 hashes followed by whitespace, so `#tag` and
-            // `####### seven` stay paragraphs.
-            if hashes <= 6 && !text.is_empty() && rest.starts_with(char::is_whitespace) {
-                blocks.push(Block::Heading {
-                    level: hashes as u8,
-                    text: text.to_owned(),
-                });
-                continue;
-            }
-        }
-        if let Some(quote) = trimmed.strip_prefix('>') {
-            let mut text = quote.trim_start().to_owned();
-            while let Some(next) = lines.peek() {
-                let next_trimmed = next.trim_end();
-                if let Some(more) = next_trimmed.strip_prefix('>') {
-                    if !text.is_empty() {
-                        text.push(' ');
-                    }
-                    text.push_str(more.trim_start());
-                    lines.next();
-                } else {
-                    break;
-                }
-            }
-            blocks.push(Block::Quote(text));
-            continue;
-        }
-        if trimmed.contains('|')
-            && let Some(next) = lines.peek()
-            && is_table_separator(next)
-        {
-            let headers = split_table_row(trimmed);
-            lines.next();
-            let mut rows = Vec::new();
-            while let Some(next_row) = lines.peek() {
-                let row_trimmed = next_row.trim_end();
-                if row_trimmed.trim().is_empty() || !row_trimmed.contains('|') {
-                    break;
-                }
-                rows.push(split_table_row(row_trimmed));
-                lines.next();
-            }
-            blocks.push(Block::Table { headers, rows });
-            continue;
-        }
-        if let Some(item) = trimmed
-            .strip_prefix("- ")
-            .or_else(|| trimmed.strip_prefix("* "))
-        {
-            let mut items = vec![item.trim().to_owned()];
-            while let Some(next) = lines.peek() {
-                if let Some(more) = next
-                    .trim_end()
-                    .strip_prefix("- ")
-                    .or_else(|| next.trim_end().strip_prefix("* "))
-                {
-                    items.push(more.trim().to_owned());
-                    lines.next();
-                } else {
-                    break;
-                }
-            }
-            blocks.push(Block::Bullets(items));
-            continue;
-        }
-        if let Some((start, item)) = ordered_item(trimmed) {
-            let mut items = vec![item.to_owned()];
-            while let Some(next) = lines.peek() {
-                if let Some((_, more)) = ordered_item(next.trim_end()) {
-                    items.push(more.to_owned());
-                    lines.next();
-                } else {
-                    break;
-                }
-            }
-            blocks.push(Block::Ordered { start, items });
-            continue;
-        }
-        let mut paragraph = trimmed.trim().to_owned();
-        while let Some(next) = lines.peek() {
-            let next_trimmed = next.trim_end();
-            let starts_table = next_trimmed.contains('|') && {
-                let mut look = lines.clone();
-                look.next();
-                look.next().is_some_and(is_table_separator)
-            };
-            if next_trimmed.trim().is_empty()
-                || starts_table
-                || next_trimmed.starts_with("```")
-                || next_trimmed.trim_start().starts_with('#')
-                || next_trimmed.trim_start().starts_with("- ")
-                || next_trimmed.trim_start().starts_with("* ")
-                || next_trimmed.trim_start().starts_with('>')
-                || ordered_item(next_trimmed).is_some()
-            {
-                break;
-            }
-            paragraph.push(' ');
-            paragraph.push_str(next_trimmed.trim());
-            lines.next();
-        }
-        blocks.push(Block::Paragraph(paragraph));
-    }
+    let text = normalize_newlines(text);
+    let source = with_list_breaks(&text).0;
+    let mut reader = BlockReader::new(&source);
+    reader.read();
+    let mut blocks = reader.blocks;
     for block in &mut blocks {
         reveal_code_spans(block);
     }
     blocks
+}
+
+/// Bytes at the start of a growing text whose blocks no later text can change.
+///
+/// `CommonMark` never reopens a block once another has started after it, and it rewrites only
+/// the last open one (a table or setext underline). So everything before the last top-level
+/// block of the complete lines is settled. A partial last line is not looked at: `-` may
+/// still turn out to be `-x`, which continues the paragraph above.
+#[must_use]
+pub fn closed_bytes(text: &str) -> usize {
+    let Some(end) = text.rfind('\n') else {
+        return 0;
+    };
+    let (source, added) = with_list_breaks(&text[..=end]);
+    let mut depth = 0usize;
+    let mut last = 0;
+    for (event, range) in Parser::new_ext(&source, Options::ENABLE_TABLES).into_offset_iter() {
+        match event {
+            Event::Start(_) => {
+                if depth == 0 {
+                    last = range.start;
+                }
+                depth += 1;
+            }
+            Event::End(_) => depth = depth.saturating_sub(1),
+            Event::Rule if depth == 0 => last = range.start,
+            _ => {}
+        }
+    }
+    let line = source[..last].rfind('\n').map_or(0, |at| at + 1);
+    line - added.partition_point(|&at| at < line)
+}
+
+fn normalize_newlines(text: &str) -> Cow<'_, str> {
+    if text.contains("\r\n") {
+        Cow::Owned(text.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(text)
+    }
+}
+
+/// `CommonMark` lets only a list starting at 1 interrupt a paragraph; replies start one at any
+/// number right under its introduction. A blank line goes in front of such a line. Returns the
+/// text to parse and where in it the added line breaks are.
+fn with_list_breaks(text: &str) -> (Cow<'_, str>, Vec<usize>) {
+    let may_break = text
+        .lines()
+        .skip(1)
+        .any(|line| ordered_item(line.trim()).is_some_and(|(start, _)| start != 1));
+    if !may_break {
+        return (Cow::Borrowed(text), Vec::new());
+    }
+    let mut source = Cow::Borrowed(text);
+    let mut added: Vec<usize> = Vec::new();
+    // A new list changes what the lines after it are, so read again until nothing moves: the
+    // result is then the same for a text and for a tail of it that starts at a block.
+    loop {
+        let mut breaks = Vec::new();
+        let mut reader = BlockReader::new(&source);
+        reader.breaks = Some(&mut breaks);
+        reader.read();
+        if breaks.is_empty() {
+            return (source, added);
+        }
+        let mut out = String::with_capacity(source.len() + breaks.len());
+        let mut copied = 0;
+        for (before, &at) in breaks.iter().enumerate() {
+            out.push_str(&source[copied..at]);
+            out.push('\n');
+            copied = at;
+            for moved in added.iter_mut().filter(|old| **old >= at + before) {
+                *moved += 1;
+            }
+            added.push(at + before);
+        }
+        added.sort_unstable();
+        out.push_str(&source[copied..]);
+        source = Cow::Owned(out);
+    }
+}
+
+/// The lines of a block's source, trimmed and joined by spaces.
+fn joined(source: &str) -> String {
+    let mut out = String::with_capacity(source.len());
+    for line in source
+        .lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+    {
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+/// Turns parser events into [`Block`]s whose texts are slices of the source.
+struct BlockReader<'a, 'b> {
+    source: &'a str,
+    events: OffsetIter<'a, DefaultBrokenLinkCallback>,
+    blocks: Vec<Block>,
+    /// Items of the list being read that no block holds yet.
+    items: Vec<ListItem>,
+    /// Next number of each open list, outermost first; `None` for bullets.
+    lists: Vec<Option<u64>>,
+    /// Inline source of a tight item that is not in it yet.
+    inline: Option<Range<usize>>,
+    /// Source bytes up to here belong to a block.
+    covered: usize,
+    /// Where to note the line starts that need a blank line before them.
+    breaks: Option<&'b mut Vec<usize>>,
+}
+
+impl<'a> BlockReader<'a, '_> {
+    fn new(source: &'a str) -> Self {
+        Self {
+            source,
+            events: Parser::new_ext(source, Options::ENABLE_TABLES).into_offset_iter(),
+            blocks: Vec::new(),
+            items: Vec::new(),
+            lists: Vec::new(),
+            inline: None,
+            covered: 0,
+            breaks: None,
+        }
+    }
+
+    fn read(&mut self) {
+        while let Some((event, range)) = self.events.next() {
+            if self.lists.is_empty() && !matches!(event, Event::End(_)) {
+                self.gap(range.start);
+                self.covered = self.covered.max(range.end);
+            }
+            match event {
+                Event::Start(Tag::List(start)) => {
+                    self.flush_inline();
+                    self.lists.push(start);
+                }
+                Event::End(TagEnd::List(_)) => {
+                    self.lists.pop();
+                    if self.lists.is_empty() {
+                        self.flush_list();
+                    }
+                }
+                Event::Start(Tag::Item) => self.start_item(),
+                Event::End(TagEnd::Item) => self.flush_inline(),
+                Event::Start(Tag::Paragraph) => {
+                    self.skip();
+                    self.paragraph(range);
+                }
+                Event::Start(Tag::Heading { level, .. }) => {
+                    let content = self.skip();
+                    self.heading(level as u8, range, content);
+                }
+                Event::Start(Tag::CodeBlock(kind)) => self.code(&kind),
+                Event::Start(Tag::BlockQuote(_)) => {
+                    self.skip();
+                    self.quote(range);
+                }
+                Event::Start(Tag::HtmlBlock) => {
+                    self.skip();
+                    let text = joined(&self.source[range]);
+                    self.block(Block::Paragraph(text));
+                }
+                Event::Start(Tag::Table(_)) => self.table(),
+                Event::Rule => {
+                    let text = self.source[range].trim().to_owned();
+                    self.block(Block::Paragraph(text));
+                }
+                Event::Start(_) => {
+                    // An inline span directly in a tight list item.
+                    self.skip();
+                    self.extend_inline(range);
+                }
+                Event::End(_) => {}
+                _ => self.extend_inline(range),
+            }
+        }
+        self.flush_list();
+        self.gap(self.source.len());
+    }
+
+    /// Source no event covers (a link reference definition) still shows as written.
+    fn gap(&mut self, to: usize) {
+        if let Some(missed) = self.source.get(self.covered..to) {
+            let text = joined(missed);
+            if !text.is_empty() {
+                self.blocks.push(Block::Paragraph(text));
+            }
+        }
+        self.covered = self.covered.max(to);
+    }
+
+    /// Read past the element just started; the range of what was inside it.
+    fn skip(&mut self) -> Option<Range<usize>> {
+        let mut depth = 0usize;
+        let mut content: Option<Range<usize>> = None;
+        for (event, range) in self.events.by_ref() {
+            if matches!(event, Event::End(_)) {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+                continue;
+            }
+            if matches!(event, Event::Start(_)) {
+                depth += 1;
+            }
+            content = Some(match content {
+                Some(found) => found.start..found.end.max(range.end),
+                None => range,
+            });
+        }
+        content
+    }
+
+    fn depth(&self) -> u8 {
+        u8::try_from(self.lists.len().saturating_sub(1)).unwrap_or(u8::MAX)
+    }
+
+    fn start_item(&mut self) {
+        let depth = self.depth();
+        let number = self.lists.last_mut().and_then(|next| {
+            let number = *next;
+            *next = number.map(|n| n.saturating_add(1));
+            number.and_then(|n| usize::try_from(n).ok())
+        });
+        self.items.push(ListItem {
+            depth,
+            number,
+            text: String::new(),
+        });
+    }
+
+    fn extend_inline(&mut self, range: Range<usize>) {
+        match &mut self.inline {
+            Some(found) => found.end = found.end.max(range.end),
+            None => self.inline = Some(range),
+        }
+    }
+
+    fn flush_inline(&mut self) {
+        if let Some(range) = self.inline.take() {
+            self.note_breaks(range.clone());
+            let text = joined(&self.source[range]);
+            self.item_text(text);
+        }
+    }
+
+    /// Text of the open item. After a block or a nested list it is a paragraph of its own.
+    fn item_text(&mut self, text: String) {
+        let depth = self.depth();
+        match self.items.last_mut() {
+            Some(last) if last.depth == depth => {
+                if !last.text.is_empty() {
+                    last.text.push(' ');
+                }
+                last.text.push_str(&text);
+            }
+            _ => {
+                self.flush_list();
+                self.blocks.push(Block::Paragraph(text));
+            }
+        }
+    }
+
+    fn flush_list(&mut self) {
+        if !self.items.is_empty() {
+            self.blocks
+                .push(Block::List(std::mem::take(&mut self.items)));
+        }
+    }
+
+    /// Add a block, ending the list read so far if it sits inside one.
+    fn block(&mut self, block: Block) {
+        self.flush_inline();
+        self.flush_list();
+        self.blocks.push(block);
+    }
+
+    fn note_breaks(&mut self, range: Range<usize>) {
+        let Some(breaks) = self.breaks.as_deref_mut() else {
+            return;
+        };
+        let mut at = range.start;
+        for (index, line) in self.source[range].split_inclusive('\n').enumerate() {
+            if index > 0 && ordered_item(line.trim()).is_some_and(|(start, _)| start != 1) {
+                breaks.push(at);
+                // The lines after it are that list's.
+                break;
+            }
+            at += line.len();
+        }
+    }
+
+    fn paragraph(&mut self, range: Range<usize>) {
+        self.note_breaks(range.clone());
+        let text = joined(&self.source[range]);
+        if self.lists.is_empty() {
+            self.blocks.push(Block::Paragraph(text));
+        } else {
+            self.item_text(text);
+        }
+    }
+
+    fn heading(&mut self, level: u8, range: Range<usize>, content: Option<Range<usize>>) {
+        let written = &self.source[range];
+        let block = match content {
+            Some(content) if written.trim_start().starts_with('#') => Block::Heading {
+                level,
+                text: joined(&self.source[content]),
+            },
+            // An underlined "heading" is a paragraph and a rule to a reply.
+            _ => Block::Paragraph(joined(written)),
+        };
+        self.block(block);
+    }
+
+    fn code(&mut self, kind: &CodeBlockKind<'_>) {
+        let lang = match kind {
+            CodeBlockKind::Fenced(info) => info.trim().to_owned(),
+            CodeBlockKind::Indented => String::new(),
+        };
+        let mut source = String::new();
+        for (event, _) in self.events.by_ref() {
+            match event {
+                Event::Text(text) => source.push_str(&text),
+                Event::End(TagEnd::CodeBlock) => break,
+                _ => {}
+            }
+        }
+        if source.ends_with('\n') {
+            source.pop();
+        }
+        self.block(Block::Code { lang, source });
+    }
+
+    fn quote(&mut self, range: Range<usize>) {
+        let inner: Vec<&str> = self.source[range]
+            .lines()
+            .map(|line| {
+                let line = line.trim_start();
+                line.strip_prefix('>').unwrap_or(line)
+            })
+            .collect();
+        let text = joined(&inner.join("\n"));
+        self.block(Block::Quote(text));
+    }
+
+    fn table(&mut self) {
+        let mut headers = Vec::new();
+        let mut rows = Vec::new();
+        let mut row = Vec::new();
+        let mut after = Vec::new();
+        while let Some((event, range)) = self.events.next() {
+            match event {
+                Event::Start(Tag::TableCell) => {
+                    self.skip();
+                    row.push(cell_text(&self.source[range]));
+                }
+                // A line without a pipe ends the table: it is the reply going on.
+                Event::Start(Tag::TableRow)
+                    if !after.is_empty() || !self.source[range.clone()].contains('|') =>
+                {
+                    self.skip();
+                    after.push(joined(&self.source[range]));
+                }
+                Event::End(TagEnd::TableHead) => headers = std::mem::take(&mut row),
+                Event::End(TagEnd::TableRow) => rows.push(std::mem::take(&mut row)),
+                Event::End(TagEnd::Table) => break,
+                _ => {}
+            }
+        }
+        self.block(Block::Table { headers, rows });
+        if !after.is_empty() {
+            self.blocks.push(Block::Paragraph(after.join(" ")));
+        }
+    }
+}
+
+fn cell_text(source: &str) -> String {
+    let cell = source.trim();
+    let cell = cell.strip_prefix('|').unwrap_or(cell);
+    let cell = match cell.strip_suffix('|') {
+        Some(rest) if !rest.ends_with('\\') => rest,
+        _ => cell,
+    };
+    cell.trim().replace("\\|", "|")
 }
 
 /// Show hidden characters inside inline code, so a command quoted in a sentence reads as it runs.
@@ -217,7 +496,7 @@ fn reveal_code_spans(block: &mut Block) {
     match block {
         Block::Heading { text, .. } => reveal(text),
         Block::Paragraph(text) | Block::Quote(text) => reveal(text),
-        Block::Bullets(items) | Block::Ordered { items, .. } => items.iter_mut().for_each(reveal),
+        Block::List(items) => items.iter_mut().for_each(|item| reveal(&mut item.text)),
         Block::Table { headers, rows } => headers
             .iter_mut()
             .chain(rows.iter_mut().flatten())
@@ -240,30 +519,6 @@ fn ordered_item(line: &str) -> Option<(usize, &str)> {
         return None;
     }
     Some((line[..digits].parse().ok()?, item))
-}
-
-fn split_table_row(line: &str) -> Vec<String> {
-    let trimmed = line.trim().trim_matches('|');
-    trimmed
-        .split('|')
-        .map(|cell| cell.trim().to_owned())
-        .collect()
-}
-
-fn is_table_separator(line: &str) -> bool {
-    let trimmed = line.trim();
-    if !trimmed.contains('-') || !trimmed.contains('|') {
-        return false;
-    }
-    let cells = split_table_row(trimmed);
-    !cells.is_empty()
-        && cells.iter().all(|cell| {
-            let cell = cell.trim();
-            !cell.is_empty()
-                && cell
-                    .chars()
-                    .all(|ch| ch == '-' || ch == ':' || ch.is_whitespace())
-        })
 }
 
 /// One scanned unit of an inline line: a literal char or a `*`/`_` delimiter run.
@@ -325,6 +580,18 @@ pub fn link_from(chars: &[char], at: usize, stop: &mut usize) -> Option<(usize, 
         return None;
     }
     Some((close, end, chars[from..end].iter().collect()))
+}
+
+/// Hangul, kana and Han letters.
+fn is_cjk(ch: char) -> bool {
+    matches!(ch,
+        '\u{1100}'..='\u{11FF}'
+        | '\u{3040}'..='\u{30FF}'
+        | '\u{3130}'..='\u{318F}'
+        | '\u{3400}'..='\u{4DBF}'
+        | '\u{4E00}'..='\u{9FFF}'
+        | '\u{AC00}'..='\u{D7A3}'
+        | '\u{F900}'..='\u{FAFF}')
 }
 
 fn is_punct(ch: char) -> bool {
@@ -398,7 +665,14 @@ pub fn inline_spans(line: &str) -> Vec<Span> {
         let before_punct = before.is_some_and(is_punct);
         let after_punct = after.is_some_and(is_punct);
         let left = !after_ws && (!after_punct || before_ws || before_punct);
-        let right = !before_ws && (!before_punct || after_ws || after_punct);
+        let mut right = !before_ws && (!before_punct || after_ws || after_punct);
+        let mut left = left;
+        // CJK text joins particles to a word, so `**"강조"**는` has no space to close on.
+        // Such a letter beside a `*` run counts as a boundary.
+        if ch == '*' {
+            right |= !before_ws && after.is_some_and(is_cjk);
+            left |= !after_ws && before.is_some_and(is_cjk);
+        }
         let (can_open, can_close) = if ch == '*' {
             (left, right)
         } else {
@@ -567,9 +841,9 @@ pub fn block_plain(block: &Block) -> String {
         Block::Heading { text, .. } | Block::Paragraph(text) | Block::Quote(text) => {
             inline_plain(text)
         }
-        Block::Bullets(items) | Block::Ordered { items, .. } => items
+        Block::List(items) => items
             .iter()
-            .map(|item| inline_plain(item))
+            .map(|item| inline_plain(&item.text))
             .collect::<Vec<_>>()
             .join("\n"),
         Block::Table { headers, rows } => std::iter::once(headers)
@@ -650,36 +924,122 @@ mod tests {
         assert_eq!(text, "a b c d e [g](h [i](");
     }
 
+    fn item(depth: u8, number: Option<usize>, text: &str) -> ListItem {
+        ListItem {
+            depth,
+            number,
+            text: text.into(),
+        }
+    }
+
+    fn code(lang: &str, source: &str) -> Block {
+        Block::Code {
+            lang: lang.into(),
+            source: source.into(),
+        }
+    }
+
+    fn paragraph(text: &str) -> Block {
+        Block::Paragraph(text.into())
+    }
+
+    #[test]
+    fn a_longer_fence_holds_a_shorter_one() {
+        assert_eq!(
+            parse_blocks("````md\n```rust\nfn a() {}\n```\n````\nafter"),
+            [code("md", "```rust\nfn a() {}\n```"), paragraph("after")]
+        );
+    }
+
+    #[test]
+    fn tildes_fence_code() {
+        assert_eq!(
+            parse_blocks("~~~sh\n```\nls\n~~~\n\n~~~\r\nopen\r\nto the end"),
+            [code("sh", "```\nls"), code("", "open\nto the end")]
+        );
+    }
+
+    #[test]
+    fn nested_lists_keep_their_depth_and_numbers() {
+        assert_eq!(
+            parse_blocks("- a\n  1. b\n  2. c\n     - d\n- e"),
+            [Block::List(vec![
+                item(0, None, "a"),
+                item(1, Some(1), "b"),
+                item(1, Some(2), "c"),
+                item(2, None, "d"),
+                item(0, None, "e"),
+            ])]
+        );
+        assert_eq!(
+            parse_blocks("1. run\n\n   ```sh\n   ls\n   ```\n2. read"),
+            [
+                Block::List(vec![item(0, Some(1), "run")]),
+                code("sh", "ls"),
+                Block::List(vec![item(0, Some(2), "read")]),
+            ]
+        );
+    }
+
     #[test]
     fn ordered_lists_parse_with_their_start_number() {
         assert_eq!(
             parse_blocks("1. one\n2. two\n\n3) three"),
-            vec![
-                Block::Ordered {
-                    start: 1,
-                    items: vec!["one".into(), "two".into()]
-                },
-                Block::Ordered {
-                    start: 3,
-                    items: vec!["three".into()]
-                },
+            [
+                Block::List(vec![item(0, Some(1), "one"), item(0, Some(2), "two")]),
+                Block::List(vec![item(0, Some(3), "three")]),
             ]
         );
         assert_eq!(
             parse_blocks("intro\n7. seven"),
-            vec![
-                Block::Paragraph("intro".into()),
-                Block::Ordered {
-                    start: 7,
-                    items: vec!["seven".into()]
-                },
+            [
+                paragraph("intro"),
+                Block::List(vec![item(0, Some(7), "seven")])
             ]
         );
         // A year or version is not a list item.
+        assert_eq!(parse_blocks("2024 was long"), [paragraph("2024 was long")]);
+    }
+
+    #[test]
+    fn what_a_reply_does_not_mean_as_markup_stays_text() {
+        assert_eq!(parse_blocks("text\n---"), [paragraph("text ---")]);
         assert_eq!(
-            parse_blocks("2024 was long"),
-            vec![Block::Paragraph("2024 was long".into())]
+            parse_blocks("<div>\n<b>x</b>\n</div>"),
+            [paragraph("<div> <b>x</b> </div>")]
         );
+        assert_eq!(
+            parse_blocks("[a]: https://docs.invalid"),
+            [paragraph("[a]: https://docs.invalid")]
+        );
+        assert_eq!(
+            parse_blocks("| a |\n|---|\n| 1 |\nnext"),
+            [
+                Block::Table {
+                    headers: vec!["a".into()],
+                    rows: vec![vec!["1".into()]],
+                },
+                paragraph("next")
+            ]
+        );
+    }
+
+    #[test]
+    fn emphasis_closes_against_korean_text() {
+        for (line, bold) in [
+            ("**강조**는 필요합니다", "강조"),
+            ("이것은**강조**입니다", "강조"),
+            ("**\"따옴표\"**는 남습니다", "\"따옴표\""),
+            ("**함수(function)**를 씁니다", "함수(function)"),
+            ("값은**(필수)**입니다", "(필수)"),
+        ] {
+            let found: Vec<String> = inline_spans(line)
+                .into_iter()
+                .filter(|span| span.bold)
+                .map(|span| span.text)
+                .collect();
+            assert_eq!(found, [bold], "{line}");
+        }
     }
 
     #[test]

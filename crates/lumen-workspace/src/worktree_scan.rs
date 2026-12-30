@@ -12,6 +12,7 @@ use crate::error::WorkspaceError;
 use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
 mod run;
+pub mod snapshot;
 use self::run::{git, quiet_git_ok};
 pub use run::fetch_base;
 mod ignored;

@@ -44,6 +44,7 @@ fn meta(id: &str) -> RunMeta {
         config: OrchestrationConfig::default(),
         format: lumen_orchestration::model::RUN_FORMAT,
         parent: None,
+        base_commit: None,
     }
 }
 

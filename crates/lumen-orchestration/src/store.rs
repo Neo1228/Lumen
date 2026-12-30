@@ -555,6 +555,7 @@ mod tests {
             config: OrchestrationConfig::default(),
             format: crate::model::RUN_FORMAT,
             parent: None,
+            base_commit: None,
         };
         store.create_run(&meta).expect("run");
         ask(store, id, "p1");

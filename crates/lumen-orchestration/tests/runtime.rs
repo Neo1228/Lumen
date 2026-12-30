@@ -50,6 +50,18 @@ fn config(worker: &Path) -> OrchestrationConfig {
     }
 }
 
+/// A repository under `dir`: each task of a run on it gets a folder of its own.
+fn committed_repo(dir: &TestDir) -> PathBuf {
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).expect("repo");
+    std::fs::write(repo.join("README.md"), "hello\n").expect("readme");
+    lumen_common::testutil::init_repo(&repo);
+    for args in [&["add", "README.md"][..], &["commit", "-q", "-m", "init"]] {
+        lumen_common::testutil::git(&repo, args);
+    }
+    repo
+}
+
 #[test]
 fn dispatches_tasks_in_dependency_order_and_collects_results() {
     let dir = TestDir::new("dispatch");
@@ -163,6 +175,8 @@ fn each_task_runs_in_its_own_git_worktree() {
     let mut orch = Orchestrator::open(&dir);
     let mut cfg = config(&worker);
     cfg.max_concurrent = 2;
+    // The folders are looked at after the run.
+    cfg.worker_auto_release = false;
     orch.save_config(cfg).expect("config");
     let run = orch
         .start_with_specs(
@@ -270,15 +284,16 @@ fn a_failed_run_still_collects_its_other_agents() {
         "fake-worker",
         "if [ \"$LUMEN_ORCHESTRATION_TASK_ID\" = bad ]; then exit 1; fi\nsleep 1",
     );
+    let repo = committed_repo(&dir);
     let mut orch = Orchestrator::open(&dir);
     orch.save_config(config(&worker)).expect("save config");
     let run = orch
         .start_with_specs(
             "ship it",
-            None,
+            Some(&repo),
             None,
             vec![spec("bad", &[]), spec("slow", &[])],
-            dir.to_path_buf(),
+            repo.clone(),
         )
         .expect("run");
     let done = orch.drive(&run.meta.id, 15, 20, false).expect("drive");

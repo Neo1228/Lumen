@@ -329,6 +329,20 @@ impl Orchestrator {
             let Some(task) = run.task_mut(task_id) else {
                 return Err(unknown_task(task_id));
             };
+            if task.state == TaskState::Passed
+                && let Some(result) = task.result.as_mut()
+                && result.holds().is_some()
+            {
+                if !approved {
+                    return Err(OrchestrationError::Invalid(format!(
+                        "the result of task '{task_id}' is kept: cancel the tasks that depend \
+                         on it to refuse it"
+                    )));
+                }
+                result.accepted = true;
+                store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
+                return Ok(Outcome::Idle);
+            }
             if !matches!(task.state, TaskState::Review | TaskState::Verifying) {
                 return Err(OrchestrationError::Invalid(format!(
                     "task '{task_id}' is not waiting on a gate ({})",

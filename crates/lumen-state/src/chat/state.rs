@@ -355,6 +355,7 @@ impl State {
             agent_session,
             side: false,
             diagnostics: Some(self.diagnostics_hook()),
+            env: Default::default(),
         };
         self.hold_agent_turn(&session_id, &request, placeholder_index);
         let mut extras =

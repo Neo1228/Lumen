@@ -144,6 +144,34 @@ fn print_run_details(run: &lumen_orchestration::Run, as_json: bool) -> Result<()
                 );
             }
         }
+        if let Some(result) = &task.result {
+            println!(
+                "  result: {} files, commit {}",
+                result.file_count,
+                result.commit.get(..12).unwrap_or(&result.commit)
+            );
+            if result.tests_prove_nothing {
+                println!("  warning: the new tests also pass without the change");
+            }
+            for (what, list) in [
+                ("conflicts with the base in", &result.conflicts_with_base),
+                ("conflicts with the result of", &result.conflicts_with),
+            ] {
+                if !list.is_empty() {
+                    println!("  warning: {what} {}", list.join(", "));
+                }
+            }
+            if let Some(why) = result.holds() {
+                println!(
+                    "  held: {why}; accept with: lumen orchestrate gate --run {} --task {} --approve",
+                    run.meta.id, task.id
+                );
+            } else if task.state == lumen_orchestration::model::TaskState::Passed
+                && result.commit != result.start
+            {
+                println!("  take it with: git merge --squash {}", task.branch);
+            }
+        }
         if task.waits_for_person() {
             println!(
                 "      waiting for approval: lumen orchestrate gate --run {} --task {} --approve",

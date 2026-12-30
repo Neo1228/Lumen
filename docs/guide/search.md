@@ -5,7 +5,7 @@ Lumen has four search paths: the workspace Search panel, `/grep`, in-file `/find
 ### Search limits and backend
 
 - Workspace search reads up to 5 MiB per file, keeps at most 2,000 matches, and clips each preview line to 500 characters.
-- When `rg` (ripgrep) is on `PATH`, workspace search uses it; otherwise Lumen falls back to a built-in recursive walker (single-threaded, honoring `.gitignore` and `.ignore` files).
+- When `rg` (ripgrep) is on `PATH`, workspace search uses it; otherwise Lumen falls back to a built-in recursive walker (single-threaded). It leaves out what git ignores (`.gitignore`, `.git/info/exclude`, the `core.excludesFile` of your git config; one set only in a repository's own config is not read) and what `.ignore` files name.
 - `/grep` is the quick in-workspace grep helper and reads files up to 512 KiB.
 - Hidden/ignored files follow the search panel toggles; `.git` contents are skipped.
 

@@ -277,6 +277,7 @@ pub(crate) fn summary_request(
         agent_session: None,
         diagnostics: None,
         side: true,
+        env: Default::default(),
     }
 }
 

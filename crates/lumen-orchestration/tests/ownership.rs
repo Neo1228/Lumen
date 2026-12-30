@@ -57,6 +57,15 @@ impl Fixture {
         let data = dir.join("data");
         let workspace = dir.join("work");
         std::fs::create_dir_all(&workspace).expect("workspace");
+        // With several tasks at once each needs a folder of its own, so a repository.
+        let shared = tasks.len() > 1;
+        if shared {
+            std::fs::write(workspace.join("README.md"), "hello\n").expect("readme");
+            lumen_common::testutil::init_repo(&workspace);
+            for args in [&["add", "README.md"][..], &["commit", "-q", "-m", "init"]] {
+                lumen_common::testutil::git(&workspace, args);
+            }
+        }
         let worker = dir.join("fake-worker");
         lumen_common::testutil::write_script(
             &worker,
@@ -85,8 +94,9 @@ impl Fixture {
             ..OrchestrationConfig::default()
         })
         .expect("config");
+        let repo = shared.then(|| workspace.clone());
         let run = orch
-            .start_with_specs("goal", None, None, tasks, workspace)
+            .start_with_specs("goal", repo.as_deref(), None, tasks, workspace)
             .expect("run")
             .meta
             .id;

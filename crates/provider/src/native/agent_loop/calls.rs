@@ -156,16 +156,18 @@ pub(super) fn run_reads_together(
             let mut handles = Vec::with_capacity(calls.len());
             for (call, args) in calls.iter().zip(args) {
                 handles.push(args.as_ref().map(|args| {
-                    threads.spawn(lumen_common::admin_policy::carried(move || {
-                        super::super::cancel::scope(&request.cancel, || {
-                            let root =
-                                root_for_call(primary, &request.extra_roots, &call.name, args)
-                                    .unwrap_or(primary);
-                            let (outcome, changes) =
-                                execute_tool_traced(root, request.mode, &call.name, args, None);
-                            (labelled(primary, root, &call.name, outcome), changes)
-                        })
-                    }))
+                    threads.spawn(lumen_common::proc::turn_env::carried(
+                        lumen_common::admin_policy::carried(move || {
+                            super::super::cancel::scope(&request.cancel, || {
+                                let root =
+                                    root_for_call(primary, &request.extra_roots, &call.name, args)
+                                        .unwrap_or(primary);
+                                let (outcome, changes) =
+                                    execute_tool_traced(root, request.mode, &call.name, args, None);
+                                (labelled(primary, root, &call.name, outcome), changes)
+                            })
+                        }),
+                    ))
                 }));
             }
             // A call whose arguments did not parse, or whose thread died, runs in order instead.

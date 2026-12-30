@@ -1,7 +1,6 @@
 //! Spawn requests and worktrees for workers and reviewers.
 
 use super::*;
-use crate::model::task_name;
 
 impl Orchestrator {
     /// Persist a task snapshot and the run state after an outcome.
@@ -53,6 +52,9 @@ impl Orchestrator {
             return self.hold_back(run_id, task_id, HOLD_UNTRUSTED, |_| {});
         }
         if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, task)? {
+            return Ok(());
+        }
+        if !self.claim_folder(&run, task_id, &cwd)? {
             return Ok(());
         }
         let gate = task.gates.get(index).cloned();
@@ -134,8 +136,19 @@ impl Orchestrator {
     }
 
     pub(super) fn reviewer_prompt(&self, run: &Run, task: &Task, extra: &str) -> String {
+        // The work is committed: the worktree shows no changes of its own.
+        let changes = task
+            .result
+            .as_ref()
+            .map(|result| {
+                format!(
+                    "The work is in your folder's commit; see it with `git diff {} {}`.\n",
+                    result.start, result.commit
+                )
+            })
+            .unwrap_or_default();
         format!(
-            "{}\n\nYou are the reviewer for task '{}' of run {}.\nGoal: {}\nWorker summary: {}\n{}\nInspect the worktree and answer with one JSON object: {{\"approved\":true|false,\"summary\":\"...\"}}.",
+            "{}\n\nYou are the reviewer for task '{}' of run {}.\nGoal: {}\nWorker summary: {}\n{changes}{}\nInspect the worktree and answer with one JSON object: {{\"approved\":true|false,\"summary\":\"...\"}}.",
             self.config.coordinator_prompt.trim(),
             task.id,
             run.meta.id,
@@ -160,6 +173,7 @@ impl Orchestrator {
             })
             .collect::<Vec<_>>()
             .join("\n");
+        let results = Self::dependency_results(run, task);
         let lumen = running_binary();
         let inbox = format!(
             "{lumen} orchestrate inbox --run {} --agent {}",
@@ -179,7 +193,7 @@ impl Orchestrator {
             .map(|text| format!("The previous attempt failed:\n{text}\n"))
             .unwrap_or_default();
         format!(
-            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}{feedback}\nDependencies:\n{}\n\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
+            "{}\n\nGoal: {}\n\nTask {}: {}\n{}\n{}{feedback}\nDependencies:\n{}\n{results}\nYou work in {}. When finished, report with: {done}\nRead messages with: {inbox}\nSend messages with: {send}\n",
             self.config.coordinator_prompt.trim(),
             run.meta.goal,
             task.id,
@@ -243,40 +257,6 @@ impl Orchestrator {
             return PathBuf::from(&run.meta.workspace);
         }
         std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
-    }
-
-    /// Create or reuse the task's own git worktree when the run has a repository.
-    pub(super) fn ensure_worktree(
-        &self,
-        run: &Run,
-        task: &Task,
-    ) -> Result<(PathBuf, String), String> {
-        let Some(repo) = run.meta.repo.as_deref() else {
-            return Ok((self.task_cwd(run, task), String::new()));
-        };
-        if !task.worktree.is_empty() && Path::new(&task.worktree).is_dir() {
-            return Ok((PathBuf::from(&task.worktree), task.branch.clone()));
-        }
-        let folder = task_name(&task.id);
-        let branch = if task.branch.is_empty() {
-            format!("lumen-orchestrate-{}-{folder}", run.short_id())
-        } else {
-            task.branch.clone()
-        };
-        let name = format!("orchestrate-{}-{folder}", run.short_id());
-        let spec = CreateSpec {
-            name,
-            branch: branch.clone(),
-            base: run.meta.base_branch.clone().unwrap_or_default(),
-            fetch: false,
-            sparse: Vec::new(),
-            include_globs: Vec::new(),
-            placement: Placement::default(),
-            home: None,
-        };
-        let dest = worktree_scan::create_for_run(Path::new(repo), &spec)
-            .map_err(|err| format!("worktree create failed: {err}"))?;
-        Ok((dest, branch))
     }
 
     /// Remove passed tasks' clean worktrees when `worker_auto_release` is on. Dirty or missing

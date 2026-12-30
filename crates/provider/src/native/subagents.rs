@@ -676,8 +676,8 @@ fn start(
         let gates = Arc::clone(gates);
         std::thread::Builder::new()
             .name(format!("lumen-{}-{index}", job.role))
-            .spawn(super::user_input::carried(
-                lumen_common::admin_policy::carried(move || {
+            .spawn(lumen_common::proc::turn_env::carried(
+                super::user_input::carried(lumen_common::admin_policy::carried(move || {
                     let mut finish = Finish {
                         index,
                         reports: reports.clone(),
@@ -691,7 +691,7 @@ fn start(
                         &gates,
                         &reports,
                     ));
-                }),
+                })),
             ))
             .map(|_| ())
             .map_err(|err| format!("subagent failed to start: {err}"))

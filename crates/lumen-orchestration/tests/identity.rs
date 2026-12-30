@@ -15,7 +15,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use lumen_common::testutil::TestDir;
-use lumen_orchestration::actor::{Action, Actor, AgentId, Caller, Surface, authorize, identify};
+use lumen_orchestration::actor::{
+    Action, Actor, AgentId, Caller, PROOF_VAR, Surface, authorize, identify,
+};
 use lumen_orchestration::agent::AgentOutput;
 use lumen_orchestration::model::{
     AcceptanceSpec, AgentConfig, AgentKind, Criterion, Decider, DispatchStatus, GateSpec,
@@ -60,16 +62,38 @@ fn config(worker: &str) -> OrchestrationConfig {
     }
 }
 
+/// Make `folder` a repository with one commit.
+fn committed(folder: &std::path::Path) {
+    std::fs::write(folder.join("README.md"), "hello\n").expect("readme");
+    lumen_common::testutil::init_repo(folder);
+    for args in [&["add", "README.md"][..], &["commit", "-q", "-m", "init"]] {
+        lumen_common::testutil::git(folder, args);
+    }
+}
+
 impl Fixture {
     fn new(tag: &str, config: OrchestrationConfig, tasks: Vec<TaskSpec>) -> Self {
+        Self::open(tag, config, tasks, false)
+    }
+
+    /// A run on a repository: each task works in a folder of its own.
+    fn in_repo(tag: &str, config: OrchestrationConfig, tasks: Vec<TaskSpec>) -> Self {
+        Self::open(tag, config, tasks, true)
+    }
+
+    fn open(tag: &str, config: OrchestrationConfig, tasks: Vec<TaskSpec>, git: bool) -> Self {
         let dir = TestDir::new(tag);
         let data = dir.join("data");
         let work = dir.join("work");
         std::fs::create_dir_all(&work).expect("workspace");
+        if git {
+            committed(&work);
+        }
+        let repo = git.then(|| work.clone());
         let mut orch = Orchestrator::open(&data);
         orch.save_config(config).expect("config");
         let run = orch
-            .start_with_specs("goal", None, None, tasks, work.clone())
+            .start_with_specs("goal", repo.as_deref(), None, tasks, work.clone())
             .expect("run")
             .meta
             .id;
@@ -442,4 +466,77 @@ fn a_forged_sender_is_refused_over_http_and_mcp() {
     let reply = String::from_utf8(output).expect("utf8");
     assert!(reply.contains("only a task's own agent"), "{reply}");
     orch.cancel(&fixture.run, None).expect("cancel");
+}
+
+/// A host whose turns write down the key they were handed and wait to be released.
+struct Keyed(PathBuf, Arc<AtomicBool>);
+
+impl ProviderHost for Keyed {
+    fn run(&self, task: &ProviderTask) -> AgentOutput {
+        let key = task
+            .env
+            .vars()
+            .find(|(name, _)| *name == PROOF_VAR)
+            .map_or_else(String::new, |(_, value)| value.to_owned());
+        std::fs::write(self.0.join(&task.task_id), &key).expect("key");
+        while !self.1.load(Ordering::SeqCst) && !task.cancel.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        AgentOutput {
+            code: Some(0),
+            stdout: format!("done with {key}"),
+            stderr: String::new(),
+            timed_out: false,
+        }
+    }
+
+    fn append_ledger(&self, _path: &std::path::Path, _lines: &str) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn two_provider_agents_of_one_driver_are_told_apart_by_their_keys_only() {
+    let mut settings = config("true");
+    settings.worker_kind = AgentKind::Provider;
+    let fixture = Fixture::in_repo("two-providers", settings, vec![spec("a"), spec("b")]);
+    let release = Arc::new(AtomicBool::new(false));
+    let host = Keyed(fixture.data.clone(), Arc::clone(&release));
+    let mut orch = fixture
+        .engine()
+        .with_provider_host(Arc::new(host), Duration::from_secs(5));
+    orch.tick(&fixture.run).expect("tick");
+    let key_of = |task: &str| {
+        let path = fixture.data.join(task);
+        wait_for("a key", || {
+            std::fs::read_to_string(&path).is_ok_and(|key| key.len() >= 32)
+        });
+        std::fs::read_to_string(path).expect("key")
+    };
+    let (a, b) = (key_of("a"), key_of("b"));
+    assert_ne!(a, b);
+    let driver = std::process::id();
+    let caller = |key: Option<String>| Caller {
+        processes: vec![driver],
+        ..Caller::api(key)
+    };
+    for (key, task) in [(a, "a"), (b, "b")] {
+        let actor = identify(&fixture.store(), &caller(Some(key))).expect("keyed");
+        assert!(
+            matches!(&actor, Actor::Agent(Some(agent)) if agent.task_id == task),
+            "{actor:?}"
+        );
+    }
+    let nobody = identify(&fixture.store(), &caller(None)).expect("agent");
+    assert_eq!(nobody, Actor::Agent(None));
+    release.store(true, Ordering::SeqCst);
+    orch.settle(&fixture.run).expect("settle");
+    let run = fixture.load();
+    for task in &run.tasks {
+        let summary = task.summary.clone().unwrap_or_default();
+        assert!(
+            summary.contains(&format!("[{PROOF_VAR}]")),
+            "the key was kept: {summary}"
+        );
+    }
 }

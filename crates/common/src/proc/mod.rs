@@ -11,6 +11,7 @@ pub mod login_env;
 mod posix;
 mod shell_env;
 mod tree;
+pub mod turn_env;
 
 pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,

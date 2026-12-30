@@ -12,16 +12,19 @@ pub(crate) const MARKDOWN_CACHE_BYTES: usize = 4 * 1024 * 1024;
 /// The source text and its parsed blocks.
 pub(super) type CachedMarkdown = (String, Arc<[Block]>);
 
-/// A text at least this long is parsed from its last settled block on when it grows.
+/// A text at least this long is parsed from its first open block on when it grows.
 pub(super) const MARKDOWN_STREAM_BYTES: usize = 4 * 1024;
 
 /// Growing texts followed at once.
 pub(super) const MARKDOWN_STREAMS: usize = 4;
 
-/// The settled head of a long text and its blocks: whatever is appended cannot change them.
+/// A long text seen so far and the blocks of its closed head: appending cannot change them.
 #[derive(Default)]
 pub(super) struct MarkdownStream {
-    pub(super) head: String,
+    /// The complete lines of the text when it was last read.
+    pub(super) seen: String,
+    /// Bytes of `seen` that `blocks` holds.
+    pub(super) closed: usize,
     pub(super) blocks: Vec<Block>,
 }
 
@@ -54,8 +57,9 @@ impl MarkdownEntries {
         self.bytes = self.bytes.saturating_add(text.len());
     }
 
-    /// [`parse_blocks`] that reads a grown text only from the last settled block of the one it
-    /// grew from, so a streamed reply costs what it gained.
+    /// [`parse_blocks`] that reads a grown text only from the first block the parser may still
+    /// change ([`closed_bytes`]). A delta costs three reads at most of that open block and what it
+    /// gained, however long the reply is; a single unclosed fence or list is the open block.
     pub(super) fn parse(&mut self, text: &str) -> Vec<Block> {
         if text.len() < MARKDOWN_STREAM_BYTES {
             return parse_blocks(text);
@@ -64,20 +68,23 @@ impl MarkdownEntries {
             .streams
             .iter()
             .enumerate()
-            .filter(|(_, stream)| text.starts_with(&stream.head))
-            .max_by_key(|(_, stream)| stream.head.len())
+            .filter(|(_, stream)| text.starts_with(&stream.seen))
+            .max_by_key(|(_, stream)| stream.seen.len())
             .map(|(at, _)| at);
         let mut stream = known.map_or_else(MarkdownStream::default, |at| self.streams.remove(at));
-        let settled = stream.head.len();
-        let more = settled_bytes(&text[settled..]);
+        let more = closed_bytes(&text[stream.closed..]);
         if more > 0 {
-            let piece = &text[settled..settled + more];
+            let piece = &text[stream.closed..stream.closed + more];
             stream.blocks.extend(parse_blocks(piece));
-            stream.head.push_str(piece);
+            stream.closed += more;
         }
         let mut blocks = stream.blocks.clone();
-        blocks.extend(parse_blocks(&text[stream.head.len()..]));
-        if !stream.head.is_empty() {
+        blocks.extend(parse_blocks(&text[stream.closed..]));
+        if stream.closed > 0 {
+            // What closed the blocks: only a text that begins the same way shares them.
+            let complete = text.rfind('\n').map_or(0, |at| at + 1);
+            let kept = stream.seen.len();
+            stream.seen.push_str(&text[kept..complete]);
             if self.streams.len() >= MARKDOWN_STREAMS {
                 self.streams.remove(0);
             }
@@ -91,30 +98,6 @@ impl MarkdownEntries {
     pub(crate) fn cached_bytes(&self) -> usize {
         self.bytes
     }
-}
-
-/// How much of `text` (which starts outside any fence) holds only finished blocks: up to the
-/// last complete blank line outside a fence. Every construct of [`parse_blocks`] ends there.
-pub(super) fn settled_bytes(text: &str) -> usize {
-    let (mut fenced, mut at, mut settled) = (false, 0, 0);
-    for line in text.split_inclusive('\n') {
-        if !line.ends_with('\n') {
-            break;
-        }
-        at += line.len();
-        if fenced {
-            fenced = !line.trim_start().starts_with("```");
-        } else if line.starts_with("```") {
-            // A table would take such a line as a row instead: stop before guessing.
-            if line.contains('|') {
-                break;
-            }
-            fenced = true;
-        } else if line.trim().is_empty() {
-            settled = at;
-        }
-    }
-    settled
 }
 
 /// The cache's hash of a text, a word at a time (entries compare the text itself).

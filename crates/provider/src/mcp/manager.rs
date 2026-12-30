@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock, PoisonError};
+
+use lumen_common::proc::turn_env::TurnEnv;
 use std::time::{Duration, Instant};
 
 pub(super) const MAX_TOOLS: usize = 256;
@@ -80,6 +82,9 @@ const POOL_REAP_INTERVAL: Duration = Duration::from_secs(30);
 /// A configured server: its connection (when running), its tools and its restart bookkeeping.
 struct Server {
     config: McpServerConfig,
+    /// The variables of the turn that started it: a process is shared only between turns of
+    /// the same ones.
+    turn: TurnEnv,
     cwd: PathBuf,
     client: Option<Box<dyn McpSession>>,
     tools: Vec<McpTool>,
@@ -101,6 +106,7 @@ impl Server {
         Self {
             config,
             cwd: cwd.to_path_buf(),
+            turn: lumen_common::proc::turn_env::current(),
             client: None,
             tools: Vec::new(),
             resources: Vec::new(),
@@ -115,7 +121,12 @@ impl Server {
     }
 
     fn key(&self) -> String {
-        format!("{}\0{:?}", self.cwd.display(), self.config)
+        format!(
+            "{}\0{:?}\0{}",
+            self.cwd.display(),
+            self.config,
+            self.turn.fingerprint()
+        )
     }
 
     /// Start (or restart) the process and list its tools. After a failure the next attempt waits out an
@@ -155,7 +166,9 @@ impl Server {
     fn start(&mut self) -> Result<(), McpError> {
         // The one place a configured server is launched or connected to.
         lumen_common::admin_policy::current().check_mcp(self.config.launch())?;
-        let mut client = session::connect(&self.cwd, &self.config)?;
+        let mut client = self
+            .turn
+            .scope(|| session::connect(&self.cwd, &self.config))?;
         client.negotiate()?;
         let offers = client.offers();
         self.tools = if offers.tools {

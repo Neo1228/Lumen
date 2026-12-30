@@ -49,6 +49,7 @@ struct Turn<'a> {
     model: &'a str,
     /// The request is a side request: its own usage is an auxiliary call.
     side: bool,
+    env: &'a lumen_common::proc::turn_env::TurnEnv,
     root: &'a Path,
     record: TurnRecord,
     /// Changes by resolved path, first `before` and last `after`.
@@ -65,8 +66,18 @@ struct Turn<'a> {
 impl Turn<'_> {
     fn write(&self, record: serde_json::Value) {
         if let Some(path) = &self.ledger {
-            record::append_record(path, record);
+            record::append_record(path, self.without_secrets(record));
         }
+    }
+
+    /// The record without the values the turn was handed in secret.
+    fn without_secrets(&self, record: serde_json::Value) -> serde_json::Value {
+        let text = record.to_string();
+        let clean = self.env.redact(&text);
+        if clean == text {
+            return record;
+        }
+        serde_json::from_str(&clean).unwrap_or_default()
     }
 
     fn file(&mut self, path: PathBuf, change: FileChange, during_turn: bool) {
@@ -276,6 +287,7 @@ impl ProviderRegistry {
             ledger,
             model: &request.model,
             side: request.side,
+            env: &request.env,
             root,
             cache_write: 0,
             record: TurnRecord::default(),

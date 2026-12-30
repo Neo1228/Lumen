@@ -93,6 +93,7 @@ impl Replay {
                 config: OrchestrationConfig::default(),
                 format: RUN_FORMAT,
                 parent: None,
+                base_commit: None,
             }),
         };
         replay.apply(&bytes);

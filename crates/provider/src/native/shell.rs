@@ -379,6 +379,7 @@ fn run_command_bounded(
     if let Some(tmpdir) = tmpdir {
         cmd.env("TMPDIR", tmpdir);
     }
+    lumen_common::proc::turn_env::apply(cmd);
     // Windows: `cmd` and most programs fail to start without these.
     #[cfg(windows)]
     {

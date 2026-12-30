@@ -1,4 +1,5 @@
 use super::*;
+use lumen_common::proc::turn_env::TurnEnv;
 
 /// One selectable answer of an [`AgentQuestion`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -275,6 +276,8 @@ pub struct ChatRequest {
     pub side: bool,
     /// Errors the host's language servers report for files the agent just edited.
     pub diagnostics: Option<DiagnosticsHook>,
+    /// Variables added to everything this turn starts.
+    pub env: TurnEnv,
 }
 
 /// Limits on delegated work. The token caps count input plus output; zero means no cap.
@@ -324,6 +327,7 @@ impl ChatRequest {
             agent_session: None,
             side: false,
             diagnostics: None,
+            env: TurnEnv::default(),
         }
     }
 }

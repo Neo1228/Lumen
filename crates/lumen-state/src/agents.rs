@@ -369,6 +369,7 @@ impl State {
             agent_session: None,
             diagnostics: Some(self.diagnostics_hook()),
             side: false,
+            env: Default::default(),
         };
         self.evidence_agent_started(id, &request.model);
         self.note_agent_model(id, &request.provider, &request.model);

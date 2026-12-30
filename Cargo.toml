@@ -117,6 +117,10 @@ muda = { version = "0.22.3", default-features = false }
 ureq = { version = "3.6.1", default-features = false, features = ["native-tls", "json", "gzip", "socks-proxy"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# CommonMark block and inline parsing for chat and hover; wiki links stay off.
+pulldown-cmark = { version = "0.13", default-features = false }
+# Ignore rules as git reads them, for the in-tree search walker.
+ignore = "0.4.35"
 regex = "1"
 # text clipboard only (get_text/set_text): drops image-data -> image, tiff, moxcms, zune-jpeg (-11 crates)
 arboard = { version = "3.7.0", default-features = false }

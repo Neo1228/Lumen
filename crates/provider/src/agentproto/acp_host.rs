@@ -282,6 +282,8 @@ impl Terminals {
         };
         // A command the agent asked for is part of the agent.
         lumen_common::proc::withhold_lumen_secrets(&mut cmd);
+        // Last, so that the agent's request cannot say it is someone else.
+        lumen_common::proc::turn_env::apply(&mut cmd);
         cmd.current_dir(cwd)
             .stdin(Stdio::null())
             .stdout(Stdio::piped())

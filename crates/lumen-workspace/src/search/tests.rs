@@ -214,3 +214,140 @@ fn gitignore_keeps_ignored_files_and_secrets_out() {
         assert_eq!(paths, vec!["keep.log", "src/main.rs"], "{backend:?}");
     }
 }
+
+/// Git with `home` for a home, so the user's and the system's config stay out of reach.
+fn git(home: &Path, dir: &Path, args: &[&str]) -> Vec<u8> {
+    let output = lumen_common::proc::command("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["-c", "user.name=t", "-c", "user.email=t@host.invalid"])
+        .args(args)
+        .env("HOME", home)
+        .env("XDG_CONFIG_HOME", home.join(".config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_GLOBAL")
+        .output()
+        .expect("git");
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    output.stdout
+}
+
+fn walked(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    walker::walk(root, "", &AtomicBool::new(false), &mut |_, rel| {
+        files.push(rel.to_owned());
+        std::ops::ControlFlow::Continue(())
+    });
+    files
+}
+
+/// What git lists under `dir`, without the paths search never shows.
+fn listed(home: &Path, dir: &Path) -> Vec<String> {
+    let out = git(home, dir, &["ls-files", "-co", "--exclude-standard", "-z"]);
+    let mut files: Vec<String> = String::from_utf8_lossy(&out)
+        .split_terminator('\0')
+        .filter(|path| !is_secret_path(path))
+        .map(str::to_owned)
+        .collect();
+    files.sort();
+    files
+}
+
+/// The user's `core.excludesFile` is found through `HOME`, so the comparison runs in a child
+/// test process whose home is part of the fixture.
+#[test]
+fn walker_files_are_what_git_lists() {
+    const FIXTURE: &str = "LUMEN_SEARCH_IGNORE_FIXTURE";
+    if let Some(base) = lumen_common::proc::login_env::var_os(FIXTURE) {
+        let base = std::path::PathBuf::from(base);
+        let repo = base.join("repo");
+        for dir in [repo.clone(), repo.join("sub"), base.join("linked")] {
+            let mut files = walked(&dir);
+            files.sort();
+            assert_eq!(files, listed(&base.join("home"), &dir), "{}", dir.display());
+        }
+        // Folders and files come in one name order, a folder's content in its place.
+        assert_eq!(
+            walked(&repo),
+            [
+                ".gitignore",
+                "a/z.txt",
+                "a.txt",
+                "sub/.gitignore",
+                "sub/keep.log",
+                "sub/kept.txt"
+            ]
+        );
+        return;
+    }
+    let base = TestDir::new("search-git-ignore");
+    let repo = base.join("repo");
+    let home = base.join("home");
+    write(
+        &base,
+        "home/.gitconfig",
+        "[core]\n\texcludesFile = ~/excluded\n",
+    );
+    write(&base, "home/excluded", "*.global\n/rooted.txt\n");
+    write(&repo, ".gitignore", "*.log\nbuild/\n");
+    write(&repo, "sub/.gitignore", "!keep.log\nown.txt\n");
+    for file in [
+        "a/z.txt",
+        "a.txt",
+        "drop.log",
+        "build/out.js",
+        "note.global",
+        "rooted.txt",
+        "private.txt",
+        "sub/keep.log",
+        "sub/kept.txt",
+        "sub/own.txt",
+        "sub/drop.log",
+        "sub/x.global",
+        "sub/private.txt",
+        ".env",
+    ] {
+        write(&repo, file, "needle\n");
+    }
+    git(&home, &repo, &["init", "-q"]);
+    write(&repo, ".git/info/exclude", "private.txt\n");
+    git(&home, &repo, &["add", ".gitignore", "a.txt"]);
+    git(&home, &repo, &["commit", "-qm", "base"]);
+    // A linked worktree shares the exclude file of the main checkout.
+    git(&home, &repo, &["worktree", "add", "-q", "../linked"]);
+    write(&base, "linked/private.txt", "needle\n");
+    write(&base, "linked/seen.txt", "needle\n");
+
+    let name = module_path!().split_once("::").map_or("", |(_, path)| path);
+    let output = lumen_common::proc::command(std::env::current_exe().expect("test binary"))
+        .arg(format!("{name}::walker_files_are_what_git_lists"))
+        .args(["--exact", "--nocapture"])
+        .env(FIXTURE, &*base)
+        .env("HOME", base.join("home"))
+        .env("XDG_CONFIG_HOME", base.join("home/.config"))
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_GLOBAL")
+        .output()
+        .expect("child test");
+    let out = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && out.contains("1 passed"),
+        "{out}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn walker_outside_a_repository_still_reads_gitignore_and_keeps_to_its_scope() {
+    let root = TestDir::new("search-no-repo");
+    write(&root, ".gitignore", "*.log\n");
+    write(&root, "src/a.rs", "");
+    write(&root, "src/a.log", "");
+    write(&root, "other/b.rs", "");
+    let mut files = Vec::new();
+    walker::walk(&root, "src", &AtomicBool::new(false), &mut |_, rel| {
+        files.push(rel.to_owned());
+        std::ops::ControlFlow::Continue(())
+    });
+    assert_eq!(files, ["src/a.rs"]);
+}

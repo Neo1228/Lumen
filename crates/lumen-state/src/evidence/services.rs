@@ -122,6 +122,7 @@ impl ProviderHost for RegistryHost {
             mcp_servers: Vec::new(),
             budget: Default::default(),
             side: false,
+            env: task.env.clone(),
         };
         let recording = Recording {
             data_dir: Some(task.data_dir.clone()),
@@ -219,6 +220,7 @@ mod tests {
                     by: "user",
                 }
             }),
+            env: Default::default(),
         };
         let output = RegistryHost { registry: scripted }.run(&task);
         assert_eq!(output.code, Some(0), "{}", output.stderr);

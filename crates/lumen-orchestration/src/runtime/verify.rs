@@ -172,9 +172,13 @@ impl Orchestrator {
         } else {
             DispatchStatus::Failed
         };
+        let taken = if ok {
+            self.take_result(run_id, &finished.task_id)?
+        } else {
+            results::Taken::Nothing
+        };
         let outcome = self.close_dispatch(finished, status, Some(&summary), |run| {
-            let summary = Some(summary.clone());
-            graph::complete_worker(run, &finished.task_id, ok, summary, now_secs())
+            results::report(run, &finished.task_id, ok, Some(summary.clone()), taken)
         })?;
         Ok(continuation(run_id, &finished.task_id, outcome))
     }
@@ -361,9 +365,19 @@ impl Orchestrator {
         if self.live_task(run_id, task_id) || !self.clear_to_start(run_id, &task)? {
             return Ok(false);
         }
-        let (worktree, branch) = match self.ensure_worktree(&run, &task) {
-            Ok(pair) => pair,
-            Err(err) => {
+        let (worktree, branch, start) = match self.ensure_worktree(&run, &task) {
+            Ok(made) => made,
+            Err(problem) => {
+                let (failure, err) = match problem {
+                    results::StartProblem::Conflict(why) => (
+                        Failure::Blocked {
+                            until: None,
+                            program_wide: false,
+                        },
+                        why,
+                    ),
+                    results::StartProblem::Other(why) => (Failure::Infrastructure, why),
+                };
                 self.store.with_lock(|store| {
                     let mut run = store.load_run(run_id)?;
                     if run
@@ -373,7 +387,7 @@ impl Orchestrator {
                         return Ok(());
                     }
                     let now = now_secs();
-                    graph::fail_task(&mut run, task_id, &Failure::Infrastructure, &err, now);
+                    graph::fail_task(&mut run, task_id, &failure, &err, now);
                     Self::persist_outcome(store, run_id, &mut run, task_id)
                 })?;
                 return Ok(false);
@@ -389,6 +403,10 @@ impl Orchestrator {
                 task.worktree = worktree.to_string_lossy().into_owned();
                 task.branch.clone_from(&branch);
             })?;
+            return Ok(false);
+        }
+        if !self.claim_folder(&run, task_id, &worktree)? {
+            self.wait_for_folder(run_id, task_id)?;
             return Ok(false);
         }
         let agent = self.worker_agent(&task);
@@ -416,12 +434,17 @@ impl Orchestrator {
                 now_secs(),
             );
             graph::set_in_process(&mut run, task_id, &dispatch_id, in_process);
-            if let Some(task) = run.task(task_id) {
+            if let Some(task) = run.task_mut(task_id) {
+                task.start_commit.clone_from(&start);
+                // The last attempt's result says nothing about this one.
+                task.result = None;
+                task.error = None;
                 store.append_event(run_id, &Event::TaskUpdated { task: task.clone() })?;
             }
             Ok(dispatch)
         })?;
         if dispatch.is_none() {
+            self.keep_folders(&self.store.load_run(run_id)?);
             return Ok(false);
         }
         self.step(DispatchStep::Recorded);

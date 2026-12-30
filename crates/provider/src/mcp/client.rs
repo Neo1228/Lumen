@@ -220,6 +220,7 @@ impl McpClient {
         for (key, value) in server_env(&config.env) {
             cmd.env(key, value);
         }
+        lumen_common::proc::turn_env::apply(&mut cmd);
         lumen_common::host::isolate(&mut cmd);
         cmd.current_dir(cwd)
             .stdin(Stdio::piped())
@@ -230,7 +231,13 @@ impl McpClient {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
-        let secrets: Vec<String> = config.env.values().cloned().collect();
+        let turn = lumen_common::proc::turn_env::current();
+        let secrets: Vec<String> = config
+            .env
+            .values()
+            .cloned()
+            .chain(turn.vars().map(|(_, value)| value.to_owned()))
+            .collect();
         let mut child = cmd.spawn().map_err(|err| {
             redact(
                 &format!("failed to spawn '{}': {err}", config.command),

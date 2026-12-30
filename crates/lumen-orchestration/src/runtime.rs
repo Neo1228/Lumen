@@ -10,7 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use lumen_workspace::placement::Placement;
-use lumen_workspace::worktree_scan::{self, CreateSpec};
+use lumen_workspace::worktree_scan::{self, CreateSpec, snapshot};
 
 use crate::actor::{self, Action, Actor, AgentId, Caller, PROOF_VAR};
 use crate::agent::{AgentEnv, AgentOutput, launch_agent};
@@ -19,6 +19,7 @@ use crate::decompose::{decompose_with_agent, load_plan_file};
 use crate::error::OrchestrationError;
 use crate::graph::{self, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, Outcome};
 use crate::ledger::{self, Judged};
+use crate::model::task_name;
 use crate::model::{
     AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind,
     DispatchStatus, Event, Failure, GateRun, GateSpec, Message, MessageKind, OrchestrationConfig,
@@ -31,12 +32,14 @@ use crate::provider::{
 };
 use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
+mod folder;
 mod gates;
 mod messages;
 mod owed;
 mod ownership;
 mod parse_results;
 mod permissions;
+mod results;
 mod spawn;
 mod verify;
 mod watch;
@@ -149,6 +152,8 @@ pub struct Orchestrator {
     live: HashMap<String, (String, String)>,
     /// The runs this engine drives. Every agent thread shares its run's lock.
     locks: HashMap<String, Arc<DriverLock>>,
+    /// The working folders this driver's tasks hold, by run and task, each with its lock name.
+    folders: std::sync::Mutex<folder::FolderHolds>,
     done_grace: Duration,
     step_hook: Option<StepHook>,
     /// Results and gates not yet applied, oldest first.
@@ -184,6 +189,7 @@ impl Orchestrator {
             nested: None,
             live: HashMap::new(),
             locks: HashMap::new(),
+            folders: std::sync::Mutex::default(),
             done_grace: DONE_GRACE,
             step_hook: None,
             backlog: VecDeque::new(),
@@ -388,7 +394,12 @@ impl Orchestrator {
             id: run_id.clone(),
             goal: goal.to_owned(),
             repo: repo.map(|_| workspace.to_string_lossy().into_owned()),
-            base_branch: base_branch.map(str::to_owned),
+            base_commit: repo.and_then(|repo| {
+                snapshot::resolve_commit(repo, base_branch.unwrap_or("HEAD")).ok()
+            }),
+            base_branch: base_branch
+                .map(str::to_owned)
+                .or_else(|| repo.and_then(snapshot::current_branch)),
             workspace: workspace.to_string_lossy().into_owned(),
             created_at: now_secs(),
             depth,

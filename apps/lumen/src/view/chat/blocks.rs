@@ -1,7 +1,7 @@
 //! Markdown block builders (heading, paragraph, list, quote) and the block index that lets a long document be built one window at a time.
 
 use crate::icons::{self, AppIcon};
-use crate::markdown::Block;
+use crate::markdown::{Block, ListItem};
 use crate::view::chat::code_block::Owner;
 use crate::view::chat::code_block::code_block_items;
 use crate::view::chat::inline::{
@@ -128,18 +128,7 @@ fn block_items(
             text: heading,
         } => heading_items(ctx, *level, heading, prev_margin, span),
         Block::Paragraph(paragraph) => paragraph_items(ctx, paragraph, span),
-        Block::Bullets(bullets) => {
-            let markers = vec!["•"; bullets.len()];
-            list_items(ctx, bullets, &markers, LIST_MARKER_W_PX, span)
-        }
-        Block::Ordered { start, items: list } => {
-            let markers: Vec<String> = (0..list.len()).map(|n| format!("{}.", start + n)).collect();
-            let marker_w = markers
-                .iter()
-                .map(|marker| text_width(marker, ctx.body_size, false).ceil())
-                .fold(LIST_MARKER_W_PX, f32::max);
-            list_items(ctx, list, &markers, marker_w, span)
-        }
+        Block::List(list) => list_items(ctx, list, span),
         Block::Quote(quote) => quote_items(ctx, quote, margin, span),
         Block::Table { headers, rows } => {
             table_items(ctx, headers, rows, block_index, margin, span)
@@ -233,8 +222,11 @@ fn block_key(kind: MemoKind, block: &Block) -> MemoKey {
         Block::Heading { text, .. } => MemoKey::new(kind, [text.as_str()], &[1]),
         Block::Paragraph(text) => MemoKey::new(kind, [text.as_str()], &[2]),
         Block::Quote(text) => MemoKey::new(kind, [text.as_str()], &[3]),
-        Block::Bullets(items) => MemoKey::new(kind, items.iter().map(String::as_str), &[4]),
-        Block::Ordered { items, .. } => MemoKey::new(kind, items.iter().map(String::as_str), &[5]),
+        Block::List(items) => MemoKey::new(
+            kind,
+            items.iter().map(|item| item.text.as_str()),
+            &list_shape(items),
+        ),
         Block::Table { headers, rows } => {
             let mut shape = vec![6, headers.len() as u64];
             shape.extend(rows.iter().map(|row| row.len() as u64));
@@ -620,24 +612,51 @@ struct ListLines {
     counts: Vec<usize>,
 }
 
-fn list_lines(ctx: &MarkdownCtx<'_>, bullets: &[String], inset: f32) -> Rc<ListLines> {
+/// Depth and number of each item: what a memo keys a list by, besides its texts.
+fn list_shape(items: &[ListItem]) -> Vec<u64> {
+    let mut shape = vec![4];
+    shape.extend(items.iter().map(|item| {
+        let number = item.number.map_or(0, |n| n as u64 + 1);
+        number << 8 | u64::from(item.depth)
+    }));
+    shape
+}
+
+/// Left indent of an item: one marker cell per level, up to the depth that still leaves room.
+fn list_indent(item: &ListItem, inset: f32) -> f32 {
+    f32::from(item.depth.min(MAX_LIST_INDENT)) * inset
+}
+
+const MAX_LIST_INDENT: u8 = 6;
+
+fn list_lines(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], inset: f32) -> Rc<ListLines> {
     let soft = ctx.lane_w - inset;
     let hard = (ctx.chat_w - 4.0 - inset).max(ctx.lane_w - inset);
     let key = MemoKey::new(
         MemoKind::List,
-        bullets.iter().map(String::as_str),
+        bullets.iter().map(|item| item.text.as_str()),
         &[
             u64::from(ctx.body_size.to_bits()),
             u64::from(soft.to_bits()),
             u64::from(hard.to_bits()),
-        ],
+            u64::from(inset.to_bits()),
+        ]
+        .into_iter()
+        .chain(list_shape(bullets))
+        .collect::<Vec<_>>(),
     );
-    let cost = bullets.iter().map(|item| item.len() * 3 + 64).sum();
+    let cost = bullets.iter().map(|item| item.text.len() * 3 + 64).sum();
     memo(key, cost, || {
         let (mut lines, mut owners, mut counts) = (Vec::new(), Vec::new(), Vec::new());
         for (item_index, item) in bullets.iter().enumerate() {
-            let text = task_item(item).map_or(item.as_str(), |(_, text)| text);
-            let wrapped = wrap_inline_to_width(text, ctx.body_size, soft, hard);
+            let text = task_item(&item.text).map_or(item.text.as_str(), |(_, text)| text);
+            let indent = list_indent(item, inset);
+            let wrapped = wrap_inline_to_width(
+                text,
+                ctx.body_size,
+                (soft - indent).max(40.0),
+                (hard - indent).max(40.0),
+            );
             counts.push(wrapped.len());
             for (i, line) in wrapped.into_iter().enumerate() {
                 owners.push((item_index, i == 0));
@@ -652,21 +671,29 @@ fn list_lines(ctx: &MarkdownCtx<'_>, bullets: &[String], inset: f32) -> Rc<ListL
     })
 }
 
-/// Bulleted and numbered lists: a `marker_w` marker cell, `gap-2`, then the wrapped item text.
-fn list_items<M: AsRef<str>>(
-    ctx: &MarkdownCtx<'_>,
-    bullets: &[String],
-    markers: &[M],
-    marker_w: f32,
-    span: Span,
-) -> Items {
+/// Bulleted and numbered lists: a marker cell, `gap-2`, then the wrapped item text; a nested
+/// list starts under the text of its parent.
+fn list_items(ctx: &MarkdownCtx<'_>, bullets: &[ListItem], span: Span) -> Items {
+    let markers: Vec<String> = bullets
+        .iter()
+        .map(|item| {
+            item.number
+                .map_or_else(|| "•".to_owned(), |number| format!("{number}."))
+        })
+        .collect();
+    let marker_w = bullets
+        .iter()
+        .zip(&markers)
+        .filter(|(item, _)| item.number.is_some())
+        .map(|(_, marker)| text_width(marker, ctx.body_size, false).ceil())
+        .fold(LIST_MARKER_W_PX, f32::max);
     let inset = marker_w + LIST_MARKER_GAP_PX;
     let (body_size, body_color, line_h) = (ctx.body_size, ctx.body_color, ctx.line_h);
     let list = list_lines(ctx, bullets, inset);
     let plain = || {
         bullets
             .iter()
-            .map(|item| crate::markdown::inline_plain(item))
+            .map(|item| crate::markdown::inline_plain(&item.text))
             .collect::<Vec<_>>()
             .join("\n")
     };
@@ -679,12 +706,22 @@ fn list_items<M: AsRef<str>>(
                 break;
             };
             let at = items.len();
+            let indent = bullets
+                .get(item_index)
+                .map_or(0.0, |item| list_indent(item, inset));
             items.push(line_h, |_| {
-                list.lines
-                    .record(n, plain, (at, 0.0, line_h, inset), body_size, false);
-                let task = bullets.get(item_index).and_then(|item| task_item(item));
+                list.lines.record(
+                    n,
+                    plain,
+                    (at, 0.0, line_h, indent + inset),
+                    body_size,
+                    false,
+                );
+                let task = bullets
+                    .get(item_index)
+                    .and_then(|item| task_item(&item.text));
                 let bullet = if first {
-                    markers.get(item_index).map_or(" ", AsRef::as_ref)
+                    markers.get(item_index).map_or(" ", String::as_str)
                 } else {
                     " "
                 };
@@ -722,8 +759,14 @@ fn list_items<M: AsRef<str>>(
                     .size(Size::Grow(1.0), Size::Fixed(line_h))
                     .gap(0.0)
                     .align(Align::Start)
+                    .child(row().size(Size::Fixed(indent), Size::Fixed(line_h)))
                     .child(marker)
-                    .child(rich_line(line, body_size, body_color, ctx.chat_w - inset))
+                    .child(rich_line(
+                        line,
+                        body_size,
+                        body_color,
+                        ctx.chat_w - indent - inset,
+                    ))
             });
             n += 1;
         }
