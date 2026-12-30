@@ -288,9 +288,7 @@ fn input_command(
         "gesture" => {
             let raw = required(parsed, 0, "--points", "points")?;
             let points = gesture_points(raw)?;
-            emulators
-                .gesture(target, &points)
-                .map_err(emulator_error)?;
+            emulators.gesture(target, &points).map_err(emulator_error)?;
             Ok((
                 json!({ "points": points.len() }),
                 format!("Sent gesture with {} points", points.len()),
