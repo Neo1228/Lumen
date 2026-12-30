@@ -194,6 +194,7 @@ Agents	apps/lumen/src/view/inspector/agent_sessions.rs
 Agents	apps/lumen/src/view/shell/agent_glyphs.rs
 Agents	apps/lumen/src/view/shell/agents.rs
 Agents	apps/lumen/src/view/tests/agents_catalog.rs
+Agents	apps/lumen/src/view/agents_catalog/failure.rs
 Agents	crates/lumen-agent-history/*
 Agents	crates/lumen-agent-status/*
 Agents	crates/lumen-agents/*
@@ -233,6 +234,7 @@ Agents	crates/lumen-workspace/src/content_pins.rs
 Agents	crates/lumen-workspace/src/folder_review.rs
 Agents	crates/lumen-workspace/src/hook_gate/*
 Agents	crates/lumen-workspace/src/hooks.rs
+Agents	crates/lumen-workspace/src/hooks/outcome.rs
 Agents	crates/lumen-workspace/src/plugins/*
 Agents	crates/lumen-workspace/src/skills.rs
 # ---- Settings
