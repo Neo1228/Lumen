@@ -175,8 +175,10 @@ impl State {
             lumen_i18n::set_current(language);
             let last = job.run(&mut |event| {
                 let _ = tx.send(event);
+                lumen_core::jobs::notify_completion();
             });
             let _ = tx.send(last);
+            lumen_core::jobs::notify_completion();
         }));
         self.app.settings_ui.remote.live.push(LiveTurn {
             session: session.clone(),
@@ -378,6 +380,7 @@ impl State {
         std::thread::spawn(lumen_i18n::inherit(move || {
             lumen_i18n::set_current(language);
             let _ = sender.send(connect.open(None));
+            lumen_core::jobs::notify_completion();
         }));
         self.app.settings_ui.remote.turns.joining = Some(Joining {
             turn,

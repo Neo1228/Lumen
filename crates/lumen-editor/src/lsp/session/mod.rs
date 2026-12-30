@@ -133,6 +133,7 @@ impl Session {
                                     if tx.send(value).is_err() {
                                         return;
                                     }
+                                    lumen_core::jobs::notify_completion();
                                 }
                                 None if buffer.len() == before => break,
                                 None => {}
@@ -145,6 +146,7 @@ impl Session {
             }
             // Do not block shutdown on a full inbox: poll() checks child exit itself.
             let _ = tx.try_send(json!({"__eof": true}));
+            lumen_core::jobs::notify_completion();
         });
         let mut session = Self {
             child,

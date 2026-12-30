@@ -285,7 +285,7 @@ impl TerminalSession {
         let Parts {
             master,
             mut child,
-            mut reader,
+            reader,
             mut writer,
             remote,
             title,
@@ -346,58 +346,17 @@ impl TerminalSession {
         };
         #[cfg(any(unix, windows))]
         let late = deferred.clone();
-        let sink = mpsc::channel::<Vec<u8>>().0;
         let reader_thread = match thread::Builder::new()
             .name("lumen-pty-reader".into())
             .spawn(move || {
-                let mut buffer = vec![0u8; READ_CHUNK];
-                let mut cwd_scanner = cwd::CwdScanner::new();
-                loop {
-                    match reader.read(&mut buffer) {
-                        Ok(0) => break,
-                        Ok(n) => {
-                            #[cfg(any(unix, windows))]
-                            if let Some(slot) = &late {
-                                let (title, cwd) = slot.meta();
-                                if let Some(title) = title {
-                                    *lock(&reader_shared.title) = Some(title);
-                                }
-                                if let Some(cwd) = cwd {
-                                    *lock(&reader_shared.cwd) = Some(cwd);
-                                }
-                            }
-                            #[cfg(any(unix, windows))]
-                            let muted = late
-                                .as_ref()
-                                .is_some_and(|slot| slot.is_remote.load(Ordering::Acquire));
-                            #[cfg(not(any(unix, windows)))]
-                            let muted = false;
-                            if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
-                                *lock(&reader_shared.cwd) = Some(path);
-                            }
-                            // The tap is read under the emulator lock: a client attaching after
-                            // it has these bytes in its replay and must not get them again.
-                            let tap = {
-                                let mut emu = reader_shared.emu.lock();
-                                emu.feed(&buffer[..n]);
-                                reader_shared
-                                    .handle_events(&mut emu, if muted { &sink } else { &replies });
-                                lock(&reader_shared.tap).clone()
-                            };
-                            reader_shared.changed();
-                            // Waits while the client is behind, so the kernel holds the program
-                            // back instead of the queue growing. Outside the lock, which the
-                            // consumer's side takes. Fails only after the client left.
-                            if let Some(tap) = tap {
-                                let _ = tap.send(buffer[..n].to_vec());
-                            }
-                        }
-                        Err(err) if err.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(_) => break,
-                    }
-                }
-                reader_shared.eof.store(true, Ordering::Release);
-                reader_shared.changed();
+                read_output(
+                    reader,
+                    &reader_shared,
+                    &replies,
+                    #[cfg(any(unix, windows))]
+                    late.as_deref(),
+                    lumen_core::jobs::notify_completion,
+                );
             }) {
             Ok(handle) => handle,
             Err(err) => {
@@ -463,5 +422,113 @@ impl TerminalSession {
             self.reaped_at = Some(Instant::now());
         }
         self.exit.is_some()
+    }
+}
+
+/// The PTY reader thread: feed the screen model until the PTY closes. `wake` is called after
+/// every chunk and at the end, so the window draws without waiting for its next poll.
+fn read_output(
+    mut reader: impl Read,
+    shared: &Shared,
+    replies: &Sender<Vec<u8>>,
+    #[cfg(any(unix, windows))] late: Option<&deferred::Slot>,
+    wake: impl Fn(),
+) {
+    // Where the answers to queries go while a daemon's screen model gives them.
+    #[cfg(any(unix, windows))]
+    let sink = mpsc::channel::<Vec<u8>>().0;
+    let mut buffer = vec![0u8; READ_CHUNK];
+    let mut cwd_scanner = cwd::CwdScanner::new();
+    loop {
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                #[cfg(any(unix, windows))]
+                if let Some(slot) = late {
+                    let (title, cwd) = slot.meta();
+                    if let Some(title) = title {
+                        *lock(&shared.title) = Some(title);
+                    }
+                    if let Some(cwd) = cwd {
+                        *lock(&shared.cwd) = Some(cwd);
+                    }
+                }
+                #[cfg(any(unix, windows))]
+                let replies = if late.is_some_and(|slot| slot.is_remote.load(Ordering::Acquire)) {
+                    &sink
+                } else {
+                    replies
+                };
+                if let Some(path) = cwd_scanner.feed(&buffer[..n]) {
+                    *lock(&shared.cwd) = Some(path);
+                }
+                // The tap is read under the emulator lock: a client attaching after it has
+                // these bytes in its replay and must not get them again.
+                let tap = {
+                    let mut emu = shared.emu.lock();
+                    emu.feed(&buffer[..n]);
+                    shared.handle_events(&mut emu, replies);
+                    lock(&shared.tap).clone()
+                };
+                shared.changed();
+                wake();
+                // Waits while the client is behind, so the kernel holds the program back
+                // instead of the queue growing. Outside the lock, which the consumer's side
+                // takes. Fails only after the client left.
+                if let Some(tap) = tap {
+                    let _ = tap.send(buffer[..n].to_vec());
+                }
+            }
+            Err(err) if err.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(_) => break,
+        }
+    }
+    shared.eof.store(true, Ordering::Release);
+    shared.changed();
+    wake();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::AtomicUsize;
+
+    #[test]
+    fn one_byte_from_the_pty_wakes_the_window() {
+        let config = TerminalConfig::default();
+        let shared = Shared {
+            emu: FairMutex::new(Emulator::new_with_scrollback(2, 10, config.scrollback)),
+            generation: AtomicU64::new(1),
+            eof: AtomicBool::new(false),
+            title: Mutex::new(None),
+            cwd: Mutex::new(None),
+            tap: Mutex::new(None),
+            clipboard: Mutex::new(Vec::new()),
+            bells: AtomicU32::new(0),
+            colors: Mutex::new(DefaultColors::DARK),
+            palette: Mutex::new(config.palette.colors()),
+            closing: AtomicBool::new(false),
+        };
+        let replies = mpsc::channel::<Vec<u8>>().0;
+        let wakes = AtomicUsize::new(0);
+        let seen_at_wake = AtomicU64::new(0);
+        read_output(
+            std::io::Cursor::new(*b"a"),
+            &shared,
+            &replies,
+            #[cfg(any(unix, windows))]
+            None,
+            || {
+                if wakes.fetch_add(1, Ordering::SeqCst) == 0 {
+                    seen_at_wake.store(shared.generation.load(Ordering::Acquire), Ordering::SeqCst);
+                }
+            },
+        );
+        assert_eq!(wakes.load(Ordering::SeqCst), 2, "the byte, then the end");
+        assert_eq!(
+            seen_at_wake.load(Ordering::SeqCst),
+            2,
+            "queued before the wake"
+        );
     }
 }

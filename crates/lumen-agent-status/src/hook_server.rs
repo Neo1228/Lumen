@@ -378,6 +378,7 @@ fn handle_connection(
             body: value,
         });
     }
+    lumen_core::jobs::notify_completion();
     respond(&mut stream, 200, "{}");
 }
 

@@ -2,7 +2,7 @@ use crate::window::events::Outcome;
 use crate::{AppSpec, CursorKind, KeyInput, RunError, WindowCommand};
 use lumen_render::Renderer;
 use lumen_ui::{Runtime, Scene};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 use wgpu::{Instance, Surface, SurfaceConfiguration};
@@ -78,16 +78,13 @@ pub(crate) enum UserEvent {
 /// The running window's event loop, for [`wake`].
 static WAKER: OnceLock<EventLoopProxy<UserEvent>> = OnceLock::new();
 /// A wake is on its way: further ones add nothing.
-static WOKEN: AtomicBool = AtomicBool::new(false);
+static WOKEN: schedule::WakeLatch = schedule::WakeLatch::new();
 
 /// Wake the window's event loop from any thread so it ticks and redraws what changed. Cheap to
 /// call often (pending wakes merge) and does nothing without a window, as in headless runs.
 pub fn wake() {
-    if let Some(proxy) = WAKER.get()
-        && !WOKEN.swap(true, Ordering::AcqRel)
-        && proxy.send_event(UserEvent::Wake).is_err()
-    {
-        WOKEN.store(false, Ordering::Release);
+    if let Some(proxy) = WAKER.get() {
+        WOKEN.raise(|| proxy.send_event(UserEvent::Wake).is_ok());
     }
 }
 
@@ -192,6 +189,8 @@ struct WindowState<S: 'static> {
     /// Whether the OS input method is currently allowed on the window.
     ime_allowed: bool,
     wake_at: Option<Instant>,
+    /// When a wake that arrived right after a frame gets its redraw.
+    wake_due: Option<Instant>,
     scale_factor: f32,
     occluded: bool,
     /// The window has keyboard focus; false pauses caret-blink wakes.
@@ -300,12 +299,18 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
     fn user_event(&mut self, event_loop: &ActiveEventLoop, event: UserEvent) {
         match event {
             UserEvent::SystemRequest => self.deliver_system_requests(event_loop),
-            UserEvent::Wake => {
-                WOKEN.store(false, Ordering::Release);
-                if let Some(state) = self.state.as_mut() {
-                    state.window.request_redraw();
-                }
-            }
+            UserEvent::Wake => match self.state.as_mut() {
+                // Right after a frame the next one waits: a flood costs one frame per
+                // `WAKE_FRAME_GAP`, and the latch stays up so it sends nothing meanwhile.
+                Some(state) => match schedule::wake_hold(state.last_frame.elapsed()) {
+                    Some(hold) => state.wake_due = Some(Instant::now() + hold),
+                    None => {
+                        WOKEN.lower();
+                        state.window.request_redraw();
+                    }
+                },
+                None => WOKEN.lower(),
+            },
             UserEvent::Accessibility(event) => {
                 if let Some(state) = self.state.as_mut() {
                     state.handle_accesskit_event(event);
@@ -348,7 +353,16 @@ impl<S: 'static> ApplicationHandler<UserEvent> for WindowApp<S> {
         } else {
             event_loop.set_control_flow(ControlFlow::Wait);
         }
-        if let Some(due) = menu_due {
+        // A held wake has a deadline of its own: the redraw paths reset `wake_at`.
+        let mut wake_due = state.wake_due;
+        if wake_due.is_some_and(|due| Instant::now() >= due) {
+            state.wake_due = None;
+            wake_due = None;
+            // Lowered here too: a window that gets no redraw event must not stay deaf.
+            WOKEN.lower();
+            state.window.request_redraw();
+        }
+        for due in [menu_due, wake_due].into_iter().flatten() {
             match event_loop.control_flow() {
                 ControlFlow::WaitUntil(at) if at <= due => {}
                 _ => event_loop.set_control_flow(ControlFlow::WaitUntil(due)),

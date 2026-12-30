@@ -11,11 +11,13 @@ pub(super) fn stream_events(
                 finished = true;
             }
             let _ = tx.send(event);
+            lumen_core::jobs::notify_completion();
         });
         if !finished {
             let _ = tx.send(ChatEvent::Done {
                 text: String::new(),
             });
+            lumen_core::jobs::notify_completion();
         }
     }));
     rx

@@ -273,7 +273,12 @@ impl Server {
             .calls
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        calls.try_iter().take(max).collect()
+        let taken: Vec<Call> = calls.try_iter().take(max).collect();
+        // Several calls may have shared one wake: ask for another tick while the batch is full.
+        if !taken.is_empty() && taken.len() == max {
+            lumen_core::jobs::notify_completion();
+        }
+        taken
     }
 }
 
@@ -606,6 +611,7 @@ fn forward(shared: &Shared, request: &Request, principal: Principal) -> Reply {
     };
     shared.queued.fetch_add(1, Ordering::Relaxed);
     let sent = shared.tx.send(call);
+    lumen_core::jobs::notify_completion();
     let result = if sent.is_err() {
         Err(RpcError::new("unavailable", "the app is shutting down"))
     } else {

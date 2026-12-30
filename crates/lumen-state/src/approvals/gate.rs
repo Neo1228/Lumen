@@ -259,6 +259,8 @@ impl ApprovalGate {
             preview: request.preview,
             owner,
         }));
+        // The card must appear now, not at the next idle poll.
+        lumen_core::jobs::notify_completion();
         let deadline = Instant::now() + timeout;
         loop {
             if let Some(decision) = inner.decisions.remove(&id) {

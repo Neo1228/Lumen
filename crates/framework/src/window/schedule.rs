@@ -1,5 +1,41 @@
 use crate::window::WindowState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+
+/// Least time between two frames that output asks for.
+const WAKE_FRAME_GAP: Duration = Duration::from_millis(8);
+
+/// Merges wakes: while one is raised, further ones send nothing.
+///
+/// The loop lowers it before it reads the queues, so output queued after that sends again and
+/// output queued before it is read by that frame. Nothing is lost in between.
+pub(super) struct WakeLatch(AtomicBool);
+
+impl WakeLatch {
+    pub(super) const fn new() -> Self {
+        Self(AtomicBool::new(false))
+    }
+
+    /// Call `send` unless a wake is already on its way. A failed send does not count.
+    pub(super) fn raise(&self, send: impl FnOnce() -> bool) {
+        if !self.0.swap(true, Ordering::AcqRel) && !send() {
+            self.lower();
+        }
+    }
+
+    pub(super) fn lower(&self) {
+        // A swap, not a store: what producers wrote before raising is visible to the frame.
+        self.0.swap(false, Ordering::AcqRel);
+    }
+}
+
+/// How long a wake must wait for its redraw, `since_frame` after the last one. `None` after a
+/// quiet spell, so the first echo of a key draws at once.
+pub(super) fn wake_hold(since_frame: Duration) -> Option<Duration> {
+    WAKE_FRAME_GAP
+        .checked_sub(since_frame)
+        .filter(|hold| !hold.is_zero())
+}
 
 /// Earliest future wake deadline: keep `existing` when it is still ahead of `now`
 /// and earlier than the new `deadline`. A deadline already in the past (an input
@@ -111,6 +147,65 @@ impl<S: 'static> WindowState<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flood_of_wakes_asks_for_one_frame_until_it_is_drawn() {
+        let latch = WakeLatch::new();
+        let sent = std::sync::atomic::AtomicUsize::new(0);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    for _ in 0..2_500 {
+                        latch.raise(|| {
+                            sent.fetch_add(1, Ordering::SeqCst);
+                            true
+                        });
+                    }
+                });
+            }
+        });
+        assert_eq!(sent.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn a_wake_while_the_loop_is_about_to_sleep_is_not_lost() {
+        let latch = WakeLatch::new();
+        let mut sent = 0;
+        let mut raise = |latch: &WakeLatch| {
+            latch.raise(|| {
+                sent += 1;
+                true
+            });
+        };
+        raise(&latch);
+        // The frame starts, then more output lands before the loop sleeps.
+        latch.lower();
+        raise(&latch);
+        assert_eq!(sent, 2, "the later output has a wake of its own");
+    }
+
+    #[test]
+    fn a_failed_send_leaves_the_latch_down() {
+        let latch = WakeLatch::new();
+        latch.raise(|| false);
+        let mut sent = false;
+        latch.raise(|| {
+            sent = true;
+            true
+        });
+        assert!(sent);
+    }
+
+    #[test]
+    fn only_a_wake_right_after_a_frame_waits() {
+        assert_eq!(wake_hold(Duration::from_secs(1)), None);
+        assert_eq!(wake_hold(WAKE_FRAME_GAP), None);
+        assert_eq!(wake_hold(Duration::ZERO), Some(WAKE_FRAME_GAP));
+        assert_eq!(
+            wake_hold(Duration::from_millis(3)),
+            Some(Duration::from_millis(5))
+        );
+    }
 
     #[test]
     fn a_stepped_loop_wakes_the_host_per_step_and_an_occluded_window_sleeps() {

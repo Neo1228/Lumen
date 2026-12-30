@@ -33,7 +33,11 @@ pub(crate) fn line_reader(pipe: impl Read + Send + 'static) -> Result<Receiver<S
                 if sender.send(line).is_err() {
                     break;
                 }
+                lumen_core::jobs::notify_completion();
             }
+            // The pipe closed: the UI learns of it now.
+            drop(sender);
+            lumen_core::jobs::notify_completion();
         }))
         .map_err(|err| format!("could not start reader: {err}"))?;
     Ok(lines)

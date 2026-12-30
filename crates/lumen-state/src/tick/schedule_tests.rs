@@ -79,3 +79,19 @@ fn an_open_editor_wakes_at_least_twice_a_second_for_the_disk_check() {
     let wait = state.idle_poll_interval().expect("an idle interval");
     assert!(wait <= Duration::from_millis(500), "{wait:?}");
 }
+
+/// A language server's messages wake the window, so an idle one costs no short poll.
+#[cfg(unix)]
+#[test]
+fn an_idle_window_with_a_language_server_open_schedules_no_short_poll() {
+    let (mut state, dir) = desktop_state("lsp");
+    state.show_settings();
+    settle(&mut state);
+    let server = dir.join("silent-server");
+    lumen_common::testutil::write_script(&server, "#!/bin/sh\nexec sleep 600\n");
+    state.code.tools.lsp = Some(
+        lumen_editor::lsp::Session::spawn(&server, &[], dir.path()).expect("the stand-in server"),
+    );
+    let wait = state.idle_poll_interval().expect("an idle interval");
+    assert!(wait >= Duration::from_millis(500), "{wait:?}");
+}
