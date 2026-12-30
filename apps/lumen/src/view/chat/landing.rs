@@ -339,11 +339,9 @@ pub(in crate::view) fn chord_keys(label: &str) -> Vec<String> {
 }
 
 fn shortcut_sheet(state: &State, width: f32) -> Option<(f32, El)> {
-    // Workspace chords mean nothing on the landing: there is no project yet.
-    let entries = [
-        ("session.new", "sidebar_home.landing.new_session"),
-        ("palette.commands", "sidebar_home.landing.palette"),
-    ];
+    // Workspace chords mean nothing on the landing, there being no project yet; nor does "new
+    // session" on an empty one.
+    let entries = [("palette.commands", "sidebar_home.landing.palette")];
     let stacked = width < 220.0;
     let row_h = if stacked {
         KEYCAP_H * 2.0 + 4.0

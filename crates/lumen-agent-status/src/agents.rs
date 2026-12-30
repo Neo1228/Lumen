@@ -41,12 +41,67 @@ fn runs(a: &Args<'_>) -> bool {
     a.subcommand() == "run"
 }
 
+/// The JSON shape of a hook's refusal or question.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GateReply {
+    /// `hookSpecificOutput` naming the event, as Claude Code and the CLIs that follow it take it.
+    HookSpecific,
+    /// `hookSpecificOutput` without the event name.
+    HookSpecificUnnamed,
+    /// `{"decision", "reason"}`.
+    Decision,
+    /// The permission decision at the top level.
+    Flat,
+}
+
+/// What a pre-tool hook of one agent expects. Every field is spelled out per agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GateProtocol {
+    /// The pre-tool event the hook is installed for.
+    pub event: &'static str,
+    pub reply: GateReply,
+    /// The hook can hand a question to the person; otherwise the call is refused.
+    pub can_ask: bool,
+    /// A pass prints nothing, because the CLI adds any output to the model's context.
+    pub silent_pass: bool,
+    /// Lumen's chat marks its own sessions of this CLI, so the hook leaves the asking to the chat.
+    pub chat_asks: bool,
+    /// Units of the hook's `timeout` field in one second.
+    pub timeout_per_second: i64,
+    /// On Windows the CLI starts a program with arguments without a shell.
+    pub windows_exec_form: bool,
+    /// The hook asks for the call to be blocked when it cannot run or times out.
+    pub block_on_failure: bool,
+}
+
+/// What a hook that follows Claude Code's protocol expects, and the answer for an unknown agent.
+const COMPATIBLE_GATE: GateProtocol = GateProtocol {
+    event: "PreToolUse",
+    reply: GateReply::HookSpecific,
+    can_ask: true,
+    silent_pass: false,
+    chat_asks: false,
+    timeout_per_second: 1,
+    windows_exec_form: false,
+    block_on_failure: false,
+};
+
+/// The protocol of `agent`'s pre-tool hook. An agent without a gate gets the compatible one.
+#[must_use]
+pub fn gate_protocol(agent: &str) -> GateProtocol {
+    hooks(agent)
+        .and_then(|row| row.gate)
+        .unwrap_or(COMPATIBLE_GATE)
+}
+
 pub(crate) struct AgentHooks {
     pub id: &'static str,
     /// The managed hook installer, when Lumen can write one.
     pub install: Option<InstallerSpec>,
-    /// The pre-tool event `lumen hook gate` speaks, when the agent's hook can refuse a call.
-    pub gate_event: Option<&'static str>,
+    /// How `lumen hook gate` speaks to the agent, when its hook can refuse a call.
+    pub gate: Option<GateProtocol>,
+    /// An idle report over OSC 7501 ends a turn that succeeded, not one that was cut off.
+    pub idle_means_done: bool,
     /// The variable that moves the config folder, and the config's path inside it.
     pub config_env: Option<(&'static str, &'static str)>,
     /// Executable names that run this agent in a terminal.
@@ -67,7 +122,8 @@ pub(crate) struct AgentHooks {
 const BASE: AgentHooks = AgentHooks {
     id: "",
     install: None,
-    gate_event: None,
+    gate: None,
+    idle_means_done: false,
     config_env: None,
     cli_names: &[],
     app_ids: &[],
@@ -84,6 +140,13 @@ pub(crate) fn hooks(id: &str) -> Option<&'static AgentHooks> {
     AGENT_HOOKS.iter().find(|row| row.id == id)
 }
 
+/// Whether the OSC 7501 program `app` reports idle when a turn succeeded.
+pub(crate) fn idle_means_done(app: &str) -> bool {
+    AGENT_HOOKS
+        .iter()
+        .any(|row| row.idle_means_done && (row.id == app || row.app_ids.contains(&app)))
+}
+
 pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
     AgentHooks {
         id: "claude",
@@ -94,7 +157,12 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
             events: CLAUDE_EVENTS,
             matcher_events: CLAUDE_MATCHER_EVENTS,
         }),
-        gate_event: Some("PreToolUse"),
+        gate: Some(GateProtocol {
+            chat_asks: true,
+            windows_exec_form: true,
+            block_on_failure: true,
+            ..COMPATIBLE_GATE
+        }),
         config_env: Some(("CLAUDE_CONFIG_DIR", "settings.json")),
         cli_names: &["claude"],
         app_ids: &["claude-code"],
@@ -141,7 +209,13 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
             events: GEMINI_EVENTS,
             matcher_events: &[],
         }),
-        gate_event: Some("BeforeTool"),
+        gate: Some(GateProtocol {
+            event: "BeforeTool",
+            reply: GateReply::Decision,
+            can_ask: false,
+            timeout_per_second: 1_000,
+            ..COMPATIBLE_GATE
+        }),
         config_env: Some(("GEMINI_CLI_HOME", ".gemini/settings.json")),
         cli_names: &["gemini"],
         title_names: &["gemini"],
@@ -188,7 +262,7 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
             events: CLAUDE_COMPAT_EVENTS,
             matcher_events: CLAUDE_MATCHER_EVENTS,
         }),
-        gate_event: Some("PreToolUse"),
+        gate: Some(COMPATIBLE_GATE),
         config_env: Some(("QWEN_HOME", "settings.json")),
         cli_names: &["qwen"],
         title_names: &["qwen"],
@@ -259,7 +333,7 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
             events: CLAUDE_COMPAT_EVENTS,
             matcher_events: CLAUDE_MATCHER_EVENTS,
         }),
-        gate_event: Some("PreToolUse"),
+        gate: Some(COMPATIBLE_GATE),
         cli_names: &["droid"],
         title_names: &["droid", "factory"],
         ..BASE
@@ -304,7 +378,10 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
                 "PermissionRequest",
             ],
         }),
-        gate_event: Some("PreToolUse"),
+        gate: Some(GateProtocol {
+            reply: GateReply::Flat,
+            ..COMPATIBLE_GATE
+        }),
         config_env: Some(("COPILOT_HOME", "hooks/lumen.json")),
         cli_names: &["copilot"],
         title_names: &["copilot"],
@@ -346,7 +423,12 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
             events: KIMI_EVENTS,
             matcher_events: &[],
         }),
-        gate_event: Some("PreToolUse"),
+        gate: Some(GateProtocol {
+            reply: GateReply::HookSpecificUnnamed,
+            can_ask: false,
+            silent_pass: true,
+            ..COMPATIBLE_GATE
+        }),
         config_env: Some(("KIMI_CODE_HOME", "config.toml")),
         cli_names: &["kimi"],
         app_ids: &["kimi-code"],
@@ -430,6 +512,7 @@ pub(crate) static AGENT_HOOKS: &[AgentHooks] = &[
         cli_names: &["opencode"],
         title_names: &["opencode"],
         headless: runs,
+        idle_means_done: true,
         ..BASE
     },
     AgentHooks {

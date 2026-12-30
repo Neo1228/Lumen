@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::model::SourcePrefs;
+use lumen_core::fsutil::write_private_with_parents;
 
 /// File name under the Lumen data directory.
 pub const PREFS_FILE: &str = "agent-history.json";
@@ -27,13 +28,5 @@ pub fn save_prefs(data_dir: &Path, prefs: &SourcePrefs) -> std::io::Result<()> {
     fs::create_dir_all(data_dir)?;
     let body = serde_json::to_vec_pretty(prefs)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    write_private(&prefs_path(data_dir), &body)
-}
-
-/// Write bytes to `path` atomically with mode 0600 on Unix.
-pub(crate) fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    lumen_core::fsutil::write_private(path, bytes)
+    write_private_with_parents(&prefs_path(data_dir), &body)
 }

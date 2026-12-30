@@ -305,51 +305,35 @@ impl State {
         self.automation.bots.lease.elsewhere()
     }
 
-    /// Hand a workspace folder to `bot_id`: point the bot's work at it and start a takeover turn
-    /// with the owner's goal (or the question when no goal was given).
-    pub fn bots_take_over_workspace(
+    /// Hand a workspace folder to `bot_id`: point the bot's work at it and have the bot ask
+    /// what to do there.
+    pub(crate) fn bots_take_over_workspace(
         &mut self,
         bot_id: &str,
         workspace_name: &str,
         path: &str,
-        goal: &str,
     ) -> bool {
-        let path = path.trim();
-        if path.is_empty() || !std::path::Path::new(path).is_dir() {
+        if !std::path::Path::new(path).is_dir() {
             self.settings_note(lumen_i18n::tr(
                 "korean.meta.choose_an_existing_workspace_folder_to_h",
             ));
             return false;
         }
-        if !self.automation.bots.bots.iter().any(|bot| bot.id == bot_id) {
-            return false;
-        }
-        self.bots_edit(|bot| {
-            bot.scope = BotScope::Project {
-                path: path.to_owned(),
-            };
-        });
-        let Some(updated) = self
-            .automation
-            .bots
-            .bots
-            .iter()
-            .find(|bot| bot.id == bot_id)
-            .cloned()
-        else {
+        // By id: the bot picked in the menu need not be the one whose page is open.
+        let bots = &mut self.automation.bots;
+        let Some(bot) = bots.bots.iter_mut().find(|bot| bot.id == bot_id) else {
             return false;
         };
-        let prompt = lumen_bots::handover::kickoff_prompt(&lumen_bots::handover::TakeOver {
-            workspace: workspace_name.trim().to_owned(),
+        bot.scope = BotScope::Project {
             path: path.to_owned(),
-            agents: Vec::new(),
-            goal: goal.trim().to_owned(),
-        });
-        self.automation
-            .bots
-            .manager
+        };
+        let updated = bot.clone();
+        bots.save_bots();
+        bots.sync();
+        let prompt = lumen_bots::handover::kickoff_prompt(workspace_name, path);
+        bots.manager
             .run_now(&updated, "handover", "Hand over", &prompt);
-        self.automation.bots.hub.note(
+        bots.hub.note(
             &updated.id,
             lumen_bots::EventKind::Command,
             lumen_i18n::tr_with(
@@ -480,11 +464,153 @@ impl BotsUi {
             self.hub.event_count(Some(&bot.id)).hash(&mut hasher);
             self.hub.access_request_count(&bot.id).hash(&mut hasher);
             self.manager.active_conversations(&bot.id).hash(&mut hasher);
-            self.activity.logs.get(&bot.id).hash(&mut hasher);
         }
+        self.activity.revision().hash(&mut hasher);
         let fingerprint = hasher.finish();
         let changed = fingerprint != self.fingerprint;
         self.fingerprint = fingerprint;
         changed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::menus::MenuAction;
+
+    /// Records the prompts instead of reaching a provider.
+    #[derive(Debug, Default)]
+    struct Heard(std::sync::Mutex<Vec<String>>);
+
+    impl lumen_bots::AgentRunner for Heard {
+        fn run(
+            &self,
+            request: &lumen_bots::RunRequest,
+            _on_text: &mut dyn FnMut(&str),
+        ) -> Result<String, String> {
+            self.0.lock().expect("prompts").push(request.prompt.clone());
+            Ok("What should I do?".to_owned())
+        }
+    }
+
+    /// The "Hand to bot…" row of the workspace card at `path`.
+    fn hand_to_bot(state: &State, path: &str) -> crate::MenuEntry {
+        (0..8)
+            .flat_map(|index| state.context_menu_entries(&format!("ws.card.{index}")))
+            .find(|row| matches!(&row.action, MenuAction::HandToBot { path: at, .. } if at == path))
+            .expect("Hand to bot row")
+    }
+
+    #[test]
+    fn hand_to_bot_in_the_workspace_menu_points_the_picked_bot_at_the_folder() {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-bots", "handover");
+        let project = data.join("project");
+        std::fs::create_dir_all(&project).expect("project");
+        let mut state = State::new_with_data_dir(data.join("data"));
+        state.ws.cwd = project.clone();
+        state.seed_scene_list();
+        let heard = Arc::new(Heard::default());
+        let bots = &mut state.automation.bots;
+        bots.manager = BotManager::new(HostDeps {
+            store: bots.store.clone(),
+            secrets: Arc::<KeychainSecretStore>::clone(&bots.secrets),
+            runner: Arc::<Heard>::clone(&heard),
+            hub: Arc::clone(&bots.hub),
+            state_dir: None,
+            poll_secs: 25,
+            imessage_sender: None,
+        });
+        let path = project.to_string_lossy().into_owned();
+
+        let row = hand_to_bot(&state, &path);
+        assert!(row.submenu.is_empty(), "no bot to pick yet");
+        state.run_menu_action(row.action);
+        assert!(state.bots_list().is_empty() && state.bots_selected().is_none());
+
+        let first = state.bots_create("").expect("first bot");
+        let second = state.bots_create("").expect("second bot");
+        let row = hand_to_bot(&state, &path);
+        assert_eq!(row.submenu.len(), 2);
+        state.run_menu_action(row.submenu[0].action.clone());
+
+        let scope = |id: &str| {
+            let bot = state.bots_list().iter().find(|bot| bot.id == id);
+            bot.expect("bot").scope.clone()
+        };
+        assert_eq!(scope(&first), BotScope::Project { path: path.clone() });
+        assert_eq!(scope(&second), BotScope::Home, "only the picked bot moves");
+        assert_eq!(state.bots_selected().map(|bot| &bot.id), Some(&first));
+        lumen_common::testutil::wait_for("the takeover turn", || {
+            heard
+                .0
+                .lock()
+                .is_ok_and(|prompts| prompts.iter().any(|prompt| prompt.contains(&path)))
+        });
+    }
+
+    #[test]
+    fn the_fingerprint_follows_the_conversation_logs() {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-bots", "fingerprint");
+        let mut state = State::new_with_data_dir(data.to_path_buf());
+        let bot = Bot {
+            id: "bot".to_owned(),
+            ..Bot::default()
+        };
+        let chats = state.automation.bots.store.home_dir(&bot).join("chats");
+        std::fs::create_dir_all(&chats).expect("chats");
+        state.automation.bots.bots = vec![bot];
+        state.automation.bots.refresh_logs();
+        let _ = state.automation.bots.refresh_fingerprint();
+        state.automation.bots.refresh_logs();
+        assert!(
+            !state.automation.bots.refresh_fingerprint(),
+            "nothing moved"
+        );
+        let log = chats.join("telegram-1.jsonl");
+        std::fs::write(&log, "{\"role\":\"user\",\"text\":\"hello\",\"at\":1}\n").expect("log");
+        state.automation.bots.refresh_logs();
+        assert!(state.automation.bots.refresh_fingerprint(), "a new chat");
+        state.automation.bots.refresh_logs();
+        assert!(!state.automation.bots.refresh_fingerprint(), "read again");
+        std::fs::remove_file(&log).expect("remove");
+        state.automation.bots.refresh_logs();
+        assert!(
+            state.automation.bots.refresh_fingerprint(),
+            "the chat is gone"
+        );
+    }
+
+    #[test]
+    #[ignore = "timing run, not a check"]
+    fn refresh_fingerprint_time() {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-bots", "timing");
+        let mut state = State::new_with_data_dir(data.to_path_buf());
+        for bot in 0..20 {
+            let id = format!("bot{bot}");
+            let logs = (0..200)
+                .map(|chat| {
+                    let summary = lumen_bots::ConversationSummary {
+                        title: "a question about the build ".repeat(3),
+                        preview: "the latest reply of the bot ".repeat(6),
+                        last_at: chat,
+                        from_bot: true,
+                    };
+                    (format!("telegram-{chat}"), summary)
+                })
+                .collect();
+            state.automation.bots.bots.push(Bot {
+                id: id.clone(),
+                ..Bot::default()
+            });
+            state.automation.bots.activity.set_bot_logs(id, logs);
+        }
+        let started = Instant::now();
+        for _ in 0..100 {
+            state.automation.bots.refresh_fingerprint();
+        }
+        println!(
+            "LATENCY refresh_fingerprint: {:.3} ms, 20 bots x 200 conversations",
+            started.elapsed().as_secs_f64() * 10.0
+        );
     }
 }

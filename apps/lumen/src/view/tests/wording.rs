@@ -97,20 +97,45 @@ fn an_approval_card_says_what_happens_and_offers_ways_to_steer() {
             assert!(text.contains(&format!("key={key}")), "{size:?}: {key}");
         }
     }
-    let (_dir, runtime) = scene_sized("approval-diff", WINDOW);
+    let (_dir, mut runtime) = scene_sized("approval-diff", WINDOW);
     let text = runtime.tree_text();
     assert!(
         text.contains("Edits 2 files in crates/provider/src/native/"),
         "{text}"
     );
     assert!(text.contains("Can be undone"));
-    assert!(text.contains("Asks because you chose to approve changes first."));
+    // In the default mode every card would say why it asks; only another mode makes it news.
+    let why = "Asks because you chose to approve changes first.";
+    assert!(!text.contains(why), "{text}");
+    runtime.state_mut().set_plan_mode(true);
+    runtime.frame(0.0);
+    let text = runtime.tree_text();
+    assert!(text.contains(why), "{text}");
+}
+
+/// The keys of the controls on screen that stop the turn; each is reachable by Tab.
+fn visible_stops(runtime: &Runtime<State>) -> Vec<String> {
+    let stops: Vec<String> = runtime
+        .tree_text()
+        .lines()
+        .filter(|line| line.contains("label=\"Stop") && line.contains("on_press"))
+        .filter_map(|line| {
+            line.split_whitespace()
+                .find_map(|word| word.strip_prefix("key="))
+        })
+        .map(str::to_owned)
+        .collect();
+    let tab_stops = runtime.tab_stops();
+    for key in &stops {
+        assert!(tab_stops.contains(key), "{key} is not reachable by Tab");
+    }
+    stops
 }
 
 #[test]
-fn a_quiet_turn_offers_steer_and_stop() {
-    let (_dir, runtime) = scene_sized("turn-stalled", WINDOW);
-    let text = runtime.tree_text();
+fn a_quiet_turn_offers_steer_and_exactly_one_stop() {
+    let (_dir, mut runtime) = scene_sized("turn-stalled", WINDOW);
+    let text = runtime.tree_text().to_owned();
     assert!(text.contains("Stalled? No activity for 1m 40s"), "{text}");
     assert_eq!(
         text.lines()
@@ -118,9 +143,15 @@ fn a_quiet_turn_offers_steer_and_stop() {
             .map(|line| line.contains("label=\"Stalled? No recent activity\"")),
         Some(true)
     );
-    for key in ["chat.turn.steer", "chat.turn.stop"] {
-        assert!(text.contains(&format!("key={key} ")), "{key}");
-    }
+    assert!(text.contains("key=chat.turn.steer "), "{text}");
+    // Empty draft: the composer's round button is the Stop.
+    assert_eq!(visible_stops(&runtime), ["ctrl.send"]);
+    // A typed draft turns that button into Queue, and the stalled line's Stop returns.
+    runtime
+        .state_mut()
+        .handle_key(lumen_framework::KeyInput::Text("and the tests".into()));
+    runtime.frame(0.0);
+    assert_eq!(visible_stops(&runtime), ["chat.turn.stop"]);
 }
 
 #[test]
@@ -177,12 +208,31 @@ fn the_first_chat_offers_starting_tasks_until_one_is_sent() {
 fn actions_approved_without_asking_are_listed_with_their_reason() {
     let (_dir, runtime) = scene_sized("chat-auto-approved", WINDOW);
     let text = runtime.tree_text();
-    assert!(text.contains("2 actions approved automatically"), "{text}");
+    assert!(text.contains("Ran 2 steps without asking · why"), "{text}");
     assert!(
         text.contains("Saved rule · run_command cargo test"),
         "{text}"
     );
     assert!(text.contains("Accept edits · replace_in_file"), "{text}");
+}
+
+#[test]
+fn a_turn_that_ran_nothing_unprompted_has_no_audit_line() {
+    let (_dir, runtime) = scene_sized("chat-working", WINDOW);
+    let text = runtime.tree_text();
+    assert!(!text.contains("without asking"), "{text}");
+}
+
+#[test]
+fn the_running_step_says_what_the_turn_cost_only_with_a_price() {
+    let (_dir, mut runtime) = scene_sized("chat-working", WINDOW);
+    let text = runtime.tree_text();
+    assert!(text.contains(" · $0.04 · cargo test"), "{text}");
+    runtime.state_mut().scene_set_reply_cost(0.0);
+    runtime.frame(0.0);
+    let text = runtime.tree_text();
+    // A scene's step has always run for one second.
+    assert!(text.contains("Running tests · 1s · cargo test"), "{text}");
 }
 
 #[test]

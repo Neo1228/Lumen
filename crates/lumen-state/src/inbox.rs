@@ -178,24 +178,7 @@ impl State {
     }
 
     pub(super) fn is_workspace_muted(&self, path: &Path) -> bool {
-        let text = path.to_string_lossy().into_owned();
-        let canonical = lumen_common::paths::canonicalize(path)
-            .map(|value| value.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        self.attention.muted_workspaces().iter().any(|entry| {
-            if entry == &text {
-                return true;
-            }
-            if canonical.is_empty() {
-                return false;
-            }
-            if entry == &canonical {
-                return true;
-            }
-            lumen_common::paths::canonicalize(entry)
-                .map(|value| value.to_string_lossy().into_owned())
-                .is_ok_and(|resolved| resolved == canonical)
-        })
+        self.attention.is_muted(path)
     }
 
     pub(super) fn push_inbox(&mut self, title: &str, body: &str, kind: &str, session_id: &str) {

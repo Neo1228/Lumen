@@ -469,7 +469,9 @@ impl State {
             // `file://host/path` and `file:///path`: only local paths are opened.
             let path = path.strip_prefix("localhost").unwrap_or(path);
             if path.starts_with('/') {
-                self.open_file(crate::util::local_url_path(&percent_decode(path)));
+                self.open_file(crate::util::local_url_path(
+                    &lumen_common::percent::decode_lossy(path, false),
+                ));
             } else {
                 self.status = StatusMessage::error(lumen_i18n::tr(
                     "state.msg.not_opening_a_file_link_to_another_host",
@@ -538,39 +540,9 @@ fn looks_like_path_line(target: &str) -> bool {
     rest.contains('/') || rest.contains('.')
 }
 
-fn percent_decode(path: &str) -> String {
-    let bytes = path.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        let hex = bytes
-            .get(index + 1..index + 3)
-            .and_then(|pair| std::str::from_utf8(pair).ok())
-            .and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        match (bytes[index], hex) {
-            (b'%', Some(value)) => {
-                out.push(value);
-                index += 3;
-            }
-            (byte, _) => {
-                out.push(byte);
-                index += 1;
-            }
-        }
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn percent_decoding() {
-        assert_eq!(percent_decode("/a%20b/c%2Fd"), "/a b/c/d");
-        assert_eq!(percent_decode("/100%"), "/100%");
-        assert_eq!(percent_decode("/%zz"), "/%zz");
-    }
 
     #[test]
     fn cells_map_with_halves_and_clamping() {

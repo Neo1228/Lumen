@@ -1,6 +1,7 @@
 //! Columns, cells and rows of the tasks table.
 
 use super::*;
+use crate::view::text::monogram;
 use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// The brand mark of a source.
@@ -71,7 +72,7 @@ pub(super) fn pill(label: &str, glyph: Option<&'static str>, tone: Tone, max_w: 
     )
 }
 
-/// A 20 px initials avatar: the login's first letters over a tint hashed from the name.
+/// A 20 px avatar: the login's letter over a tint hashed from the name.
 pub(super) fn avatar(login: &str) -> El {
     use crate::view::brand as rt;
     let palette = [
@@ -86,12 +87,7 @@ pub(super) fn avatar(login: &str) -> El {
         .bytes()
         .fold(7usize, |h, b| h.wrapping_mul(31) ^ usize::from(b));
     let color = palette[hash % palette.len()];
-    let initials: String = login
-        .chars()
-        .filter(|ch| ch.is_alphanumeric())
-        .take(2)
-        .collect::<String>()
-        .to_uppercase();
+    let initials = monogram(login);
     let w = text_width_px(&initials, 10.0, true).ceil() + 1.0;
     row()
         .size(Size::Fixed(20.0), Size::Fixed(20.0))

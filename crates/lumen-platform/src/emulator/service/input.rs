@@ -112,7 +112,7 @@ impl Emulators {
         for chunk in android::text_chunks(text)? {
             self.shell_ok(
                 &live.id,
-                &["input", "text", &android::shell_quote(&chunk)],
+                &["input", "text", &lumen_common::proc::shell_quote(&chunk)],
                 "adb type",
             )?;
         }

@@ -13,6 +13,7 @@ use lumen_provider::ApprovalDecision;
 
 mod sanitize;
 mod stdio;
+use lumen_companion::companion::is_loopback;
 use lumen_core::session::RoleKind;
 use lumen_remote::{
     RemoteChannel, RemoteConfig, ensure_host_key, ensure_password_file, load_authorized_keys,
@@ -246,16 +247,6 @@ fn serve(bind: String, workspace: Option<PathBuf>, show_password: bool) -> Resul
         });
     })
     .map_err(|err| err.to_string())?)
-}
-
-/// Does `bind` (`host:port`) listen on the loopback interface only?
-fn is_loopback(bind: &str) -> bool {
-    let host = bind.rsplit_once(':').map_or(bind, |(host, _)| host);
-    let host = host.trim_start_matches('[').trim_end_matches(']');
-    host == "localhost"
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
 }
 
 fn default_remote_bind() -> String {

@@ -30,7 +30,7 @@ fn blank_w(w: f32, h: f32) -> El {
     row().size(Size::Fixed(w), Size::Fixed(h))
 }
 
-fn chip_gap(x: f32) -> f32 {
+fn pixel_gap(x: f32) -> f32 {
     let gap = x.ceil() - x;
     if gap < 0.01 || gap > 0.99 { 0.0 } else { gap }
 }
@@ -418,7 +418,7 @@ pub(in crate::view) fn rich_line_weighted(
             let chip_w = (mono_w + INLINE_CODE_EXTRA_W_PX)
                 .ceil()
                 .max(INLINE_CODE_MIN_W_PX);
-            let gap = chip_gap(x);
+            let gap = pixel_gap(x);
             if gap > 0.0 {
                 out = out.child(blank_w(gap, line_h));
                 x += gap;
@@ -527,7 +527,7 @@ pub(in crate::view) fn rich_line_boundaries_weighted(
     let mut end = 0.0_f32;
     for span in inline_spans(line) {
         if span.mono {
-            x += chip_gap(x);
+            x += pixel_gap(x);
             let chip_w = (mono_width(&span.text, mono_size) + INLINE_CODE_EXTRA_W_PX)
                 .ceil()
                 .max(INLINE_CODE_MIN_W_PX);

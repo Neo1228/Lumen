@@ -13,7 +13,13 @@ pub(crate) struct Context {
     pub(crate) first_kept: usize,
     /// Estimated tokens of `history` (tool activity included).
     pub(crate) used_tokens: usize,
+    /// What `history` cuts from recorded calls, to store before it is sent.
+    pub(crate) spills: Vec<ShakenRow>,
 }
+
+/// Bytes of one turn's recorded arguments and results a request carries in full, about 40k
+/// tokens: what the tool loop itself keeps. Older calls of a larger turn name the stored text.
+pub(super) const TURN_CALL_BYTES: usize = 160_000;
 
 /// Truncate `text` to `max_chars` characters, appending the omitted count so the model knows a
 /// result was cut.
@@ -22,8 +28,8 @@ pub(super) fn truncate_with_note(text: &str, max_chars: usize) -> String {
     if total <= max_chars {
         return text.to_owned();
     }
-    let head: String = text.chars().take(max_chars).collect();
-    format!("{head} … [{} characters truncated]", total - max_chars)
+    let head = lumen_common::text::prefix_chars(text, max_chars);
+    format!("{head} ... [{} characters truncated]", total - max_chars)
 }
 
 /// Characters of the tool names listed for the calls a replayed block leaves out.
@@ -141,7 +147,7 @@ pub(crate) fn is_live_summary(msg: &Msg) -> bool {
 /// Providers whose requests leave out what a message's [`ShakeMark`] names: the ones Lumen
 /// builds every request of, with a `read_file` to get it back. Elsewhere marks are ignored.
 pub(crate) fn applies_shake(provider: &str) -> bool {
-    matches!(provider, "lumen-native" | "openai" | "anthropic" | "gemini")
+    lumen_provider::provider_traits(provider).applies_shake
 }
 
 /// What a non-error transcript message sends the model, as one text for counting: attachments and
@@ -193,11 +199,17 @@ pub(crate) fn replay_parts(msg: &Msg, shake: bool) -> (String, Vec<ToolRound>) {
         (false, 0) => msg.attached.as_deref().unwrap_or(&msg.text).to_owned(),
         (false, min) => cut_prompt(msg, min).0,
     };
-    if !msg.tools.is_empty() && !structured {
-        let full = tool_activity_block(&msg.tools);
+    // Calls no round holds (the turn ended inside one) are listed in the text.
+    let tools = if structured {
+        msg.unrecorded_tools()
+    } else {
+        &msg.tools
+    };
+    if !tools.is_empty() {
+        let full = tool_activity_block(tools);
         let short = mark.tools.then(|| {
-            let id = lumen_provider::spill::id_of(&shake::tool_spill_text(&msg.tools));
-            shake::tool_placeholder(&msg.tools, &id)
+            let id = lumen_provider::spill::id_of(&shake::tool_spill_text(tools));
+            shake::tool_placeholder(tools, &id)
         });
         match short {
             // A block of one short call is smaller than its stand-in.
@@ -215,7 +227,7 @@ pub(crate) fn replay_parts(msg: &Msg, shake: bool) -> (String, Vec<ToolRound>) {
     }
     let rounds = match structured {
         true if mark.tools => shake::shake_rounds(&msg.rounds, &lumen_provider::spill::id_of).0,
-        true => msg.rounds.clone(),
+        true => shake::cap_rounds(&msg.rounds, TURN_CALL_BYTES, &lumen_provider::spill::id_of).0,
         false => Vec::new(),
     };
     (content, rounds)
@@ -243,6 +255,7 @@ pub(crate) fn replayed_images(msg: &Msg, shake: bool) -> usize {
 
 /// One message a request sends shaken: the texts it names by `shake:` id, what it sends, and
 /// what it sends instead when one of those texts cannot be stored.
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct ShakenRow {
     pub(crate) texts: Vec<String>,
     /// Ids of texts stored when attached files left the session; only the store holds them.
@@ -279,10 +292,11 @@ pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
         if msg.shake.blocks_over > 0 {
             texts.extend(cut_prompt(msg, msg.shake.blocks_over as usize).1);
         }
-        if msg.shake.tools && !msg.rounds.is_empty() {
+        if msg.shake.tools {
             texts.extend(shake::shake_rounds(&msg.rounds, &lumen_provider::spill::id_of).1);
-        } else if msg.shake.tools && !msg.tools.is_empty() {
-            texts.push(shake::tool_spill_text(&msg.tools));
+            if !msg.unrecorded_tools().is_empty() {
+                texts.push(shake::tool_spill_text(msg.unrecorded_tools()));
+            }
         }
         if texts.is_empty() && refs.is_empty() {
             continue;
@@ -303,6 +317,20 @@ pub(crate) fn shaken_rows(messages: &[Msg]) -> Vec<ShakenRow> {
     rows
 }
 
+/// Estimated tokens of the encrypted reasoning a message sends with its calls, which
+/// [`replay_content`] leaves out: the blob is base64 of about four bytes per token.
+pub(crate) fn reasoning_tokens(msg: &Msg, shake: bool) -> usize {
+    if !shake {
+        return 0;
+    }
+    msg.rounds
+        .iter()
+        .flat_map(|round| &round.reasoning)
+        .filter_map(|item| item["encrypted_content"].as_str())
+        .map(|blob| blob.len() * 3 / 16)
+        .sum()
+}
+
 /// Estimated tokens of all replayable history for `(provider, model)`.
 pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, model: &str) -> usize {
     let shake = applies_shake(provider);
@@ -318,6 +346,7 @@ pub(crate) fn estimate_messages_for_model(messages: &[Msg], provider: &str, mode
         .map(|msg| {
             estimate_tokens_for_model(provider, model, &replay_content(msg, shake))
                 .saturating_add(replayed_images(msg, shake).saturating_mul(1_024))
+                .saturating_add(reasoning_tokens(msg, shake))
         })
         .sum()
 }
@@ -362,11 +391,22 @@ pub(super) fn build_context_with(
     let mut kept_any = false;
     // A newest message that is too long for the window and already failed, cut to fit.
     let mut cut: Option<(usize, String, bool)> = None;
+    // Replies whose recorded calls give up their results so they do not push out the rest.
+    let mut trimmed: Vec<usize> = Vec::new();
     for (slot, (index, msg, role)) in eligible.iter().enumerate().rev() {
         if *role == Role::System {
             continue;
         }
-        let mut cost = estimate(&content_of(msg)).saturating_add(images_cost(msg));
+        let whole = |msg: &Msg| {
+            estimate(&content_of(msg))
+                .saturating_add(images_cost(msg))
+                .saturating_add(reasoning_tokens(msg, shake))
+        };
+        let mut cost = whole(msg);
+        if shake && !msg.rounds.is_empty() && (cost > budget_tokens / 2 || cost > remaining) {
+            cost = whole(&without_results(msg));
+            trimmed.push(slot);
+        }
         // The newest message always goes, however long; older ones only while they fit.
         if cost > remaining && kept_any {
             // The window is contiguous: nothing older leapfrogs a dropped message.
@@ -401,8 +441,16 @@ pub(super) fn build_context_with(
                 (short.clone(), Vec::new(), *images, estimate(short))
             }
             _ => {
-                let (content, rounds) = replay_parts(msg, shake);
-                (content, rounds, true, estimate(&content_of(msg)))
+                let short = trimmed.contains(&slot).then(|| without_results(msg));
+                let sent = short.as_ref().unwrap_or(msg);
+                let (content, rounds) = replay_parts(sent, shake);
+                let counted = estimate(&content_of(sent)) + reasoning_tokens(sent, shake);
+                if shake && !msg.rounds.is_empty() {
+                    context
+                        .spills
+                        .extend(cut_calls(msg, short.is_some(), (&content, &rounds)));
+                }
+                (content, rounds, true, counted)
             }
         };
         context.used_tokens = context
@@ -420,6 +468,38 @@ pub(super) fn build_context_with(
         });
     }
     context
+}
+
+/// `msg` as a shake of its tool results leaves it.
+fn without_results(msg: &Msg) -> Msg {
+    let mut short = msg.clone();
+    short.shake.tools = true;
+    short
+}
+
+/// The row that stores what a request cuts from the recorded calls of `msg` without a mark:
+/// all their long texts when `trimmed`, else those over [`TURN_CALL_BYTES`].
+fn cut_calls(msg: &Msg, trimmed: bool, sent: (&str, &[ToolRound])) -> Option<ShakenRow> {
+    if msg.shake.tools {
+        return None;
+    }
+    let id = &lumen_provider::spill::id_of;
+    let texts = if trimmed {
+        shake::shake_rounds(&msg.rounds, id).1
+    } else {
+        shake::cap_rounds(&msg.rounds, TURN_CALL_BYTES, id).1
+    };
+    if texts.is_empty() {
+        return None;
+    }
+    // When a text cannot be stored, the calls go whole.
+    let (content, _) = replay_parts(msg, true);
+    Some(ShakenRow {
+        texts,
+        refs: Vec::new(),
+        sent: (sent.0.to_owned(), sent.1.to_vec()),
+        whole: (content, msg.rounds.clone()),
+    })
 }
 
 /// Whether the prompt at `index` got an error instead of a reply.

@@ -20,6 +20,7 @@ use crate::view::chat::window::{Column, Items, MemoKey, MemoKind, Span, memo};
 use crate::view::prelude::*;
 use crate::view::text::text_width;
 use crate::view::theme::RADIUS_XXS;
+use crate::view::theme::{ICON_XS, SPACE_2XS_PLUS};
 use crate::view::theme::{edges, muted};
 use crate::view::widgets::blank;
 use std::cell::{Cell, OnceCell};
@@ -596,7 +597,7 @@ fn task_marker(done: bool, inset: f32, line_h: f32) -> El {
     if done {
         square = square.fill(t().primary).child(El::icon(
             icons::svg(AppIcon::Check),
-            10.0,
+            ICON_XS,
             t().primary_foreground,
         ));
     }
@@ -711,7 +712,7 @@ fn list_items<M: AsRef<str>>(
                     row()
                         .size(Size::Fixed(inset), Size::Fixed(line_h))
                         .justify(Justify::End)
-                        .padding(edges(0.0, 0.0, 3.0, 0.0))
+                        .padding(edges(0.0, 0.0, SPACE_2XS_PLUS, 0.0))
                         .child(
                             El::text(bullet, body_size, body_color)
                                 .size(Size::Fixed(w), Size::Fixed(line_h)),

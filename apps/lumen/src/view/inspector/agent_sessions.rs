@@ -1,5 +1,6 @@
 //! The inspector's sessions tab: this workspace's past agent CLI sessions, ready to resume.
 
+use crate::theme_tokens::{HAIRLINE, SPACE_XS_PLUS};
 use crate::view::widgets::{inline_empty, loading_row};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -88,8 +89,8 @@ pub(in crate::view) fn inspector_sessions_body(state: &State, width: f32, height
                 .label(format!("{}: {title}", tr("agents.resume")))
                 .focusable(true)
                 .size(Size::Fixed(inner_w), Size::Fixed(ROW_H))
-                .padding(Edges::xy(SPACE_MD, 5.0))
-                .gap(1.0)
+                .padding(Edges::xy(SPACE_MD, SPACE_XS_PLUS))
+                .gap(HAIRLINE)
                 .fill(fill)
                 .radius(RADIUS_MD)
                 .on_press(move |s: &mut State| {

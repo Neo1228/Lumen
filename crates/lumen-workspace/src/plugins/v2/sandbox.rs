@@ -83,14 +83,6 @@ impl SandboxStatus {
     }
 }
 
-/// Look for an executable on `PATH` (or at an absolute path).
-fn find_program(name: &str) -> Option<PathBuf> {
-    let path = lumen_common::proc::login_env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|dir| dir.join(name))
-        .find(|candidate| candidate.is_file())
-}
-
 /// The mechanism this system offers, probed once.
 pub fn detect() -> SandboxStatus {
     static STATUS: LazyLock<SandboxStatus> = LazyLock::new(probe);
@@ -109,7 +101,7 @@ fn probe() -> SandboxStatus {
             return SandboxStatus::of(Mechanism::SandboxExec);
         }
     } else if cfg!(target_os = "linux") {
-        if let Some(bwrap) = find_program("bwrap")
+        if let Some(bwrap) = lumen_common::proc::find_program("bwrap")
             && runs_ok(
                 &bwrap,
                 &[
@@ -125,7 +117,7 @@ fn probe() -> SandboxStatus {
         {
             return SandboxStatus::of(Mechanism::Bwrap);
         }
-        if let Some(unshare) = find_program("unshare")
+        if let Some(unshare) = lumen_common::proc::find_program("unshare")
             && runs_ok(&unshare, &["--user", "--net", "true"])
         {
             return SandboxStatus::of(Mechanism::UnshareNet);
@@ -340,14 +332,16 @@ pub fn wrap(
             Ok((PathBuf::from("/usr/bin/sandbox-exec"), out))
         }
         Mechanism::Bwrap => {
-            let bwrap = find_program("bwrap").ok_or("bubblewrap disappeared")?;
+            let bwrap =
+                lumen_common::proc::find_program("bwrap").ok_or("bubblewrap disappeared")?;
             let mut out = bwrap_args(plan, program, |path| path.exists());
             out.push(program.display().to_string());
             out.extend(args.iter().cloned());
             Ok((bwrap, out))
         }
         Mechanism::UnshareNet => {
-            let unshare = find_program("unshare").ok_or("unshare disappeared")?;
+            let unshare =
+                lumen_common::proc::find_program("unshare").ok_or("unshare disappeared")?;
             let mut out = vec!["--user".to_owned(), "--net".to_owned(), "--".to_owned()];
             out.push(program.display().to_string());
             out.extend(args.iter().cloned());

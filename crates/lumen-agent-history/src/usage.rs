@@ -13,7 +13,6 @@ use serde_json::Value;
 
 use crate::model::{ScanLimits, Source, SourcePrefs};
 use crate::pricing::{TokenCounts, estimate_claude_cost, estimate_codex_cost};
-use crate::privacy::write_private;
 use crate::scanners::claude;
 use crate::scanners::codex::{CodexUsageTracker, raw_usage};
 use crate::scanners::sqlite::{column_exists, open_read_only, table_exists};
@@ -21,6 +20,7 @@ use crate::scanners::walk_files;
 use crate::util::{
     json_lines, millis_to_secs, parse_iso_secs, read_capped, str_of, u64_of, utc_date,
 };
+use lumen_core::fsutil::write_private_with_parents;
 
 /// One billable response or session summary.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -732,7 +732,7 @@ fn cached_file_events(
         cache.files.retain(|key, _| keep.contains(key));
     }
     if let Ok(body) = serde_json::to_vec(&cache) {
-        let _ = write_private(&cache_path(data_dir), &body);
+        let _ = write_private_with_parents(&cache_path(data_dir), &body);
     }
     events
 }

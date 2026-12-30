@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::SPACE_MD;
+use crate::view::theme::ICON_MD;
 
 // ---- new workspace ---------------------------------------------------------------------------
 
@@ -54,7 +55,7 @@ pub(in super::super) fn new_workspace_creating(
             .size(Size::Grow(1.0), Size::Fixed(28.0))
             .align(Align::Center)
             .gap(SPACE_MD)
-            .child(crate::view::widgets::loading_spinner(14.0, cyan()))
+            .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
             .child(fixed_label(&progress, FS_BODY, fg_body(), 18.0)),
         28.0,
     ));

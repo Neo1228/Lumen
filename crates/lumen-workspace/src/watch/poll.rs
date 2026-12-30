@@ -139,7 +139,7 @@ impl PollWatcher {
         self.dirs.len()
     }
 
-    /// Automatic tick: honour [`Self::interval`], then run a bounded poll step.
+    /// Automatic tick: honour the poll interval, then run a bounded poll step.
     pub fn poll(&mut self, now: Instant) -> Vec<WatchEvent> {
         if let Some(last) = self.last_tick
             && now.saturating_duration_since(last) < self.interval

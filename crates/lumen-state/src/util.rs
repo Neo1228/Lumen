@@ -130,12 +130,10 @@ pub(super) fn expand_tilde(input: &str) -> PathBuf {
     if input == "~" {
         return home.unwrap_or_else(|| PathBuf::from("."));
     }
-    if let Some(rest) = input
-        .strip_prefix("~/")
-        .or_else(|| cfg!(windows).then(|| input.strip_prefix("~\\")).flatten())
-        && let Some(home) = home
-    {
-        return home.join(rest);
+    // `~\` names a home folder only on Windows.
+    if !cfg!(windows) && input.starts_with("~\\") {
+        return PathBuf::from(input);
     }
-    PathBuf::from(input)
+    lumen_common::paths::expand_tilde(input, home.as_deref())
+        .unwrap_or_else(|| PathBuf::from(input))
 }

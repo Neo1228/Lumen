@@ -42,8 +42,6 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
         "release"
     };
     let status = status_text(state.update_status());
-    let hint = tr("settings.set_lumen_releases_url_or_updates_json_in_the_data_directory");
-    let checking = matches!(state.update_status(), UpdateStatus::Checking);
     let mut rows = vec![
         settings_group_marker_desc(
             "settings.lumen",
@@ -66,7 +64,7 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
                     ),
                     (
                         "arch",
-                        Arg::Str(&crate::view::about_dialog::chip_name(
+                        Arg::Str(&crate::view::about_dialog::cpu_name(
                             std::env::consts::OS,
                             std::env::consts::ARCH,
                         )),
@@ -126,14 +124,6 @@ pub(in crate::view) fn about_rows(state: &State, cols: SettingsCols, kp: &str) -
                     },
                 )],
             ),
-        ),
-        settings_info_row(
-            "settings.release_feed",
-            if checking {
-                format!("{}…", tr("settings.checking_2"))
-            } else {
-                hint
-            },
         ),
     ];
     rows.extend(crate::view::settings::platform_rows::update_rows(

@@ -3,7 +3,7 @@
 //! clearing data and screenshots. The page itself is a live screenshot of the
 //! workspace Chrome attached over CDP.
 
-use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_SM, ICON_XL, ICON_XS, RADIUS_LG};
+use crate::view::theme::{FS_LG, FS_MD, ICON_MD, ICON_XL, ICON_XS, RADIUS_LG};
 use crate::view::theme::{ICON_LG_PLUS, RADIUS_2XL, RADIUS_CHIP, RADIUS_PILL};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::icon_button;

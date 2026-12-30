@@ -3,10 +3,10 @@
 
 use crate::automations::run::run_now;
 use crate::automations::test_support::{must_add, temp_dir};
-use crate::automations::zone::civil::days_from_civil;
 use crate::automations::{
     AutomationStore, begin_run, cursor, due_automations_since, load, set_enabled,
 };
+use lumen_common::civil::days_from_civil;
 use std::path::Path;
 
 fn utc(year: i64, month: u32, day: u32, hour: u64, minute: u64) -> u64 {

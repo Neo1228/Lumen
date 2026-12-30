@@ -5,23 +5,7 @@ pub use lumen_common::base64::{decode as base64_decode, encode as base64_encode}
 /// Lowercase ASCII slug for filenames (letters, digits, `-`).
 #[must_use]
 pub fn slug(text: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !out.is_empty() {
-            out.push('-');
-            dash = true;
-        }
-    }
-    let trimmed = out.trim_matches('-');
-    if trimmed.is_empty() {
-        "share".to_owned()
-    } else {
-        trimmed.chars().take(48).collect()
-    }
+    lumen_common::text::prefix_chars(&lumen_common::text::slug_or(text, "share"), 48).to_owned()
 }
 
 pub use lumen_common::random::hex as random_hex;

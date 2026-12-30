@@ -278,7 +278,7 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
         body.extend_from_slice(&0u16.to_le_bytes());
         body.extend_from_slice(name.as_bytes());
         body.extend_from_slice(&payload);
-        let mode: u32 = if is_executable(&path) {
+        let mode: u32 = if lumen_common::proc::is_executable(&path) {
             0o100_755
         } else {
             0o100_644
@@ -314,17 +314,6 @@ pub fn create(root: &Path, files: &[String], out: &Path) -> Res<u64> {
     body.extend_from_slice(&0u16.to_le_bytes());
     fs::write(out, &body).map_err(|err| format!("cannot write {}: {err}", out.display()))?;
     Ok(body.len() as u64)
-}
-
-#[cfg(unix)]
-fn is_executable(path: &Path) -> bool {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
-}
-
-#[cfg(not(unix))]
-fn is_executable(_path: &Path) -> bool {
-    false
 }
 
 /// Every regular file under `root` as `/`-separated relative names, skipping `.git`. Symbolic

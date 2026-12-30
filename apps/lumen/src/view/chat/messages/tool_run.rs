@@ -61,13 +61,13 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
             &[("n", Arg::Usize(interrupted))],
         ));
     }
-    let counts = (!marks.is_empty()).then(|| {
-        let text = format!("· {}", marks.join(", "));
+    // A failure must not be as faint as the rest of the summary.
+    let counts_ink = if failed > 0 { red() } else { dim() };
+    let count_label = |text: String| {
         let w = (text_width_px(&text, FS_SMALL, false) + 1.0).ceil();
-        // A failure must not be as faint as the rest of the summary.
-        let ink = if failed > 0 { red() } else { dim() };
-        El::text(text, FS_SMALL, ink).size(Size::Fixed(w), Size::Fixed(16.0))
-    });
+        El::text(text, FS_SMALL, counts_ink).size(Size::Fixed(w), Size::Fixed(16.0))
+    };
+    let counts = (!marks.is_empty()).then(|| count_label(format!("· {}", marks.join(", "))));
     let counts_w = counts.as_ref().map_or(0.0, |_| {
         text_width_px(&format!("· {}", marks.join(", ")), FS_SMALL, false) + 12.0
     });
@@ -181,8 +181,16 @@ pub(super) fn tool_run_header(state: &State, run: ToolRunHeader<'_>, chat_w: f32
                 .child(El::icon(icons::svg(icon), ICON_MD, color)),
         )
         .child(text);
-    if let Some(counts) = counts {
-        toggle = toggle.child(counts);
+    if !marks.is_empty() {
+        // Beside a wrapped sentence the counts stand alone: on its first line's centre, with no
+        // separator to a word they no longer follow.
+        toggle = toggle.child(
+            row()
+                .fit_content()
+                .height(Size::Fixed(20.0))
+                .align(Align::Center)
+                .child(count_label(marks.join(", "))),
+        );
     }
     (height, toggle)
 }

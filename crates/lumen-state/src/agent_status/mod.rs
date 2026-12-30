@@ -307,6 +307,8 @@ impl State {
             changed = true;
         }
         changed |= self.agent_status_emit_notices(now);
+        // Rows also go outside this tick (a closed or hibernated pane): save without them.
+        changed |= !self.fleet.agent_status.store.drain_removed().is_empty();
         if changed && now.saturating_sub(self.fleet.agent_status.last_persist_ms) >= 2_000 {
             self.fleet.agent_status.last_persist_ms = now;
             let path = agent_hooks_dir(&self.host.data_dir).join("last-status.json");

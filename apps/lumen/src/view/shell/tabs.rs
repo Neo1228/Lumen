@@ -2,6 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::tabs::TabKind;
+use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -11,6 +12,7 @@ use crate::view::text::{
     text_width,
 };
 use crate::view::theme::ICON_SM;
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::{
     ALPHA_HOVER_STRONG, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, RADIUS_XS, dim, edges, fg_text,
     muted, tab_active_for,
@@ -141,7 +143,7 @@ pub(in crate::view) fn group_tab_strip(
             Size::Fixed(crate::theme_tokens::TAB_STRIP_H - 1.0),
         )
         .fill(base)
-        .padding(edges(SPACE_SM, 5.0, SPACE_SM, SPACE_XS))
+        .padding(edges(SPACE_SM, SPACE_XS_PLUS, SPACE_SM, SPACE_XS))
         .gap(SPACE_SM)
         .align(Align::Center)
         .clip();
@@ -475,7 +477,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             &tr("shell.tabs.toggle_split"),
             icons::svg(axis_icon),
         )
-        .icon_size(13.0)
+        .icon_size(ICON_SM_PLUS)
         .ink(if axis_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.toggle_group_axis(group_id),
@@ -491,7 +493,7 @@ fn group_strip_controls(state: &State, group_id: u32, model: &crate::tabs::TabMo
             ),
             icons::svg(AppIcon::Close),
         )
-        .icon_size(13.0)
+        .icon_size(ICON_SM_PLUS)
         .ink(if close_hovered { fg_text() } else { muted() })
         .radius(RADIUS_SM),
         move |s: &mut State| s.close_dock_group(group_id),

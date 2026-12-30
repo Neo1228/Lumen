@@ -16,7 +16,7 @@ Platform services independent of the UI: the signed self-updater, opt-in telemet
 
 ## Dependencies
 
-`lumen-common`, `lumen-core`, `serde`, `serde_json`, `thiserror`, `ureq`, `sha2`, `rand`, `ed25519-dalek`, `blake2`, `flate2`.
+`lumen-i18n`, `lumen-common`, `lumen-core`, `serde`, `serde_json`, `thiserror`, `ureq`, `sha2`, `rand`, `ed25519-dalek`, `blake2`, `flate2`.
 
 ## Test
 

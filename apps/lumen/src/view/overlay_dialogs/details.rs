@@ -5,9 +5,9 @@ use super::*;
 use crate::state::{LinkTab, WorkspaceLink};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
-use crate::view::theme::RADIUS_MD;
 use crate::view::theme::control_border;
 use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
+use crate::view::theme::{RADIUS_MD, SPACE_XL_PLUS};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::is_hovered;
@@ -321,7 +321,7 @@ fn search_field(
         .radius(RADIUS_MD)
         .fill(wash())
         .border(box_border(focused), 1.0)
-        .padding(edges(14.0, 0.0, 14.0, 0.0))
+        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_XL_PLUS, 0.0))
         .gap(SPACE_LG)
         .align(Align::Center)
         .on_press(|s: &mut State| s.confirm_set_focus(ConfirmFocus::Link))
@@ -738,7 +738,7 @@ pub(super) fn workspace_details_overlay(
             .child(title_line(&confirm.title, inner_w - 28.0).absolute(0.0, -2.5)),
         19.0,
     );
-    flow.gap(12.5);
+    flow.gap(SPACE_XL);
     let (desc_el, desc_h) = wrapped_lines(&confirm.body, 14.0, muted(), inner_w, 20.0);
     flow.add(desc_el, desc_h);
     // Every later row sits at its offset from the first desc line; a longer description pushes it.
@@ -813,7 +813,7 @@ pub(super) fn workspace_details_overlay(
         flow.add(result, h);
         dynamic = h;
         if !details.links.is_empty() {
-            flow.gap(12.0);
+            flow.gap(SPACE_XL);
             let (groups, h) = linked_groups(state, &details.links, inner_w, confirm.focus);
             flow.add(groups, h);
             dynamic += 12.0 + h;

@@ -105,7 +105,7 @@ See the [CLI reference](docs/reference/cli.md).
 Lumen is in early development (0.x).
 
 - The verified interactive target is macOS. CI tests macOS, Linux and Windows; the release workflow builds and verifies the Windows archive; interactive Windows support is not yet verified.
-- On macOS and Linux a background daemon keeps terminal shells running after the app quits. On Windows they stop, and restored tabs show as `restored-stopped`.
+- On macOS and Linux a background daemon keeps terminal shells running after the app quits. On Windows they stop by default, and restored tabs show as `restored-stopped`.
 - LSP covers diagnostics, definition, references, symbols, formatting, and rename; DAP covers breakpoints, stack, variables, and evaluation. Advanced debug visualizations and large multi-root editing remain outside scope.
 - Cloud sync, hosted review webhooks, and native mobile shells are not implemented.
 

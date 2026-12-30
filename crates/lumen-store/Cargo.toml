@@ -15,12 +15,9 @@ categories = ["development-tools"]
 workspace = true
 
 [dependencies]
-lumen-common.workspace = true
 lumen-core.workspace = true
-lumen-i18n.workspace = true
 
 [dev-dependencies]
-lumen-common = { workspace = true, features = ["test-support"] }
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 lumen-core = { workspace = true, features = ["test-support"] }

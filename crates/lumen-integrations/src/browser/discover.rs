@@ -155,11 +155,11 @@ fn first_file(candidates: impl IntoIterator<Item = PathBuf>) -> Option<PathBuf> 
         .find(|candidate| candidate.is_file() && lumen_common::host::allows(candidate))
 }
 
-/// First `dir/name` on `PATH` (directory order, then name order) that is a file.
+/// First runnable `name` on `PATH` (directory order, then name order).
 #[cfg(any(target_os = "macos", target_os = "linux", target_os = "windows"))]
 fn find_in_path(names: &[&str]) -> Option<PathBuf> {
     let path = lumen_common::proc::login_env::var_os(lumen_core::env::PATH)?;
-    first_file(
-        std::env::split_paths(&path).flat_map(|dir| names.iter().map(move |name| dir.join(name))),
-    )
+    let names = names.iter().map(|name| (*name).to_owned()).collect();
+    lumen_common::proc::programs_in(names, std::env::split_paths(&path))
+        .find(|found| lumen_common::host::allows(found))
 }

@@ -24,7 +24,7 @@ use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::diff_preview;
 use crate::view::inspector::fit_path::fit_middle;
 use crate::view::prelude::*;
-use crate::view::queue_panel::{SHORT_WINDOW_H, queue_panel_height, turn_line_height};
+use crate::view::queue_panel::{SHORT_WINDOW_H, trays};
 use crate::view::text::file_lang;
 use crate::view::text::{
     fit_text, humanize_tool, mono_width, text_width_px, text_width_px_weight, wrap_to_width,
@@ -32,7 +32,6 @@ use crate::view::text::{
 use crate::view::theme::{
     FS_BODY, FS_MICRO, FS_SMALL, FS_TINY, RADIUS_LG, dim, edges, fg_body, fg_text, muted,
 };
-use crate::view::todo_panel::todo_panel_height;
 use crate::view::user_input_card;
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::{ButtonSize, ButtonSpec, ButtonVariant};

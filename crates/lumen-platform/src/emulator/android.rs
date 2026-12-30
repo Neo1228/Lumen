@@ -1,10 +1,11 @@
 //! Android: SDK discovery, `adb` output parsing and the argument lists of every `adb` call.
 //!
 //! Input goes through `adb shell input` (taps, swipes, key events, text), which needs no helper
-//! on the device. Documented in the Android Debug Bridge guide:
-//! <https://developer.android.com/tools/adb>.
+//! on the device, as the Android Debug Bridge guide documents.
 
 use std::path::{Path, PathBuf};
+
+use lumen_common::proc::shell_quote;
 
 use super::model::{Backend, Device, DeviceState, EmulatorError, GesturePhase, GesturePoint};
 
@@ -333,11 +334,6 @@ pub(super) fn text_chunks(text: &str) -> Result<Vec<String>, EmulatorError> {
         .into_iter()
         .filter(|chunk| !chunk.is_empty())
         .collect())
-}
-
-/// Quote one word for the device's POSIX shell, which `adb shell` re-parses.
-pub(super) fn shell_quote(word: &str) -> String {
-    format!("'{}'", word.replace('\'', "'\\''"))
 }
 
 pub(super) fn logcat_args(serial: &str, lines: Option<u32>) -> Vec<String> {

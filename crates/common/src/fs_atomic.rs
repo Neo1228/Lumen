@@ -33,6 +33,20 @@ pub fn write_private(target: &Path, contents: impl AsRef<[u8]>) -> std::io::Resu
     write_durably(target, contents.as_ref(), true)
 }
 
+/// [`write_private`], creating the missing parent folders first.
+///
+/// # Errors
+/// Whatever creating the folders or writing the file reports.
+pub fn write_private_with_parents(
+    target: &Path,
+    contents: impl AsRef<[u8]>,
+) -> std::io::Result<()> {
+    if let Some(parent) = target.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_private(target, contents)
+}
+
 /// [`write_private`] for content produced piece by piece: `fill` writes into the temp file (wrap
 /// it in a `BufWriter`), so a large store never has to exist in memory as one string. Same
 /// guarantees as [`write_private`]; when `fill` fails the temp file is removed and `target` is
@@ -78,6 +92,14 @@ pub struct StepError {
     pub temp: PathBuf,
     /// The operating system's reason.
     pub error: std::io::Error,
+}
+
+/// [`write_atomic`] that also says which step failed.
+///
+/// # Errors
+/// [`StepError`] for the first step that failed; `target` is then untouched.
+pub fn write_atomic_steps(target: &Path, contents: &[u8]) -> Result<(), StepError> {
+    write_steps(target, false, |file| file.write_all(contents))
 }
 
 /// [`write_private`] that also says which step failed.
@@ -168,6 +190,14 @@ mod tests {
         let missing = dir.join("missing").join("file");
         let failed = write_private_steps(&missing, b"x").unwrap_err();
         assert_eq!(failed.step, Step::Create);
+    }
+
+    #[test]
+    fn missing_parents_are_created() {
+        let dir = TestDir::new("fs-atomic-parents");
+        let target = dir.join("a/b/file");
+        write_private_with_parents(&target, b"x").unwrap();
+        assert_eq!(std::fs::read(target).unwrap(), b"x");
     }
 
     #[test]

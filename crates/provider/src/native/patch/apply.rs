@@ -401,14 +401,46 @@ fn hunk_error(path: &str, block_index: usize, reason: &str) -> ToolError {
     unified_error(path, format!("hunk {} {reason}", block_index + 1))
 }
 
-/// The first line at or after `from` that is `anchor`, else one that contains it.
-fn find_anchor(lines: &[String], anchor: &str, from: usize) -> Option<usize> {
-    let after = lines.get(from..).unwrap_or_default();
+/// Where `anchor` is at or after `from` (or, with `or_before`, anywhere): the first line that is
+/// it, else the only line containing it. The flag says the whole line matched.
+fn find_anchor(
+    lines: &[String],
+    anchor: &str,
+    from: usize,
+    or_before: bool,
+) -> Result<(usize, bool), String> {
+    let named = || crate::native::defs::escape_controls(anchor);
     let block = [anchor.to_owned()];
-    (0..=3)
-        .find_map(|mode| (0..after.len()).find(|&at| block_matches_at(after, &block, at, mode)))
-        .or_else(|| after.iter().position(|line| line.contains(anchor)))
-        .map(|at| from + at)
+    let whole = |start: usize| {
+        (0..=3).find_map(|mode| {
+            (start..lines.len()).find(|&at| block_matches_at(lines, &block, at, mode))
+        })
+    };
+    if let Some(at) = whole(from).or_else(|| or_before.then(|| whole(0)).flatten()) {
+        return Ok((at, true));
+    }
+    let containing = |start: usize| {
+        lines
+            .iter()
+            .enumerate()
+            .skip(start)
+            .filter(|(_, line)| line.contains(anchor))
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    let mut found = containing(from);
+    if found.is_empty() && or_before {
+        found = containing(0);
+    }
+    match found[..] {
+        [at] => Ok((at, false)),
+        [] => Err(format!("anchor `{}` is not in the file", named())),
+        _ => Err(format!(
+            "anchor `{}` matches {} places; copy the whole enclosing line after `@@`",
+            named(),
+            found.len()
+        )),
+    }
 }
 
 /// Where the old lines of a hunk are, at or after `from`, and the whitespace rule that matched.
@@ -417,6 +449,7 @@ fn find_hunk(
     old: &[String],
     place: &HunkPlace,
     from: usize,
+    unique: bool,
 ) -> Result<(usize, u8), String> {
     let last = lines.len().checked_sub(old.len());
     for mode in 0..=3 {
@@ -438,7 +471,8 @@ fn find_hunk(
         let mut found = matching(start);
         if let Some(at) = found.next() {
             let others = found.count();
-            if others > 0 && place.anchors.is_empty() {
+            // Nothing after the anchor: a match before it must be the only one.
+            if others > 0 && (unique || start < from) {
                 return Err(format!(
                     "matches {} places; include more context lines or name the enclosing line after `@@`",
                     others + 1
@@ -466,26 +500,19 @@ fn apply_hunk(
     let old = normalize_blocks(&block.old);
     let new = normalize_blocks(&block.new);
     let mut from = cursor;
+    // Without an anchor that names a whole line, the context alone has to say where.
+    let mut unique = place.anchors.is_empty();
     for (depth, anchor) in place.anchors.iter().enumerate() {
         // The hunk may repeat its innermost anchor as context, so the search starts on it.
         let start = if depth == 0 { from } else { from + 1 };
-        from = find_anchor(&lines, anchor, start)
-            .or_else(|| {
-                (depth == 0)
-                    .then(|| find_anchor(&lines, anchor, 0))
-                    .flatten()
-            })
-            .ok_or_else(|| {
-                format!(
-                    "anchor `{}` is not in the file",
-                    crate::native::defs::escape_controls(anchor)
-                )
-            })?;
+        let (at, whole) = find_anchor(&lines, anchor, start, depth == 0)?;
+        from = at;
+        unique |= !whole;
     }
     let (at, replacement) = if old.is_empty() {
         (lines.len(), new)
     } else {
-        let (at, mode) = find_hunk(&lines, &old, place, from)?;
+        let (at, mode) = find_hunk(&lines, &old, place, from, unique)?;
         let replacement = if mode >= 2 {
             reindent(&new, &old, lines.get(at..).unwrap_or_default())
         } else {

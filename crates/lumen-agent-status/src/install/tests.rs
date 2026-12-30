@@ -1,5 +1,5 @@
 use super::*;
-use crate::agents::AGENT_HOOKS;
+use crate::agents::{AGENT_HOOKS, GateReply};
 
 fn tempdir(tag: &str) -> lumen_common::testutil::TestDir {
     lumen_common::testutil::TestDir::with_prefix("lumen-hooks-install", tag)
@@ -68,10 +68,7 @@ fn a_blocking_agent_also_gets_a_gate_hook_and_loses_it_again() {
         remove(agent, &home, &data);
         assert!(!config.exists(), "{agent}");
     }
-    let gated = AGENT_HOOKS
-        .iter()
-        .filter(|row| row.gate_event.is_some())
-        .count();
+    let gated = AGENT_HOOKS.iter().filter(|row| row.gate.is_some()).count();
     assert_eq!(gated, GATED_AGENTS.len(), "one list");
     assert!(
         GATED_AGENTS.iter().all(|id| gate_event(id).is_some()),
@@ -487,4 +484,48 @@ fn windows_hook_commands_are_runnable_by_the_shell_that_reads_them() {
     let gemini = gate_hook("gemini", &gate, true);
     let command = gemini["command"].as_str().expect("command");
     assert!(command.starts_with("& '"), "{command}");
+}
+
+/// Every row of the table, against the values from when the installer and the hook matched ids.
+#[test]
+fn every_row_sets_its_gate_and_idle_report() {
+    for row in AGENT_HOOKS {
+        assert_eq!(
+            row.gate.is_some(),
+            GATED_AGENTS.contains(&row.id),
+            "{}",
+            row.id
+        );
+        assert_eq!(row.idle_means_done, row.id == "opencode", "{}", row.id);
+        let Some(gate) = row.gate else { continue };
+        assert_eq!(gate.event == "BeforeTool", row.id == "gemini", "{}", row.id);
+        let reply = match row.id {
+            "gemini" => GateReply::Decision,
+            "copilot" => GateReply::Flat,
+            "kimi" => GateReply::HookSpecificUnnamed,
+            _ => GateReply::HookSpecific,
+        };
+        assert_eq!(gate.reply, reply, "{}", row.id);
+        assert_eq!(
+            gate.can_ask,
+            !matches!(row.id, "gemini" | "kimi"),
+            "{}",
+            row.id
+        );
+        assert_eq!(gate.silent_pass, row.id == "kimi", "{}", row.id);
+        assert_eq!(gate.silent_pass, row.silent_reply, "{}", row.id);
+        let claude = row.id == "claude";
+        assert_eq!(gate.chat_asks, claude, "{}", row.id);
+        assert_eq!(gate.windows_exec_form, claude, "{}", row.id);
+        assert_eq!(gate.block_on_failure, claude, "{}", row.id);
+        let per_second = if row.id == "gemini" { 1_000 } else { 1 };
+        assert_eq!(gate.timeout_per_second, per_second, "{}", row.id);
+    }
+    // The catalog and this table name the same login variables.
+    for row in AGENT_HOOKS {
+        let home_env = lumen_agents::spec(row.id).and_then(|spec| spec.home_env);
+        if let (Some(home_env), Some((env, _))) = (home_env, row.config_env) {
+            assert_eq!(home_env, env, "{}", row.id);
+        }
+    }
 }

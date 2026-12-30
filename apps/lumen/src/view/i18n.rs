@@ -208,7 +208,6 @@ mod tests {
         "todo_panel.rs",
         "widgets/bare_segments.rs",
         "widgets/overlay.rs",
-        "widgets/plain_link_row.rs",
         "worker.rs",
     ];
 

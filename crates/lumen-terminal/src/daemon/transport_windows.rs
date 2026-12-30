@@ -11,8 +11,9 @@
 //!   keeps Windows' default access list, which lets other local users open it for reading;
 //!   they receive nothing and are dropped by the handshake timeout.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
-use std::io::{self, Write};
+pub(super) use lumen_core::fsutil::write_private;
+use std::fs::{self, File, TryLockError};
+use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
@@ -135,15 +136,6 @@ pub(super) fn protect_dir(_dir: &Path) -> io::Result<()> {
 pub(super) fn new_token() -> Result<String, String> {
     let bytes: [u8; 24] = rand::random();
     Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
-}
-
-pub(super) fn write_private(path: &Path, text: &str) -> io::Result<()> {
-    let tmp = path.with_extension("tmp");
-    let _ = fs::remove_file(&tmp);
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&tmp)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    fs::rename(&tmp, path)
 }
 
 pub(super) struct Listener {

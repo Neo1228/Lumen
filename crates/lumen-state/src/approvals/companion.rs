@@ -57,6 +57,7 @@ pub(crate) struct ApprovalUi {
 
 impl ApprovalState {
     pub(crate) fn new() -> Self {
+        // Unbounded: one short line per hook process that failed.
         let (hook_tx, hook_rx) = std::sync::mpsc::channel();
         Self {
             gate: Arc::new(ApprovalGate::new()),

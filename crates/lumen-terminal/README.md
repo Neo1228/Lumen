@@ -10,7 +10,7 @@ Terminal pane backend: PTY session over `portable-pty`, an `alacritty_terminal` 
 
 ## Dependencies
 
-`lumen-core`, `portable-pty`, `alacritty_terminal`, `serde`, `serde_json`, `unicode-width`, `anyhow`.
+`lumen-common`, `lumen-i18n`, `lumen-core`, `portable-pty`, `alacritty_terminal`, `serde`, `serde_json`, `unicode-width`, `anyhow`.
 
 ## Test
 

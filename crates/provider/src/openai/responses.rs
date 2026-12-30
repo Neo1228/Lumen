@@ -9,6 +9,7 @@
 use std::collections::VecDeque;
 use std::io::BufReader;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value, json};
 
@@ -30,9 +31,14 @@ const MAX_TEXT_BYTES: usize = 4 * 1024 * 1024;
 ///
 /// OpenAI serves tool calls of reasoning models from 5.4 on, and its `-codex` and `-pro` models at
 /// all, only there, and the gateway lists those models under the same endpoint. A custom
-/// OpenAI-compatible base keeps chat completions: many servers implement nothing else.
-pub(crate) fn applies(provider: &str, base: &str, model: &str) -> bool {
-    let name = if provider == crate::openai_compat::PROVIDER_ID {
+/// OpenAI-compatible base keeps chat completions: many servers implement nothing else. So does a
+/// host that turned out not to serve `/responses` (see [`note_missing`]).
+///
+/// `tools` is whether the request offers any: without them OpenAI itself still answers its other
+/// models on chat completions.
+pub(crate) fn applies(provider: &str, base: &str, model: &str, tools: bool) -> bool {
+    let openai = provider == crate::openai_compat::PROVIDER_ID;
+    let name = if openai {
         if !is_openai_host(base) {
             return false;
         }
@@ -44,7 +50,64 @@ pub(crate) fn applies(provider: &str, base: &str, model: &str) -> bool {
         };
         name
     };
-    responses_only(&name.to_ascii_lowercase())
+    let name = name.to_ascii_lowercase();
+    let needed = if openai && !tools {
+        codex_or_pro(&name)
+    } else {
+        responses_only(&name)
+    };
+    needed && !is_missing(base, model)
+}
+
+/// `(base, model)` pairs whose host answered that it has no `/responses`, for this session.
+static MISSING: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
+
+fn is_missing(base: &str, model: &str) -> bool {
+    let base = base.trim_end_matches('/');
+    MISSING
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .any(|(at, name)| at == base && name == model)
+}
+
+/// Whether `error` says the host does not serve the endpoint, and if so remember that, so the
+/// request and later ones go to chat completions.
+pub(crate) fn note_missing(base: &str, model: &str, error: &ProviderError) -> bool {
+    let missing = matches!(
+        error,
+        ProviderError::Status {
+            status: 404 | 405,
+            ..
+        }
+    );
+    if missing && !is_missing(base, model) {
+        MISSING
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((base.trim_end_matches('/').to_owned(), model.to_owned()));
+    }
+    missing
+}
+
+/// A refusal by chat completions of a turn that had to fall back to it, saying why it was there.
+pub(crate) fn explain(base: &str, model: &str, error: ProviderError) -> ProviderError {
+    let base = base.trim_end_matches('/');
+    let overflow = crate::native::is_context_overflow(&error);
+    match error {
+        ProviderError::Status {
+            status: status @ (400 | 404 | 405),
+            message,
+            retry_after,
+        } if !overflow && is_missing(base, model) => ProviderError::Status {
+            status,
+            message: format!(
+                "{model} needs {base}/responses, which this endpoint does not serve, and {base}/chat/completions refused the request: {message}"
+            ),
+            retry_after,
+        },
+        other => other,
+    }
 }
 
 /// `api.openai.com`, or one of its regional hosts.
@@ -54,14 +117,17 @@ fn is_openai_host(base: &str) -> bool {
     host == "api.openai.com" || host.ends_with(".api.openai.com")
 }
 
-fn responses_only(name: &str) -> bool {
-    let reasoning_line = name.starts_with("gpt-") || name.starts_with('o');
-    if reasoning_line
+/// The models chat completions does not serve at all.
+fn codex_or_pro(name: &str) -> bool {
+    (name.starts_with("gpt-") || name.starts_with('o'))
         && name
             .split('-')
             .skip(1)
             .any(|part| matches!(part, "codex" | "pro"))
-    {
+}
+
+fn responses_only(name: &str) -> bool {
+    if codex_or_pro(name) {
         return true;
     }
     let Some(version) = name.strip_prefix("gpt-") else {
@@ -230,6 +296,20 @@ struct Collector {
     /// A further message item began after text was shown.
     new_paragraph: bool,
     finished: bool,
+    /// Why the answer was cut off (`incomplete_details.reason`).
+    incomplete: Option<String>,
+}
+
+/// The field of the answer that says why it is not whole.
+const INCOMPLETE_KEY: &str = "incomplete";
+
+/// The status line of an answer that stopped early.
+pub(crate) fn early_stop(answer: &Value) -> Option<String> {
+    Some(match answer.get(INCOMPLETE_KEY)?.as_str()? {
+        "max_output_tokens" => "response stopped at the output token limit".to_owned(),
+        "content_filter" => "response stopped by the content filter".to_owned(),
+        reason => format!("response stopped early: {reason}"),
+    })
 }
 
 fn stream_error(error: &Value) -> ProviderError {
@@ -281,8 +361,10 @@ impl Collector {
                 return Ok(Some(shown));
             }
             "response.output_item.done" => self.keep(&event["item"])?,
-            "response.completed" | "response.incomplete" => {
+            "response.completed" => self.complete(&event["response"])?,
+            "response.incomplete" => {
                 self.complete(&event["response"])?;
+                self.incomplete.get_or_insert_with(|| "unknown".to_owned());
             }
             "response.failed" => return Err(stream_error(&event["response"]["error"])),
             "error" => {
@@ -304,18 +386,33 @@ impl Collector {
             }
         }
         self.usage = response["usage"].clone();
+        if response["status"] == "incomplete" {
+            let reason = response["incomplete_details"]["reason"].as_str();
+            self.incomplete = Some(reason.unwrap_or("unknown").to_owned());
+        }
         self.finished = true;
         Ok(())
     }
 
     /// The answer in the shape of a chat completions response.
-    fn finish(self, source: &str) -> Result<Value, ProviderError> {
+    fn finish(mut self, source: &str) -> Result<Value, ProviderError> {
         if !self.finished {
             return Err(ProviderError::Stream {
                 message: "stream ended before response.completed".to_owned(),
                 status: None,
             });
         }
+        // A call that was cut off has cut off arguments: it is never run. In a cut-off answer
+        // only an item that says it is complete counts.
+        let cut = self.incomplete.is_some();
+        let before = self.items.len();
+        self.items.retain(|item| {
+            item["type"] != "function_call"
+                || item["status"] == "completed"
+                || (!cut && item["status"] != "incomplete")
+        });
+        // Reasoning whose call was dropped cannot be sent back on its own.
+        let dropped = self.items.len() < before;
         let texts: Vec<String> = self
             .items
             .iter()
@@ -353,10 +450,11 @@ impl Collector {
             message["tool_calls"] = Value::Array(calls);
         }
         // Without reasoning or a phase the message itself says all there is to send back.
-        if self
-            .items
-            .iter()
-            .any(|item| item["type"] == "reasoning" || item.get("phase").is_some())
+        if !dropped
+            && self
+                .items
+                .iter()
+                .any(|item| item["type"] == "reasoning" || item.get("phase").is_some())
         {
             message[ITEMS_KEY] = self
                 .items
@@ -378,6 +476,9 @@ impl Collector {
                 .collect();
         }
         let mut response = json!({"choices": [{"message": message}]});
+        if let Some(reason) = self.incomplete {
+            response[INCOMPLETE_KEY] = json!(reason);
+        }
         if let Some(usage) = chat_usage(&self.usage) {
             response["usage"] = usage;
         }

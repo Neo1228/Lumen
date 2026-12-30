@@ -215,6 +215,7 @@ pub(super) fn run(job: WriteJob) -> WriteDone {
 
 impl SaveWorker {
     pub(super) fn spawn() -> Self {
+        // Unbounded: one write in flight at a time, on both queues.
         let (tx, jobs) = mpsc::channel::<WriteJob>();
         let (done_tx, rx) = mpsc::channel::<WriteDone>();
         std::thread::spawn(lumen_i18n::inherit(move || {

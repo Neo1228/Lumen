@@ -247,34 +247,6 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
         anchored(
             state,
             kp,
-            "editor-minimap",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.editor_minimap",
-                "settings_a.editor.minimap_desc",
-                prefs.editor_minimap,
-                &format!("{kp}settings.editor_minimap"),
-                State::set_editor_minimap,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "editor-inline-blame",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.editor_inline_blame",
-                "settings_a.editor.blame_desc",
-                prefs.editor_inline_blame,
-                &format!("{kp}settings.editor_inline_blame"),
-                State::set_editor_inline_blame,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
             "line-endings",
             settings_toggle_row(
                 state,
@@ -289,6 +261,20 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
         anchored(
             state,
             kp,
+            "auto-save",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.general.auto_save",
+                "settings.general.auto_save_desc",
+                prefs.auto_save,
+                &format!("{kp}settings.auto_save"),
+                State::set_auto_save,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
             "auto-save-delay",
             settings_action_row(
                 cols,
@@ -297,7 +283,8 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
                 delay_controls,
             ),
         ),
-        settings_group_marker("settings.editor"),
+        // Untitled: the pane already says Editor.
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -414,6 +401,34 @@ pub(in crate::view) fn editor_rows(state: &State, cols: SettingsCols, kp: &str) 
                 ),
                 kp,
                 State::set_indent_width,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-minimap",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.editor_minimap",
+                "settings_a.editor.minimap_desc",
+                prefs.editor_minimap,
+                &format!("{kp}settings.editor_minimap"),
+                State::set_editor_minimap,
+            ),
+        ),
+        anchored(
+            state,
+            kp,
+            "editor-inline-blame",
+            settings_switch_row(
+                state,
+                cols,
+                "settings.editor_inline_blame",
+                "settings_a.editor.blame_desc",
+                prefs.editor_inline_blame,
+                &format!("{kp}settings.editor_inline_blame"),
+                State::set_editor_inline_blame,
             ),
         ),
         settings_group_marker("settings.diffs"),

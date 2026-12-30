@@ -15,7 +15,7 @@ use serde_json::{Value, json};
 
 use super::invalid_argument;
 use crate::error::CliError;
-use lumen_state::{GATE_EVERYWHERE, GATED_AGENTS, agent_hooks_dir};
+use lumen_state::{GATE_EVERYWHERE, GATED_AGENTS, GateReply, agent_hooks_dir, gate_protocol};
 use lumen_workspace::hook_gate::Verdict;
 use lumen_workspace::tool_pipeline::{GateSet, Pipeline, ToolCall};
 
@@ -119,7 +119,7 @@ fn workspace_of(cwd: &Path) -> PathBuf {
 /// Whether the chat that marked its own CLI is the one calling: the mark is inherited by every
 /// program that CLI starts, and only the chat's own session has someone to ask.
 fn asked_by_chat(agent: &str, payload: &Value, data_dir: &Path, gates: &GateSet) -> bool {
-    if agent != "claude" {
+    if !gate_protocol(agent).chat_asks {
         return false;
     }
     let Some(session) = payload.get("session_id").and_then(Value::as_str) else {
@@ -256,8 +256,7 @@ fn gate_within(
 
 /// What a CLI is told when the gates have nothing to say: its own permission rules apply.
 fn no_decision(agent: &str) -> String {
-    // Kimi adds what a passing hook prints to the model's context.
-    if agent == "kimi" {
+    if gate_protocol(agent).silent_pass {
         String::new()
     } else {
         "{}".to_owned()
@@ -270,8 +269,9 @@ fn reply(agent: &str, verdict: &Verdict) -> String {
         Verdict::Ask(reason) => ("ask", reason.clone()),
         Verdict::Deny(reason) => ("deny", reason.clone()),
     };
-    // These cannot ask a person from a hook: the call is refused and says why.
-    let (word, reason) = if word == "ask" && matches!(agent, "gemini" | "kimi") {
+    let protocol = gate_protocol(agent);
+    // A hook that cannot ask a person refuses the call and says why.
+    let (word, reason) = if word == "ask" && !protocol.can_ask {
         (
             "deny",
             format!("{reason} (this agent's hook cannot ask, so the call is refused)"),
@@ -279,14 +279,20 @@ fn reply(agent: &str, verdict: &Verdict) -> String {
     } else {
         (word, reason)
     };
-    match agent {
-        "gemini" => json!({"decision": word, "reason": reason}),
-        "copilot" => json!({"permissionDecision": word, "permissionDecisionReason": reason}),
-        "kimi" => json!({"hookSpecificOutput": {
-            "permissionDecision": word, "permissionDecisionReason": reason}}),
-        // Claude Code, Droid and Qwen Code.
-        _ => json!({"hookSpecificOutput": {"hookEventName": "PreToolUse",
-            "permissionDecision": word, "permissionDecisionReason": reason}}),
+    match protocol.reply {
+        GateReply::Decision => json!({"decision": word, "reason": reason}),
+        GateReply::Flat => {
+            json!({"permissionDecision": word, "permissionDecisionReason": reason})
+        }
+        GateReply::HookSpecificUnnamed => json!({"hookSpecificOutput": {
+            "permissionDecision": word,
+            "permissionDecisionReason": reason
+        }}),
+        GateReply::HookSpecific => json!({"hookSpecificOutput": {
+            "hookEventName": protocol.event,
+            "permissionDecision": word,
+            "permissionDecisionReason": reason
+        }}),
     }
     .to_string()
 }

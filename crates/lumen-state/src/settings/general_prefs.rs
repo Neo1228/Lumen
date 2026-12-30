@@ -157,17 +157,6 @@ impl State {
         self.save_prefs();
     }
 
-    /// Remove an automation from its Settings row: the first press arms the button when the
-    /// confirmation is on, the second removes it.
-    pub fn settings_remove_automation(&mut self, id: &str) {
-        if self.app.settings_ui.prefs.confirm_delete_automation
-            && !self.settings_confirm(crate::Confirm::AutomationRemove(id.to_owned()))
-        {
-            return;
-        }
-        self.remove_automation(id);
-    }
-
     /// Whether removing a workspace from the list asks first.
     pub fn confirm_delete_workspace(&self) -> bool {
         !self.workspace_removal_skips_confirm()

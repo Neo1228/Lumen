@@ -25,6 +25,8 @@ pub(super) const CLAUDE_AGENT_TEAMS: AgentSpec = AgentSpec {
     models: &["sonnet", "opus", "haiku"],
     homepage: "https://claude.ai/code",
     icon: "burst",
+    policy_cli: Some(&CLAUDE_CLI),
+    refuses_root_bypass: true,
     ..BASE
 };
 

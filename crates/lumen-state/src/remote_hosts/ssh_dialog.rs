@@ -50,11 +50,11 @@ impl State {
         if self.ws.nav.overlay != NavOverlay::Ssh {
             return None;
         }
-        self.parts.terminal_browser.ssh_form.as_ref()
+        self.ws.ssh_form.as_ref()
     }
 
     pub fn ssh_add_open(&mut self) {
-        self.parts.terminal_browser.ssh_form = Some(SshForm {
+        self.ws.ssh_form = Some(SshForm {
             host: String::new(),
             port: String::new(),
             label: String::new(),
@@ -64,11 +64,11 @@ impl State {
     }
 
     pub fn ssh_add_close(&mut self) {
-        self.parts.terminal_browser.ssh_form = None;
+        self.ws.ssh_form = None;
     }
 
     pub fn ssh_add_set(&mut self, field: SshField, text: &str) {
-        let Some(form) = self.parts.terminal_browser.ssh_form.as_mut() else {
+        let Some(form) = self.ws.ssh_form.as_mut() else {
             return;
         };
         form.error = None;
@@ -83,7 +83,7 @@ impl State {
 
     /// Validate and save the host; closes the form on success.
     pub fn ssh_add_submit(&mut self) {
-        let Some(form) = self.parts.terminal_browser.ssh_form.clone() else {
+        let Some(form) = self.ws.ssh_form.clone() else {
             return;
         };
         let error = if !valid_host(form.host.trim()) {
@@ -105,7 +105,7 @@ impl State {
         self.settings_set_text(SettingsField::RemoteLabel, form.label.trim());
         self.settings_remote_add();
         if self.remote_hosts().len() > before {
-            self.parts.terminal_browser.ssh_form = None;
+            self.ws.ssh_form = None;
         } else {
             let at_cap = before >= crate::settings::MAX_REMOTE_HOSTS;
             self.set_ssh_error(if at_cap {
@@ -117,7 +117,7 @@ impl State {
     }
 
     fn set_ssh_error(&mut self, error: SshFormError) {
-        if let Some(form) = self.parts.terminal_browser.ssh_form.as_mut() {
+        if let Some(form) = self.ws.ssh_form.as_mut() {
             form.error = Some(error);
         }
     }
@@ -125,7 +125,7 @@ impl State {
     /// Forget a form the SSH popover no longer shows.
     pub(crate) fn sync_ssh_form(&mut self) {
         if self.ws.nav.overlay != NavOverlay::Ssh {
-            self.parts.terminal_browser.ssh_form = None;
+            self.ws.ssh_form = None;
         }
     }
 }

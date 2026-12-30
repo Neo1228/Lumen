@@ -1,6 +1,7 @@
 //! The detail pane of the chosen template.
 
 use super::*;
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn section_title(text: &str, w: f32) -> El {
@@ -20,7 +21,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
     let mut pane = col()
         .size(Size::Fixed(w), Size::Fixed(h))
         .padding(edges(PAD, PAD, PAD, 0.0))
-        .gap(14.0)
+        .gap(SPACE_XL_PLUS)
         .clip();
     pane = pane.child(
         row()
@@ -111,7 +112,7 @@ pub(super) fn detail_pane(state: &State, chosen: Option<&'static Template>, w: f
         .size(Size::Fixed(inner_w), Size::Fixed(card_h))
         .fill(crate::theme_tokens::mix_alpha(t().foreground, 4.0, 255))
         .radius(RADIUS_MD)
-        .padding(Edges::xy(14.0, SPACE_XL))
+        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_MD)
         .child(
             row()

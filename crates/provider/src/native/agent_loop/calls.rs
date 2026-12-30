@@ -339,6 +339,7 @@ pub(super) fn run_call(
         } else {
             None
         };
+    let gated = required.is_some();
     let selection = match request_approval(
         request.mode,
         name,
@@ -373,12 +374,19 @@ pub(super) fn run_call(
             result: String::new(),
         }));
     }
+    let mut auto_approved = crate::native::auto_approved_rule(request.mode, name, &args, gated)
+        .map(|by| ChatEvent::AutoApproved {
+            tool: name.clone(),
+            detail: summary.clone(),
+            by,
+        });
     let mut edited = Vec::new();
     let mut undone = None;
     let (mut result, mut status) = if crate::mcp::runs_on_mcp(name) {
         // Siblings take turns here too: one must not watch the files while another writes them.
         let turn = sibling.map(Sibling::take_turn);
         if matches!(turn, Some(None)) {
+            auto_approved = None;
             ("stopped before the tool ran".to_string(), ToolStatus::Error)
         } else {
             let watched = ctx.pipeline.watch(&tool);
@@ -407,6 +415,7 @@ pub(super) fn run_call(
             _ => sibling.and_then(|sibling| sibling.conflict(root, name, &args)),
         };
         if let Some(message) = refusal {
+            auto_approved = None;
             (message, ToolStatus::Error)
         } else {
             let watched = ctx.pipeline.watch(&tool);
@@ -446,6 +455,9 @@ pub(super) fn run_call(
             }
         }
     };
+    if let Some(ran) = auto_approved {
+        emit(ran);
+    }
     // Everything hooks, the model, the transcript and the logs get from here on.
     let vault = super::super::user_input::current();
     if let Some(report) = post_edit_errors(request.diagnostics.as_ref(), &edited) {

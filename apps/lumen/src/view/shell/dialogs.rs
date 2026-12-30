@@ -243,7 +243,7 @@ pub(super) fn footer(buttons: Vec<El>) -> (El, f32) {
     DialogFooter::grow().buttons(buttons).build()
 }
 
-pub(super) fn error_block(message: &str, width: f32) -> (El, f32) {
+pub(super) fn nav_error(message: &str, width: f32) -> (El, f32) {
     (
         crate::view::widgets::surfaces::Banner::new("nav.error", message, width).build(),
         32.0,

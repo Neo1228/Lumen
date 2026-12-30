@@ -1,7 +1,6 @@
 //! What a skill asks for, before it runs.
 
 use super::*;
-use crate::view::theme::SPACE_MD;
 
 /// Inner side padding of the kind badge.
 pub(super) const KIND_PAD: f32 = 6.0;
@@ -174,40 +173,30 @@ pub(super) fn review_block(
             height += LINE;
         }
     }
-    let close = tr("sidebar_home.pins.close");
-    let approve = tr("sidebar_home.pins.approve");
-    let mut actions = row()
-        .size(Size::Fixed(inner), Size::Fixed(30.0))
-        .align(Align::Center)
-        .justify(Justify::End)
-        .gap(SPACE_MD);
-    let toggle = review.path.to_string_lossy().into_owned();
-    actions = actions.child(
-        pill_button(
-            state,
-            &close,
-            "skills.review.close",
-            pill_width(&close, 56.0),
-            false,
-        )
-        .on_press(move |s: &mut State| s.skills_review_toggle(&toggle)),
-    );
+    // The skill's row closes the review; only approval needs a button here.
+    let mut height = height + 2.0 * PAD;
     if review.changed {
-        actions = actions.child(
-            pill_button(
-                state,
-                &approve,
-                "skills.review.approve",
-                pill_width(&approve, 72.0),
-                true,
-            )
-            .on_press(|s: &mut State| {
-                s.skills_review_approve();
-            }),
+        let approve = tr("sidebar_home.pins.approve");
+        rows.push(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(30.0))
+                .align(Align::Center)
+                .justify(Justify::End)
+                .child(
+                    pill_button(
+                        state,
+                        &approve,
+                        "skills.review.approve",
+                        pill_width(&approve, 72.0),
+                        true,
+                    )
+                    .on_press(|s: &mut State| {
+                        s.skills_review_approve();
+                    }),
+                ),
         );
+        height += 30.0;
     }
-    rows.push(actions);
-    let height = height + 30.0 + 2.0 * PAD;
     let block = col()
         .key("skills.review")
         .size(Size::Fixed(width), Size::Fixed(height))

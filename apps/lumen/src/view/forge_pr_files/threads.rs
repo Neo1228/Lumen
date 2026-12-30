@@ -1,6 +1,7 @@
 //! Review threads and their comments.
 
 use super::*;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in crate::view) fn reaction_word(content: &str) -> &str {
@@ -153,7 +154,7 @@ pub(in crate::view) fn thread_card(
                 .child(crate::view::widgets::disclosure_chevron(
                     chev_key,
                     open,
-                    12.0,
+                    ICON_SM,
                     muted(),
                 )),
             move |s: &mut State| s.pr_toggle_thread(&id),

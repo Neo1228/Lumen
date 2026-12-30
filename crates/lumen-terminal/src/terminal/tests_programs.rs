@@ -1,6 +1,6 @@
-//! Real programs on a real PTY: vim, less, top, a shell with traps, and `cat -v` as a probe of
-//! the exact bytes the UI sends. Tests that need vim/less/top are ignored by default and run by
-//! `scripts/real-tools.sh`; the corpus in `tests_corpus.rs` covers the same sequences without them.
+//! Real programs on a real PTY: `/bin/sh` with traps and exits, and `cat -v` as a probe of the
+//! exact bytes the UI sends. Only basic tools are used, so these run in the default suite; the
+//! corpus in `tests_corpus.rs` covers full-screen program sequences without a PTY.
 
 use super::*;
 use lumen_common::testutil::{is_pid_alive, wait_for};

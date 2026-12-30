@@ -1,6 +1,7 @@
 //! The find bar of the terminal.
 
 use super::*;
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 pub(super) const SEARCH_W: f32 = 340.0;
@@ -129,7 +130,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
                 AppIcon::ChevronUp,
                 &format!("{key_prefix}terminal.search.prev"),
                 &tr("terminal.prev_match"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.terminal_search_step(false)),
@@ -140,7 +141,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
                 AppIcon::ChevronDown,
                 &format!("{key_prefix}terminal.search.next"),
                 &tr("terminal.next_match"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.terminal_search_step(true)),
@@ -152,7 +153,7 @@ pub(super) fn search_bar(state: &State, bar: &SearchBarView, card_w: f32, key_pr
                 AppIcon::Close,
                 &format!("{key_prefix}terminal.search.close"),
                 &tr("terminal.close_find"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.terminal_search_close()),

@@ -3,8 +3,7 @@
 //! Covers what `simctl` offers: list, boot, shut down, install, launch, privacy, and a
 //! passthrough of its read/set verbs. It offers no touch or keyboard injection, so `tap`, `type`,
 //! `gesture`, `button`, `rotate` and `ax` are refused for iOS, see [`unsupported_input`].
-//! Command reference: <https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device>
-//! and `xcrun simctl help`.
+//! `xcrun simctl help` is the command reference.
 
 use serde_json::Value;
 

@@ -19,6 +19,7 @@ static WORKER_START_DELAY_MICROS: AtomicU64 = AtomicU64::new(0);
 /// Make every job started from now on begin `delay` late, as on a machine that is saturated.
 /// A tooling and test knob (the determinism tests render each scene with and without it); the
 /// app never sets it, so jobs start at once.
+#[cfg(any(test, feature = "test-support"))]
 pub fn set_worker_start_delay(delay: Duration) {
     let micros = u64::try_from(delay.as_micros()).unwrap_or(u64::MAX);
     WORKER_START_DELAY_MICROS.store(micros, Ordering::Relaxed);

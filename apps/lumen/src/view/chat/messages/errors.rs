@@ -1,6 +1,7 @@
 //! Failed-turn recovery actions, error items and tool decision rows.
 
 use super::*;
+use crate::theme_tokens::SPACE_3XL_PLUS;
 
 /// A text-only button in the Retry button's style, with its width.
 pub(super) fn recovery_button(
@@ -104,7 +105,7 @@ pub(super) fn error_items(
         items.push(20.0, |_| {
             row()
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
-                .padding(edges(22.0, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_3XL_PLUS, 0.0, 0.0, 0.0))
                 .child(fixed_label(line, FS_BODY, dim(), 20.0))
         });
     }

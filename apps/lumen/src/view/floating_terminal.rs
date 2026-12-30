@@ -3,6 +3,7 @@
 //! per-workspace floating session, so minimizing keeps it running.
 
 use crate::icons::AppIcon;
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
@@ -349,7 +350,7 @@ fn floating_header(state: &State, width: f32) -> El {
         .focusable(true)
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .fill(t().card)
-        .padding(edges(SPACE_MD, 0.0, 13.0, 0.0))
+        .padding(edges(SPACE_MD, 0.0, SPACE_XL + HAIRLINE, 0.0))
         .gap(gap)
         .align(Align::Center)
         .on_press(|_: &mut State| {});
@@ -399,7 +400,7 @@ fn floating_header(state: &State, width: f32) -> El {
             AppIcon::Plus,
             "floating.new_tab",
             &tr("terminal.new_tab"),
-            14.0,
+            ICON_MD,
             muted(),
         )
         .on_press(|s: &mut State| {

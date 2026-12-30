@@ -295,18 +295,6 @@ impl State {
             .insert(format!("{}/{}/{field}", surface.plugin, surface.id), value);
     }
 
-    /// Submit a form: check the values against its fields, then run its command.
-    pub fn plugin_form_submit(
-        &mut self,
-        fields: &[lumen_workspace::plugins::v2::ui_tree::FormField],
-        command: &str,
-    ) {
-        let Some(surface) = self.ext.plugin_host.surface.clone() else {
-            return;
-        };
-        self.plugin_form_submit_on(&surface, fields, command);
-    }
-
     /// Submit a form drawn by `surface`.
     pub fn plugin_form_submit_on(
         &mut self,

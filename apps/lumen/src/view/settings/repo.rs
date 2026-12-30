@@ -2,13 +2,14 @@
 //! mute and checkpoint settings.
 
 use crate::state::{SettingsField, WorkspaceMcpTrust};
+use crate::theme_tokens::{SPACE_6XL, SPACE_XS};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, anchored, controls_width, settings_action_row, settings_control_row,
-    settings_group_marker_desc, settings_info_row, settings_switch_row,
+    settings_group_marker, settings_group_marker_desc, settings_info_row, settings_switch_row,
 };
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::FS_LABEL;
@@ -70,10 +71,7 @@ fn repository_fact_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
         &[("n", Arg::Usize(git.changed()))],
     );
     vec![
-        settings_group_marker_desc(
-            "settings.repository",
-            "settings.repository_root_current_branch_and_origin_remote",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -500,7 +498,7 @@ pub(in crate::view) fn repository_rows(state: &State, cols: SettingsCols, kp: &s
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(38.0))
                         .align(Align::Center)
-                        .padding(Edges::xy(36.0, 0.0))
+                        .padding(Edges::xy(SPACE_6XL + SPACE_XS, 0.0))
                         .gap(SPACE_LG)
                         .child(El::icon(
                             crate::icons::svg(crate::icons::AppIcon::Settings),

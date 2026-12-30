@@ -10,10 +10,10 @@ use crate::view::settings::metrics::{
 };
 use crate::view::settings::select::{self, FS_TITLE};
 use crate::view::text::{slug, text_width_px, text_width_px_weight, wrap_to_width};
-use crate::view::theme::ICON_LG;
 use crate::view::theme::{
     ALPHA_SOFT, SPACE_3XL, SPACE_MD, SPACE_SM, SPACE_XS, divider, fg_text, muted,
 };
+use crate::view::theme::{HAIRLINE, ICON_LG};
 use crate::view::widgets::{
     blank, fixed_label, fixed_label_semibold, hairline, segment_group_height, segment_group_locked,
     segment_group_natural_width, switch_control, switch_control_disabled,
@@ -719,7 +719,7 @@ pub(in crate::view) fn settings_group_cards(mut page: El, outer_w: f32, key_pref
             outer_w,
             0.0,
         )
-        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
+        .padding(Edges::xy(CARD_PAD_X_PX, HAIRLINE));
         let mut card_h = 2.0;
         for (index, row_el) in rows.into_iter().enumerate() {
             if index > 0 {
@@ -952,7 +952,7 @@ pub(in crate::view) fn disclosure_row(
                 .child(crate::view::widgets::disclosure_chevron(
                     format!("{key}.chevron"),
                     open,
-                    16.0,
+                    ICON_LG,
                     muted(),
                 )),
             move |s: &mut State| s.settings_toggle_disclosure(id),

@@ -17,7 +17,7 @@ use lumen_terminal::terminal::TerminalSession;
 use crate::agents::*;
 use crate::model::*;
 use crate::persist::*;
-use crate::sample::*;
+use crate::seed_data::*;
 #[cfg(unix)]
 use crate::types::*;
 use crate::util::*;

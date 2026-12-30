@@ -19,13 +19,14 @@ mod decor;
 mod edits;
 mod find;
 mod format;
+mod inlay_hints;
 mod intel;
 mod keys;
 mod line_url;
 pub(crate) mod lsp_agent;
 mod lsp_edit;
 mod lsp_menu;
-mod lsp_more;
+mod lsp_navigation;
 mod lsp_servers;
 mod md_front;
 mod media;
@@ -42,6 +43,7 @@ mod problems;
 mod reopen_tests;
 mod save;
 mod save_queue;
+mod semantic_tokens;
 mod split_edit;
 mod status;
 mod table_edit;
@@ -58,9 +60,9 @@ pub use decor::{
     PROBLEM_ROWS, Squiggle,
 };
 pub use find::{BarAction, BarField, BarKind, BarView, EDITOR_BAR_ERROR_H, EditorBar};
+pub use inlay_hints::InlayHintSpan;
 pub use intel::{COMPLETION_ROWS, CompletionRow, CompletionView, HoverPopup, ProblemRow};
 pub use lsp_menu::{LspMenuRow, LspMenuView, MENU_ROWS, SignaturePopup};
-pub use lsp_more::{InlayHintSpan, SemanticClass, SemanticSpan};
 pub(crate) use lsp_servers::plan_serves;
 pub use lumen_editor::lsp::markdown::{
     Block as MdBlock, Line as MdLine, LineKind as MdLineKind, Span as MdSpan, Style as MdStyle,
@@ -68,6 +70,7 @@ pub use lumen_editor::lsp::markdown::{
 };
 use lumen_editor::metrics::{EditorMetrics, editor_plain_lines};
 pub use outline::{SymbolPicker, SymbolRow};
+pub use semantic_tokens::{SemanticClass, SemanticSpan};
 pub use status::EditorStatusPicker;
 pub(crate) use tabs::OpenBufferRecord;
 pub use tabs::{EditorTabInfo, SplitView};

@@ -163,31 +163,10 @@ fn arch_from_name(name: &str) -> Option<Arch> {
     tokens(name).iter().find_map(|token| Arch::parse(token))
 }
 
-/// `2026-12-01T10:00:00Z` (also with a fractional part or `+00:00`) as Unix seconds.
+/// An ISO-8601 timestamp as Unix seconds; `None` before 1970 or when it does not parse.
 #[must_use]
 pub fn parse_iso8601(text: &str) -> Option<u64> {
-    let text = text.trim();
-    let (date, time) = text.split_once(['T', ' '])?;
-    let mut date = date.split('-');
-    let year: i64 = date.next()?.parse().ok()?;
-    let month: u32 = date.next()?.parse().ok()?;
-    let day: u32 = date.next()?.parse().ok()?;
-    let time = time.trim_end_matches('Z');
-    let time = time.split(['+', '.']).next()?;
-    let mut parts = time.split(':');
-    let hour: i64 = parts.next()?.parse().ok()?;
-    let minute: i64 = parts.next()?.parse().ok()?;
-    let second: i64 = parts.next().unwrap_or("0").parse().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || hour > 23
-        || minute > 59
-        || second > 60
-    {
-        return None;
-    }
-    let days = lumen_common::civil::days_from_civil(year, month, day);
-    u64::try_from(days * 86_400 + hour * 3600 + minute * 60 + second).ok()
+    u64::try_from(lumen_common::civil::parse_iso8601(text)?).ok()
 }
 
 #[derive(Deserialize)]

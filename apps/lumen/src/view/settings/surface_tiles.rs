@@ -10,7 +10,8 @@ use crate::state::SettingsPane;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::SettingsCols;
-use crate::view::text::{mono_width, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
+use crate::view::theme::ICON_XL;
 use crate::view::theme::{
     FS_BODY, ICON_MD, ICON_SM, ICON_XS, RADIUS_LG, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_SM,
     SPACE_XS,
@@ -100,7 +101,13 @@ fn flow_box(label: &str, x: f32, y: f32, w: f32, fill: Color, border: Color) -> 
         .fill(fill)
         .border(border, 1.0)
         .center()
-        .child(fixed_label(label, 10.8, t().chat_foreground_strong, 15.0))
+        // The diagram's boxes are fixed: a longer translation is cut inside its box.
+        .child(fixed_label(
+            &fit_text(label, 10.8, w - 4.0, false),
+            10.8,
+            t().chat_foreground_strong,
+            15.0,
+        ))
 }
 
 /// A short arrow between two flow boxes.
@@ -311,7 +318,7 @@ fn terminal_preview(state: &State, w: f32, h: f32) -> El {
     win = win.child(
         El::icon(
             include_str!("../../../../../assets/brand-icons/claude.svg"),
-            20.0,
+            ICON_XL,
             crate::view::brand::CLAUDE_ORANGE,
         )
         .absolute(13.0, 42.0),

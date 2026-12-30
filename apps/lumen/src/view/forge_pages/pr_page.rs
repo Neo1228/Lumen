@@ -1,7 +1,14 @@
 //! The pull/merge request page: header actions, tabs and merge controls.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+
+/// Width of a labelled header button.
+fn header_button_w(label: &str, icon: bool) -> f32 {
+    let icon_w = if icon { 14.0 + 6.0 } else { 0.0 };
+    text_width(label, 12.0, true).ceil() + 1.0 + icon_w + 16.0 + 2.0
+}
 
 /// Bordered 28px action button of the PR header (`Refresh`, merge options).
 pub(in crate::view) fn header_button(
@@ -11,12 +18,10 @@ pub(in crate::view) fn header_button(
     icon: Option<AppIcon>,
 ) -> El {
     use crate::view::widgets::controls::{Button, ButtonSpec, ButtonVariant};
-    let shown_w = text_width(label, 12.0, true).ceil() + 1.0;
-    let icon_w = if icon.is_some() { 14.0 + 6.0 } else { 0.0 };
     let mut spec = ButtonSpec::new(key, label)
         .variant(ButtonVariant::Outline)
         .height(28.0)
-        .width(shown_w + icon_w + 16.0 + 2.0)
+        .width(header_button_w(label, icon.is_some()))
         .font(FS_SMALL);
     if let Some(icon) = icon {
         spec = spec.icon(icon).icon_size(ICON_MD);
@@ -162,6 +167,31 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     };
     let number_tail = ["\u{b7}  ", number.as_str()].concat();
     let repo_shown = fit_text(&repo, FS_BODY, (inner * 0.4).max(60.0), false);
+    // Labelled actions give way to icons (still named for assistive technology) when their
+    // translations would not fit beside the repository and number.
+    let is_issue = pr.kind == lumen_integrations::forge::TaskKind::Issue;
+    let mut actions = vec![
+        tr("forge.tasks.refresh"),
+        tr("git.forge.pr.start_workspace"),
+    ];
+    actions.push(if is_issue {
+        tr("review_loop.issue.send")
+    } else {
+        tr("git.forge.pr.review")
+    });
+    if is_issue {
+        actions.push(tr("git.forge.pr.reopen"));
+    }
+    let actions_w: f32 = actions
+        .iter()
+        .map(|label| header_button_w(label, true) + SPACE_MD)
+        .sum();
+    let links_w = 2.0 * (28.0 + SPACE_MD);
+    let lead_w = 28.0
+        + text_width(&repo_shown, FS_BODY, false)
+        + text_width(&number_tail, FS_BODY, false)
+        + 3.0 * SPACE_MD;
+    let compact = main_w < 640.0 || lead_w + actions_w + links_w + 2.0 * gutter > main_w;
     let mut top = row()
         .key(format!("{key_prefix}pr.title"))
         .heading(1)
@@ -181,7 +211,6 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
         ))
         .child(spacer());
     if pr.detail.is_some() && pr.kind == lumen_integrations::forge::TaskKind::Issue {
-        let compact = main_w < 640.0;
         let send = tr("review_loop.issue.send");
         let start = tr("git.forge.pr.start_workspace");
         let send_key = format!("{key_prefix}pr.send_issue");
@@ -203,7 +232,6 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
             });
     }
     if pr.detail.is_some() && pr.kind == lumen_integrations::forge::TaskKind::PullRequest {
-        let compact = main_w < 640.0;
         let can_review = pr.detail.as_ref().is_some_and(|detail| {
             let state = detail.pr.state.to_ascii_lowercase();
             (state == "open" || state == "draft") && !detail.pr.url.is_empty()
@@ -248,13 +276,14 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
     if pr.is_busy() {
         top = top.child(line(tr("forge.pr.working"), FS_SMALL, muted(), 17.0));
     }
+    let refresh = tr("forge.tasks.refresh");
+    let refresh_key = format!("{key_prefix}pr.refresh");
     top = top.child(
-        header_button(
-            state,
-            &tr("forge.tasks.refresh"),
-            &format!("{key_prefix}pr.refresh"),
-            Some(AppIcon::Refresh),
-        )
+        if compact {
+            header_icon_button(state, &refresh, &refresh_key, AppIcon::Refresh)
+        } else {
+            header_button(state, &refresh, &refresh_key, Some(AppIcon::Refresh))
+        }
         .on_press(|s: &mut State| s.reload_forge_pr()),
     );
     if pr.kind == lumen_integrations::forge::TaskKind::Issue
@@ -649,7 +678,7 @@ pub(in crate::view) fn pr_page(state: &State, main_w: f32, height: f32, key_pref
             // One split button: the halves 1px apart, as the Commit button draws it.
             let split = row()
                 .size(Size::Fixed(merge_w + 1.0 + 28.0), Size::Fixed(28.0))
-                .gap(1.0)
+                .gap(HAIRLINE)
                 .child(
                     crate::view::widgets::press::Pressable::new(
                         format!("{key_prefix}pr.merge"),

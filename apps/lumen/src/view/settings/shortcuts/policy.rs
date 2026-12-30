@@ -1,6 +1,7 @@
 //! The terminal-first policy card and the keybindings file actions.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 
 pub(super) fn fixed_h(el: &El) -> f32 {
     match el.style.height {
@@ -69,7 +70,7 @@ pub(super) fn policy_card(state: &State, outer_w: f32, kp: &str) -> El {
         .fill(t().card)
         .border(over(t().border, t().card), 1.0)
         .radius(CARD_RADIUS_PX)
-        .padding(Edges::xy(CARD_PAD_X_PX, 1.0))
+        .padding(Edges::xy(CARD_PAD_X_PX, HAIRLINE))
         .child(policy_row)
 }
 

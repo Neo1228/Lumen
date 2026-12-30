@@ -7,7 +7,9 @@
 //! roving focus is expressed the same way a roving tabindex is: while a row is active only that
 //! row is focusable, so the accessibility signature changes with the active row.
 
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{Elevation, RADIUS_CARD};
+use crate::view::theme::{ICON_MD, ICON_MD_PLUS};
 use crate::view::widgets::menu::MenuItem;
 
 use crate::state::{MenuAction, MenuCursor, MenuEntry, TabAction, TerminalAction};
@@ -42,13 +44,13 @@ const MENU_MIN_W: f32 = 208.0;
 const SUB_MIN_W: f32 = 176.0;
 
 /// `ROW_ICON` `size-[15px]`, `gap-2` to the label, `px-2.5` row padding.
-const ICON_PX: f32 = 15.0;
+const ICON_PX: f32 = ICON_MD_PLUS;
 const ROW_GAP: f32 = 8.0;
 const ROW_PAD_X: f32 = 10.0;
 /// `MENU_SHORTCUT_CLASS` `pl-4`.
 const SHORTCUT_GAP: f32 = 16.0;
 /// `MENU_SUB_TRIGGER_CHEVRON_CLASS` `size-3.5`.
-const CHEVRON_PX: f32 = 14.0;
+const CHEVRON_PX: f32 = ICON_MD;
 /// Radix `alignOffset = -5` levels the first submenu row with its trigger.
 const SUB_ALIGN: f32 = -5.0;
 
@@ -253,7 +255,7 @@ fn panel(
         ))
         .role("menu")
         .label(label.to_owned())
-        .padding(Edges::xy(1.0, panel_pad()))
+        .padding(Edges::xy(HAIRLINE, panel_pad()))
         .size(Size::Fixed(panel_w), Size::Fixed(panel_height(rows)));
     let active = cursor.active(level);
     for (index, entry) in rows.iter().enumerate() {

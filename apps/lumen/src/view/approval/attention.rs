@@ -7,10 +7,10 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::composer::composer_row_height;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::queue_panel::{queue_panel_height, turn_line_height};
+use crate::view::queue_panel::trays;
 use crate::view::text::{fit_text, fit_text_weight, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_LG, dim, edges, fg_body, muted};
-use crate::view::todo_panel::todo_panel_height;
+use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec, icon_button,
 };
@@ -106,9 +106,7 @@ fn rows_at_once(state: &State, chat_w: f32) -> usize {
     const TAKEN: f32 = 88.0 + 24.0 + 2.0 * PAD_Y + HEADER_H + 6.0 + ACTIONS_H + GAP + 28.0;
     let viewport = state.panels().viewport.1;
     let under = composer_row_height(state, chat_w, viewport - 88.0)
-        + todo_panel_height(state)
-        + queue_panel_height(state)
-        + turn_line_height(state);
+        + trays(state, chat_w, viewport - 88.0).total();
     let rows = state.resolved_attention().len().min(1) + state.missed_attention().min(1);
     let room = viewport - TAKEN - under - rows as f32 * RESOLVED_H - foreign_height(state);
     ((room / ROW_H).floor().max(1.0) as usize).min(state.approval_rows_at_once())
@@ -220,7 +218,7 @@ fn waiting_row(state: &State, chat_w: f32, item: &AttentionItem, more: usize) ->
         .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(
                 fit_text_weight(&text, FS_SMALL, room, FontWeight::Regular),
@@ -311,7 +309,7 @@ fn card(state: &State, chat_w: f32, height: f32, item: &AttentionItem, more: usi
         .size(Size::Grow(1.0), Size::Fixed(HEADER_H))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .child(shield_icon(dim(), 14.0))
+        .child(shield_icon(dim(), ICON_MD))
         .child(sized_label(
             title,
             FS_BODY,
@@ -435,7 +433,7 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
         .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(
                 fit_text(&owner, FS_SMALL, owner_w, false),
@@ -471,7 +469,7 @@ fn resolved_row(state: &State, chat_w: f32, ended: &ResolvedAttention, folded: u
                 crate::icons::svg(crate::icons::AppIcon::Close),
             )
             .size(24.0)
-            .icon_size(12.0)
+            .icon_size(ICON_SM)
             .ink(muted()),
             move |s: &mut State| s.dismiss_resolved_attention(id),
         ))
@@ -496,7 +494,7 @@ fn missed_row(state: &State, chat_w: f32) -> El {
         .padding(edges(SPACE_LG, 0.0, SPACE_2XS, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(
             El::text(fit_text(&text, FS_SMALL, room, false), FS_SMALL, fg_body())
                 .size(Size::Fixed(room), Size::Fixed(LINE_H)),
@@ -510,7 +508,7 @@ fn missed_row(state: &State, chat_w: f32) -> El {
                 crate::icons::svg(crate::icons::AppIcon::Close),
             )
             .size(24.0)
-            .icon_size(12.0)
+            .icon_size(ICON_SM)
             .ink(muted()),
             |s: &mut State| s.dismiss_missed_attention(),
         ))

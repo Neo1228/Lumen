@@ -1,6 +1,7 @@
 //! Check rows and the checks card summary.
 
 use super::*;
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::SPACE_MD;
 
 pub(super) fn checks_card_summary(
@@ -66,7 +67,7 @@ pub(super) fn check_row(
                 AppIcon::Sparkles,
                 &format!("{key_prefix}pr.check.fix.{index}"),
                 &tr("review_loop.check.fix"),
-                13.0,
+                ICON_SM_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| s.ask_agent_about_pr_check(index)),

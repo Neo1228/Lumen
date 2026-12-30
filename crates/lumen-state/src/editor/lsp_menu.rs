@@ -203,7 +203,7 @@ pub(crate) struct LspExtras {
     /// A code action waiting for the server to resolve its edit.
     pub(crate) resolving: Option<usize>,
     /// Inlay hints and semantic tokens of the open buffer.
-    pub(crate) decor: super::lsp_more::DecorState,
+    pub(crate) decor: super::inlay_hints::DecorState,
     /// Set when a restarted server finishes initialize: the ready status says "restarted".
     pub(crate) restart_pending: bool,
 }

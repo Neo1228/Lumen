@@ -12,6 +12,7 @@ use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::ICON_XS;
 use crate::view::theme::RADIUS_CHIP;
 use crate::view::theme::{
@@ -113,7 +114,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
                         AppIcon::Close,
                         "scm.pr.close",
                         &tr("git.pr.close"),
-                        13.0,
+                        ICON_SM_PLUS,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.scm_pr_cancel()),

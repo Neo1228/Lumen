@@ -15,31 +15,12 @@ use sha2::Sha256;
 
 use crate::error::{PlatformError, Result};
 
-const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 pub use lumen_common::base64::encode as base64_encode;
 
-/// Decode standard base64 (padding optional, whitespace ignored).
+/// Decode standard base64 (padding and whitespace ignored).
 pub fn base64_decode(text: &str) -> Result<Vec<u8>> {
-    let mut out = Vec::with_capacity(text.len() * 3 / 4);
-    let mut acc = 0u32;
-    let mut bits = 0u32;
-    for byte in text.bytes() {
-        if byte == b'=' || byte.is_ascii_whitespace() {
-            continue;
-        }
-        let value = B64
-            .iter()
-            .position(|candidate| *candidate == byte)
-            .ok_or_else(|| PlatformError::Verify("invalid base64".to_owned()))?;
-        acc = (acc << 6) | u32::try_from(value).unwrap_or(0);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((acc >> bits) & 0xff).unwrap_or(0));
-        }
-    }
-    Ok(out)
+    lumen_common::base64::decode_lenient(text.replace('=', "").as_bytes())
+        .map_err(|_| PlatformError::Verify("invalid base64".to_owned()))
 }
 
 pub use lumen_common::hash::sha256_hex;

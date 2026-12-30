@@ -1,6 +1,6 @@
 //! Bounded helper commands for background workers.
 
-use std::path::PathBuf;
+pub use lumen_common::proc::find_program;
 use std::process::{Command, Stdio};
 
 /// Run `program` with no input and no error output, returning what it wrote to stdout. Blocks until
@@ -14,15 +14,6 @@ pub fn stdout_of(program: &str, args: &[&str]) -> Option<String> {
         .output()
         .ok()?;
     Some(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
-/// The program `name` found on the login `PATH`, when this host may run it.
-pub fn find_program(name: &str) -> Option<PathBuf> {
-    lumen_core::proc::find_on_path(
-        name,
-        &lumen_common::proc::login_env::var_os(lumen_core::env::PATH)?,
-    )
-    .filter(|path| lumen_common::host::allows(path))
 }
 
 /// Spawn a short-lived launcher process and reap it off the UI thread (a dropped `Child`

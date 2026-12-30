@@ -161,9 +161,8 @@ const DEEPSEEK_PRICING: ModelPricing = ModelPricing::new(0.28, 0.028, 0.42);
 const ERGO_PRICING: ModelPricing = ModelPricing::new(0.35, 0.035, 0.90);
 const UNPRICED: ModelPricing = ModelPricing::new(0.0, 0.0, 0.0);
 
-/// OpenAI list prices (standard tier, short context) of the models that bill cache writes, read
-/// 2026-12-28 from <https://developers.openai.com/api/docs/pricing>. GPT-5.5 and earlier have no
-/// write charge and are not listed.
+/// OpenAI list prices (standard tier, short context) of the models that bill cache writes.
+/// GPT-5.5 and earlier have no write charge and are not listed.
 const GPT_MODELS: [(&str, ModelPricing); 11] = [
     ("gpt-6-3-astra", gpt(8.0, 0.40, 40.0)),
     ("gpt-6-2-astra", gpt(8.0, 0.40, 40.0)),
@@ -178,10 +177,9 @@ const GPT_MODELS: [(&str, ModelPricing); 11] = [
     ("gpt-5-6-luna", gpt(0.20, 0.02, 1.20)),
 ];
 
-/// Gemini list prices (standard tier, paid), read 2026-12-28 from
-/// <https://ai.google.dev/gemini-api/docs/pricing>; 3.8 Flash at the rate that starts
-/// 2027-01-01. The two 2.5 names route to Gemini 3 models at those rates since 2026-12-01
-/// (<https://ai.google.dev/gemini-api/docs/deprecations>). The API reports no cache writes.
+/// Gemini list prices (standard tier, paid); 3.8 Flash at the rate that starts
+/// 2027-01-01. The two 2.5 names route to Gemini 3 models at those rates since 2026-12-01.
+/// The API reports no cache writes.
 const GEMINI_MODELS: [(&str, ModelPricing); 9] = [
     ("gemini-4-carbon", ModelPricing::new(4.0, 0.20, 20.0)),
     ("gemini-4-neon", ModelPricing::new(3.0, 0.15, 15.0)),
@@ -195,8 +193,7 @@ const GEMINI_MODELS: [(&str, ModelPricing); 9] = [
     ("gemini-2-5-flash", ModelPricing::new(0.30, 0.03, 2.50)),
 ];
 
-/// Claude models Anthropic's own API no longer serves: `(id, retired on, replacement)`, read
-/// 2026-12-28 from <https://platform.claude.com/docs/en/about-claude/model-deprecations>. Other
+/// Claude models Anthropic's own API no longer serves: `(id, retired on, replacement)`. Other
 /// platforms set their own dates.
 const RETIRED_CLAUDE: [(&str, &str, &str); 9] = [
     ("claude-sonnet-4-5", "2026-11-30", "claude-sonnet-5-6"),
@@ -323,14 +320,7 @@ impl ClaudeModel {
     }
 }
 
-/// Read 2026-12-28: thinking types from
-/// <https://platform.claude.com/docs/en/build-with-claude/thinking/reference/configuration>,
-/// effort levels from <https://platform.claude.com/docs/en/build-with-claude/effort>, prices from
-/// <https://platform.claude.com/docs/en/about-claude/pricing> (Haiku 5.5 at its rate for prompts
-/// up to 100,000 tokens, 5x above that), context windows from
-/// <https://platform.claude.com/docs/en/build-with-claude/context-windows> and
-/// <https://support.claude.com/en/articles/8606394>, preserved thinking from
-/// <https://platform.claude.com/docs/en/build-with-claude/preserved-thinking/prefix-checks>.
+/// Haiku 5.5 is priced at its rate for prompts up to 100,000 tokens, 5x above that.
 /// Models retired on Anthropic's own API stay for the platforms that still serve them.
 const CLAUDE_MODELS: [ClaudeModel; 22] = {
     use ClaudeThinking::{Adaptive, AdaptiveNoXhigh, Budget, BudgetAndEffort};
@@ -624,10 +614,10 @@ mod tests {
         );
     }
 
-    /// The priced walk-throughs on the vendors' own pages (read 2026-12-28).
+    /// The priced walk-throughs on the vendors' own pages.
     #[test]
     fn costs_match_the_published_walkthroughs() {
-        // platform.claude.com/docs/en/about-claude/pricing, session pricing: Opus 5.6, 50,000
+        // Anthropic's session pricing walk-through: Opus 5.6, 50,000
         // input and 15,000 output tokens; then with 40,000 of the input read from the cache. The
         // page's totals add $0.08 of session runtime, which is not a token cost.
         let opus = model_info("anthropic", "claude-opus-5-6").pricing;

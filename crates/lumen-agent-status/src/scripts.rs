@@ -75,7 +75,7 @@ fn sh_quote(text: &str) -> String {
     {
         text.to_owned()
     } else {
-        format!("'{}'", text.replace('\'', "'\\''"))
+        lumen_core::proc::shell_quote(text)
     }
 }
 
@@ -86,14 +86,7 @@ fn write_private(parent: &Path, path: &Path, content: &str) -> Result<(), String
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(parent, std::fs::Permissions::from_mode(0o700));
     }
-    lumen_core::fsutil::write_atomic(path, content).map_err(|err| err.to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|err| err.to_string())?;
-    }
-    Ok(())
+    lumen_core::fsutil::write_private(path, content).map_err(|err| err.to_string())
 }
 
 /// Write the endpoint file every hook script re-reads; owner-only (0600).

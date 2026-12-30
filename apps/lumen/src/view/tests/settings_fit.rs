@@ -5,6 +5,8 @@
 //! wrapped Korean labels.
 
 use super::*;
+use crate::state::SettingsField;
+use crate::state::bots::ConnectorKind;
 use crate::state::{Lang, SettingsPane};
 use crate::view::tests::fit_audit::{excerpt, intersection, owner_key_at, rect_approx, width_of};
 use lumen_framework::Rect;
@@ -65,7 +67,6 @@ fn cases() -> Vec<SceneCase> {
         ("general-workspace-folder", "settings-folder"),
         ("general-worktrees", "settings-worktrees"),
         ("general-open-in", "settings-open-in"),
-        ("general-editor-diffs", "settings-editor-diffs"),
         ("narrow-sheet", "settings-narrow-nav"),
         ("select-general-language", "settings-select"),
         ("select-appearance-theme", "light-settings-select"),
@@ -851,6 +852,10 @@ fn shard(index: usize, count: usize) {
             lines.entry(finding.identity()).or_insert(context);
         }
     }
+    report(lines);
+}
+
+fn report(lines: std::collections::BTreeMap<String, String>) {
     assert!(
         lines.is_empty(),
         "{} settings fit finding(s):\n{}",
@@ -917,4 +922,164 @@ fn managed_settings_are_labelled_and_fit() {
             "{name} has no managed note"
         );
     }
+}
+
+/// Every pane in every language at a narrow, short window: translated labels must wrap or
+/// truncate, never collide or leave their card.
+fn locale_shard(index: usize, count: usize) {
+    let mut lines = std::collections::BTreeMap::new();
+    for pane in SettingsPane::ALL.into_iter().skip(index).step_by(count) {
+        let dir = temp_dir("settings-fit-locales");
+        let mut state = State::new_with_data_dir(dir.join("data"));
+        state.show_settings_pane(pane);
+        state.handle_resize(NARROW.0, NARROW.1);
+        let mut runtime = Runtime::new(state, view, NARROW, Env::default());
+        for lang in Lang::ALL {
+            runtime.state_mut().set_language(lang);
+            runtime.mark_dirty();
+            runtime.frame(0.0);
+            let mut findings = Vec::new();
+            audit_settings(&runtime, &mut findings);
+            for finding in findings {
+                lines
+                    .entry(finding.identity())
+                    .or_insert_with(|| format!("{} lang={:?}", pane.slug(), lang));
+            }
+        }
+    }
+    report(lines);
+}
+
+const NARROW: (f32, f32) = (700.0, 560.0);
+
+#[test]
+fn settings_fit_locales_shard_0() {
+    locale_shard(0, 3);
+}
+
+#[test]
+fn settings_fit_locales_shard_1() {
+    locale_shard(1, 3);
+}
+
+#[test]
+fn settings_fit_locales_shard_2() {
+    locale_shard(2, 3);
+}
+
+/// Audit `state` at both widths in English and German.
+fn audit_long(
+    name: &str,
+    mut state: State,
+    lines: &mut std::collections::BTreeMap<String, String>,
+) {
+    state.handle_resize(WIDTHS[0], HEIGHT);
+    let mut runtime = Runtime::new(state, view, (WIDTHS[0], HEIGHT), Env::default());
+    for lang in [Lang::En, Lang::De] {
+        runtime.state_mut().set_language(lang);
+        for &width in WIDTHS {
+            runtime.state_mut().handle_resize(width, HEIGHT);
+            runtime.resize(width, HEIGHT);
+            runtime.mark_dirty();
+            runtime.frame(0.0);
+            let mut findings = Vec::new();
+            audit_settings(&runtime, &mut findings);
+            for finding in findings {
+                lines
+                    .entry(finding.identity())
+                    .or_insert_with(|| format!("{name} lang={lang:?} width={width}"));
+            }
+        }
+    }
+}
+
+/// Type `text` into the empty field `field`, as the keyboard would.
+fn type_into(state: &mut State, field: SettingsField, text: &str) {
+    state.settings_focus_field(field);
+    state.handle_key(lumen_framework::KeyInput::Text(text.into()));
+}
+
+/// Rows built from user data and from the connector registry hold very long entries. A
+/// connector added to [`ConnectorKind::ALL`] is swept here without an edit.
+#[test]
+fn long_and_registry_driven_rows_fit() {
+    const LONG: &str = "a-very-long-unbroken-entry-name-without-any-space";
+    let mut lines = std::collections::BTreeMap::new();
+    let fresh = |name: &str| {
+        let dir = temp_dir(name);
+        let state = State::new_with_data_dir(dir.join("data"));
+        (dir, state)
+    };
+
+    let (_dir, mut state) = fresh("settings-fit-long-mcp");
+    state.show_settings_pane(SettingsPane::Mcp);
+    for index in 0..12 {
+        state.mcp_form_open(None);
+        type_into(
+            &mut state,
+            SettingsField::McpName,
+            &format!("{LONG}-{index}"),
+        );
+        type_into(
+            &mut state,
+            SettingsField::McpTarget,
+            &format!("https://{LONG}.invalid/mcp"),
+        );
+        state.mcp_form_submit();
+        assert!(
+            state.settings_ui().focus().is_none(),
+            "server {index} was refused, so its row would not be swept"
+        );
+    }
+    audit_long("mcp", state, &mut lines);
+
+    let (_dir, mut state) = fresh("settings-fit-long-remote");
+    state.show_settings_pane(SettingsPane::Remote);
+    for index in 0..12 {
+        type_into(
+            &mut state,
+            SettingsField::RemoteLabel,
+            &format!("{LONG}-{index}"),
+        );
+        type_into(
+            &mut state,
+            SettingsField::RemoteHost,
+            &format!("{LONG}-{index}.invalid"),
+        );
+        state.settings_remote_add();
+    }
+    audit_long("remote", state, &mut lines);
+
+    for kind in ConnectorKind::ALL {
+        let (_dir, mut state) = fresh("settings-fit-connector");
+        state.show_settings_pane(SettingsPane::Bots);
+        state.bots_create(LONG).expect("bot");
+        state.bots_toggle_connector_form(kind);
+        state.handle_resize(1512.0, 6000.0);
+        let mut runtime = Runtime::new(state, view, (1512.0, 6000.0), Env::default());
+        runtime.frame(0.0);
+        assert!(
+            runtime.tree_text().contains("settings.bots.connector.save"),
+            "{} has no form",
+            kind.slug()
+        );
+        let shown = runtime
+            .tree_text()
+            .matches("settings.field.bot-token-")
+            .count();
+        assert!(
+            shown >= kind.secret_fields().len(),
+            "{} hides a secret field",
+            kind.slug()
+        );
+        let mut findings = Vec::new();
+        audit_settings(&runtime, &mut findings);
+        for finding in findings {
+            lines
+                .entry(finding.identity())
+                .or_insert_with(|| format!("connector {}", kind.slug()));
+        }
+        finish_background_work(runtime.state_mut());
+    }
+    report(lines);
 }

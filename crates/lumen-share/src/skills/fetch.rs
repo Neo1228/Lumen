@@ -93,14 +93,6 @@ impl Fetcher for HttpFetcher {
 pub trait GitBackend {
     /// Clone `url` at an optional revision into `dest`; returns the commit hash.
     fn clone(&self, url: &str, revision: Option<&str>, dest: &Path) -> Result<String, ShareError>;
-    /// Copy `files` under `skills/<skill>/` in the repository at `dest`, commit and push.
-    fn commit_and_push(
-        &self,
-        remote: &str,
-        branch: Option<&str>,
-        dest: &Path,
-        message: &str,
-    ) -> Result<String, ShareError>;
 }
 
 /// Real git via argument arrays and bounded capture.
@@ -111,51 +103,6 @@ impl GitBackend for SystemGit {
     fn clone(&self, url: &str, revision: Option<&str>, dest: &Path) -> Result<String, ShareError> {
         let args = clone_args(url, revision, dest);
         run_git(&args)?;
-        let output = run_git(&[
-            "-C".to_owned(),
-            dest.display().to_string(),
-            "rev-parse".to_owned(),
-            "HEAD".to_owned(),
-        ])?;
-        Ok(String::from_utf8_lossy(&output).trim().to_owned())
-    }
-
-    fn commit_and_push(
-        &self,
-        remote: &str,
-        branch: Option<&str>,
-        dest: &Path,
-        message: &str,
-    ) -> Result<String, ShareError> {
-        let dest_text = dest.display().to_string();
-        run_git(&[
-            "-C".to_owned(),
-            dest_text.clone(),
-            "add".to_owned(),
-            "--".to_owned(),
-            ".".to_owned(),
-        ])?;
-        run_git(&[
-            "-C".to_owned(),
-            dest_text.clone(),
-            "-c".to_owned(),
-            "user.name=Lumen".to_owned(),
-            "-c".to_owned(),
-            "user.email=lumen@localhost".to_owned(),
-            "commit".to_owned(),
-            "-m".to_owned(),
-            message.to_owned(),
-        ])?;
-        let mut push = vec![
-            "-C".to_owned(),
-            dest_text,
-            "push".to_owned(),
-            remote.to_owned(),
-        ];
-        if let Some(branch) = branch {
-            push.push(format!("HEAD:{branch}"));
-        }
-        run_git(&push)?;
         let output = run_git(&[
             "-C".to_owned(),
             dest.display().to_string(),

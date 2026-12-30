@@ -6,6 +6,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::ApprovalMode;
 use crate::state::{PickerKind, ProviderFix};
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::composer;
 use crate::view::composer_chrome;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -44,10 +45,8 @@ const STOP_GAP: f32 = 48.0;
 const MODE_W: f32 = 288.0;
 const MODE_ROW_H: f32 = 46.0;
 
-/// Where the pill and chip sit, from the composer card's edges (see `composer::composer_row`).
+/// The composer card's bottom inset under its control row.
 const CARD_PAD: f32 = 7.0;
-/// Right of the pill: Send, mic and the context ring with their gaps.
-const PILL_RIGHT_FROM_CARD: f32 = CARD_PAD + 38.0 + 6.0 + 32.0 + 6.0 + 28.0 + 6.0;
 
 macro_rules! lucide {
     ($body:expr) => {
@@ -256,14 +255,27 @@ pub(in crate::view) fn composer_popover(
     let lane_left = ((pane_w - chat_w) / 2.0).max(0.0);
     let (panel, w, h, anchor_x, anchor_top) = if kind == PickerKind::Modes {
         let (panel, h) = mode_panel(state);
-        let chip_left = lane_left + CARD_PAD + composer_chrome::ICON_BTN_PX + 2.0;
-        (panel, MODE_W, h, chip_left, row_center - 14.0)
+        let chip_left = lane_left + composer::MODE_CHIP_LEFT_FROM_CARD;
+        (
+            panel,
+            MODE_W,
+            h,
+            chip_left,
+            row_center - composer_chrome::TOOL_PX / 2.0,
+        )
     } else {
         let model_w = MODEL_W.min(pane_w - 16.0);
         let (panel, h) = model_panel(state, model_w);
-        let pill_right =
-            lane_left + chat_w - PILL_RIGHT_FROM_CARD - composer_chrome::draft_mark_width(state);
-        (panel, model_w, h, pill_right - model_w, row_center - 12.0)
+        let pill_right = lane_left + chat_w
+            - composer::PILL_RIGHT_FROM_CARD
+            - composer_chrome::draft_mark_width(state);
+        (
+            panel,
+            model_w,
+            h,
+            pill_right - model_w,
+            row_center - composer_chrome::TOOL_PX / 2.0,
+        )
     };
     let x = anchor_x.clamp(8.0, (pane_w - w - 8.0).max(8.0));
     let y = (anchor_top - SIDE_OFFSET - h).max(8.0);

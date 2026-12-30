@@ -11,7 +11,7 @@ use crate::view::shell::metrics::SEARCH_CARET_RESERVE_PX;
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, tail_chars, text_width_px};
 use crate::view::theme::{ALPHA_EDGE, ALPHA_TINT, RADIUS_CHIP, RADIUS_PILL, RADIUS_XXS};
-use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS};
+use crate::view::theme::{ALPHA_SOFT, ICON_LG, ICON_SM, ICON_XS, SPACE_XL_PLUS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, RADIUS_LG, RADIUS_MD, RADIUS_SM, RADIUS_XS, edges,
     fg_body, fg_text, frame_divider, muted, sidebar_surface, wash,
@@ -142,7 +142,8 @@ pub(in crate::view) fn history_button(state: &State, dir: HistoryDir) -> El {
             Color::TRANSPARENT
         })
         .center()
-        .child(El::icon(icons::svg(icon), ICON_SM, tint));
+        // The same glyph size as the sidebar toggle beside them.
+        .child(El::icon(icons::svg(icon), ICON_LG, tint));
     button = match dir {
         _ if !enabled => button.focusable(false),
         HistoryDir::Back => button.on_press(|s: &mut State| s.go_back()),
@@ -191,7 +192,7 @@ pub(in crate::view) fn rail(state: &State, height: f32) -> El {
             right: 0.0,
             bottom: 4.0,
         })
-        .gap(14.0)
+        .gap(SPACE_XL_PLUS)
         .align(Align::Center);
     // AppRailFrame `after:right-0`: a 1px divider on the rail's right edge (x=39), inset 10px
     // from the top and bottom, in the worktree-sidebar border color.

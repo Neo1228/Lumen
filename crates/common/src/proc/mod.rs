@@ -91,27 +91,62 @@ pub fn executable_names(program: &str, windows: bool) -> Vec<String> {
     names
 }
 
+/// Whether `meta` is a regular file with an execute bit; always false where files carry no mode.
+#[must_use]
+pub fn has_exec_bit(meta: &std::fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        meta.is_file() && meta.permissions().mode() & 0o111 != 0
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = meta;
+        false
+    }
+}
+
+/// [`has_exec_bit`] of the file at `path`, following links.
+#[must_use]
+pub fn is_executable(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| has_exec_bit(&meta))
+}
+
+/// Whether `path` can be started: an executable file on Unix, any file elsewhere.
+#[must_use]
+pub fn is_program(path: &Path) -> bool {
+    std::fs::metadata(path).is_ok_and(|meta| {
+        if cfg!(unix) {
+            has_exec_bit(&meta)
+        } else {
+            meta.is_file()
+        }
+    })
+}
+
+/// Every runnable `directory/name`, directory by directory, then in `names` order. Empty
+/// directory entries are skipped.
+pub fn programs_in(
+    names: Vec<String>,
+    dirs: impl IntoIterator<Item = PathBuf>,
+) -> impl Iterator<Item = PathBuf> {
+    dirs.into_iter()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .flat_map(move |dir| names.iter().map(|name| dir.join(name)).collect::<Vec<_>>())
+        .filter(|candidate| is_program(candidate))
+}
+
 /// First runnable `program` in the directories of `path_var`, without a shell.
 #[must_use]
 pub fn find_on_path(program: &str, path_var: &OsStr) -> Option<PathBuf> {
     let names = executable_names(program, cfg!(windows));
-    std::env::split_paths(path_var)
-        .filter(|dir| !dir.as_os_str().is_empty())
-        .flat_map(|dir| names.iter().map(move |name| dir.join(name)))
-        .find(|candidate| {
-            let Ok(meta) = std::fs::metadata(candidate) else {
-                return false;
-            };
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt;
-                meta.is_file() && meta.permissions().mode() & 0o111 != 0
-            }
-            #[cfg(not(unix))]
-            {
-                meta.is_file()
-            }
-        })
+    programs_in(names, std::env::split_paths(path_var)).next()
+}
+
+/// First runnable `program` on the login `PATH` that this host may run.
+#[must_use]
+pub fn find_program(program: &str) -> Option<PathBuf> {
+    find_on_path(program, &login_env::var_os("PATH")?).filter(|path| crate::host::allows(path))
 }
 
 /// The path to hand `Command::new` for a user-configured `program`. Windows
@@ -381,6 +416,7 @@ pub fn powershell(script: &str) -> Command {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a failed unwrap is a failed test")]
 mod tests {
     use super::*;
 
@@ -412,6 +448,24 @@ mod tests {
             Some(r#""a b""#),
             "{text}"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn only_files_with_an_execute_bit_are_programs() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = crate::testutil::TestDir::new("programs");
+        let (plain, tool) = (dir.join("plain"), dir.join("tool"));
+        for (path, mode) in [(&plain, 0o644), (&tool, 0o755)] {
+            std::fs::write(path, "").unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+        assert!(is_executable(&tool) && is_program(&tool));
+        assert!(!is_executable(&plain) && !is_program(&plain));
+        assert!(!is_executable(&dir) && !is_program(&dir));
+        let path_var = std::env::join_paths([dir.to_path_buf()]).unwrap();
+        assert_eq!(find_on_path("tool", &path_var), Some(tool));
+        assert_eq!(find_on_path("plain", &path_var), None);
     }
 
     #[test]

@@ -294,21 +294,9 @@ impl Computer {
 
     /// Resolve a helper program on the configured PATH.
     pub fn which(&self, name: &str) -> Option<PathBuf> {
-        for dir in self.search_dirs() {
-            let direct = dir.join(name);
-            if direct.is_file() && lumen_common::host::allows(&direct) {
-                return Some(direct);
-            }
-            if cfg!(windows) {
-                for suffix in ["exe", "cmd", "bat"] {
-                    let candidate = dir.join(format!("{name}.{suffix}"));
-                    if candidate.is_file() && lumen_common::host::allows(&candidate) {
-                        return Some(candidate);
-                    }
-                }
-            }
-        }
-        None
+        let names = lumen_common::proc::executable_names(name, cfg!(windows));
+        lumen_common::proc::programs_in(names, self.search_dirs())
+            .find(|found| lumen_common::host::allows(found))
     }
 
     fn program(&self, name: &str) -> Result<PathBuf, String> {

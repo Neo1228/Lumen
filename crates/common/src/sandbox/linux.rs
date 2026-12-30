@@ -15,12 +15,10 @@ const BWRAP: [&str; 4] = [
     "/run/current-system/sw/bin/bwrap",
 ];
 
-/// Why [`probe`] refuses where Ubuntu 23.10 and later keep unprivileged programs without an
-/// AppArmor profile from using user namespaces
-/// (<https://ubuntu.com/blog/ubuntu-23-10-restricted-unprivileged-user-namespaces>). The fix
-/// loads the profile AppArmor provides for `bwrap`, which leaves the restriction in force for
-/// everything else, unlike turning the sysctl off
-/// (<https://learn.chatgpt.com/docs/sandboxing>). Both read 2026-12-30.
+/// Why the sandbox probe refuses where Ubuntu 23.10 and later keep unprivileged programs
+/// without an AppArmor profile from using user namespaces. The fix loads the profile AppArmor
+/// provides for `bwrap`, which leaves the restriction in force for everything else, unlike
+/// turning the sysctl off.
 pub const APPARMOR_BLOCKS_BWRAP: &str = "AppArmor blocks bubblewrap here; allow it with: \
     sudo apt install apparmor-profiles && sudo install -m 644 \
     /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/ && \

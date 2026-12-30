@@ -231,3 +231,21 @@ fn empty_accounts_panel_says_there_are_no_accounts() {
     assert!(text.contains(&crate::view::i18n::tr("shell.popovers.no_accounts")));
     assert!(!text.contains(&crate::view::i18n::tr("shell.popovers.no_ports")));
 }
+
+#[test]
+fn one_visible_button_per_action_in_the_shell() {
+    let (_dir, state) = scene_state("workspaces");
+    let text = tree(state, 1568.0, 1005.0);
+    // The open inspector's own strip closes it.
+    assert!(text.contains("key=inspector.close"));
+    assert!(!text.contains("key=inspector.header.toggle"));
+    // The rail's avatar opens the accounts.
+    assert!(text.contains("key=rail.profile"));
+    assert!(!text.contains("key=status.accounts"));
+
+    // An empty project list offers one way to add, on the row that says it is empty.
+    let dir = temp_dir("shell-features-no-projects");
+    let text = tree(State::new_with_data_dir(dir.to_path_buf()), 1512.0, 948.0);
+    assert!(text.contains("key=workspaces.empty.add_project"));
+    assert!(!text.contains("key=workspaces.new "));
+}

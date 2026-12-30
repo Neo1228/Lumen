@@ -32,7 +32,7 @@ fn split_lines(text: &str) -> Vec<&str> {
 }
 
 /// Index pairs of the lines `a` and `b` keep, and whether the whole text was compared: past
-/// [`MAX_EDITS`] only the common start and end are paired.
+/// the edit budget only the common start and end are paired.
 pub fn matched_pairs<T: PartialEq>(a: &[T], b: &[T]) -> (Vec<(usize, usize)>, bool) {
     let prefix = a.iter().zip(b).take_while(|(x, y)| x == y).count();
     let suffix = a[prefix..]

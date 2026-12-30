@@ -281,7 +281,7 @@ pub(super) fn filter_chip(
 }
 
 /// Chips laid out in wrapping rows of `width`.
-pub(super) fn chip_block(chips: Vec<(El, f32)>, width: f32) -> (El, f32) {
+pub(super) fn wrap_filters(chips: Vec<(El, f32)>, width: f32) -> (El, f32) {
     let mut rows: Vec<Vec<El>> = vec![Vec::new()];
     let mut used = 0.0;
     for (chip, w) in chips {
@@ -350,7 +350,7 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
             move |s: &mut State| s.tasks_filter_state(Some(value)),
         ));
     }
-    let (block, bh) = chip_block(state_chips, inner);
+    let (block, bh) = wrap_filters(state_chips, inner);
     body = body
         .child(heading(tr("forge.tasks.filter.state")))
         .child(block);
@@ -373,7 +373,7 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
                 move |s: &mut State| s.tasks_filter_draft(value),
             ));
         }
-        let (block, bh) = chip_block(chips, inner);
+        let (block, bh) = wrap_filters(chips, inner);
         body = body
             .child(heading(tr("forge.tasks.filter.draft")))
             .child(block);
@@ -440,7 +440,7 @@ pub(super) fn filters_popover(state: &State, main_w: f32, height: f32, key_prefi
                 )
             })
             .collect();
-        let (block, bh) = chip_block(chips, inner);
+        let (block, bh) = wrap_filters(chips, inner);
         body = body.child(block);
         h += bh + 8.0;
     }

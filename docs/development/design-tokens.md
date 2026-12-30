@@ -37,12 +37,11 @@ When the system asks for high contrast, a derived high-contrast set replaces the
 | Scale | Values |
 | --- | --- |
 | Spacing (`SPACE_*`) | `2XS` 2, `XS` 4, `SM` 6, `MD` 8, `LG` 10, `XL` 12, `2XL` 16, `3XL` 20, `4XL` 24 |
-| Section rhythm | `SECTION_GAP` 24, `GROUP_GAP` 12, `ITEM_GAP` 8 |
 | Control height (`CONTROL_*`) | `XS` 20, `SM` 24, `MD` 28, `LG` 32, `XL` 36 |
 | List row | `ROW_H` 28 (compact 24), with a detail line 44 (38) |
 | Radius | `XS` 4, `SM` 6, `MD` 8, `LG` 10, `XL` 14, `2XL` 18, `PILL` 999 |
 | Font size | `3XS` 10, `TINY` 11, `CAPTION` 11.5, `SMALL` 12, `LABEL` 12.5, `BODY` 13, `MD` 14, `LG` 16, `XL` 18, `2XL` 22 |
-| Type role (`TextRole`) | `PageTitle`, `SectionTitle`, `GroupTitle`, `Body`, `Label`, `Caption` |
+| Type role (`TextRole`) | `GroupTitle`, `Label`, `Caption` |
 | Elevation | `Card`, `Raised`, `Popover`, `Floating`, `Dialog` |
 | Material | scrims `ModalScrim`, `SheetScrim`, `MenuScrim`; opaque `Popover`, `Sheet` |
 | Duration | fast 100 ms, base 150 ms, medium 200 ms, slow 300 ms |
@@ -53,15 +52,15 @@ States: `state_hover()`, `state_selected()`, `disabled(color)` (half opacity) an
 
 | Need | Use |
 | --- | --- |
-| Action | `controls::Button` (sizes, busy, disabled, danger, selected), `IconButtonSpec`, `DialogButton` |
+| Action | `controls::Button` (sizes, busy, disabled, danger), `IconButtonSpec`, `DialogButton` |
 | Destructive action | Reversible or one item: `controls::ConfirmButton` (press twice). Data loss: a dialog with a `Danger` button. |
-| List row | `list_row::ListRow` (icon, detail, trailing actions, selected, disabled, destructive) |
-| Status label, filter toggle | `chip::Chip` (`ChipTone::Tint`, `Chip::filter`) |
-| Labelled field | `forms::Field` (hint or error); `input_frame` for the focus ring |
+| List row | `list_row::ListRow` (icon, detail, selected, spoken label) |
+| Status label, filter toggle | `chip::Chip` (`ChipTone::Tint`, icon, `Chip::filter`) |
+| Labelled field | `forms::Field`; `input_frame` for the focus ring |
 | Rename in place | `inline_edit::InlineEdit`: Enter commits, Escape cancels |
 | Nothing to show | Pane: `empty_state`. Inside a list or narrow panel: `inline_empty`. |
 | Loading | Pane: `loading_pane`. Line: `loading_row`. Button: `busy`. |
-| Error | Field: `Field::error`. Block: `surfaces::Banner` (with `action` for retry), `error_box`. Transient: toast. |
+| Error | Block: `surfaces::Banner` (with `action` for retry), `error_box`. Transient: toast. |
 | Popover | `popover_surface`, or `popover_surface_on` with the side it opens on |
 
 ## Motion and material

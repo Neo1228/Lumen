@@ -55,6 +55,7 @@ fn summarizable(msg: &Msg) -> bool {
 fn message_tokens(msg: &Msg, estimate: &dyn Fn(&str) -> usize, shake: bool) -> usize {
     estimate(&replay_content(msg, shake))
         .saturating_add(replayed_images(msg, shake).saturating_mul(1_024))
+        .saturating_add(crate::chat_context::reasoning_tokens(msg, shake))
 }
 
 /// Plan a manual `/compact`: keep the newest four messages (aligned to a user turn when

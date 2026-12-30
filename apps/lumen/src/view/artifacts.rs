@@ -3,10 +3,11 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{Artifact, ArtifactActionFilter, ArtifactPreview, State};
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args, tr_count};
-use crate::view::pages::pill_button;
+use crate::view::pages::{pill_button, pill_button_capped, pill_width};
 use crate::view::prelude::*;
 use crate::view::text::{
     fit_mono_left, fit_text, format_bytes, humanize_tool, mono_width, text_width_px,
@@ -487,7 +488,7 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
                 col()
                     .size(Size::Grow(1.0), Size::Fixed(36.0))
                     .justify(Justify::Center)
-                    .gap(1.0)
+                    .gap(HAIRLINE)
                     .child(fixed_label_medium(
                         &fit_text(&title, FS_BODY, width - 20.0, false),
                         FS_BODY,
@@ -504,63 +505,69 @@ fn preview_panel(state: &State, width: f32) -> (El, f32) {
     );
     total += header_h + 6.0;
     let body_content = preview_body(preview.as_ref(), width - 20.0);
-    rows.push(
+    // One row while the translated labels fit; else copying sits above sharing and revealing.
+    let actions = [
+        ("artifacts.copy_path", "artifacts.copy.path", 84.0),
+        ("artifacts.copy_content", "artifacts.copy.content", 104.0),
+        ("artifacts.share", "artifacts.share", 56.0),
+        ("artifacts.reveal", "artifacts.reveal", 68.0),
+    ];
+    let inner = width - 2.0 * SPACE_LG;
+    let need: f32 = actions
+        .iter()
+        .map(|(message, _, min)| pill_width(&tr(message), *min).ceil() + SPACE_SM)
+        .sum::<f32>()
+        + SPACE_SM;
+    let stacked = need > inner;
+    let cap = if stacked {
+        (inner - SPACE_SM) / 2.0
+    } else {
+        f32::INFINITY
+    };
+    let mut pills = actions.into_iter().map(|(message, key, min)| {
+        pill_button_capped(state, &tr(message), key, min, cap, false).on_press(
+            move |s: &mut State| match key {
+                "artifacts.copy.path" => {
+                    s.artifacts_copy_path();
+                }
+                "artifacts.copy.content" => {
+                    s.artifacts_copy_content();
+                }
+                "artifacts.share" => {
+                    s.share_active_artifact();
+                }
+                _ => {
+                    s.artifacts_reveal();
+                }
+            },
+        )
+    });
+    let action_row = |key: &str| {
         row()
-            .key("artifacts.preview.actions")
-            .size(Size::Fixed(width), Size::Fixed(action_h))
+            .key(key)
+            .size(Size::Fixed(inner), Size::Fixed(action_h))
             .align(Align::Center)
             .gap(SPACE_SM)
-            .child(
-                pill_button(
-                    state,
-                    &tr("artifacts.copy_path"),
-                    "artifacts.copy.path",
-                    84.0,
-                    false,
-                )
-                .on_press(|s: &mut State| {
-                    s.artifacts_copy_path();
-                }),
-            )
-            .child(
-                pill_button(
-                    state,
-                    &tr("artifacts.copy_content"),
-                    "artifacts.copy.content",
-                    104.0,
-                    false,
-                )
-                .on_press(|s: &mut State| {
-                    s.artifacts_copy_content();
-                }),
-            )
-            .child(
-                pill_button(
-                    state,
-                    &tr("artifacts.share"),
-                    "artifacts.share",
-                    56.0,
-                    false,
-                )
-                .on_press(|s: &mut State| {
-                    s.share_active_artifact();
-                }),
-            )
-            .child(spacer())
-            .child(
-                pill_button(
-                    state,
-                    &tr("artifacts.reveal"),
-                    "artifacts.reveal",
-                    68.0,
-                    false,
-                )
-                .on_press(|s: &mut State| {
-                    s.artifacts_reveal();
-                }),
-            ),
-    );
-    total += action_h + 6.0;
+    };
+    if stacked {
+        for key in [
+            "artifacts.preview.actions",
+            "artifacts.preview.actions.more",
+        ] {
+            rows.push(action_row(key).children(pills.by_ref().take(2)));
+            total += action_h + 6.0;
+        }
+    } else {
+        let mut all: Vec<El> = pills.collect();
+        let reveal = all.pop();
+        rows.push(
+            action_row("artifacts.preview.actions")
+                .children(all)
+                .child(spacer())
+                .children(reveal),
+        );
+        total += action_h + 6.0;
+    }
     total += body_content.1 + 20.0;
     rows.push(body_content.0);
     let panel = col()

@@ -834,10 +834,7 @@ pub(super) fn terminal_rows_existing(
                 ],
             ),
         ),
-        settings_group_marker_desc(
-            "settings.terminal.theme_library",
-            "settings_a.terminal.theme_library_desc",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,

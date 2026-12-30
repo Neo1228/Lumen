@@ -396,8 +396,8 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
     else {
         return true;
     };
-    // A Telegram pairing code claims a token-connected bot before the allow-list gate.
-    if inbound.kind == ConnectorKind::Telegram && !config.allows(&inbound.chat, &inbound.user) {
+    // A pairing code claims a token-connected bot before the allow-list gate.
+    if inbound.kind.form().pairing_code && !config.allows(&inbound.chat, &inbound.user) {
         match shared
             .deps
             .hub
@@ -408,7 +408,7 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
                 shared.deps.hub.note(
                     &shared.bot.id,
                     EventKind::Command,
-                    format!("Telegram {} paired", inbound.user),
+                    format!("{} {} paired", inbound.kind.title(), inbound.user),
                 );
                 post_later(
                     shared,
@@ -445,8 +445,8 @@ fn handle(shared: &Arc<Shared>, inbound: Inbound) -> bool {
         {
             return true;
         }
-        // Slack delivers unmentioned channel messages for answers only.
-        if inbound.kind == ConnectorKind::Slack {
+        // Unmentioned channel messages are delivered for answers only.
+        if inbound.kind.form().overhears_rooms {
             return true;
         }
     }

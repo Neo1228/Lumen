@@ -10,7 +10,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, action_button_width, danger_button, named_button, text_field,
+    action_button, action_button_width, destructive_action, named_button, text_field,
 };
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{

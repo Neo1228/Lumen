@@ -16,6 +16,7 @@ use crate::view::theme::{
     FS_MICRO, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XL,
     SPACE_XS, edges, fg_text, inspector_surface, muted,
 };
+use crate::view::theme::{ICON_MD, ICON_SM, ICON_SM_PLUS};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{
     fixed_label, icon_button, inline_empty, is_hovered, loading_pane, spacer,
@@ -319,7 +320,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                         )
                         .child(El::icon(
                             crate::icons::svg(AppIcon::ChevronDown),
-                            crate::view::theme::ICON_SM,
+                            ICON_SM,
                             muted(),
                         )),
                     |s: &mut State| s.scm_history_toggle_scope(),
@@ -332,7 +333,7 @@ pub(super) fn history_body(state: &State, width: f32, height: f32) -> El {
                     AppIcon::Refresh,
                     "scm.history.refresh",
                     &refresh_tip,
-                    12.0,
+                    ICON_SM,
                     muted(),
                 )
                 .on_press(|s: &mut State| s.scm_history_refresh()),
@@ -412,7 +413,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 AppIcon::ChevronLeft,
                 "scm.commit.back",
                 &tr("git.history.back"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press({
@@ -431,7 +432,7 @@ fn commit_detail(state: &State, width: f32, height: f32) -> El {
                 AppIcon::Copy,
                 "scm.commit.copy",
                 &tr("git.commit.copy"),
-                13.0,
+                ICON_SM_PLUS,
                 muted(),
             )
             .on_press({

@@ -13,6 +13,7 @@ use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, mono_width, text_width_px};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{FS_TINY, RADIUS_LG, RADIUS_MD, edges, muted, over};
 use crate::view::widgets::{ScrollThumb, is_hovered, scroll_thumb, spacer, thumb_len};
 use lumen_i18n::Arg;
@@ -31,7 +32,7 @@ const HEADING_H: f32 = 26.0;
 /// Row side padding (`px-2`) and the gap between glyph and text.
 const ROW_PX: f32 = 8.0;
 const ROW_PY: f32 = 6.0;
-const GLYPH: f32 = 14.0;
+const GLYPH: f32 = ICON_MD;
 const GLYPH_GAP: f32 = SPACE_MD;
 /// Type sizes: token, hint and description.
 const FS_TOKEN: f32 = 12.0;

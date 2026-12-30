@@ -103,18 +103,30 @@ fn empty_bots_card_uses_compact_xs_buttons() {
 
 #[test]
 fn monogram_letters_are_centred_in_their_badge() {
-    let runtime = scene("workspaces");
+    // The widest capital: two such letters spilled out of the 16 px badge.
+    let dir = temp_dir("monogram");
+    let workspace = dir.join("wm-app");
+    std::fs::create_dir_all(&workspace).expect("workspace");
+    let mut state = State::desktop_in(dir.join("data"), Some(workspace), true);
+    assert!(state.apply_scene("workspaces"), "unknown scene");
+    let runtime = runtime_for(state, (1512.0, 982.0));
     let text = runtime.tree_text();
     let badge = rect_of(line_with(text, "key=workspaces.repo.badge.0 "));
     let line = text
         .lines()
         .skip_while(|line| !line.contains("key=workspaces.repo.badge.0 "))
-        .find(|line| line.contains("Text \"LU\""))
+        .find(|line| line.contains("Text \"W\""))
         .expect("monogram text");
+    let letter = rect_of(line);
     let (bx, by) = center(badge);
-    let (tx, ty) = center(rect_of(line));
+    let (tx, ty) = center(letter);
     assert!((bx - tx).abs() <= 0.75, "monogram x: {bx} vs {tx}");
     assert!((by - ty).abs() <= 0.75, "monogram y: {by} vs {ty}");
+    let margin = letter.0 - badge.0;
+    assert!(
+        margin >= 1.5 && badge.0 + badge.2 - (letter.0 + letter.2) >= 1.5,
+        "monogram crowds its badge: {letter:?} in {badge:?}"
+    );
 }
 
 #[test]

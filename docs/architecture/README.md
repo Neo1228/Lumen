@@ -12,7 +12,7 @@ flowchart TB
   APP --> ST["lumen-state (application state)"]
   APP --> CLI["lumen-cli (headless commands)"]
   CLI --> ST
-  ST --> DOM["Domain crates<br/>core, terminal, editor, workspace, integrations, provider"]
+  ST --> DOM["Domain crates<br/>core, terminal, editor, workspace, integrations, provider,<br/>i18n, git, store, keymap, dictation, agent-status"]
   DOM --> COMMON["lumen-common"]
 ```
 
@@ -37,6 +37,7 @@ The full graph and each crate's job are in [Crate layout](crates.md).
 | Session store and settings files | [Persistence](persistence.md) |
 | Trust, approvals, sandboxing | [Security model](security.md) |
 | Which code decides a tool call | [Tool-call policy](policy.md) |
+| Adding a provider, agent, connector or pane | [Extending](extending.md) |
 | The phone web app over TLS | [Companion TLS](companion-tls.md) |
 
 Reference tables for [environment variables](../reference/environment.md), [file formats](../reference/file-formats.md) and [settings](../reference/settings.md) live under `docs/reference/`.

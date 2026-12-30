@@ -259,6 +259,7 @@ impl ContextState {
         {
             return;
         }
+        // Unbounded: one vocabulary per load.
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(lumen_i18n::inherit(move || {
             let _ = tx.send(
@@ -282,6 +283,7 @@ impl ContextState {
         (system, messages, image_tokens): (String, Vec<(Role, String)>, usize),
     ) {
         let mut state = self.remote.borrow_mut();
+        // Unbounded: one count per request.
         let (tx, rx) = mpsc::channel();
         let endpoint = endpoint_of(&provider, &model);
         std::thread::spawn(lumen_i18n::inherit(move || {

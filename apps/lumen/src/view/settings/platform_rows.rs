@@ -4,7 +4,7 @@
 use crate::state::{Channel, Mode, SettingsField, TelemetryPane};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, text_field};
 use crate::view::settings::rows::{
     SettingsCols, anchored, settings_action_row, settings_group_marker_desc, settings_info_row,
     settings_switch_row, settings_toggle_row, settings_toggle_row_locked,
@@ -153,7 +153,7 @@ pub(super) fn update_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El
                 "platform.settings.rollback_desc",
                 &[("version", Arg::Str(&version))],
             ),
-            vec![danger_button(
+            vec![destructive_action(
                 state,
                 kp,
                 "update-rollback",
@@ -231,7 +231,7 @@ pub(super) fn privacy_extra_rows(state: &State, cols: SettingsCols, kp: &str) ->
                         "platform.settings.view_log",
                         |s| s.set_telemetry_viewer(true),
                     ),
-                    danger_button(
+                    destructive_action(
                         state,
                         kp,
                         "telemetry-delete",

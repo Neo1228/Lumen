@@ -2,6 +2,7 @@
 //! page thumbnails and an information bar. Pages come from an installed renderer; without one
 //! the viewer shows the document's metadata and a button for the default viewer.
 
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::{
     ALPHA_EDGE, ALPHA_FAINT, ALPHA_GHOST, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
@@ -460,7 +461,7 @@ fn pdf_fallback_card(
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(14.0, SPACE_XL))
+        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_SM)
         .child(
             El::text(

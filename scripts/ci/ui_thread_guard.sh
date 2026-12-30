@@ -15,14 +15,15 @@ cd "$ROOT"
 BASELINE="scripts/ci/ui_thread_guard_baseline.txt"
 PATTERN='Command::new[(]|[.]output[(][)]|ureq::|thread::sleep|[.]recv[(][)]|daemon::(status|kill_session|shutdown)[(]|_persistent[(]|attach_session[(]'
 
-# "<count> <file>" per file with a blocking call: lines before the first `#[cfg(test)]`,
+# "<count> <file>" per file with a blocking call: lines before the first `#[cfg(test)]` (or
+# `#[cfg(all(test, ...))]`),
 # comments skipped.
 # shellcheck disable=SC2016
 current() {
   find crates/lumen-state/src -name '*.rs' \
     ! -path '*/tests/*' ! -name 'tests.rs' ! -name '*_tests.rs' | LC_ALL=C sort |
     PATTERN="$PATTERN" xargs awk '
-      /^[[:space:]]*#\[cfg\(test\)\]/ { nextfile }
+      /^[[:space:]]*#\[cfg\((all\()?test[,)]/ { nextfile }
       /^[[:space:]]*\/\// { next }
       $0 ~ ENVIRON["PATTERN"] { if (!n[FILENAME]++) order[++files] = FILENAME }
       END { for (i = 1; i <= files; i++) print n[order[i]], order[i] }

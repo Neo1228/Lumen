@@ -53,8 +53,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     ("ports-forward-error", |state| {
         state.scene_ports();
         state.ports_open_forward(Some(3000));
-        if let Some(PortsDialog::Forward(form)) = state.parts.terminal_browser.ports.dialog.as_mut()
-        {
+        if let Some(PortsDialog::Forward(form)) = state.ws.forward.dialog.as_mut() {
             form.label = "dev-server".into();
             form.error = Some(ForwardError::PortInUse(3000));
         }

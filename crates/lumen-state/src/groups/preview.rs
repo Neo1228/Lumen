@@ -18,6 +18,8 @@ pub(crate) struct Preview {
     /// The live device screen on the Mobile page.
     pub(crate) emulator_screen: emulator_screen::ScreenUi,
     pub(crate) browser_profile: Option<lumen_integrations::browser::BrowserProfile>,
+    /// The menu under the browser's reload button.
+    pub(crate) browser_reload_menu: bool,
     /// Browser panel state (address bar, tabs, find, logs, device).
     pub(crate) browser_ui: BrowserUi,
     pub(crate) lightbox: image_lightbox::LightboxState,
@@ -33,6 +35,7 @@ impl Preview {
             viewer_split_preview: false,
             emulator_screen: emulator_screen::ScreenUi::default(),
             browser_profile: None,
+            browser_reload_menu: false,
             browser_ui: BrowserUi::default(),
             lightbox: image_lightbox::LightboxState::default(),
         }

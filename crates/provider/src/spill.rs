@@ -8,10 +8,8 @@
 //! [`put`] and [`collect_garbage`] touch the disk: call them off the UI thread.
 
 use std::fs;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime};
 
 /// What a path to a stored text starts with.
@@ -57,40 +55,9 @@ pub fn put(text: &str) -> Option<String> {
         }
         return Some(id);
     }
-    write_private(&root, &path, text).ok()?;
+    lumen_core::fsutil::ensure_private_dir(&root).ok()?;
+    lumen_core::fsutil::write_private(&path, text).ok()?;
     Some(id)
-}
-
-/// Write through a temporary file, so a reader never sees half a text.
-fn write_private(root: &Path, path: &Path, text: &str) -> std::io::Result<()> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let mut folder = fs::DirBuilder::new();
-    folder.recursive(true);
-    let mut options = fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
-        folder.mode(0o700);
-        options.mode(0o600);
-    }
-    folder.create(root)?;
-    let temporary = root.join(format!(
-        "{}-{}.tmp",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let written = options
-        .open(&temporary)
-        .and_then(|mut file| {
-            file.write_all(text.as_bytes())?;
-            file.sync_all()
-        })
-        .and_then(|()| fs::rename(&temporary, path));
-    if written.is_err() {
-        let _ = fs::remove_file(&temporary);
-    }
-    written
 }
 
 /// The file behind `shake:{id}`. Anything that is not exactly that, or names nothing stored,
@@ -127,7 +94,9 @@ pub fn collect_garbage(max_age: Duration) -> usize {
             let path = entry.path();
             let ours = path
                 .extension()
-                .is_some_and(|extension| extension == "txt" || extension == "tmp");
+                .and_then(|extension| extension.to_str())
+                // `tmp-<pid>-<n>` is what an interrupted atomic write leaves.
+                .is_some_and(|extension| extension == "txt" || extension.starts_with("tmp"));
             let old = entry
                 .metadata()
                 .ok()

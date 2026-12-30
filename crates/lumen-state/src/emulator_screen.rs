@@ -228,6 +228,7 @@ impl State {
             return;
         };
         self.emulator_screen_disconnect();
+        // Unbounded: only the user's taps and keys go in.
         let (commands, command_rx) = mpsc::channel();
         // One picture in flight: the worker waits for the pane rather than piling frames up.
         let (message_tx, messages) = mpsc::sync_channel(1);
@@ -349,6 +350,7 @@ impl State {
                 rgba.extend_from_slice(&[shade[0], shade[1], shade[2], 255]);
             }
         }
+        // Unbounded: a scene has no worker, so nothing queues.
         let (commands, _) = mpsc::channel();
         let (idle, messages) = mpsc::sync_channel(1);
         self.preview.emulator_screen.frame = Some(ScreenFrame {

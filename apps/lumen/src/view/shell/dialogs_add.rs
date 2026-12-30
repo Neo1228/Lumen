@@ -10,8 +10,8 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
-    ButtonVariant, DIALOG_GAP, DIALOG_PAD, FIELD_H, LABEL_H, dialog_frame, error_block, field_text,
-    footer, footer_button, labelled_field, panel, title_block,
+    ButtonVariant, DIALOG_GAP, DIALOG_PAD, FIELD_H, LABEL_H, dialog_frame, field_text, footer,
+    footer_button, labelled_field, nav_error, panel, title_block,
 };
 use crate::view::shell::nav_icons;
 use crate::view::text::{fit_text, text_width_px};
@@ -350,7 +350,7 @@ fn page_foot(
     blocks: &mut Vec<(El, f32)>,
 ) {
     if let Some(error) = &view.error {
-        blocks.push(error_block(error, inner));
+        blocks.push(nav_error(error, inner));
     }
     if view.busy {
         blocks.push(progress_block(view, inner));
@@ -406,7 +406,7 @@ fn progress_block(view: &AddRepoView, inner: f32) -> (El, f32) {
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(16.0))
                     .align(Align::Center)
-                    .child(crate::view::widgets::loading_spinner(12.0, cyan()))
+                    .child(crate::view::widgets::loading_spinner(ICON_SM, cyan()))
                     .child(row().size(Size::Fixed(6.0), Size::Fixed(1.0)))
                     .child(fixed_label(
                         &fit_text(&phase, FS_CAPTION, inner - 60.0, false),

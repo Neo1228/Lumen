@@ -1,7 +1,9 @@
 //! The preview of what would change.
 
 use super::*;
+use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::ICON_MD;
 
 pub(super) const PREVIEW_FILE_H: f32 = 28.0;
 
@@ -123,10 +125,10 @@ pub(super) fn preview_items<'a>(
     let mut items = Vec::new();
     let mut lines_left = lines;
     let mut files_shown = 0usize;
-    let mut clipped = false;
+    // A hunk left out whole; a hunk shown in part says how many of its lines are left itself.
+    let mut skipped_hunk = false;
     for (index, file) in preview.files.iter().enumerate() {
         if files_shown >= APPROVAL_PREVIEW_FILES || lines_left == 0 {
-            clipped = true;
             break;
         }
         files_shown += 1;
@@ -135,7 +137,7 @@ pub(super) fn preview_items<'a>(
         let lang = file_lang(&file.path);
         for hunk in &file.hunks {
             if lines_left == 0 {
-                clipped = true;
+                skipped_hunk = true;
                 break;
             }
             items.push(PreviewItem::Hunk { hunk });
@@ -158,7 +160,6 @@ pub(super) fn preview_items<'a>(
                         "chat.approval.more_lines",
                         &[("count", Arg::Usize(total - shown))],
                     )));
-                    clipped = true;
                 }
             } else {
                 let total = hunk.lines.len();
@@ -172,7 +173,6 @@ pub(super) fn preview_items<'a>(
                         "chat.approval.more_lines",
                         &[("count", Arg::Usize(total - shown))],
                     )));
-                    clipped = true;
                 }
             }
         }
@@ -183,7 +183,7 @@ pub(super) fn preview_items<'a>(
             "chat.approval.more_files",
             &[("count", Arg::Usize(hidden))],
         )));
-    } else if clipped && lines_left == 0 {
+    } else if skipped_hunk {
         items.push(PreviewItem::Note(tr("chat.approval.lines_hidden")));
     }
     if preview.truncated {
@@ -468,44 +468,36 @@ pub(super) fn approval_card_preview(
     )
     .on_press(move |s: &mut State| s.toggle_approval_layout(id));
     let badge_w = badge.as_ref().map_or(0.0, |el| match el.style.width {
-        Size::Fixed(width) => width + 6.0,
+        Size::Fixed(width) => width,
         _ => 0.0,
     });
-    let header_title = fit_text(
-        title_text,
-        FS_BODY,
-        (inner_w - 66.0 - stop_run_width() - badge_w).max(80.0),
-        true,
-    );
+    // A diff being read part by part is laid out inline; with no hunk there is no layout.
+    let has_layout = !reading && preview.files.iter().any(|file| !file.hunks.is_empty());
+    let layout_w = if has_layout {
+        mini_label_width(&layout_label)
+    } else {
+        0.0
+    };
+    // What the glyph, the two buttons, the badge and the four gaps leave the title.
+    let title_room = inner_w - 14.0 - 4.0 * SPACE_SM - layout_w - badge_w - stop_run_width();
+    let header_title = fit_text(title_text, FS_BODY, title_room.max(24.0), true);
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
         .align(Align::Center)
         .gap(SPACE_SM)
-        .child(
-            row()
-                .size(Size::Fixed(14.0), Size::Fixed(24.0))
-                .padding(edges(0.0, 5.0, 0.0, 0.0))
-                .child(shield_icon(dim(), 14.0)),
-        )
+        .child(shield_icon(dim(), ICON_MD))
         .child(
             sized_label(
                 header_title,
                 FS_BODY,
                 fg_body(),
-                21.0,
+                20.0,
                 FontWeight::Medium,
                 true,
             )
             .size(Size::Grow(1.0), Size::Fixed(20.0)),
         )
-        // A diff being read part by part is laid out inline; with no hunk there is no layout.
-        .child(
-            if reading || preview.files.iter().all(|file| file.hunks.is_empty()) {
-                row()
-            } else {
-                layout_button
-            },
-        )
+        .child(if has_layout { layout_button } else { row() })
         .child(badge.unwrap_or_else(|| row().size(Size::Fixed(0.0), Size::Fixed(1.0))))
         .child(cancel);
     let mut body = col()
@@ -777,7 +769,7 @@ pub(super) fn approval_card_preview(
     let mut col_body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(0.0)
-        .padding(edges(9.0, SPACE_MD, 9.0, 0.0))
+        .padding(edges(SPACE_MD_PLUS, SPACE_MD, SPACE_MD_PLUS, 0.0))
         .child(header)
         .child(blank(6.0))
         .child(body);
@@ -791,7 +783,7 @@ pub(super) fn approval_card_preview(
     }
     // The footer sits outside the padded column, so its divider spans the card like the others.
     card = card
-        .padding(Edges::all(1.0))
+        .padding(Edges::all(HAIRLINE))
         .child(col_body)
         .child(blank(8.0))
         .child(footer);

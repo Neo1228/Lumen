@@ -122,15 +122,6 @@ impl State {
         self.ws.info.branch.clone()
     }
 
-    /// Machine name for the composer footer. Empty until resolved.
-    /// Empty until resolved.
-    pub fn host_label(&self) -> String {
-        if self.host.sample_data {
-            return SEED_HOST.to_owned();
-        }
-        self.ws.info.host.clone().unwrap_or_default()
-    }
-
     /// Scenes: a fixed host name instead of the machine's.
     pub(crate) fn seed_scene_host(&mut self) {
         self.ws.info.host = Some(SEED_HOST.to_owned());

@@ -70,8 +70,7 @@ const PULL_REQUEST: &str = lucide!(
 const PULL_REQUEST_DRAFT: &str = lucide!(
     r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M18 6h.01"/><path d="M6 9v12"/><path d="M18 9v3"/>"#
 );
-const FILTER: &str =
-    lucide!(r#"<path d="M21 4H3"/><path d="M18 8H6"/><path d="M15 12H9"/><path d="M12 16h0"/>"#);
+const FILTER: &str = lucide!(r#"<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>"#);
 const CIRCLE_ALERT: &str = lucide!(
     r#"<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"#
 );

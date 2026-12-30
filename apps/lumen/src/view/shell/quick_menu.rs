@@ -2,6 +2,7 @@
 //! add/edit and delete dialogs.
 
 use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::theme_tokens::{SPACE_MD_PLUS, SPACE_SM_PLUS};
 use crate::view::theme::RADIUS_MD;
 use crate::view::theme::{ICON_MD, ICON_SM, RADIUS_XS};
 use lumen_state::{QuickEditor, QuickEditorError, QuickEditorField, quick_matches};
@@ -13,8 +14,8 @@ use crate::view::dialog_scroll::fit_panel;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::{
-    BUTTON_H, FIELD_BLOCK_H, PAD, button, danger_button, error_block, field, footer, frame,
-    menu_frame, panel_height, stacked, title_block,
+    BUTTON_H, FIELD_BLOCK_H, PAD, button, capped_dialog_error, destructive_footer_button, field,
+    footer, frame, menu_frame, panel_height, stacked, title_block,
 };
 use crate::view::text::{fit_mono_text, fit_text, mono_width};
 use crate::view::theme::{FS_SMALL, FS_TINY, RADIUS_SM, edges, fg_text, muted, over, red, wash};
@@ -95,7 +96,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     let divider = || {
         col()
             .size(Size::Fixed(inner), Size::Fixed(1.0))
-            .padding(edges(7.0, 0.0, 7.0, 0.0))
+            .padding(edges(SPACE_SM_PLUS, 0.0, SPACE_SM_PLUS, 0.0))
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(1.0))
@@ -104,7 +105,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
     };
     let search = col()
         .size(Size::Fixed(inner), Size::Fixed(SEARCH_H - 1.0))
-        .padding(edges(7.0, 9.0, 7.0, 0.0))
+        .padding(edges(SPACE_SM_PLUS, SPACE_MD_PLUS, SPACE_SM_PLUS, 0.0))
         .child(
             row()
                 .size(Size::Fixed(content), Size::Fixed(44.0))
@@ -124,7 +125,7 @@ fn menu(state: &State, width: f32, height: f32) -> El {
         );
     let mut list = col()
         .size(Size::Fixed(inner), Size::Fixed(list_h + 8.0))
-        .padding(edges(7.0, SPACE_XS, 7.0, SPACE_XS));
+        .padding(edges(SPACE_SM_PLUS, SPACE_XS, SPACE_SM_PLUS, SPACE_XS));
     if window.is_empty() {
         list = list.child(
             row()
@@ -396,7 +397,7 @@ fn editor_dialog(state: &State, editor: &QuickEditor, width: f32, height: f32) -
         heights.push(h);
     }
     if let Some(error) = &editor.error {
-        let (el, h) = error_block(&editor_error(error), inner);
+        let (el, h) = capped_dialog_error(&editor_error(error), inner);
         blocks.push(el);
         heights.push(h);
     }
@@ -544,7 +545,7 @@ fn delete_dialog(state: &State, index: usize, width: f32, height: f32) -> El {
                 true,
                 |s: &mut State| s.quick_delete_cancel(),
             ),
-            danger_button(
+            destructive_footer_button(
                 state,
                 "quick.delete.confirm",
                 &tr("terminal_browser.quick.delete_go"),

@@ -17,6 +17,7 @@ use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     FS_MICRO, FS_SMALL, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL, SPACE_XS, edges, fg_text, muted,
 };
+use crate::view::theme::{ICON_SM, ICON_SM_PLUS};
 use crate::view::widgets::surfaces::Banner;
 use crate::view::widgets::{inline_empty, loading_pane, spacer};
 use lumen_i18n::Arg;
@@ -243,7 +244,7 @@ pub(super) fn branches_body(state: &State, width: f32, height: f32) -> El {
                 "scm.branch.cancel",
                 icons::svg(AppIcon::Close),
                 &tr("git.branch.cancel"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.scm_branch_cancel_edit()),
@@ -337,7 +338,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                 &format!("{key}|copy"),
                 icons::svg(AppIcon::Copy),
                 &tr("git.branch.copy"),
-                13.0,
+                ICON_SM_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| s.scm_branch_copy(&n)),
@@ -353,7 +354,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                     &format!("{key}|switch"),
                     icons::svg(AppIcon::ArrowRight),
                     &tr("git.branch.switch"),
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_branch_checkout(&n)),
@@ -368,7 +369,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                     &format!("{key}|rename"),
                     glyphs::PENCIL,
                     &tr("git.branch.rename"),
-                    13.0,
+                    ICON_SM_PLUS,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_branch_begin_rename(&n)),
@@ -382,7 +383,7 @@ fn branch_row(state: &State, width: f32, branch: &BranchInfo) -> El {
                         &format!("{key}|delete"),
                         glyphs::TRASH,
                         &tr("git.branch.delete"),
-                        13.0,
+                        ICON_SM_PLUS,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.scm_branch_request_delete(&n)),

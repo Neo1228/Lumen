@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_XL};
+use crate::view::theme::ICON_MD;
 
 // ---- what's new --------------------------------------------------------------------
 
@@ -130,7 +131,7 @@ pub(super) fn update_popover_overlay(state: &State, width: f32, height: f32) -> 
     let failed = matches!(stage, UpdateStage::Blocked(_) | UpdateStage::Failed(_));
     let tone_ink = if failed { red() } else { fg_text() };
     let phase_icon = match &stage {
-        UpdateStage::Downloading => crate::view::widgets::loading_spinner(14.0, tone_ink),
+        UpdateStage::Downloading => crate::view::widgets::loading_spinner(ICON_MD, tone_ink),
         UpdateStage::Ready | UpdateStage::Installing => {
             El::icon(icons::svg(AppIcon::CircleCheck), ICON_MD, tone_ink)
         }

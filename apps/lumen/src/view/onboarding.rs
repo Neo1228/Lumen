@@ -426,9 +426,9 @@ fn connection_tile(
 fn connect_body(state: &State, width: f32) -> El {
     let connections = state.connections();
     let summary = if connections.iter().any(|c| c.status.usable()) {
-        tr("sidebar_home.connect.found")
+        None
     } else {
-        tr("sidebar_home.connect.none")
+        Some(tr("sidebar_home.connect.none"))
     };
     let tile_w = ((width - 8.0) / 2.0).floor();
     // Each column reserves room only for its own buttons, so a column without one is not left
@@ -456,12 +456,15 @@ fn connect_body(state: &State, width: f32) -> El {
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .gap(SPACE_SM);
-    body = body.child(fixed_label(
-        &fit_text(&summary, FS_CAPTION, width, false),
-        FS_CAPTION,
-        muted(),
-        16.0,
-    ));
+    // Only an empty list needs words: the tiles under the subtitle speak for themselves.
+    body = body.children(summary.map(|summary| {
+        fixed_label(
+            &fit_text(&summary, FS_CAPTION, width, false),
+            FS_CAPTION,
+            muted(),
+            16.0,
+        )
+    }));
     let mut tiles = connections.into_iter().take(MAX_TILES).peekable();
     while tiles.peek().is_some() {
         let mut line = row()

@@ -208,6 +208,15 @@ mod audit_tests {
     }
 
     #[test]
+    fn a_call_the_mode_ran_is_listed_with_the_mode() {
+        let (mut state, _data) = state_with_reply("full");
+        let id = state.active_session_id();
+        let slot = Some((state.active_index(), 1));
+        state.record_auto_approved_call(&id, slot, "run_command", "cargo test\n-q", "full_access");
+        assert_eq!(reasons(&state), ["full_access"]);
+    }
+
+    #[test]
     fn approving_a_plan_approves_no_later_tool_call() {
         let (mut state, _data) = state_with_reply("plan");
         let hook = state.approval_hook(state.turn_owner()).expect("hook");

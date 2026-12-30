@@ -13,6 +13,7 @@ mod scripts;
 mod store;
 mod title;
 
+pub use agents::{GateProtocol, GateReply, gate_protocol};
 pub use hook_server::{
     HookEndpoint, HookServer, MAX_HOOK_BODY_BYTES, MAX_HOOK_HEAD_BYTES, tokens_match,
 };

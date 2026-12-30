@@ -18,7 +18,7 @@ struct Line {
 }
 
 fn clip(text: &str) -> String {
-    text.chars().take(TURN_MAX_CHARS).collect()
+    lumen_common::text::prefix_chars(text, TURN_MAX_CHARS).to_owned()
 }
 
 /// The last [`HISTORY_TURNS`] turns of the log at `path` (empty when it is missing).

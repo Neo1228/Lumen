@@ -93,6 +93,7 @@ impl State {
                 StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         };
+        // Unbounded: one answer per dialog.
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-attach-picker".to_owned())

@@ -159,6 +159,14 @@ pub enum ChatEvent {
     Thought(String),
     Delta(String),
     Tool(ToolActivity),
+    /// A call that changes something ran with nobody asked and no approval hook consulted. `by`
+    /// is what allowed it (`full_access` or `computer_setting`). Only the built-in agent knows
+    /// this; an external agent reports nothing it did not ask about.
+    AutoApproved {
+        tool: String,
+        detail: String,
+        by: &'static str,
+    },
     /// A round of the built-in agent's tool calls ended: what to keep so later turns send them
     /// back as calls and results. Not sent for a subagent.
     ToolRound(ToolRound),

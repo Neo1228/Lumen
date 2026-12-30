@@ -82,12 +82,7 @@ pub fn manifest_for(name: &str, description: &str) -> Value {
 }
 
 fn clip(text: &str, max: usize) -> String {
-    text.chars()
-        .filter(|ch| !ch.is_control())
-        .take(max)
-        .collect::<String>()
-        .trim()
-        .to_owned()
+    lumen_common::text::printable_chars(text, max)
 }
 
 /// A Slack app created from a manifest.

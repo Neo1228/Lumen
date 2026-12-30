@@ -4,7 +4,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PickerKind, UsageLimitKind, UsageLimitPhase, UsageLimitView};
-use crate::theme_tokens::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
@@ -12,6 +12,7 @@ use crate::view::theme::{
     FS_BODY, FS_SMALL, RADIUS_MD, composer_border, dim, edges, fg_body, fg_text, muted, red, yellow,
 };
 use crate::view::theme::{ICON_LG, ICON_MD};
+use crate::view::theme::{ICON_SM, SPACE_XL_PLUS};
 use crate::view::widgets::controls::{
     Button, ButtonSize, ButtonSpec, ButtonVariant, IconButtonSpec,
 };
@@ -27,21 +28,20 @@ use lumen_provider::HarnessMode;
 
 /// Banner row: `min-h-8` with `py-[5px]`, then a 1 px rule.
 pub(super) const BANNER_ROW_H: f32 = 34.0;
-/// Attach and dictation buttons are `icon-sm` (`size-8`).
-pub(super) const ICON_BTN_PX: f32 = 32.0;
-/// The permission chip is `size-7`.
-pub(super) const MODE_CHIP_PX: f32 = 28.0;
-/// The context ring button is `size-7`.
-pub(super) const RING_BTN_PX: f32 = 28.0;
-/// Model pill: `Button xs` (`h-6`), 6 px inset after the label's `-mx-0.5`, `gap-1`.
-const PILL_H_PX: f32 = 24.0;
-const PILL_INSET_PX: f32 = 6.0;
+/// Box of every ghost button and chip in the composer toolbar, so that they share one height
+/// and one centre line. Only the filled send button is larger.
+pub(super) const TOOL_PX: f32 = 28.0;
+/// Glyph of every toolbar button and chip.
+pub(super) const TOOL_ICON_PX: f32 = ICON_LG;
+/// Space from a toolbar box's edge to its glyph, the same for icon buttons and chips.
+const TOOL_INSET_PX: f32 = (TOOL_PX - TOOL_ICON_PX) / 2.0;
+const PILL_H_PX: f32 = TOOL_PX;
+const PILL_INSET_PX: f32 = TOOL_INSET_PX;
 const PILL_GAP_PX: f32 = SPACE_XS;
-const CHEVRON_PX: f32 = 12.0;
-/// The agent's glyph at the pill's start (`size-3.5`) and its gap to the model name.
-const PILL_GLYPH_PX: f32 = 14.0;
-/// Ring: `RING_SIZE` 16, stroke 2.
-const RING_PX: f32 = 16.0;
+/// The disclosure chevron is a mark on the pill, smaller than the glyphs that name things.
+const CHEVRON_PX: f32 = ICON_SM;
+/// The agent's glyph at the pill's start.
+const PILL_GLYPH_PX: f32 = TOOL_ICON_PX;
 /// Banner action buttons are 24 px ghost icons.
 const BANNER_BTN_PX: f32 = 24.0;
 /// A context usage at or past this share reads critical (`CRITICAL_PERCENTAGE`).
@@ -74,18 +74,6 @@ const GAUGE: &str = lucide!(r#"<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1
 const CIRCLE_ALERT: &str = lucide!(
     r#"<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>"#
 );
-/// lucide `pencil-ruler` (Plan chip).
-const PENCIL_RULER: &str = lucide!(
-    r#"<path d="M13 7 8.7 2.7a2.41 2.41 0 0 0-3.4 0L2.7 5.3a2.41 2.41 0 0 0 0 3.4L7 13"/><path d="m8 6 2-2"/><path d="m18 16 2-2"/><path d="m17 11 4.3 4.3c.94.94.94 2.46 0 3.4l-2.6 2.6c-.94.94-2.46.94-3.4 0L11 17"/><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#
-);
-/// lucide `goal` (Goal chip).
-const GOAL: &str = lucide!(
-    r#"<path d="M12 13V2l8 4-8 4"/><path d="M20.561 10.222a9 9 0 1 1-12.55-.292"/><path d="M8.002 9.997a5 5 0 1 0 8.9 2.02"/>"#
-);
-/// lucide `list-end` (the queue send).
-pub(super) const LIST_END: &str = lucide!(
-    r#"<path d="M16 5H3"/><path d="M16 12H3"/><path d="M9 19H3"/><path d="m16 16-3 3 3 3"/><path d="M21 5v11a3 3 0 0 1-3 3h-5"/>"#
-);
 /// lucide `ellipsis`.
 const ELLIPSIS: &str = lucide!(
     r#"<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>"#
@@ -96,7 +84,7 @@ pub(super) const MIC: &str = lucide!(
 );
 
 /// `bg-muted`: the joined card's fill (`#262626` dark, `#f5f5f5` light).
-fn banner_fill() -> Color {
+fn usage_limit_fill() -> Color {
     t().secondary
 }
 
@@ -180,8 +168,8 @@ pub(super) fn attach_button(state: &State) -> El {
         "ctrl.attach",
         tr("chat.composer.attach"),
         icons::svg(AppIcon::Plus),
-        ICON_BTN_PX,
-        16.0,
+        TOOL_PX,
+        TOOL_ICON_PX,
         muted_toolbar(),
         |s: &mut State| s.pick_attachments(),
     )
@@ -207,21 +195,53 @@ fn mode_icon(mode: HarnessMode) -> &'static str {
     }
 }
 
-/// `NativeChatComposerPermissionPicker` (`appearance="icon"`): a 28 px ghost button with the
-/// mode's glyph; its menu picks the mode.
-pub(super) fn mode_chip(state: &State) -> El {
+/// Width of [`mode_chip`] with its word: a square button unless plan mode is on.
+pub(super) fn mode_chip_width(state: &State) -> f32 {
+    if !state.plan_mode() {
+        return TOOL_PX;
+    }
+    // Inset, glyph, the button kit's 6 px gap, the word, inset.
+    let word = text_width_px(&tr("chat.composer.plan"), FS_SMALL, true).ceil() + 1.0;
+    2.0 * TOOL_INSET_PX + TOOL_ICON_PX + SPACE_SM + word
+}
+
+/// `NativeChatComposerPermissionPicker`: the mode's glyph, and in plan mode the word "Plan"
+/// beside it (`labelled`), so that one control both shows the mode and changes it. Its menu
+/// picks the mode.
+pub(super) fn mode_chip(state: &State, labelled: bool) -> El {
     let mode = state.settings().mode;
-    let name = mode.label().to_owned();
-    ghost_icon_button(
-        state,
-        "ctrl.mode",
-        tr_args("chat.composer.mode", &[("mode", Arg::Str(&name))]),
-        mode_icon(mode),
-        MODE_CHIP_PX,
-        14.0,
-        muted_toolbar(),
-        |s: &mut State| s.set_picker(PickerKind::Modes),
-    )
+    let name = tr_args("chat.composer.mode", &[("mode", Arg::Str(mode.label()))]);
+    let pick = |s: &mut State| s.set_picker(PickerKind::Modes);
+    if !labelled {
+        return ghost_icon_button(
+            state,
+            "ctrl.mode",
+            name,
+            mode_icon(mode),
+            TOOL_PX,
+            TOOL_ICON_PX,
+            muted_toolbar(),
+            pick,
+        );
+    }
+    let label = tr("chat.composer.plan");
+    let fill = if is_hovered(state, "ctrl.mode") {
+        crate::theme_tokens::mix(t().secondary, crate::view::theme::composer_fill(), 80.0)
+    } else {
+        t().secondary
+    };
+    let spec = ButtonSpec::new("ctrl.mode", &label)
+        .name(&name)
+        .size(ButtonSize::Sm24)
+        .height(TOOL_PX)
+        .width(mode_chip_width(state))
+        .svg(mode_icon(mode))
+        .icon_size(TOOL_ICON_PX)
+        .ink(t().secondary_foreground)
+        .fill(fill)
+        .radius(RADIUS_MD)
+        .border(Color::TRANSPARENT);
+    Button::new(spec).on_press(pick).build(state)
 }
 
 /// Width of the pill's effort segment: its word, but never narrower than the 24px press target
@@ -414,8 +434,8 @@ pub(super) fn context_ring(state: &State) -> El {
     crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new("composer.context", &label, ring_svg(usage.percent))
-            .size(RING_BTN_PX)
-            .icon_size(RING_PX)
+            .size(TOOL_PX)
+            .icon_size(TOOL_ICON_PX)
             .ink(color)
             .fill(if hovered {
                 ghost_hover_fill()
@@ -431,7 +451,7 @@ pub(super) fn context_ring(state: &State) -> El {
 const BANNER_TOP_RADIUS: f32 = crate::theme_tokens::COMPOSER_FIELD_RADIUS - 1.0;
 
 /// Banner title: "&lt;agent&gt; limit hit" (or "rate limit hit").
-fn banner_title(view: &UsageLimitView) -> String {
+fn usage_limit_title(view: &UsageLimitView) -> String {
     tr_args(
         match view.kind {
             UsageLimitKind::Rate => "chat.usage_limit.title_rate",
@@ -451,9 +471,9 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     } else {
         (GAUGE, yellow())
     };
-    let title = banner_title(&view);
+    let title = usage_limit_title(&view);
     let tools_w = BANNER_BTN_PX * 2.0 + 2.0 + if ready { 72.0 } else { 0.0 };
-    let text_room = (inner_w - 14.0 - 10.0 - 14.0 - 8.0 - tools_w - 8.0).max(60.0);
+    let text_room = (inner_w - 14.0 - 10.0 - ICON_LG - 8.0 - tools_w - 8.0).max(60.0);
     let title_shown = fit_text(&title, FS_SMALL, text_room, true);
     let title_w = text_width_px(&title_shown, FS_SMALL, true) + 1.0;
     let status_room = (text_room - title_w - 6.0).max(0.0);
@@ -473,12 +493,12 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
             ],
         ))
         .size(Size::Fixed(inner_w), Size::Fixed(BANNER_ROW_H))
-        .fill(banner_fill())
+        .fill(usage_limit_fill())
         .radius_top(BANNER_TOP_RADIUS)
-        .padding(edges(14.0, 0.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_XL_PLUS, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(El::icon(glyph, ICON_MD, glyph_color))
+        .child(El::icon(glyph, ICON_LG, glyph_color))
         .child(fixed_label_semibold(
             &title_shown,
             FS_SMALL,
@@ -522,21 +542,21 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
         tr("chat.usage_limit.auto_on")
     };
     bar = bar
-        .child(banner_button(
+        .child(usage_limit_button(
             state,
             "usage.auto",
             auto_label,
             CLOCK,
-            14.0,
+            ICON_LG,
             view.auto_continue,
             |s: &mut State| s.toggle_usage_limit_auto_continue(),
         ))
-        .child(banner_button(
+        .child(usage_limit_button(
             state,
             "usage.more",
             tr("chat.usage_limit.more"),
             ELLIPSIS,
-            16.0,
+            ICON_LG,
             state.usage_limit_menu_open(),
             |s: &mut State| s.toggle_usage_limit_menu(),
         ));
@@ -550,7 +570,7 @@ pub(super) fn usage_banner(state: &State, inner_w: f32) -> Option<El> {
     )
 }
 
-fn banner_button(
+fn usage_limit_button(
     state: &State,
     key: &str,
     label: String,
@@ -644,10 +664,6 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
             crate::state::DictationPhase::Transcribing => tr("chat.composer.dictation_cancel"),
         }),
         "ctrl.dictation.cancel" => Some(tr("chat.composer.dictation_cancel")),
-        "ctrl.plan" => Some(tr("chat.composer.exit_plan")),
-        "ctrl.goal" => state
-            .goal()
-            .map(|goal| format!("{}: {goal}", tr("chat.composer.exit_goal"))),
         "composer.draft_unsaved" => Some(tr("chat.composer.draft_not_saved")),
         "ctrl.send"
             if !state.turn_is_here()
@@ -677,94 +693,10 @@ pub(in crate::view) fn tooltip(state: &State, key: &str) -> Option<String> {
     }
 }
 
-/// A mode chip's side padding, glyph, and the shared button's glyph gap.
-const CHIP_PAD_PX: f32 = SPACE_MD;
-const CHIP_ICON_PX: f32 = 14.0;
-const CHIP_GAP_PX: f32 = SPACE_SM;
-
-/// A mode chip: `NativeChatComposerModeChip`, a secondary `xs` button whose glyph turns into an X
-/// on hover; pressing it leaves the mode.
-fn mode_chip_button(
-    state: &State,
-    key: &'static str,
-    label: String,
-    exit_label: String,
-    svg: &'static str,
-    exit: impl Fn(&mut State) + 'static,
-) -> El {
-    let hovered = is_hovered(state, key);
-    let spec = ButtonSpec::new(key, &label)
-        .name(&exit_label)
-        .size(ButtonSize::Sm24)
-        .width(chip_width(&label))
-        .svg(if hovered {
-            icons::svg(AppIcon::Close)
-        } else {
-            svg
-        })
-        .icon_size(CHIP_ICON_PX)
-        .ink(t().secondary_foreground)
-        .fill(if hovered {
-            crate::theme_tokens::mix(t().secondary, crate::view::theme::composer_fill(), 80.0)
-        } else {
-            t().secondary
-        })
-        .border(Color::TRANSPARENT);
-    Button::new(spec).on_press(exit).build(state)
-}
-
-fn chip_width(label: &str) -> f32 {
-    CHIP_PAD_PX * 2.0
-        + CHIP_ICON_PX
-        + CHIP_GAP_PX
-        + text_width_px(label, FS_SMALL, true).ceil()
-        + 1.0
-}
-
-/// The Plan chip while plan mode is on: Lumen reads and proposes a plan before any edit.
-pub(super) fn plan_chip(state: &State) -> Option<El> {
-    state.plan_mode().then(|| {
-        mode_chip_button(
-            state,
-            "ctrl.plan",
-            tr("chat.composer.plan"),
-            tr("chat.composer.exit_plan"),
-            PENCIL_RULER,
-            |s: &mut State| s.set_plan_mode(false),
-        )
-    })
-}
-
-/// The Goal chip while a standing objective is set.
-pub(super) fn goal_chip(state: &State) -> Option<El> {
-    state.goal().map(|_| {
-        mode_chip_button(
-            state,
-            "ctrl.goal",
-            tr("chat.composer.goal"),
-            tr("chat.composer.exit_goal"),
-            GOAL,
-            |s: &mut State| s.exit_goal_mode(),
-        )
-    })
-}
-
-/// Widths of the chips that show (plan, goal), with the 2 px gap before each.
-pub(super) fn chips_width(state: &State) -> f32 {
-    let mut w = 0.0;
-    if state.plan_mode() {
-        w += 2.0 + chip_width(&tr("chat.composer.plan"));
-    }
-    if state.goal().is_some() {
-        w += 2.0 + chip_width(&tr("chat.composer.goal"));
-    }
-    w
-}
-
-/// Width of the draft-not-saved mark (`size-7` slot) when it shows.
+/// Width of the draft-not-saved mark (one toolbar slot) when it shows.
 pub(super) fn draft_mark_width(state: &State) -> f32 {
     if state.draft_unsaved() {
-        MODE_CHIP_PX + CONTROLS_GAP
+        TOOL_PX + CONTROLS_GAP
     } else {
         0.0
     }
@@ -780,7 +712,7 @@ pub(super) fn draft_mark(state: &State) -> Option<El> {
             .key("composer.draft_unsaved")
             .role("img")
             .label(tr("chat.composer.draft_not_saved"))
-            .size(Size::Fixed(MODE_CHIP_PX), Size::Fixed(MODE_CHIP_PX))
+            .size(Size::Fixed(TOOL_PX), Size::Fixed(TOOL_PX))
             .center()
             .child(El::icon(CIRCLE_ALERT, ICON_LG, yellow()))
     })
@@ -796,12 +728,13 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     let expanded = state.goal_expanded();
     let paused_or_met = !matches!(state.goal_status(), Some(lumen_state::GoalStatus::Active));
     let checks = state.goal_checks_text();
+    // The first 16 px line sits on the centre line of the 24 px glyph box and buttons.
     let mut text = col()
         .size(
             Size::Fixed(layout.text_w),
             Size::Fixed(layout.lines.len() as f32 * 16.0 + 4.0),
         )
-        .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS));
+        .padding(edges(0.0, SPACE_XS, 0.0, 0.0));
     for (index, line) in layout.lines.iter().enumerate() {
         let line = if expanded {
             line.clone()
@@ -831,23 +764,25 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
         .align(Align::Start)
         .child(
             row()
-                .size(Size::Fixed(14.0), Size::Fixed(24.0))
-                .padding(edges(0.0, 5.0, 0.0, 0.0))
+                .size(Size::Fixed(ICON_MD), Size::Fixed(24.0))
+                .center()
                 .child(El::icon(icons::svg(AppIcon::Goal), ICON_MD, muted())),
         )
         .child(text);
     if !checks.is_empty() {
+        let checks_w = text_width_px(&checks, FS_SMALL, false).ceil() + 1.0;
         bar = bar.child(
-            El::text(&checks, FS_SMALL, muted())
-                .size(
-                    Size::Fixed(text_width_px(&checks, FS_SMALL, false).ceil() + 1.0),
-                    Size::Fixed(20.0),
-                )
-                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0)),
+            row()
+                .size(Size::Fixed(checks_w), Size::Fixed(24.0))
+                .align(Align::Center)
+                .child(
+                    El::text(&checks, FS_SMALL, muted())
+                        .size(Size::Fixed(checks_w), Size::Fixed(16.0)),
+                ),
         );
     }
     bar = bar
-        .child(banner_button(
+        .child(usage_limit_button(
             state,
             "goal.clear",
             tr("chat.goal.clear"),
@@ -857,7 +792,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
             |s: &mut State| s.exit_goal_mode(),
         ))
         .child(if paused_or_met {
-            banner_button(
+            usage_limit_button(
                 state,
                 "goal.resume",
                 tr("chat.goal.resume"),
@@ -867,7 +802,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 |s: &mut State| s.resume_goal(),
             )
         } else {
-            banner_button(
+            usage_limit_button(
                 state,
                 "goal.pause",
                 tr("chat.goal.pause"),
@@ -877,7 +812,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
                 |s: &mut State| s.pause_goal(),
             )
         })
-        .child(banner_button(
+        .child(usage_limit_button(
             state,
             "goal.expand",
             tr(if expanded {
@@ -897,7 +832,7 @@ pub(super) fn goal_banner(state: &State, lane_w: f32) -> Option<El> {
     let mut stack = col()
         .enter(enter::panel("composer.goal", Side::Top))
         .size(Size::Fixed(inner_w), Size::Fixed(layout.total_h))
-        .fill(banner_fill())
+        .fill(usage_limit_fill())
         .gap(0.0)
         .child(bar);
     // Under a usage-limit banner the goal banner is not the card's top edge.

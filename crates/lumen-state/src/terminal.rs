@@ -37,12 +37,6 @@ mod tests;
 mod tests_actions;
 #[cfg(test)]
 mod tests_portable;
-#[cfg(test)]
-mod tests_round25;
-#[cfg(test)]
-mod tests_round27;
-#[cfg(test)]
-mod tests_round28;
 mod view;
 
 use std::cell::Cell;

@@ -4,12 +4,13 @@ mod search;
 mod symbols;
 mod write;
 pub(super) use glob::tool_glob;
+pub(super) use lumen_core::fsutil::{is_executable, write_atomic};
 use read::marked_text;
 pub(super) use read::{tool_file_hash, tool_list_dir, tool_read_file};
 pub(super) use search::tool_search_files;
 pub(super) use symbols::tool_symbol_map;
 pub(super) use write::{
-    FileToolRun, preview_write_or_replace, run_replace_in_file, run_write_file, write_atomic,
+    FileToolRun, preview_write_or_replace, run_replace_in_file, run_write_file,
 };
 
 use super::error::ToolError;
@@ -32,15 +33,12 @@ use serde_json::Value;
 
 use std::collections::HashMap;
 
-use std::ffi::OsString;
-
 use std::fs;
 
-use std::io::{BufRead, BufReader, Cursor, Read, Seek, Write};
+use std::io::{BufRead, BufReader, Cursor, Read, Seek};
 
 use std::path::{Path, PathBuf};
-
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 
 /// Largest read_file response (bytes) before truncation.
 const FILE_READ_LIMIT: usize = 65_536;
@@ -67,23 +65,6 @@ const MAX_SEARCH_RESULTS: usize = 200;
 
 /// Longest path shown in a tool refusal message, in characters.
 const PATH_DISPLAY_CHARS: usize = 120;
-
-static TMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
-
-/// Whether the file at `path` can be run as a program; always false where files carry no mode.
-pub(super) fn is_executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        fs::metadata(path)
-            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        false
-    }
-}
 
 /// Most lines a ranged `read_file` returns in one call.
 const READ_MAX_LINES: usize = 2_000;

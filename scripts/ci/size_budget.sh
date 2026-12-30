@@ -15,7 +15,7 @@ BUDGET_BYTES=$((BASE_BYTES + BASE_BYTES / 10))
 
 bin="${1:?usage: size_budget.sh <release binary>}"
 if [ "$(uname -s)-$(uname -m)" != "Darwin-arm64" ]; then
-  # In CI a skip would turn the gate off unnoticed, for example after a runner change.
+  # In CI a skip would turn the gate off unnoticed, such as after a runner change.
   if [ -n "${CI:-}" ]; then
     echo "size_budget: FAIL the budget is for macOS arm64, this CI runner is $(uname -s)-$(uname -m)" >&2
     exit 1

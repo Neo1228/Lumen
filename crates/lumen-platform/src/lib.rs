@@ -9,9 +9,6 @@
 #![warn(unreachable_pub)]
 #![warn(unused_qualifications, rust_2018_idioms)]
 
-// Wired ahead of the code that moves here; drop a line once the crate uses it.
-use lumen_i18n as _;
-
 pub mod crash;
 pub mod desktop_notify;
 pub mod emulator;

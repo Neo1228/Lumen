@@ -12,8 +12,4 @@ Git reads, the diff model, conflicts and line authorship behind the source-contr
 cargo test -p lumen-git
 ```
 
-## Status
-
-Manifest only: the code still lives in `lumen-state` and moves here in the separation pass.
-
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.

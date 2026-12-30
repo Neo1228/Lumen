@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use lumen_agents::launch::running_as_root;
 use lumen_common::ToolStatus;
 use serde_json::Value;
 
@@ -88,26 +89,6 @@ pub(crate) fn command_args(request: &ChatRequest) -> Vec<String> {
         "--permission-mode".to_string(),
         permission_mode(request.mode).to_string(),
     ]
-}
-
-/// True when the current process runs as root (Unix).
-pub(crate) fn running_as_root() -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt;
-        std::fs::metadata("/proc/self").is_ok_and(|meta| meta.uid() == 0)
-    }
-    #[cfg(all(unix, not(target_os = "linux")))]
-    {
-        lumen_common::proc::command("id")
-            .arg("-u")
-            .output()
-            .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).trim() == "0")
-    }
-    #[cfg(not(unix))]
-    {
-        false
-    }
 }
 
 fn sandbox_declared() -> bool {

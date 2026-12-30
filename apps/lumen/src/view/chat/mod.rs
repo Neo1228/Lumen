@@ -1,5 +1,7 @@
 //! The chat transcript: the scrolled column of messages (built lazily from the layout memo in [`layout`]), the jump-to-latest button and the per-message item builders.
 
+use crate::theme_tokens::SPACE_6XL;
+use crate::view::theme::ICON_SM;
 pub(super) mod blocks;
 pub(super) mod code;
 pub(super) mod code_block;
@@ -204,7 +206,7 @@ fn transcript_column_scrolled(
         .role("list")
         .label(tr("chat.transcript"))
         .size(Size::Fixed(chat_w), Size::Fixed(height))
-        .padding(edges(0.0, 40.0, 0.0, 32.0))
+        .padding(edges(0.0, SPACE_6XL + SPACE_MD, 0.0, SPACE_6XL))
         .clip()
         .children(children);
     if show_jump && effective_scroll > 48.0 {
@@ -623,7 +625,7 @@ pub(in crate::view) fn tail_items(state: &State, session: &Session, chat_w: f32)
                 .child(crate::view::widgets::disclosure_chevron(
                     "subagents.toggle.chevron",
                     expanded,
-                    12.0,
+                    ICON_SM,
                     dim(),
                 ))
                 .child(fixed_label_medium(&label, FS_LABEL, fg_text(), 18.0))

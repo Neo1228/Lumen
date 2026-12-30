@@ -13,6 +13,7 @@ use crate::view::theme::ALPHA_HOVER_STRONG;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_LG, RADIUS_MD, dim, edges, fg_body, fg_text, muted, over,
 };
+use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{
     ScrollThumb, is_hovered, loading_spinner, scroll_thumb, spacer, thumb_len,
 };
@@ -29,7 +30,7 @@ const PAD: f32 = SPACE_XS;
 const BORDER: f32 = 1.0;
 /// Row side padding, glyph size and the gaps between glyph, file name and folder.
 const ROW_PX: f32 = 8.0;
-const GLYPH: f32 = 16.0;
+const GLYPH: f32 = ICON_LG;
 const GLYPH_GAP: f32 = SPACE_MD;
 const DIR_GAP: f32 = SPACE_SM;
 /// Narrowest a folder is still worth drawing.
@@ -124,7 +125,7 @@ pub(in crate::view) fn mention_popup(
             .gap(SPACE_MD)
             .align(Align::Center);
         if loading {
-            status = status.child(loading_spinner(14.0, muted()));
+            status = status.child(loading_spinner(ICON_MD, muted()));
         }
         panel = panel.child(
             status.child(

@@ -126,9 +126,9 @@ fn drain_stderr(mut pipe: impl Read + Send + 'static) -> std::thread::JoinHandle
 
 const STDERR_TAIL: usize = 2048;
 
-/// Fields this owner keeps for the Ports panel.
+/// The Ports panel's open dialog and running forwards.
 #[derive(Debug, Default)]
-pub(crate) struct PortsExt {
+pub(crate) struct ForwardState {
     pub(crate) dialog: Option<PortsDialog>,
     pub(crate) forwards: Vec<PortForward>,
     next_id: u32,
@@ -197,13 +197,13 @@ impl State {
     /// The dialog the Ports overlay shows, if any.
     #[must_use]
     pub fn ports_dialog(&self) -> Option<&PortsDialog> {
-        self.parts.terminal_browser.ports.dialog.as_ref()
+        self.ws.forward.dialog.as_ref()
     }
 
     /// Forwards in start order.
     #[must_use]
     pub fn port_forwards(&self) -> &[PortForward] {
-        &self.parts.terminal_browser.ports.forwards
+        &self.ws.forward.forwards
     }
 
     /// Label of the SSH host the open forward form goes through.
@@ -236,8 +236,7 @@ impl State {
     /// Move the open form to the next host that can forward.
     pub fn ports_forward_next_host(&mut self) {
         let hosts = self.forward_hosts();
-        let Some(PortsDialog::Forward(form)) = self.parts.terminal_browser.ports.dialog.clone()
-        else {
+        let Some(PortsDialog::Forward(form)) = self.ws.forward.dialog.clone() else {
             return;
         };
         let current = self
@@ -248,8 +247,7 @@ impl State {
             .position(|(_, host)| Some(HostKey::of(host)) == current)
             .map_or(0, |at| (at + 1) % hosts.len().max(1));
         let next = hosts.get(at).map(|(_, host)| HostKey::of(host));
-        if let Some(PortsDialog::Forward(open)) = self.parts.terminal_browser.ports.dialog.as_mut()
-        {
+        if let Some(PortsDialog::Forward(open)) = self.ws.forward.dialog.as_mut() {
             open.host = next;
             open.error = None;
         }
@@ -279,14 +277,13 @@ impl State {
     /// Open the details dialog of the listening `port`.
     pub fn ports_show_details(&mut self, port: u16) {
         if let Some(view) = self.ports_view().into_iter().find(|row| row.port == port) {
-            self.parts.terminal_browser.ports.dialog = Some(PortsDialog::Details(view));
+            self.ws.forward.dialog = Some(PortsDialog::Details(view));
         }
     }
 
     /// Open the forward dialog, pre-filled with `remote_port` when known.
     pub fn ports_open_forward(&mut self, remote_port: Option<u16>) {
-        self.parts.terminal_browser.ports.dialog =
-            Some(PortsDialog::Forward(ForwardForm::new(remote_port)));
+        self.ws.forward.dialog = Some(PortsDialog::Forward(ForwardForm::new(remote_port)));
         self.layout.pending_focus_key = Some("ports.fwd.remote".to_owned());
     }
 
@@ -304,20 +301,19 @@ impl State {
             editing: Some(id),
             host: Some(entry.host_key.clone()),
         };
-        self.parts.terminal_browser.ports.dialog = Some(PortsDialog::Forward(form));
+        self.ws.forward.dialog = Some(PortsDialog::Forward(form));
         self.layout.pending_focus_key = Some("ports.fwd.remote".to_owned());
     }
 
     /// Close the dialog; true when one was open.
     pub fn ports_dialog_close(&mut self) -> bool {
-        self.parts.terminal_browser.ports.dialog.take().is_some()
+        self.ws.forward.dialog.take().is_some()
     }
 
     /// Type into a form field. Port fields keep digits only; an untouched local port follows the
     /// remote one.
     pub fn ports_forward_set(&mut self, field: ForwardField, text: &str) {
-        let Some(PortsDialog::Forward(form)) = self.parts.terminal_browser.ports.dialog.as_mut()
-        else {
+        let Some(PortsDialog::Forward(form)) = self.ws.forward.dialog.as_mut() else {
             return;
         };
         form.error = None;
@@ -346,16 +342,13 @@ impl State {
 
     /// Validate the form and start (or restart) the forward.
     pub fn ports_forward_submit(&mut self) {
-        let Some(PortsDialog::Forward(form)) = self.parts.terminal_browser.ports.dialog.clone()
-        else {
+        let Some(PortsDialog::Forward(form)) = self.ws.forward.dialog.clone() else {
             return;
         };
         match self.start_port_forward(&form) {
-            Ok(()) => self.parts.terminal_browser.ports.dialog = None,
+            Ok(()) => self.ws.forward.dialog = None,
             Err(err) => {
-                if let Some(PortsDialog::Forward(open)) =
-                    self.parts.terminal_browser.ports.dialog.as_mut()
-                {
+                if let Some(PortsDialog::Forward(open)) = self.ws.forward.dialog.as_mut() {
                     open.error = Some(err);
                 }
             }
@@ -371,7 +364,7 @@ impl State {
         if let Some(id) = form.editing {
             self.ports_remove_forward(id);
         }
-        let ports = &self.parts.terminal_browser.ports;
+        let ports = &self.ws.forward;
         if ports.forwards.iter().any(|entry| entry.local_port == local) {
             return Err(ForwardError::PortInUse(local));
         }
@@ -403,7 +396,7 @@ impl State {
             .spawn()
             .map_err(|err| ForwardError::Failed(format!("{program}: {err}")))?;
         let stderr = child.stderr.take().map(drain_stderr);
-        let ports = &mut self.parts.terminal_browser.ports;
+        let ports = &mut self.ws.forward;
         ports.next_id = ports.next_id.wrapping_add(1);
         let id = ports.next_id;
         let key = HostKey::of(&host);
@@ -438,7 +431,7 @@ impl State {
 
     /// Stop and forget the forward `id`.
     pub fn ports_remove_forward(&mut self, id: u32) {
-        let forwards = &mut self.parts.terminal_browser.ports.forwards;
+        let forwards = &mut self.ws.forward.forwards;
         let Some(at) = forwards.iter().position(|entry| entry.id == id) else {
             return;
         };
@@ -523,9 +516,8 @@ impl State {
 
     /// Stop the running forwards of a disconnected host; they stay saved.
     pub(crate) fn stop_port_forwards(&mut self, key: &HostKey) {
-        self.parts
-            .terminal_browser
-            .ports
+        self.ws
+            .forward
             .forwards
             .retain(|entry| entry.host_key != *key);
     }
@@ -600,14 +592,7 @@ impl State {
         self.sync_ssh_form();
         self.sync_quick_menu();
         let mut gone: Vec<(usize, String)> = Vec::new();
-        for (at, entry) in self
-            .parts
-            .terminal_browser
-            .ports
-            .forwards
-            .iter_mut()
-            .enumerate()
-        {
+        for (at, entry) in self.ws.forward.forwards.iter_mut().enumerate() {
             if let Ok(Some(_)) = entry.child.try_wait() {
                 let text = entry
                     .stderr
@@ -618,7 +603,7 @@ impl State {
             }
         }
         for (at, text) in gone.iter().rev() {
-            let entry = self.parts.terminal_browser.ports.forwards.remove(*at);
+            let entry = self.ws.forward.forwards.remove(*at);
             let reason = crate::remote_hosts::classify_ssh_error(text, &entry.host);
             self.status = StatusMessage::error(lumen_i18n::tr_args(
                 "terminal_browser.ports.fwd_ended",

@@ -553,7 +553,11 @@ fn project_root(
             if previous_state == Some(ReportedState::State(ProgramState::Done)) {
                 return None;
             }
-            if report.app.as_deref() == Some("opencode") {
+            if report
+                .app
+                .as_deref()
+                .is_some_and(crate::agents::idle_means_done)
+            {
                 Some((AgentStatusState::Done, false, None))
             } else {
                 Some((AgentStatusState::Done, true, None))

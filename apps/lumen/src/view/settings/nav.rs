@@ -11,8 +11,8 @@ use crate::view::settings::fields::field_key;
 use crate::view::settings::i18n::tr;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
 use crate::view::theme::{
-    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_2XL, SPACE_2XS, SPACE_MD, SPACE_SM,
-    SPACE_XL, SPACE_XS,
+    ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, Elevation, SPACE_2XL, SPACE_2XS, SPACE_5XL,
+    SPACE_LG_PLUS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
 };
 use crate::view::theme::{
     ALPHA_HOVER, ALPHA_HOVER_STRONG, ICON_LG, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS,
@@ -145,7 +145,7 @@ fn bot_nav_item(
             row()
                 .size(Size::Fixed(width), Size::Fixed(ITEM_H))
                 .radius(RADIUS_MD)
-                .padding(edges(28.0, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_5XL, 0.0, SPACE_XL, 0.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
                 .child(crate::view::bot_avatar::avatar_for_bot(
@@ -516,7 +516,7 @@ fn search_field(state: &State, key_prefix: &str, width: f32) -> El {
         )
         .radius(RADIUS_MD)
         .shadow(Elevation::Card.shadow())
-        .padding(Edges::xy(11.0, 0.0))
+        .padding(Edges::xy(SPACE_LG_PLUS, 0.0))
         .align(Align::Center)
         .gap(SPACE_MD)
         .on_press(|s: &mut State| s.settings_focus_field(SettingsField::Search))
@@ -697,7 +697,7 @@ pub(in crate::view) fn settings_header(
                 AppIcon::SidebarToggle,
                 &format!("{key_prefix}settings.nav.toggle"),
                 &tr("settings.show_settings_navigation"),
-                16.0,
+                ICON_LG,
                 muted(),
             )
             .on_press(|s: &mut State| s.settings_toggle_nav()),

@@ -125,6 +125,7 @@ impl State {
         }
         let dir = self.host.data_dir.clone();
         let service = self.preview.emulator_screen.service.clone();
+        // Unbounded: one probe result.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("emulator-probe".to_owned())

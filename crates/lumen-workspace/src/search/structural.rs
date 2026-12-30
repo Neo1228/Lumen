@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use lumen_editor::structural::{Grammar, Hit, MAX_SOURCE_BYTES, Rule, RuleError, outline};
+use lumen_editor::structural::{Grammar, Hit, MAX_SOURCE_BYTES, Rule, RuleError, Symbol, outline};
 
 use super::walker::{read_text, walk};
 use super::{
@@ -22,8 +22,11 @@ use super::{
 /// Longest matched text or replacement a result row keeps; a longer match is listed but cannot
 /// be applied on its own.
 const MAX_ROW_BYTES: usize = 16 * 1024;
-/// Most symbols the map lists for one file.
-const MAX_FILE_SYMBOLS: usize = 80;
+/// Most symbols the map lists for one file, so the byte budget reaches more files.
+const MAX_FILE_SYMBOLS: usize = 16;
+/// A scope this small is asked for its detail: its files list up to [`MAX_NARROW_SYMBOLS`].
+const NARROW_FILES: usize = 4;
+const MAX_NARROW_SYMBOLS: usize = 80;
 /// Most files the symbol map reads to rank them.
 const MAX_RANKED_FILES: usize = 5_000;
 /// Ranked files that may be too long for the room left before the map stops trying.
@@ -320,8 +323,8 @@ struct Indexed {
     names: Vec<String>,
     /// The hashes of its distinct words.
     words: Vec<u64>,
-    /// Its lines in the map, parsed the first time it is listed; `None` without symbols.
-    entry: OnceLock<Option<String>>,
+    /// Its declarations, parsed the first time it is listed.
+    symbols: OnceLock<Vec<Symbol>>,
 }
 
 #[derive(Debug, Default)]
@@ -479,15 +482,17 @@ fn ranked<'a>(
     scored.into_iter().map(|(_, file, indexed)| (file, indexed))
 }
 
-/// The map lines of one file, `None` when it has no symbols.
-fn entry(path: &Path, rel: &str, grammar: Grammar) -> Option<String> {
-    let text = read_text(path).filter(|text| text.len() <= MAX_SOURCE_BYTES)?;
-    let symbols = outline(grammar, &text);
-    if symbols.is_empty() {
-        return None;
-    }
+/// The declarations of one file, none when it cannot be read.
+fn declarations(path: &Path, grammar: Grammar) -> Vec<Symbol> {
+    read_text(path)
+        .filter(|text| text.len() <= MAX_SOURCE_BYTES)
+        .map_or_else(Vec::new, |text| outline(grammar, &text))
+}
+
+/// The map lines of one file, at most `cap` of its symbols.
+fn entry(rel: &str, symbols: &[Symbol], cap: usize) -> String {
     let mut entry = format!("{rel}\n");
-    for symbol in symbols.iter().take(MAX_FILE_SYMBOLS) {
+    for symbol in symbols.iter().take(cap) {
         let indent = usize::from(symbol.depth) + 1;
         let _ = writeln!(
             entry,
@@ -495,10 +500,10 @@ fn entry(path: &Path, rel: &str, grammar: Grammar) -> Option<String> {
             "", symbol.kind, symbol.name, symbol.line
         );
     }
-    if symbols.len() > MAX_FILE_SYMBOLS {
-        let _ = writeln!(entry, " … {} more", symbols.len() - MAX_FILE_SYMBOLS);
+    if symbols.len() > cap {
+        let _ = writeln!(entry, " … {} more", symbols.len() - cap);
     }
-    Some(entry)
+    entry
 }
 
 /// The files `repo_map` reads, in walk order. The flag is set when files were left out.
@@ -556,22 +561,25 @@ pub fn repo_map(
         truncated: cut,
         ..RepoMap::default()
     };
+    let cap = if files.len() <= NARROW_FILES {
+        MAX_NARROW_SYMBOLS
+    } else {
+        MAX_FILE_SYMBOLS
+    };
     let mut misses = 0;
     for ((path, rel, grammar), indexed) in ranked(&files, &index) {
         if cancel.load(Ordering::Relaxed) {
             break;
         }
-        let Some(entry) = indexed
-            .entry
-            .get_or_init(|| entry(path, rel, *grammar))
-            .as_deref()
-        else {
+        let symbols = indexed.symbols.get_or_init(|| declarations(path, *grammar));
+        if symbols.is_empty() {
             continue;
-        };
+        }
         if map.files >= max_files {
             map.truncated = true;
             break;
         }
+        let entry = entry(rel, symbols, cap);
         if map.text.len() + entry.len() > max_bytes {
             map.truncated = true;
             misses += 1;
@@ -580,7 +588,7 @@ pub fn repo_map(
             }
             continue;
         }
-        map.text.push_str(entry);
+        map.text.push_str(&entry);
         map.files += 1;
     }
     map
@@ -655,5 +663,20 @@ mod tests {
         assert!(Arc::ptr_eq(&before.files["a.rs"], &after.files["a.rs"]));
         assert_eq!(after.files["b.rs"].names, ["renamed"]);
         assert_eq!(after.mentions[&word_hash("first")], 2);
+    }
+
+    #[test]
+    fn a_long_file_is_cut_short_unless_the_scope_is_narrow() {
+        let root = TestDir::new("symbol-map-cap");
+        let long: String = (0..20).map(|i| format!("fn item_{i}() {{}}\n")).collect();
+        std::fs::write(root.join("a.rs"), long).unwrap();
+        let cancel = AtomicBool::new(false);
+        let narrow = repo_map(&root, "a.rs", &[], 10, 4096, &cancel);
+        assert!(narrow.text.contains("fn item_19 20\n"));
+        for name in ["b.rs", "c.rs", "d.rs", "e.rs"] {
+            std::fs::write(root.join(name), "fn small() {}\n").unwrap();
+        }
+        let wide = repo_map(&root, "", &[], 10, 4096, &cancel);
+        assert!(wide.text.contains(" … 4 more\n"), "{}", wide.text);
     }
 }

@@ -1,6 +1,6 @@
 //! Agent Client Protocol client (JSON-RPC 2.0 over stdio).
 //!
-//! Spec: <https://agentclientprotocol.com> (protocol version 1). One call to [`run_with`] is one turn:
+//! Spec: Agent Client Protocol, version 1. One call to [`run_with`] is one turn:
 //! `initialize`, `session/new` (or `session/resume` / `session/load` when the host stored a
 //! session id), `session/prompt`, streamed `session/update` notifications, then teardown.
 //! The client answers `session/request_permission`, `fs/read_text_file`, `fs/write_text_file`,

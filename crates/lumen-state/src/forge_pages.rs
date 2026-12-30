@@ -7,7 +7,6 @@ mod actions;
 mod check_log;
 pub(crate) mod edit;
 mod lifecycle;
-mod model;
 mod projects;
 mod review;
 mod scroll;
@@ -16,11 +15,20 @@ mod tasks;
 #[cfg(test)]
 mod tests;
 
-pub use self::edit::{PrEditField, PrEditScope, PrEditor, ReactSpot};
+use lumen_integrations::forge::pages::model;
+
 pub use self::lifecycle::PrLifecycle;
-pub(crate) use self::model::ForgeUi;
-pub use self::model::{
+pub use lumen_integrations::forge::pages::editor::{PrEditField, PrEditScope, PrEditor, ReactSpot};
+pub use lumen_integrations::forge::pages::model::{
     CheckLog, ChecksPanel, PrDiff, PrDraft, PrDraftTarget, PrFileView, PrFilesState, PrLoad,
     PrPage, PrTab, ProjectCellEdit, ProjectInputFocus, ProjectsPage, TaskKindFilter, TaskRepo,
     TaskSourceFilter, TaskStateFilter, TasksPage,
 };
+
+/// All forge page state owned by [`State`].
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ForgeUi {
+    pub tasks: TasksPage,
+    pub pr: PrPage,
+    pub checks: ChecksPanel,
+}

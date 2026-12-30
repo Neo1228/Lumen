@@ -49,7 +49,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
     }),
     ("browser-reload-menu", |state| {
         state.scene_browser_live();
-        state.parts.terminal_browser.browser.reload_menu = true;
+        state.preview.browser_reload_menu = true;
     }),
     ("browser-suggestions", |state| {
         state.scene_browser_live();
@@ -70,10 +70,7 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
                 visited_unix: 0,
             },
         ];
-        state
-            .parts
-            .terminal_browser
-            .focus_for_scene("browser.address");
+        state.frame.element_focus = Some("browser.address".to_owned());
     }),
     ("browser-load-failure", |state| {
         state.scene_browser_load_failure();

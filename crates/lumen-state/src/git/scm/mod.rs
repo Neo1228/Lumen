@@ -30,6 +30,7 @@ pub(crate) mod ops;
 mod poll;
 mod presence;
 mod scene;
+mod scene_repo;
 mod scope;
 #[cfg(test)]
 mod tests;

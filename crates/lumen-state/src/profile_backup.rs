@@ -1,6 +1,6 @@
 //! One file that carries a user's setup to another computer or back after a reinstall.
 //!
-//! [`SECTIONS`] names the data-directory files in it; a new settings store joins by adding a row.
+//! `SECTIONS` names the data-directory files in it; a new settings store joins by adding a row.
 //! Secret values never go in: a value that is not a reference (`secret:<name>`, `${VAR}`) is left
 //! out, and on import whatever this computer already has stays.
 

@@ -19,12 +19,12 @@ use crate::view::shell::nav_icons;
 use crate::view::shell::rail::clear_search_button;
 use crate::view::shell::sidebar::{SIDEBAR_INSET, section_action, section_head};
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     ALPHA_HOVER, FS_3XS, FS_BODY, FS_CAPTION, FS_TINY, RADIUS_LG, RADIUS_SM, edges, fg_text, muted,
     red, sidebar_surface, wash, yellow,
 };
 use crate::view::theme::{ALPHA_TINT, RADIUS_CHIP, RADIUS_XS};
-use crate::view::theme::{ICON_MD, ICON_SM};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{fixed_label, is_hovered, sized_label, spacer, workspace_reveal_glow};
 use lumen_framework::FontWeight;
@@ -69,6 +69,7 @@ pub(in crate::view) fn workspaces_section(
             section.view.group_by != GroupBy::None,
             &lumen_i18n::tr_source(section.view.sort.label()),
             inner,
+            true,
         ))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)));
     if state.sidebar_section_collapsed(crate::state::SidebarSection::Projects) {

@@ -136,7 +136,7 @@ fn undersized(node: &LayoutNode) -> bool {
 
 /// Whether the 24px circle on an undersized target reaches another target, or
 /// the circle of another undersized one.
-/// <https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html>
+/// This is the spacing exception of WCAG 2.2 "Target Size (Minimum)".
 fn crowded(tree: &Tree, i: usize) -> bool {
     let node = &tree.nodes[i];
     let centre = |r: lumen_framework::Rect| (r.x + r.w * 0.5, r.y + r.h * 0.5);

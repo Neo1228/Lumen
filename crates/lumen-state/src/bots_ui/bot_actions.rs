@@ -490,7 +490,7 @@ impl State {
                     .bots
                     .selected_bot()
                     .and_then(|bot| bot.connectors.iter().find(|c| c.enabled).map(|c| c.kind))
-                    .unwrap_or(ConnectorKind::Telegram);
+                    .unwrap_or_default();
                 self.bots_add_room(connector);
             }
             SettingsField::BotTools => self.bots_commit_tools(),

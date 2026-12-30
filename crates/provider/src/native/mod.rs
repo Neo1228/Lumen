@@ -49,8 +49,8 @@ pub(crate) use agent_tools::{IMAGE_MARKER, split_image_result};
 #[cfg(test)]
 pub(crate) use approval::execute_tool;
 pub(crate) use approval::{
-    asks_first, edited_files, execute_tool_traced, plan_denial_detail, plan_denied,
-    post_edit_errors, preview_for_call, request_approval, requires_approval,
+    asks_first, auto_approved_rule, edited_files, execute_tool_traced, plan_denial_detail,
+    plan_denied, post_edit_errors, preview_for_call, request_approval, requires_approval,
 };
 pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;

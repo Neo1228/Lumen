@@ -218,6 +218,14 @@ pub(super) fn text_width(text: &str, size: f32, bold: bool) -> f32 {
     lumen_framework::render::measure_text_weight(text, size, false, weight)
 }
 
+/// The mark of a small badge or avatar: the first letter or digit of `name`, in upper case. One
+/// letter, so it keeps air on every side.
+pub(in crate::view) fn monogram(name: &str) -> String {
+    name.chars()
+        .find(|c| c.is_alphanumeric())
+        .map_or_else(|| "#".to_owned(), |c| c.to_uppercase().take(1).collect())
+}
+
 /// Whole-pixel width of `text` set at an exact `weight` (the face the run is painted with).
 pub(super) fn text_width_px_weight(
     text: &str,

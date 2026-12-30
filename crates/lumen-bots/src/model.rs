@@ -424,20 +424,7 @@ pub(crate) fn salvage(value: &Value) -> Option<Bot> {
 /// The folder slug for `name`: lowercase ASCII letters, digits and single dashes.
 #[must_use]
 pub fn slugify(name: &str) -> String {
-    let mut out = String::new();
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    let trimmed = out.trim_end_matches('-');
-    if trimmed.is_empty() {
-        "bot".to_owned()
-    } else {
-        trimmed.chars().take(40).collect()
-    }
+    lumen_common::text::prefix_chars(&lumen_common::text::slug_or(name, "bot"), 40).to_owned()
 }
 
 /// `New bot`, then `New bot 2`, `New bot 3` … the first name no bot in `taken` uses.

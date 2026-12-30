@@ -66,6 +66,22 @@ fn open_file_line_suffix_selects_line() {
 }
 
 #[test]
+fn a_press_on_a_code_line_is_dispatched_by_its_key() {
+    let dir = fresh_dir("line-press");
+    let workspace = dir.join("workspace");
+    let _ = fs::create_dir_all(&workspace);
+    let _ = fs::write(workspace.join("note.txt"), "one\ntwo\nthree\n");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&workspace);
+    state.open_file("note.txt");
+    wait_for(&mut state, |s| s.preview.viewer.is_some());
+    state.handle_pointer_down(10.0, 10.0, Some("viewline.1".to_owned()));
+    let selected = state.preview.viewer.as_ref().map(|v| v.selected_line);
+    assert_eq!(selected, Some(Some(1)));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn read_file_job_blocks_dotenv_secret() {
     let dir = fresh_dir("dotenv-block");
     let _ = fs::remove_dir_all(&dir);

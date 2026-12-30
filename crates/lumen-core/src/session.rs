@@ -58,6 +58,10 @@ pub struct ToolRound {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reasoning: Vec<serde_json::Value>,
     pub calls: Vec<ToolExchange>,
+    /// How many of the reply's [`Msg::tools`] rows the rounds up to this one stand for, set by
+    /// the host that keeps them.
+    #[serde(default)]
+    pub rows: usize,
 }
 
 impl ToolRound {
@@ -115,8 +119,8 @@ pub struct Decision {
     pub tool: String,
     pub detail: String,
     pub allowed: bool,
-    /// What allowed a call nobody was asked about (`accept_edits`, `auto_mode`, `saved_rule`);
-    /// `None` for an answer to a card.
+    /// What allowed a call nobody was asked about (`accept_edits`, `auto_mode`, `saved_rule`,
+    /// `full_access`, `computer_setting`); `None` for an answer to a card.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<String>,
 }
@@ -293,6 +297,19 @@ impl Msg {
             failed_on: None,
             notice: None,
         }
+    }
+
+    /// Add a round to a reply; the rows it has now are the ones its rounds stand for.
+    pub fn keep_round(&mut self, mut round: ToolRound) {
+        round.rows = self.tools.len();
+        self.rounds.push(round);
+    }
+
+    /// The rows of calls no round holds: the turn ended before their round was complete.
+    #[must_use]
+    pub fn unrecorded_tools(&self) -> &[ToolNote] {
+        let covered = self.rounds.last().map_or(0, |round| round.rows);
+        self.tools.get(covered..).unwrap_or_default()
     }
 
     /// The same message stamped with `unix_secs`.

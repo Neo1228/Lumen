@@ -6,6 +6,7 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::{ChangeScope, CommitRow, HistoryLoad, ScmMenu};
+use crate::theme_tokens::HAIRLINE;
 use crate::view::i18n::{lang, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
@@ -192,7 +193,7 @@ pub(super) fn scope_bar(state: &State, width: f32) -> El {
                 })
                 .radius(RADIUS_SM)
                 .center()
-                .child(El::icon(icons::svg(AppIcon::Close), ICON_SM, muted())),
+                .child(El::icon(icons::svg(AppIcon::Close), ICON_MD, muted())),
         ));
     }
     if !count.is_empty() {
@@ -269,7 +270,7 @@ fn item(
     let hovered = is_hovered(state, &key);
     let text_w = w - 8.0 - 22.0 - 8.0;
     let mut text = col()
-        .gap(1.0)
+        .gap(HAIRLINE)
         .size(Size::Fixed(text_w), Size::Fixed(ITEM_H - 8.0));
     text = text.child(
         El::text(

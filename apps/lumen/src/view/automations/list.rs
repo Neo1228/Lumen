@@ -1,6 +1,7 @@
 //! The automations and runs lists.
 
 use super::*;
+use crate::view::theme::{HAIRLINE, ICON_MD_PLUS};
 use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32) {
@@ -82,7 +83,7 @@ pub(in super::super) fn automations_body(state: &State, width: f32) -> (El, f32)
                 AppIcon::Refresh,
                 "automations.refresh",
                 &tr("automations.refresh"),
-                15.0,
+                ICON_MD_PLUS,
                 muted(),
             )
             .on_press(|s: &mut State| s.refresh_automations()),
@@ -358,7 +359,7 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
         );
     col()
         .key("automations.empty")
-        .size(Size::Fixed(width), Size::Fixed(226.0 + 2.0 * card_h))
+        .size(Size::Fixed(width), Size::Fixed(192.0 + 2.0 * card_h))
         .align(Align::Center)
         .gap(SPACE_MD)
         .child(El::icon(icons::svg(AppIcon::CircleDot), ICON_XL, muted()))
@@ -386,17 +387,6 @@ pub(super) fn empty_automations(state: &State, width: f32) -> El {
             17.0,
         ))
         .child(rows)
-        .child(
-            crate::view::widgets::small_button(
-                state,
-                &tr("settings_a.automations.add_new"),
-                "automations.empty.new",
-                (text_width_px(&tr("settings_a.automations.add_new"), FS_SMALL, true) + 28.0)
-                    .max(140.0),
-            )
-            .border(divider(), 1.0)
-            .on_press(|s: &mut State| s.automation_editor_open_create()),
-        )
 }
 
 pub(super) fn empty_runs(state: &State, width: f32) -> El {
@@ -545,7 +535,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                         col()
                             .size(Size::Fixed(name_w), Size::Fixed(38.0))
                             .justify(Justify::Center)
-                            .gap(1.0)
+                            .gap(HAIRLINE)
                             .child(
                                 El::text(name, FS_BODY, fg_text())
                                     .semibold()
@@ -606,7 +596,7 @@ pub(super) fn automation_row(state: &State, width: f32, item: &crate::state::Aut
                         )),
                 )
                 .child(
-                    chip_button(
+                    checkable_button(
                         state,
                         &tr("automations.run_now"),
                         &format!("automations.run.{}", item.id),
@@ -802,7 +792,7 @@ pub(super) fn run_row(
             col()
                 .size(Size::Fixed(name_w), Size::Fixed(38.0))
                 .justify(Justify::Center)
-                .gap(1.0)
+                .gap(HAIRLINE)
                 .child(
                     El::text(name, FS_BODY, fg_text())
                         .semibold()
@@ -879,7 +869,7 @@ pub(super) fn run_row(
                 .size(Size::Fixed(open_w), Size::Fixed(28.0))
                 .center()
                 .child(
-                    chip_button(
+                    checkable_button(
                         state,
                         &tr("automations.run.open"),
                         &format!("automations.run.open.{index}"),

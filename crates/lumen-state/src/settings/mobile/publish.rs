@@ -96,6 +96,7 @@ impl State {
         let bin = self.app.settings_ui.mobile.tailscale_bin.clone();
         let port = self.app.settings_ui.mobile.port;
         let data_dir = self.host.data_dir.clone();
+        // Unbounded: one result per step.
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(lumen_i18n::inherit(move || {
             let bin = bin.or_else(tailscale::find_bin);
@@ -213,12 +214,5 @@ impl State {
             self.mobile_start(network);
         }
         self.settings_note(lumen_i18n::tr("korean.msg.tailscale_certificate_removed"));
-    }
-
-    /// Copy the tailnet pairing URL shown in the pane.
-    pub fn mobile_tailscale_copy_url(&mut self) {
-        if let Some(url) = self.app.settings_ui.mobile.tailscale_url() {
-            self.copy_text(&url, "pairing address");
-        }
     }
 }

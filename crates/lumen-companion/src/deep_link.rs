@@ -4,6 +4,10 @@
 //! Every field is validated against a strict pattern and bounded, so a link from another
 //! program can only name an item, never carry a path or a command.
 
+use std::borrow::Cow;
+
+use lumen_common::percent;
+
 /// Longest link accepted (the plugin install link is the longest legitimate one).
 pub(crate) const MAX_LINK_BYTES: usize = 2048;
 const MAX_ID_BYTES: usize = 128;
@@ -289,29 +293,14 @@ fn parse_query(query: &str) -> Option<Vec<(String, String)>> {
     let mut out = Vec::new();
     for pair in query.split('&').filter(|pair| !pair.is_empty()) {
         let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        out.push((percent_decode(key)?, percent_decode(value)?));
+        let decode = |text| {
+            percent::decode_strict(text, false)
+                .ok()
+                .map(Cow::into_owned)
+        };
+        out.push((decode(key)?, decode(value)?));
     }
     Some(out)
-}
-
-fn percent_decode(text: &str) -> Option<String> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        match bytes[at] {
-            b'%' => {
-                let hex = text.get(at + 1..at + 3)?;
-                out.push(u8::from_str_radix(hex, 16).ok()?);
-                at += 3;
-            }
-            byte => {
-                out.push(byte);
-                at += 1;
-            }
-        }
-    }
-    String::from_utf8(out).ok()
 }
 
 #[cfg(test)]

@@ -180,7 +180,7 @@ After a turn that edited files, the assistant message shows the changed-files li
 
 ## Queued messages
 
-While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists four rows and then `+N more queued`; at most 32 prompts wait.
+While a turn runs, `Enter` queues the draft instead of sending it. Queued prompts appear as cards above the composer, first to send first, with a numbered row each (a prompt with more lines shows `+N lines`; hover shows the whole text). Each row has buttons to **send now** (stops the running reply and starts that prompt at once), **edit** (moves the text back into the composer, ahead of any draft already there), **move up**, **move down** (hidden when only one prompt is queued) and **remove**. The card lists up to six rows and then `+N more`. A window too short for all of them lists fewer: `+N more` then turns to the next page, and **Back to start** returns. The composer always stays in the window. At most 32 prompts wait.
 
 ## Large pastes
 

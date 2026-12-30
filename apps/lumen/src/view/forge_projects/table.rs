@@ -1,6 +1,8 @@
 //! The editable project table.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS_PLUS;
+use crate::view::theme::ICON_SM_PLUS;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM};
 use crate::view::widgets::empty_state;
 
@@ -271,7 +273,7 @@ pub(super) fn table_view(
                             &tr("forge.projects.open_item"),
                             EXTERNAL_LINK,
                         )
-                        .icon_size(13.0)
+                        .icon_size(ICON_SM_PLUS)
                         .ink(if ext_hover { fg_text() } else { muted() })
                         .fill(if ext_hover {
                             fg_u8(ALPHA_SOFT)
@@ -359,7 +361,7 @@ pub(super) fn cell_value(
         crate::view::widgets::press::Pressable::new(key.clone(), project_row.title.clone())
             .frame(row())
             .size(Size::Fixed(width), Size::Fixed(24.0))
-            .gap(5.0)
+            .gap(SPACE_XS_PLUS)
             .align(Align::Center)
             .on_press(move |s: &mut State| s.projects_open_row(row_index))
             .child(El::icon(

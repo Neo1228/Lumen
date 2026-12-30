@@ -326,42 +326,8 @@ pub fn find_executable(
     let dirs = std::env::split_paths(path_var)
         .chain(extra.iter().cloned())
         .chain(std::iter::once(workspace.join("node_modules/.bin")));
-    for dir in dirs {
-        for name in candidate_names(command) {
-            let candidate = dir.join(&name);
-            if is_executable(&candidate) {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn candidate_names(command: &str) -> Vec<String> {
-    if cfg!(windows) {
-        vec![
-            format!("{command}.exe"),
-            format!("{command}.cmd"),
-            command.to_owned(),
-        ]
-    } else {
-        vec![command.to_owned()]
-    }
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
+    let names = proc::executable_names(command, cfg!(windows));
+    proc::programs_in(names, dirs).next()
 }
 
 /// Folders where language servers are commonly installed.

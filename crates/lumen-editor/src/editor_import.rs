@@ -1,7 +1,7 @@
 //! Reading the user settings and keybindings of VS Code and its forks, and mapping what has a
 //! Lumen equivalent. Anything else is listed by name, never guessed.
 //!
-//! A new editor is a row in [`EDITORS`]; a new setting an arm in `map_setting`.
+//! A new editor is a row in `EDITORS`; a new setting an arm in `map_setting`.
 
 use std::fs;
 use std::path::{Path, PathBuf};

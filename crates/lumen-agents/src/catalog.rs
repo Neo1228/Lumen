@@ -9,6 +9,8 @@ mod listed_first;
 mod second;
 mod third;
 
+use lumen_common::admin_policy::{CLAUDE_CLI, CODEX_CLI};
+
 use crate::spec::{
     AgentSpec, ForkStyle, InstallCommand, KeyQuirks, Platform, PromptInjection, ReadySignal,
     ReleaseSource, ResumeSpec, TrustKind, UpdateHint,
@@ -76,6 +78,10 @@ pub(crate) const BASE: AgentSpec = AgentSpec {
     add_dir_flag: None,
     has_transcripts: false,
     fork: None,
+    home_env: None,
+    skills_dir: None,
+    policy_cli: None,
+    refuses_root_bypass: false,
 };
 
 /// Every launch mode, in listing order.

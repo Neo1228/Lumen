@@ -1,4 +1,5 @@
 use super::*;
+use lumen_workspace::skills::{frontmatter_value, split_frontmatter};
 
 // ---- skills and custom slash commands ----
 
@@ -63,51 +64,6 @@ pub(super) fn read_agent_file_limited(base: &Path, path: &Path, limit: u64) -> O
 
 pub(super) fn read_agent_file(base: &Path, path: &Path) -> Option<String> {
     read_agent_file_limited(base, path, AGENT_FILE_BYTE_CAP)
-}
-
-/// Split YAML front matter (`---` ... `---`) from the markdown body. Only flat `key: value`
-/// pairs are read; other front matter is left alone.
-pub(super) fn split_frontmatter(text: &str) -> (String, String) {
-    let Some((first, rest)) = text.split_once('\n') else {
-        return (String::new(), text.to_owned());
-    };
-    if first.trim_end_matches('\r').trim() != "---" {
-        return (String::new(), text.to_owned());
-    }
-    let mut meta = String::new();
-    let mut body_start = 0usize;
-    let mut offset = 0usize;
-    for line in rest.split_inclusive('\n') {
-        offset += line.len();
-        if line.trim_end_matches(['\r', '\n']).trim() == "---" {
-            body_start = offset;
-            break;
-        }
-        meta.push_str(line);
-    }
-    if body_start == 0 {
-        return (String::new(), text.to_owned());
-    }
-    let body = rest.get(body_start..).unwrap_or("").trim_start().to_owned();
-    (meta, body)
-}
-
-pub(super) fn frontmatter_value(meta: &str, key: &str) -> Option<String> {
-    for line in meta.lines() {
-        let Some((name, value)) = line.split_once(':') else {
-            continue;
-        };
-        if name.trim().eq_ignore_ascii_case(key) {
-            let value = value.trim();
-            let value = value
-                .strip_prefix('"')
-                .and_then(|v| v.strip_suffix('"'))
-                .or_else(|| value.strip_prefix('\'').and_then(|v| v.strip_suffix('\'')))
-                .unwrap_or(value);
-            return Some(value.to_owned());
-        }
-    }
-    None
 }
 
 pub(super) fn collect_command_files(

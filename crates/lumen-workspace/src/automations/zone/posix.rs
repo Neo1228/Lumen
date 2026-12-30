@@ -1,7 +1,7 @@
 //! POSIX TZ strings (`EST5EDT,M3.2.0,M11.1.0`), the footer of a TZif v2+ file that describes every
 //! year after the last explicit transition (RFC 8536 section 3.3, POSIX.1-2017 section 8.3).
 
-use super::civil::{days_from_civil, is_leap, weekday_of};
+use lumen_common::civil::{civil_from_days, days_from_civil, days_in_month, is_leap, weekday_of};
 
 /// One side of a yearly DST rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -132,7 +132,7 @@ impl PosixZone {
 }
 
 fn year_of(local_seconds: i64) -> i64 {
-    super::civil::civil_from_days(local_seconds.div_euclid(86_400)).0
+    civil_from_days(local_seconds.div_euclid(86_400)).0
 }
 
 /// Seconds since the epoch, on the wall clock, at which `rule` fires in `year`.
@@ -146,7 +146,7 @@ fn local_seconds(rule: Rule, year: i64) -> i64 {
             let first = days_from_civil(year, month, 1);
             let ahead = (i64::from(weekday) - i64::from(weekday_of(first)) + 7) % 7;
             let mut day = first + ahead + i64::from(week - 1) * 7;
-            let month_len = super::civil::days_in_month(year, month);
+            let month_len = days_in_month(year, month);
             while day >= first + i64::from(month_len) {
                 day -= 7;
             }

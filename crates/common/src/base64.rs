@@ -77,6 +77,39 @@ pub fn decode_checked(text: &str) -> Result<Vec<u8>, DecodeError> {
     Ok(out)
 }
 
+/// Decode unpadded or loosely padded text, as terminals and release tooling send it: ASCII
+/// whitespace is ignored, the length is free (leftover bits are dropped) and nothing but `=` or
+/// whitespace may follow the first `=`.
+///
+/// # Errors
+/// [`DecodeError::Character`] for a byte outside the alphabet, [`DecodeError::Padding`] for data
+/// after `=`.
+pub fn decode_lenient(text: &[u8]) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::with_capacity(text.len() / 4 * 3 + 2);
+    let (mut buffer, mut bits, mut padded) = (0u32, 0u8, false);
+    for &byte in text {
+        if byte.is_ascii_whitespace() {
+            continue;
+        }
+        if byte == b'=' {
+            padded = true;
+            continue;
+        }
+        if padded {
+            return Err(DecodeError::Padding);
+        }
+        let six = value(byte).ok_or(DecodeError::Character(char::from(byte)))?;
+        buffer = buffer << 6 | u32::from(six);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            let [.., low] = (buffer >> bits).to_be_bytes();
+            out.push(low);
+        }
+    }
+    Ok(out)
+}
+
 /// [`decode_checked`] for callers that only need to know whether the input was valid.
 #[must_use]
 pub fn decode(text: &str) -> Option<Vec<u8>> {
@@ -117,6 +150,39 @@ mod tests {
     fn rejects_malformed_input() {
         for text in ["Zg=", "Z===", "====", "Zg==Zg==", "Z=g=", "Zm9*"] {
             assert_eq!(decode(text), None, "{text}");
+        }
+    }
+
+    /// Message images and notebook pictures use the strict decoder.
+    #[test]
+    fn strict_table() {
+        for (input, expected) in [
+            ("aGVsbG8=", Some(&b"hello"[..])),
+            ("aGVs\nbG8=\n", Some(b"hello")),
+            ("Zg==Zg==", None),
+            ("Zg", None),
+            ("not base64!", None),
+        ] {
+            assert_eq!(decode(input).as_deref(), expected, "{input}");
+        }
+    }
+
+    /// Terminal images and status reports, and update signatures.
+    #[test]
+    fn lenient_table() {
+        for (input, expected) in [
+            ("Zm9v", Ok(&b"foo"[..])),
+            ("Zg", Ok(b"f")),
+            ("Zg=", Ok(b"f")),
+            ("Zg=====", Ok(b"f")),
+            (" Z g = = \n", Ok(b"f")),
+            ("Zm9vZ", Ok(b"foo")),
+            ("Zh==", Ok(b"f")),
+            ("Zg==Zg", Err(DecodeError::Padding)),
+            ("Zm9*", Err(DecodeError::Character('*'))),
+        ] {
+            let got = decode_lenient(input.as_bytes());
+            assert_eq!(got.as_deref().map_err(|err| *err), expected, "{input}");
         }
     }
 }

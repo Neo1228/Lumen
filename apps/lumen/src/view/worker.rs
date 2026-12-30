@@ -2,7 +2,9 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{AgentRun, RunState};
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{HAIRLINE, SPACE_2XL_PLUS};
 use crate::theme_tokens::{SPACE_2XL, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::chat::blocks::build_markdown_items;
 use crate::view::i18n::{tr, tr_args};
@@ -64,7 +66,7 @@ pub(super) fn worker_sheet_overlay(state: &State, card_w: f32, card_h: f32, body
         .border(over(t().chat_composer_border, sheet_fill), 1.0)
         .radius_top(14.0)
         .clip_rounded()
-        .padding(Edges::all(1.0))
+        .padding(Edges::all(HAIRLINE))
         .gap(0.0)
         .on_press(|_s: &mut State| {})
         .child(worker_sheet_header(state, run, &title_raw, card_w))
@@ -185,7 +187,7 @@ fn worker_sheet_header(state: &State, run: &AgentRun, title_raw: &str, card_w: f
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
-                .padding(edges(18.0, 0.0, 0.0, 0.0))
+                .padding(edges(SPACE_2XL_PLUS, 0.0, 0.0, 0.0))
                 .child(fixed_label(&meta, FS_SMALL, dim(), 16.0)),
         )
 }
@@ -238,7 +240,7 @@ fn worker_sheet_output(state: &State, output: &str, card_w: f32, sheet_h: f32) -
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(output_h + 8.0))
-        .padding(edges(15.0, SPACE_MD, 0.0, 0.0))
+        .padding(edges(SPACE_XL_PLUS + HAIRLINE, SPACE_MD, 0.0, 0.0))
         .child(output_view)
 }
 

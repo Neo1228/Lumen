@@ -229,7 +229,7 @@ pub(super) fn quick_manage_dialog(
         24.0,
     ));
     if let Some(message) = view.error.as_deref() {
-        blocks.push(error_block(message, inner));
+        blocks.push(nav_error(message, inner));
     }
     blocks.push(footer(vec![
         footer_button(

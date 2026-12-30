@@ -90,16 +90,22 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
 
     if rows.is_empty() {
         let h = 120.0;
+        // No rows yet is not "nothing found" while cold transcripts are still being read.
+        let message = if state.history_search_pending() {
+            crate::view::widgets::loading_pane(&tr("inspector.search.searching"), width, h)
+        } else {
+            crate::view::widgets::inline_empty(
+                &tr("history.empty_title"),
+                &tr("history.empty_hint"),
+                width,
+            )
+        };
         blocks.push(
             col()
                 .key("history.empty")
                 .size(Size::Fixed(width), Size::Fixed(h))
                 .center()
-                .child(crate::view::widgets::inline_empty(
-                    &tr("history.empty_title"),
-                    &tr("history.empty_hint"),
-                    width,
-                )),
+                .child(message),
         );
         total += h;
     } else {
@@ -599,4 +605,53 @@ fn history_row(state: &State, width: f32, index: usize, item: &HistoryRow, now: 
         })
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Set `LUMEN_CROPS_DIR` to also write the page at 2x in both themes.
+    #[test]
+    fn a_pending_search_shows_loading_instead_of_no_results() {
+        for dark in [false, true] {
+            for pending in [false, true] {
+                let dir = lumen_common::testutil::short_temp_dir();
+                let mut state = State::new_with_data_dir(dir.join("data"));
+                state.set_theme(dark);
+                state.history_set_query("no such words");
+                if pending {
+                    state.hold_history_search_pending();
+                }
+                let runtime = lumen_framework::render_scene(
+                    &crate::app_spec(),
+                    state,
+                    Some("history"),
+                    (1100.0, 700.0),
+                    1.0,
+                )
+                .expect("renders the history scene");
+                let tree = runtime.tree_text();
+                assert_eq!(tree.contains(&tr("inspector.search.searching")), pending);
+                assert_eq!(tree.contains(&tr("history.empty_title")), !pending);
+                let Some(out) = lumen_common::proc::login_env::var_os("LUMEN_CROPS_DIR") else {
+                    continue;
+                };
+                let shot = lumen_framework::render::render_headless(
+                    &runtime.scene().scaled_for_render(2.0),
+                    2200,
+                    1400,
+                )
+                .expect("renders offscreen");
+                let name = format!(
+                    "history-{}-{}.png",
+                    if pending { "searching" } else { "empty" },
+                    if dark { "dark" } else { "light" }
+                );
+                lumen_framework::render::write_png(std::path::PathBuf::from(out).join(name), &shot)
+                    .expect("writes the frame");
+            }
+        }
+        crate::theme_tokens::set_dark(true);
+    }
 }

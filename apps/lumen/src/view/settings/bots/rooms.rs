@@ -39,7 +39,7 @@ pub(super) fn room_rows(
                         move |s| s.bots_go(BotPage::Members(id.clone()))
                     },
                 ),
-                danger_button(
+                destructive_action(
                     state,
                     kp,
                     &format!("bots.room.remove.{}", room.id),

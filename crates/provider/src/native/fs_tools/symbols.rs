@@ -46,14 +46,19 @@ pub(in crate::native) fn tool_symbol_map(
                 .unwrap_or_default(),
         ),
     };
+    // Stop ends the first index of a large repository.
+    let cancel = crate::native::cancel_current().unwrap_or_default();
     let map = repo_map(
         base,
         &scope,
         &SKIPPED_DIRS,
         max_files,
         LIST_LIMIT - MAP_NOTE_BYTES,
-        &std::sync::atomic::AtomicBool::new(false),
+        &cancel,
     );
+    if cancel.load(Ordering::Relaxed) {
+        return ToolOutcome::Error("symbol_map stopped before it finished".to_string());
+    }
     if map.files == 0 && !map.truncated {
         return ToolOutcome::Done("(no symbols)".to_string());
     }
@@ -62,4 +67,26 @@ pub(in crate::native) fn tool_symbol_map(
         text.push_str("… [more files truncated; pass a narrower path]");
     }
     ToolOutcome::Done(text)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_ends_the_symbol_map() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-symbols", "stop");
+        let _ = fs::write(dir.join("a.rs"), "fn a() {}\n");
+        // Tools take the canonical workspace root (a temp folder can sit behind a link).
+        let root = lumen_common::paths::canonicalize(&dir).unwrap_or_else(|_| dir.to_path_buf());
+        let stopped = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+        let outcome = crate::native::cancel_scope(&stopped, || {
+            tool_symbol_map(&root, &serde_json::json!({}), false)
+        });
+        match outcome {
+            ToolOutcome::Error(text) => assert!(text.contains("stopped"), "{text}"),
+            ToolOutcome::Done(text) => panic!("finished: {text}"),
+            _ => panic!("another outcome"),
+        }
+    }
 }

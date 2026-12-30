@@ -41,43 +41,9 @@ pub struct InlineImage {
 }
 
 fn decode_base64(input: &[u8]) -> Option<Vec<u8>> {
-    fn value(byte: u8) -> Option<u8> {
-        match byte {
-            b'A'..=b'Z' => Some(byte - b'A'),
-            b'a'..=b'z' => Some(byte - b'a' + 26),
-            b'0'..=b'9' => Some(byte - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    }
-    let mut out = Vec::with_capacity(input.len() * 3 / 4);
-    let mut buffer: u32 = 0;
-    let mut bits = 0u8;
-    let mut padding = 0usize;
-    for &byte in input {
-        if byte.is_ascii_whitespace() {
-            continue;
-        }
-        if byte == b'=' {
-            padding += 1;
-            continue;
-        }
-        if padding > 0 {
-            return None;
-        }
-        let val = value(byte)?;
-        buffer = (buffer << 6) | u32::from(val);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(((buffer >> bits) & 0xFF) as u8);
-        }
-        if out.len() > MAX_IMAGE_BYTES {
-            return None;
-        }
-    }
-    Some(out)
+    lumen_common::base64::decode_lenient(input)
+        .ok()
+        .filter(|out| out.len() <= MAX_IMAGE_BYTES)
 }
 
 fn sniff_format(data: &[u8]) -> Option<ImageFormat> {

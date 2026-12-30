@@ -229,12 +229,11 @@ fn time(tag: u8, text: &[u8]) -> Option<u64> {
     };
     let part = |at: usize| rest.get(at..at + 2)?.parse::<i64>().ok();
     let (month, day) = (part(0)?, part(2)?);
-    // Days since 1970 of a Gregorian date, counting years from March.
-    let year = if month <= 2 { year - 1 } else { year };
-    let of_era = year.rem_euclid(400);
-    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
-    let days = year.div_euclid(400) * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year
-        - 719_468;
+    let days = lumen_common::civil::days_from_civil(
+        year,
+        u32::try_from(month).ok()?,
+        u32::try_from(day).ok()?,
+    );
     u64::try_from(days * 86_400 + part(4)? * 3600 + part(6)? * 60 + part(8)?).ok()
 }
 
@@ -387,6 +386,18 @@ mod tests {
     use crate::test_dir::TestDir;
 
     const NOW: u64 = 1_800_000_000;
+
+    #[test]
+    fn certificate_times_read_as_unix_seconds() {
+        assert_eq!(time(0x17, b"700101000000Z"), Some(0));
+        assert_eq!(time(0x17, b"240229235959Z"), Some(1_709_251_199));
+        assert_eq!(time(0x18, b"20261219170000Z"), Some(1_797_699_600));
+        // Two-digit years from 50 are in the last century, so this one is before 1970.
+        assert_eq!(time(0x17, b"691231235959Z"), None);
+        assert_eq!(time(0x17, b"491231235959Z"), Some(2_524_607_999));
+        assert_eq!(time(0x18, b"19691231235959Z"), None);
+        assert_eq!(time(0x17, b"240101Z"), None);
+    }
 
     /// A self-signed pair for `name`, valid between the two years, as PEM.
     fn pem(name: &str, from: i32, until: i32) -> Result<(String, String), String> {

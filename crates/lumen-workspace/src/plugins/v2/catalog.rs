@@ -7,7 +7,7 @@
 //! { "catalogVersion": 1, "id": "acme", "name": "Acme plugins", "generated": 1735000000,
 //!   "plugins": [ { "id": "hello", "name": "Hello", "version": "1.2.0", "description": "...",
 //!                  "author": "Acme", "homepage": "https://acme.dev/hello", "execution": "command",
-//!                  "capabilities": ["net:fetch"], "tags": ["demo"],
+//!                  "capabilities": ["net:fetch"], "tags": ["starter"],
 //!                  "source": { "kind": "archive", "url": "https://acme.dev/hello-1.2.0.zip", "sha256": "<hex>" } } ],
 //!   "signature": { "alg": "ed25519", "keyId": "<hex>", "sig": "<hex>" } }
 //! ```
@@ -665,7 +665,7 @@ mod tests {
             "catalogVersion": 1, "id": "acme", "name": "Acme plugins", "generated": 5,
             "plugins": [{
                 "id": "hello", "name": "Hello", "version": "1.2.0", "description": "Says hi to the build",
-                "author": "Acme", "execution": "command", "capabilities": ["net:fetch"], "tags": ["demo"],
+                "author": "Acme", "execution": "command", "capabilities": ["net:fetch"], "tags": ["starter"],
                 "source": {"kind": "archive", "url": "https://acme.dev/h.zip", "sha256": "a".repeat(64)}
             }, {
                 "id": "notes", "version": "0.1.0",
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(catalog.entries.len(), 2);
         assert_eq!(catalog.entries[1].name, "notes");
         assert_eq!(catalog.search("build hi").len(), 1);
-        assert_eq!(catalog.search("DEMO")[0].id, "hello");
+        assert_eq!(catalog.search("STARTER")[0].id, "hello");
         assert_eq!(catalog.search("").len(), 2);
         assert!(catalog.search("zzz").is_empty());
     }

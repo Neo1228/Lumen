@@ -10,6 +10,7 @@ use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::ICON_XS_PLUS;
 use crate::view::theme::{
     ALPHA_HOVER, FS_TINY, RADIUS_CHIP, RADIUS_XS, SPACE_XS, dim, fg_text, muted,
 };
@@ -134,7 +135,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.stop.{key}"),
                 &label,
-                11.0,
+                ICON_XS_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| {
@@ -156,7 +157,7 @@ fn stop_buttons(state: &State, row_data: &DashboardAgentRow, key: &str) -> Vec<E
                 AppIcon::Stop,
                 &format!("dashboard.agent.interrupt.{key}"),
                 &label,
-                11.0,
+                ICON_XS_PLUS,
                 muted(),
             )
             .on_press(move |s: &mut State| {

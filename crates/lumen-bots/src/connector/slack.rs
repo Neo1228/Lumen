@@ -283,6 +283,7 @@ pub(super) const SPEC: ConnectorSpec = ConnectorSpec {
             key: "bots.slack.create_app",
         }),
         rooms: true,
+        overhears_rooms: true,
         ..ConnectorForm::BOT
     },
     spawn,

@@ -134,10 +134,5 @@ pub(super) fn timing_line(entry: &Value) -> String {
 }
 
 pub(super) fn truncate_text(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_owned();
-    }
-    let mut out: String = text.chars().take(max).collect();
-    out.push('…');
-    out
+    lumen_common::text::truncate_chars(text, max, "\u{2026}")
 }

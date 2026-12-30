@@ -6,6 +6,7 @@
 //! such as `localhost`, `2130706433` and `[::ffff:127.0.0.1]` cannot reach the local machine or its
 //! metadata services. Redirects must be re-validated by the caller on every hop.
 
+pub use crate::text::ellipsize_chars as truncate_chars;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs};
 use std::time::Duration;
 
@@ -616,17 +617,6 @@ fn squeeze_lines(text: &str) -> String {
         lines.pop();
     }
     lines.join("\n")
-}
-
-/// Truncate `text` to at most `max` characters, marking the cut.
-#[must_use]
-pub fn truncate_chars(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let mut out: String = text.chars().take(max.saturating_sub(1)).collect();
-    out.push('…');
-    out
 }
 
 #[cfg(test)]

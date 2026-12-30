@@ -694,6 +694,7 @@ fn recorded(tools: &[ToolNote]) -> Vec<ToolRound> {
                 arguments: serde_json::json!({"path": format!("src/module_{n}.rs")}).to_string(),
                 result: tool.result.clone(),
             }],
+            rows: n + 1,
             ..Default::default()
         })
         .collect()
@@ -792,6 +793,14 @@ fn a_turn_keeps_its_rounds_for_the_next_one() {
             if let Ok(mut seen) = sink.lock() {
                 seen.push(request.clone());
             }
+            emit(ChatEvent::Tool(lumen_provider::ToolActivity {
+                id: String::new(),
+                parent: String::new(),
+                name: "write_file".into(),
+                detail: "write_file src/module_0.rs".into(),
+                status: lumen_common::ToolStatus::Done,
+                result: "wrote".into(),
+            }));
             emit(ChatEvent::ToolRound(sent.clone()));
             emit(ChatEvent::Delta("done".into()));
             emit(ChatEvent::Done {
@@ -883,4 +892,101 @@ fn a_long_tool_heavy_chat_keeps_its_recorded_calls_bounded_and_replayable() {
     let before = context_of(&shaken, "openai").history[1].clone();
     shaken[1].rounds = bounded[1].rounds.clone();
     assert_eq!(context_of(&shaken, "openai").history[1], before);
+}
+
+#[test]
+fn calls_of_a_round_that_never_ended_stay_in_history() {
+    let reply = |tools: Vec<ToolNote>| {
+        let mut reply = Msg::assistant("");
+        // One round was kept, then the turn stopped inside the second.
+        reply.tools = tools[..1].to_vec();
+        reply.keep_round(recorded(&tools[..1]).remove(0));
+        reply.tools = tools;
+        vec![Msg::user("go"), reply]
+    };
+    let mut messages = reply(vec![write_call(0), write_call(1)]);
+    let sent = context_of(&messages, "openai");
+    let last = &sent.history[1];
+    assert_eq!(last.rounds.len(), 1);
+    assert!(last.content.contains("src/module_1.rs"), "{}", last.content);
+    assert!(
+        !last.content.contains("src/module_0.rs"),
+        "{}",
+        last.content
+    );
+    // A shake stores what it replaces, the listed call included.
+    messages[1].shake.tools = true;
+    let rows = crate::chat_context::shaken_rows(&messages);
+    assert!(
+        rows[0]
+            .texts
+            .iter()
+            .any(|text| text.starts_with("## write_file write_file src/module_1.rs"))
+    );
+}
+
+#[test]
+fn replayed_reasoning_counts_towards_the_history() {
+    let count = |messages: &[Msg]| {
+        crate::chat_context::estimate_messages_for_model(messages, "openai", "gpt-6.2-sol")
+    };
+    let mut messages = fixture(0);
+    messages[1].rounds = recorded(&messages[1].tools);
+    let without = count(&messages);
+    messages[1].rounds[0].reasoning =
+        vec![serde_json::json!({"type": "reasoning", "encrypted_content": "A".repeat(16_000)})];
+    assert_eq!(count(&messages), without + 3_000);
+}
+
+/// A reply of `reads` calls of 30k characters each, as one turn of the built-in agent.
+fn read_heavy(reads: usize) -> Msg {
+    let mut reply = Msg::assistant("read them");
+    for n in 0..reads {
+        reply.keep_round(ToolRound {
+            calls: vec![lumen_provider::ToolExchange {
+                id: format!("call_{n}"),
+                name: "read_file".into(),
+                arguments: "{}".into(),
+                result: format!("file {n}\n{}", "word ".repeat(6_000)),
+            }],
+            ..Default::default()
+        });
+    }
+    reply
+}
+
+#[test]
+fn a_read_heavy_turn_is_capped_and_does_not_push_out_older_turns() {
+    let messages = vec![
+        Msg::user("first question"),
+        Msg::assistant("first answer"),
+        Msg::user("read everything"),
+        read_heavy(30),
+        Msg::user("and now?"),
+    ];
+    let build = |budget| {
+        build_context_for_model_with_images(&messages, budget, "openai", "gpt-6.2-sol", &|_| {
+            Vec::new()
+        })
+    };
+    // Room for everything: the turn is held to its cap, newest results whole.
+    let context = build(1_000_000);
+    let calls: Vec<_> = context.history[3]
+        .rounds
+        .iter()
+        .flat_map(|round| &round.calls)
+        .collect();
+    assert_eq!(calls.len(), 30);
+    assert!(calls[0].result.contains("read_file shake:"));
+    assert!(calls[29].result.len() > 30_000);
+    assert!(calls.iter().map(|call| call.result.len()).sum::<usize>() <= 160_000);
+    assert_eq!(context.spills.len(), 1);
+    assert!(context.spills[0].texts.len() >= 24);
+    // A small budget trims inside the reply before it drops older messages.
+    let small = build(8_000);
+    assert_eq!(small.omitted, 0);
+    assert!(small.used_tokens <= 8_000, "{}", small.used_tokens);
+    assert_eq!(small.history[3].rounds[29].calls.len(), 1);
+    assert_eq!(small.spills[0].texts.len(), 30);
+    assert_eq!(small.spills[0].sent.1, small.history[3].rounds);
 }

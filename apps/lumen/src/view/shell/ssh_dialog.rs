@@ -7,7 +7,7 @@ use crate::state::State;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, panel_height, stacked,
+    FIELD_BLOCK_H, PAD, button, capped_dialog_error, field, footer, frame, panel_height, stacked,
     title_block,
 };
 
@@ -64,7 +64,7 @@ pub(in crate::view) fn overlay(state: &State, form: &SshForm, width: f32, height
     let mut blocks = vec![title_el, fields];
     let mut heights = vec![title_h, fields_h];
     if let Some(error) = &form.error {
-        let (el, h) = error_block(&error_text(error), INNER);
+        let (el, h) = capped_dialog_error(&error_text(error), INNER);
         blocks.push(el);
         heights.push(h);
     }

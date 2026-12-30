@@ -1,6 +1,7 @@
 //! The project picker and option overlays.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XL};
 
 /// The picker popover: search, accessible projects, and add-by-URL/paste.
@@ -162,7 +163,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                             col()
                                 .size(Size::Fixed(width - 24.0), Size::Fixed(34.0))
                                 .justify(Justify::Center)
-                                .gap(1.0)
+                                .gap(HAIRLINE)
                                 .child(
                                     El::text(title, FS_SMALL, fg_text())
                                         .medium()

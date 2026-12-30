@@ -33,7 +33,7 @@ pub(super) fn webhook_rows(
                     "settings.copy",
                     move |s| s.bots_copy_webhook_url(&copied),
                 ),
-                danger_button(
+                destructive_action(
                     state,
                     kp,
                     &format!("bots.webhook.remove.{}", hook.id),

@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::ICON_XL;
 
 // ---- confirmation ------------------------------------------------------------------
 
@@ -78,7 +79,7 @@ pub(super) fn confirm_warning_row(warning: &str, inner_w: f32) -> (El, f32) {
 /// The permission list of a plugin consent: one row per permission, a warning sign on the risky
 /// ones (`! ` in the dialog text) and a dot on the others (`- `).
 pub(super) fn consent_body(body: &str, width: f32, line_h: f32) -> (El, f32) {
-    const MARK_W: f32 = 20.0;
+    const MARK_W: f32 = ICON_XL;
     let mut column = col().gap(0.0);
     let mut height = 0.0_f32;
     for line in body.lines() {

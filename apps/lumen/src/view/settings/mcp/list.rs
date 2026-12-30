@@ -1,6 +1,8 @@
 //! The configured MCP servers and their rows.
 
 use super::*;
+use crate::view::settings::fields::fill_text;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::SPACE_3XL;
 
 pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &McpEntry) -> El {
@@ -75,14 +77,14 @@ pub(super) fn entry_row(state: &State, kp: &str, cols: SettingsCols, entry: &Mcp
                 .justify(Justify::Center)
                 .child(
                     El::text(
-                        fit_text(&title, TITLE_FS_PX, budget, false),
+                        fill_text(&title, TITLE_FS_PX, budget),
                         TITLE_FS_PX,
                         fg_body(),
                     )
                     .size(Size::Grow(1.0), Size::Fixed(TITLE_LINE_H_PX)),
                 )
                 .child(
-                    El::text(fit_text(&detail, FS_LABEL, budget, false), FS_LABEL, dim())
+                    El::text(fill_text(&detail, FS_LABEL, budget), FS_LABEL, dim())
                         .size(Size::Grow(1.0), Size::Fixed(DESC_LINE_H_PX + 1.0)),
                 )
         },
@@ -233,7 +235,7 @@ impl BlockLine {
 /// line keeps its indentation.
 pub(super) fn text_block(lines: &[BlockLine], budget: f32) -> El {
     const INDENT_PX: f32 = 6.0;
-    const MARK_PX: f32 = 12.0;
+    const MARK_PX: f32 = ICON_SM;
     const PAD_PX: f32 = 6.0;
     let marked = lines.iter().any(|line| line.mark.is_some());
     let margin = if marked { MARK_PX } else { 0.0 };
@@ -348,10 +350,7 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
     // Changed tools come first: something the user relied on is off until they act.
     let mut rows = change_rows(state, kp, cols);
     rows.extend([
-        settings_group_marker_desc(
-            "settings.yours",
-            "settings.mcp_servers_configured_on_this_computer",
-        ),
+        settings_group_marker("settings.yours"),
         anchored(
             state,
             kp,
@@ -423,10 +422,7 @@ pub(in crate::view) fn mcp_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         ),
     ));
     rows.extend(form_rows(state, kp, cols));
-    rows.push(settings_group_marker_desc(
-        "settings.workspace_servers",
-        "settings.mcp_servers_defined_in_this_workspace_s_mcp_json",
-    ));
+    rows.push(settings_group_marker(""));
     let names = ui.workspace_servers();
     let (status, mut buttons) = match ui.trust() {
         WorkspaceMcpTrust::NoFile => (tr("settings.no_mcp_json_in_this_workspace"), Vec::new()),

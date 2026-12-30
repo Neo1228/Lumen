@@ -29,23 +29,16 @@ pub enum SettingsSub {
     WorkspaceFolder,
     Worktrees,
     OpenIn,
-    EditorDiffs,
 }
 
 impl SettingsSub {
-    pub const ALL: [Self; 4] = [
-        Self::WorkspaceFolder,
-        Self::Worktrees,
-        Self::OpenIn,
-        Self::EditorDiffs,
-    ];
+    pub const ALL: [Self; 3] = [Self::WorkspaceFolder, Self::Worktrees, Self::OpenIn];
 
     pub const fn title(self) -> &'static str {
         match self {
             Self::WorkspaceFolder => "Workspace folder",
             Self::Worktrees => "Worktrees from other tools",
             Self::OpenIn => "Open in",
-            Self::EditorDiffs => "Editor and diffs",
         }
     }
 
@@ -54,7 +47,6 @@ impl SettingsSub {
             Self::WorkspaceFolder => "folder",
             Self::Worktrees => "worktrees",
             Self::OpenIn => "open-in",
-            Self::EditorDiffs => "editor",
         }
     }
 
@@ -65,7 +57,6 @@ impl SettingsSub {
             "workdir" | "workspace-folder" | "workspace-nesting" => Some(Self::WorkspaceFolder),
             "worktree-sources" | "external-worktrees" => Some(Self::Worktrees),
             "open-in" | "open-in-apps" => Some(Self::OpenIn),
-            "editor-link" | "editor-diffs" => Some(Self::EditorDiffs),
             _ => None,
         }
     }
@@ -813,6 +804,7 @@ impl State {
                 StatusMessage::info(lumen_i18n::tr("state.msg.attach_picker_unavailable"));
             return;
         };
+        // Unbounded: one folder-dialog answer.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
@@ -877,7 +869,7 @@ impl State {
                 self.settings_set_text(SettingsField::WorktreeRoot, "");
                 self.request_workspace_scan();
             }
-            SettingsSub::OpenIn | SettingsSub::EditorDiffs => {}
+            SettingsSub::OpenIn => {}
         }
     }
 }

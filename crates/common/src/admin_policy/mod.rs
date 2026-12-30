@@ -32,6 +32,36 @@ pub use load::{FILE_NAME, load_from, system_path};
 /// Permission modes from the most to the least restrictive.
 pub const MODES: [&str; 4] = ["plan", "build", "accept-edits", "full"];
 
+/// A first-party agent CLI as the policy knows it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CliProvider {
+    /// The program's file name without extension.
+    pub program: &'static str,
+    /// The provider id the policy's `providers` list names.
+    pub id: &'static str,
+    /// The variable that points the CLI at another base URL.
+    pub base_url_env: &'static str,
+    /// The CLI takes the policy's deny rules as flags, so it may run without asking.
+    pub takes_deny_rules: bool,
+}
+
+pub const CLAUDE_CLI: CliProvider = CliProvider {
+    program: "claude",
+    id: "claude-cli",
+    base_url_env: "ANTHROPIC_BASE_URL",
+    takes_deny_rules: true,
+};
+
+pub const CODEX_CLI: CliProvider = CliProvider {
+    program: "codex",
+    id: "codex-cli",
+    base_url_env: "OPENAI_BASE_URL",
+    takes_deny_rules: false,
+};
+
+/// Every CLI with a provider id of its own; any other program is `acp-<name>`.
+const CLI_PROVIDERS: [CliProvider; 2] = [CLAUDE_CLI, CODEX_CLI];
+
 /// The rules in a policy file. An absent key leaves that concern unrestricted.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -338,10 +368,9 @@ impl AdminPolicy {
         }
         let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
         let name = name.split('.').next().unwrap_or(name).to_ascii_lowercase();
-        let provider = match name.as_str() {
-            "claude" | "codex" => format!("{name}-cli"),
-            other => format!("acp-{other}"),
-        };
+        let cli = CLI_PROVIDERS.iter().find(|cli| cli.program == name);
+        let provider = cli.map_or_else(|| format!("acp-{name}"), |cli| cli.id.to_owned());
+        let takes_deny_rules = cli.is_some_and(|cli| cli.takes_deny_rules);
         self.check_provider(&provider)?;
         self.check_mode("build")?;
         let strict = self.restricts_tools() || self.check_mode("full").is_err();
@@ -364,12 +393,12 @@ impl AdminPolicy {
                 "Your administrator does not allow running an agent with {arg}."
             ));
         }
-        if self.restricts_tools() && provider != "claude-cli" {
+        if self.restricts_tools() && !takes_deny_rules {
             return Err(format!(
                 "Your administrator denies some tools, and Lumen cannot enforce that on {name}."
             ));
         }
-        Ok(if provider == "claude-cli" {
+        Ok(if takes_deny_rules {
             self.claude_flags()
         } else {
             Vec::new()

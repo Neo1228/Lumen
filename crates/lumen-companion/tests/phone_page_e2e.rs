@@ -238,6 +238,7 @@ fn real_headless_chrome_e2e_phone_approves_only_after_reading_to_the_end() -> Re
     let state = json!({"approvals": [{
         "id": 3, "tool": "write_file", "detail": "write_file big.txt",
         "diff": lines(200), "diff_truncated": true,
+        "headline": "Edits big.txt", "undo": "no", "why": "Asks first.",
     }]});
     let (server, mut phone) = phone_with_request(&dir, &state)?;
 
@@ -245,6 +246,13 @@ fn real_headless_chrome_e2e_phone_approves_only_after_reading_to_the_end() -> Re
     assert!(phone.holds(&format!(
         "document.querySelector('{APPROVE}').textContent === 'Approve'"
     ))?);
+    // The summary is read first, above the details.
+    assert!(phone.holds(
+        "document.querySelector('#approvals .ask-summary').innerText.split('\\n').join('|') === \
+         \"Edits big.txt|Can't be undone|Asks first.\" && \
+         !!(document.querySelector('#approvals .ask-summary').compareDocumentPosition(\
+         document.querySelector('#approvals .diff')) & Node.DOCUMENT_POSITION_FOLLOWING)"
+    )?);
     // The end of what is on screen is not the end of the change: more has to be loaded.
     phone.swipe_to_end()?;
     assert!(phone.holds(DISABLED)?, "the change is not all there yet");

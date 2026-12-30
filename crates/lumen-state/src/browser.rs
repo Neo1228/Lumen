@@ -10,8 +10,6 @@ mod bookmarks;
 mod commands;
 mod cookie_import;
 mod design;
-mod layout;
-mod model;
 mod page_menu;
 mod prompt;
 mod routing;
@@ -19,19 +17,20 @@ pub(crate) mod suggest;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
-mod tests_round27;
-mod text;
+mod tests_library;
+
+use lumen_integrations::browser::panel::{layout, model, text};
 
 pub use self::design::DESIGN_NOTE_KEY;
-pub use self::layout::BrowserChrome;
-pub(crate) use self::model::normalize_address;
-pub use self::model::{
-    BrowserBookmark, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab, LinkAsk, PickMode,
-};
 pub use self::page_menu::BrowserMenuAction;
 pub(crate) use self::page_menu::PAGE_MENU_KEY;
 pub(crate) use self::routing::forward_error_text;
-pub use self::text::{download_text, status_text};
+pub use lumen_integrations::browser::panel::layout::BrowserChrome;
+pub(crate) use lumen_integrations::browser::panel::model::normalize_address;
+pub use lumen_integrations::browser::panel::model::{
+    BrowserBookmark, BrowserLogTab, BrowserOverlay, BrowserUi, FrozenTab, LinkAsk, PickMode,
+};
+pub use lumen_integrations::browser::panel::text::{download_text, status_text};
 
 /// Test hook: browser operations on this thread start no real browser.
 #[cfg(test)]

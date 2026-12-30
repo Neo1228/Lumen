@@ -57,6 +57,7 @@ scripts/check.sh --quick    # format and clippy
 scripts/check.sh            # format, clippy, tests, doctests, unused dependencies, licenses
 scripts/check.sh --doc      # rustdoc with warnings denied
 scripts/check_docs.sh       # links, docs index, crate READMEs, ownership table
+scripts/ci/arch_check.sh    # crate dependency rules and the crate graph
 cargo nextest run -p lumen-state   # one crate
 ```
 

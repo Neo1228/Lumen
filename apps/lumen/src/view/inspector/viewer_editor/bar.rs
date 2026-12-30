@@ -1,7 +1,8 @@
 //! The find, replace, go to line and rename bar above the editor text.
 
 use super::*;
-use crate::view::theme::{SPACE_LG, SPACE_SM, SPACE_XS};
+use crate::view::theme::ICON_MD;
+use crate::view::theme::{SPACE_LG, SPACE_SM, SPACE_XS, TARGET_MIN};
 
 pub(super) fn toggle(
     state: &State,
@@ -56,7 +57,7 @@ pub(super) fn input_box(
     };
     crate::view::widgets::press::Pressable::new(key, placeholder)
         .frame(row())
-        .size(Size::Fixed(width), Size::Fixed(22.0))
+        .size(Size::Fixed(width), Size::Fixed(TARGET_MIN))
         .radius(RADIUS_XS)
         .border(
             if focused {
@@ -74,7 +75,7 @@ pub(super) fn input_box(
 
 /// An icon button of the find bar.
 pub(super) fn bar_icon(state: &State, icon: AppIcon, key: &str, label: &str) -> El {
-    crate::view::widgets::icon_button(state, icon, key, label, 14.0, muted())
+    crate::view::widgets::icon_button(state, icon, key, label, ICON_MD, muted())
 }
 
 /// The bar above the text: one row for find, go to line and rename, two for replace.

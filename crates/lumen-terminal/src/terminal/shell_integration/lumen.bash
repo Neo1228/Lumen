@@ -19,10 +19,19 @@ fi
 # bash runs ~/.bash_logout only in its own login shells: do it on exit, before the user's
 # EXIT trap, as bash does.
 if [ -n "$_lumen_login" ]; then
+  _lumen_left=
   __lumen_logout() {
     local ret=$?
-    [ -r ~/.bash_logout ] && . ~/.bash_logout
+    if [ -z "$_lumen_left" ]; then
+      _lumen_left=1
+      [ -r ~/.bash_logout ] && . ~/.bash_logout
+    fi
     return "$ret"
+  }
+  # The builtin refuses outside a login shell.
+  builtin declare -F logout >/dev/null || logout() {
+    __lumen_logout
+    builtin exit "$@"
   }
   # `trap -- 'command' EXIT`: the third word is the user's command.
   builtin eval "_lumen_words=($(builtin trap -p EXIT))"

@@ -84,9 +84,13 @@ pub(crate) fn skills(
                 let home = lumen_core::proc::home_dir()
                     .ok_or_else(|| CliError::coded("io", "cannot find home directory"))?;
                 let dir_name = match agent.map(str::to_ascii_lowercase).as_deref() {
-                    Some("claude" | "claude-code") => ".claude",
-                    Some("codex" | "agents" | "opencode") => ".agents",
-                    _ => ".lumen",
+                    // Not a CLI: the folder several CLIs share.
+                    Some("agents") => ".agents",
+                    Some("claude-code") => ".claude",
+                    Some(id) => lumen_state::agent_spec(id)
+                        .and_then(|spec| spec.skills_dir)
+                        .unwrap_or(".lumen"),
+                    None => ".lumen",
                 };
                 home.join(dir_name).join("skills")
             };

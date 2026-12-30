@@ -474,49 +474,7 @@ impl State {
     }
 }
 
-/// Unix seconds of an ISO-8601 timestamp (`2026-12-19T10:00:00Z`, `+09:00` offsets included).
-pub(crate) fn parse_iso8601(text: &str) -> Option<i64> {
-    let text = text.trim();
-    let (date, rest) = text.split_once(['T', ' '])?;
-    let mut ymd = date.split('-');
-    let year: i64 = ymd.next()?.parse().ok()?;
-    let month: i64 = ymd.next()?.parse().ok()?;
-    let day: i64 = ymd.next()?.parse().ok()?;
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
-        return None;
-    }
-    let (clock, offset) = match rest.find(['Z', '+', '-']) {
-        Some(at) if rest[at..].starts_with('Z') => (&rest[..at], 0),
-        Some(at) => {
-            let sign = if rest[at..].starts_with('-') { -1 } else { 1 };
-            let digits: String = rest[at + 1..]
-                .chars()
-                .filter(char::is_ascii_digit)
-                .collect();
-            let hours: i64 = digits.get(..2)?.parse().ok()?;
-            let minutes: i64 = digits.get(2..4).unwrap_or("00").parse().ok()?;
-            (&rest[..at], sign * (hours * 3600 + minutes * 60))
-        }
-        None => (rest, 0),
-    };
-    let mut hms = clock.split(':');
-    let hour: i64 = hms.next()?.parse().ok()?;
-    let minute: i64 = hms.next().unwrap_or("0").parse().ok()?;
-    let second: i64 = hms
-        .next()
-        .and_then(|s| s.split('.').next())
-        .unwrap_or("0")
-        .parse()
-        .ok()?;
-    // Days from civil (Hinnant).
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * (month + if month > 2 { -3 } else { 9 }) + 2) / 5 + day - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + doe - 719_468;
-    Some(days * 86_400 + hour * 3600 + minute * 60 + second - offset)
-}
+pub(crate) use lumen_common::civil::parse_iso8601;
 
 impl State {
     /// The Updated column of a task: "3 hours ago" from its timestamp (empty when unknown).
@@ -525,31 +483,5 @@ impl State {
             return String::new();
         };
         lumen_i18n::relative_time(self.lang(), then, self.forge.tasks.now() as i64)
-    }
-}
-
-#[cfg(test)]
-mod time_tests {
-    use super::*;
-
-    #[test]
-    fn iso_timestamps_parse_with_offsets() {
-        assert_eq!(parse_iso8601("1970-01-01T00:00:00Z"), Some(0));
-        assert_eq!(parse_iso8601("2026-12-19T14:05:00Z"), Some(1_797_689_100));
-        assert_eq!(
-            parse_iso8601("2026-12-19T23:05:00+09:00"),
-            Some(1_797_689_100)
-        );
-        assert_eq!(
-            parse_iso8601("2026-12-19T09:05:00-05:00"),
-            Some(1_797_689_100)
-        );
-        assert_eq!(
-            parse_iso8601("2026-12-19 14:05:00.250Z"),
-            Some(1_797_689_100)
-        );
-        assert_eq!(parse_iso8601("garbage"), None);
-        assert_eq!(parse_iso8601("2026-13-01T00:00:00Z"), None);
-        assert_eq!(parse_iso8601(""), None);
     }
 }

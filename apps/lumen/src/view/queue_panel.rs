@@ -4,12 +4,15 @@
 use crate::icons::{self, AppIcon};
 use crate::state::State;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::chat::metrics::format_usd;
 use crate::view::chat::tools::tool_row_target;
+use crate::view::composer::{composer_offers_stop, composer_row_height};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, humanize_tool, text_width_px};
 use crate::view::theme::{FS_BODY, FS_SMALL, dim, edges, fg_text, muted};
 use crate::view::theme::{ICON_LG, ICON_SM, RADIUS_SM};
+use crate::view::todo_panel::{TODO_CLOSED_H, TODO_ROW_H, todo_expanded};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
 use crate::view::widgets::enter::{self, Side};
 use crate::view::widgets::{ghost_hover_fill, icon_button, is_hovered, spacer};
@@ -23,9 +26,14 @@ const HEADER_H: f32 = 32.0;
 const MAX_ROWS: usize = 6;
 /// Height of the "+N more" button row.
 const MORE_H: f32 = 28.0;
-/// Width of one 12px icon button (`icon_button` adds 12px).
 /// Gap under the tray.
 const GAP_BELOW: f32 = SPACE_XS;
+/// The transcript keeps this much while the pane allows it: the trays give up rows for it.
+const TRANSCRIPT_MIN_H: f32 = 120.0;
+/// One transcript line, which the trays leave wherever the pane allows it.
+const TRANSCRIPT_LINE_H: f32 = 24.0;
+/// The room a waiting card is left before the trays.
+const CARD_MIN_H: f32 = 200.0;
 /// Detail key that folds the list (the header chevron).
 const FOLD_KEY: &str = "chat.queue.folded";
 /// Detail key that lists every row instead of the first few.
@@ -34,43 +42,136 @@ const ALL_KEY: &str = "chat.queue.all";
 /// lucide `send` (paper plane) for the send-now action while no turn runs.
 const SEND_SVG: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.536 21.686a.5.5 0 0 0 .937-.024l6.5-19a.496.496 0 0 0-.635-.635l-19 6.5a.5.5 0 0 0-.024.937l7.93 3.18a2 2 0 0 1 1.112 1.11z"/><path d="m21.854 2.147-10.94 10.939"/></svg>"#;
 
-fn visible_rows(state: &State, count: usize) -> usize {
-    if state.is_detail_expanded(FOLD_KEY) {
-        0
-    } else if state.is_detail_expanded(ALL_KEY) {
-        count
-    } else {
-        count.min(MAX_ROWS)
+/// What sits between the transcript and the composer of a chat pane, sized so that the composer
+/// stays whole: a tray gives up rows, then itself, before anything covers it.
+#[derive(Clone, Copy, Default)]
+pub(in crate::view) struct Trays {
+    /// The tasks card.
+    pub(in crate::view) todo_h: f32,
+    /// Lines of the open tasks list, its pager included.
+    pub(in crate::view) todo_lines: usize,
+    pub(in crate::view) queue_h: f32,
+    /// Queued prompts the window has room for; 0 while only the header fits.
+    pub(in crate::view) queue_fit: usize,
+    /// First listed prompt and how many are listed.
+    pub(in crate::view) queue_first: usize,
+    pub(in crate::view) queue_rows: usize,
+    /// The running-turn line.
+    pub(in crate::view) turn_h: f32,
+}
+
+impl Trays {
+    pub(in crate::view) fn total(&self) -> f32 {
+        self.todo_h + self.queue_h + self.turn_h
     }
 }
 
-/// Height the queue tray occupies in the chat flow (0 when nothing is queued).
-pub(in crate::view) fn queue_panel_height(state: &State) -> f32 {
-    let count = state.chat_queued_count();
-    if count == 0 {
-        return 0.0;
+/// The page of a long list: how many "more" presses are in effect.
+pub(in crate::view) fn page(state: &State, prefix: &str) -> usize {
+    (1..)
+        .take_while(|page| state.is_detail_expanded(&format!("{prefix}{page}")))
+        .count()
+}
+
+/// Back to the first page of a paged list.
+pub(in crate::view) fn first_page(state: &mut State, prefix: &str) {
+    for n in (1..=page(state, prefix)).rev() {
+        state.toggle_details(format!("{prefix}{n}"));
     }
-    let rows = visible_rows(state, count);
-    let more = if rows > 0 && count > rows {
-        MORE_H
+}
+
+/// Lines of `line_h` that fit in `room`; where not all `count` do, one of `pager_h` goes to the
+/// line that leads to the rest.
+fn lines_in(room: f32, count: usize, line_h: f32, pager_h: f32) -> usize {
+    let whole = (room.max(0.0) / line_h).floor() as usize;
+    if whole >= count {
+        count
     } else {
+        ((room - pager_h).max(0.0) / line_h).floor() as usize
+    }
+}
+
+/// The trays of a chat pane `pane_h` tall whose lane is `lane_w` wide. The composer comes first,
+/// then the running-turn line, the queue's header, the tasks card, their rows, and the
+/// transcript's 120 px, which the rows give way to.
+pub(in crate::view) fn trays(state: &State, lane_w: f32, pane_h: f32) -> Trays {
+    let mut trays = Trays::default();
+    let card = if state.visible_approvals().is_empty() {
         0.0
+    } else {
+        CARD_MIN_H
     };
-    HEADER_H + rows as f32 * ROW_H + more + GAP_BELOW
+    let composer = composer_row_height(state, lane_w, pane_h);
+    let mut left = pane_h - composer;
+    let turn = turn_line_height(state);
+    if left >= turn {
+        trays.turn_h = turn;
+        left -= turn;
+    }
+    left -= card;
+    let queued = state.chat_queued_count();
+    if queued > 0 && left >= HEADER_H + GAP_BELOW {
+        trays.queue_h = HEADER_H + GAP_BELOW;
+        left -= trays.queue_h;
+    }
+    let tasks = state.todos().len();
+    if tasks > 0 && left >= TODO_CLOSED_H {
+        trays.todo_h = TODO_CLOSED_H;
+        left -= TODO_CLOSED_H;
+    }
+    // Rows aim to leave the transcript its floor, and get at least one where a line of it stays.
+    let spare = left - TRANSCRIPT_MIN_H;
+    if trays.queue_h > 0.0 && !state.is_detail_expanded(FOLD_KEY) {
+        let mut fit = lines_in(spare, queued, ROW_H, MORE_H);
+        if fit == 0 && left - TRANSCRIPT_LINE_H >= ROW_H + MORE_H {
+            fit = 1;
+        }
+        trays.queue_fit = fit;
+        let (first, rows) = if state.is_detail_expanded(ALL_KEY) && fit > 0 {
+            let first = (page(state, PAGE_KEY) * fit).min((queued - 1) / fit * fit);
+            (first, fit.min(queued - first))
+        } else {
+            (0, queued.min(MAX_ROWS.min(fit)))
+        };
+        trays.queue_first = first;
+        trays.queue_rows = rows;
+        let more = if rows > 0 && queued > rows {
+            MORE_H
+        } else {
+            0.0
+        };
+        let used = rows as f32 * ROW_H + more;
+        trays.queue_h += used;
+        left -= used;
+    }
+    if trays.todo_h > 0.0 && todo_expanded(state) {
+        let room = left - TRANSCRIPT_MIN_H;
+        let mut lines = lines_in(room, tasks, TODO_ROW_H, 0.0);
+        if lines < tasks.min(2) && left - TRANSCRIPT_LINE_H >= 2.0 * TODO_ROW_H {
+            lines = tasks.min(2);
+        }
+        // One line alone could only be the pager.
+        trays.todo_lines = if lines < tasks && lines < 2 { 0 } else { lines };
+        trays.todo_h += trays.todo_lines as f32 * TODO_ROW_H;
+    }
+    trays
 }
 
 /// Height of the running-turn line.
 const TURN_LINE_H: f32 = 24.0;
 
-/// Below this window height a waiting card takes the running-turn line's room: the turn is
-/// waiting for the answer anyway.
+/// Page keys of the queue: each press of "more" past the window's room adds one.
+const PAGE_KEY: &str = "chat.queue.page.";
+
+/// Below this window height an approval card drops its optional rows to keep the request.
 pub(in crate::view) const SHORT_WINDOW_H: f32 = 440.0;
 
-/// Height the running-turn line takes above the composer (0 while no turn runs).
-pub(in crate::view) fn turn_line_height(state: &State) -> f32 {
-    let card_needs_it =
-        state.panels().viewport.1 < SHORT_WINDOW_H && !state.visible_approvals().is_empty();
-    if state.turn_activity().is_some() && !card_needs_it {
+/// Height the running-turn line wants above the composer: 0 while no turn runs, and while a
+/// card waits for the answer, which already says so.
+fn turn_line_height(state: &State) -> f32 {
+    let card_says_it = !state.visible_approvals().is_empty()
+        && (state.turn_waits_for_you() || state.panels().viewport.1 < SHORT_WINDOW_H);
+    if state.turn_activity().is_some() && !card_says_it {
         TURN_LINE_H
     } else {
         0.0
@@ -88,19 +189,23 @@ pub(in crate::view) fn turn_line(state: &State, chat_w: f32) -> El {
         return stalled_line(state, width, quiet);
     }
     let duration = crate::view::text::format_duration(secs.max(1));
-    let text = if state.turn_waits_for_you() {
-        [tr("ui_polish.step.waiting"), duration].join(" · ")
+    let mut target = String::new();
+    let mut parts = if state.turn_waits_for_you() {
+        vec![tr("ui_polish.step.waiting"), duration]
     } else if let Some((name, detail)) = step {
-        let (words, target) = plain_step(&name, &detail);
-        let mut parts = vec![words, duration];
-        parts.extend((!target.is_empty()).then_some(target));
-        parts.join(" · ")
+        let (words, on) = plain_step(&name, &detail);
+        target = on;
+        vec![words, duration]
     } else {
-        tr_args(
+        vec![tr_args(
             "chat_agents.turn.working_for",
             &[("duration", Arg::Str(&duration))],
-        )
+        )]
     };
+    // Before the target, which is what a narrow line cuts.
+    parts.extend(state.turn_cost_usd().map(format_usd));
+    parts.extend((!target.is_empty()).then_some(target));
+    let text = parts.join(" · ");
     let shown = fit_text(&text, FS_SMALL, width - 16.0, false);
     turn_row(width, text).child(
         El::text(shown, FS_SMALL, muted())
@@ -145,23 +250,24 @@ fn stalled_line(state: &State, width: f32, quiet: u64) -> El {
         tr("ui_polish.stall.steer"),
         State::steer_stalled_turn,
     );
-    let (stop, stop_w) = button("chat.turn.stop", tr("ui_polish.stall.stop"), State::stop);
-    let shown = fit_text(
-        &text,
-        FS_SMALL,
-        width - 16.0 - steer_w - stop_w - 16.0,
-        false,
-    );
+    // The composer's round button is already Stop, except while a draft makes it Queue.
+    let stop = (!composer_offers_stop(state))
+        .then(|| button("chat.turn.stop", tr("ui_polish.stall.stop"), State::stop));
+    let buttons_w = steer_w + stop.as_ref().map_or(0.0, |(_, stop_w)| stop_w + SPACE_MD);
+    let shown = fit_text(&text, FS_SMALL, width - 16.0 - buttons_w - SPACE_MD, false);
     // The name leaves the duration out: it changes every second and would be said again.
-    turn_row(width, tr("ui_polish.stall.label"))
+    let mut line = turn_row(width, tr("ui_polish.stall.label"))
         .gap(SPACE_MD)
         .child(
             El::text(shown, FS_SMALL, t().warning_text)
                 .fit_content()
                 .height(Size::Fixed(16.0)),
         )
-        .child(steer)
-        .child(stop)
+        .child(steer);
+    if let Some((stop, _)) = stop {
+        line = line.child(stop);
+    }
+    line
 }
 
 /// The running call in words anyone reads, and what it is on. Internal tool names never show.
@@ -210,29 +316,96 @@ fn row_hovered(state: &State, index: usize) -> bool {
         .is_some_and(|(_, tail)| tail.parse::<usize>() == Ok(index))
 }
 
+/// Motion identity of queued row `index`: the prompt it shows, not its position. Equal prompts are
+/// told apart by their order.
+fn row_identity(cards: &[crate::state::QueuedCard], index: usize) -> String {
+    let card = &cards[index];
+    let nth = cards[..index].iter().filter(|other| *other == card).count();
+    format!(
+        "queue.item:{}:{}:{}:{nth}",
+        card.chat.as_deref().unwrap_or_default(),
+        card.full.len(),
+        card.preview
+    )
+}
+
+/// "+N more" under the rows: it opens the list, and where the window cannot hold it all, turns
+/// to the next page and at last back to the start.
+fn more_button(state: &State, trays: &Trays, total: usize) -> El {
+    let open = state.is_detail_expanded(ALL_KEY);
+    let shown = trays.queue_rows;
+    let next = trays.queue_first + shown;
+    let label = if next < total {
+        tr_args("chat.queue.more", &[("n", Arg::Usize(total - next))])
+    } else {
+        tr("chat.queue.start")
+    };
+    // Opening a list the window already cuts short shows the same rows, so it turns the page too.
+    let turns = open || trays.queue_fit <= shown;
+    let turn_page = page(state, PAGE_KEY) + 1;
+    let spec = ButtonSpec::new("queue.more", &label)
+        .variant(ButtonVariant::Ghost)
+        .size(ButtonSize::Sm24)
+        .width((text_width_px(&label, FS_SMALL, true) + 12.0).ceil())
+        .radius(RADIUS_SM)
+        .fill(if is_hovered(state, "queue.more") {
+            ghost_hover_fill()
+        } else {
+            Color::TRANSPARENT
+        });
+    Button::new(spec)
+        .on_press(move |s: &mut State| {
+            if next >= total {
+                first_page(s, PAGE_KEY);
+                s.toggle_details(ALL_KEY.to_owned());
+                return;
+            }
+            if !open {
+                s.toggle_details(ALL_KEY.to_owned());
+            }
+            if turns {
+                s.toggle_details(format!("{PAGE_KEY}{turn_page}"));
+            }
+        })
+        .build(state)
+}
+
 /// The queue tray, or a zero-height spacer when nothing is queued. It sits on the canvas with no
 /// card: a fold header, one row per prompt with a Steer button (send now), tools on hover.
-pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
+pub(in crate::view) fn queue_panel(state: &State, chat_w: f32, trays: &Trays) -> El {
     let cards = state.chat_queue_cards();
-    if cards.is_empty() {
+    if cards.is_empty() || trays.queue_h <= 0.0 {
         return row().size(Size::Grow(1.0), Size::Fixed(0.0));
     }
-    let height = queue_panel_height(state);
+    let height = trays.queue_h;
     let tray_w = chat_w.max(160.0);
     let total = cards.len();
     let folded = state.is_detail_expanded(FOLD_KEY);
-    let shown_rows = visible_rows(state, total);
-    let header_label = if folded {
+    let (first, shown_rows) = (trays.queue_first, trays.queue_rows);
+    // With no room for a row the header only counts: there is nothing to fold or open.
+    let cramped = !folded && trays.queue_fit == 0;
+    let header_label = if folded || cramped {
         tr_args("chat.queue.count", &[("n", Arg::Usize(total))])
     } else {
         tr("chat.queue.title")
     };
     let hovered_header = is_hovered(state, "queue.fold");
-    let header = row()
+    let mut header = row()
         .size(Size::Fixed(tray_w), Size::Fixed(HEADER_H))
         .padding(edges(SPACE_SM, 0.0, SPACE_SM, 0.0))
-        .align(Align::Center)
-        .child(
+        .align(Align::Center);
+    header = if cramped {
+        // Where the button's label would sit.
+        header.padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0)).child(
+            El::text(header_label.clone(), FS_SMALL, fg_text())
+                .medium()
+                .size(
+                    Size::Fixed(text_width_px(&header_label, FS_SMALL, true).ceil() + 1.0),
+                    Size::Fixed(16.0),
+                ),
+        )
+    } else {
+        header.child(
             crate::view::widgets::press::Pressable::new("queue.fold", tr("chat.queue.fold"))
                 .rest(if hovered_header {
                     ghost_hover_fill()
@@ -278,7 +451,8 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                         ),
                     |s: &mut State| s.toggle_details(FOLD_KEY.to_owned()),
                 ),
-        );
+        )
+    };
     let mut tray = col()
         .key("chat.queue")
         .role("list")
@@ -289,7 +463,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         .child(header);
     // A narrow tray keeps only the icon; the button's name still says what it does.
     let icon_only = tray_w < 420.0;
-    for (index, item) in cards.iter().enumerate().take(shown_rows) {
+    for (index, item) in cards.iter().enumerate().skip(first).take(shown_rows) {
         let hovered = row_hovered(state, index);
         // Sending now stops only the row's own chat.
         let busy = item.interrupts;
@@ -345,7 +519,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         };
         let mut line = row()
             .key(format!("queue.row.{index}"))
-            .enter(enter::list_insert(&format!("queue.row.{index}")))
+            .enter(enter::list_insert(&row_identity(&cards, index)))
             .size(Size::Fixed(tray_w), Size::Fixed(ROW_H))
             .padding(edges(SPACE_XL, 0.0, SPACE_SM, 0.0))
             .gap(SPACE_MD)
@@ -387,7 +561,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                     AppIcon::Pencil,
                     &format!("queue.edit.{index}"),
                     &tr("chat.queue.edit"),
-                    12.0,
+                    ICON_SM,
                     dimmed(muted()),
                 )
                 .on_press(move |s: &mut State| {
@@ -404,7 +578,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                         AppIcon::ArrowUp,
                         &format!("queue.up.{index}"),
                         &tr("chat.queue.up"),
-                        12.0,
+                        ICON_SM,
                         dimmed(if index == 0 { dim() } else { muted() }),
                     )
                     .on_press(move |s: &mut State| {
@@ -417,7 +591,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                         AppIcon::ArrowDown,
                         &format!("queue.down.{index}"),
                         &tr("chat.queue.down"),
-                        12.0,
+                        ICON_SM,
                         dimmed(if index + 1 == total { dim() } else { muted() }),
                     )
                     .on_press(move |s: &mut State| {
@@ -431,7 +605,7 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
                 AppIcon::Trash,
                 &format!("queue.remove.{index}"),
                 &tr("chat.queue.remove"),
-                14.0,
+                ICON_SM,
                 dimmed(muted()),
             )
             .on_press(move |s: &mut State| {
@@ -475,27 +649,12 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
         tray = tray.child(line);
     }
     if shown_rows > 0 && total > shown_rows {
-        let more = tr_args("chat.queue.more", &[("n", Arg::Usize(total - shown_rows))]);
-        let more_spec = ButtonSpec::new("queue.more", &more)
-            .variant(ButtonVariant::Ghost)
-            .size(ButtonSize::Sm24)
-            .width((text_width_px(&more, FS_SMALL, true) + 12.0).ceil())
-            .radius(RADIUS_SM)
-            .fill(if is_hovered(state, "queue.more") {
-                ghost_hover_fill()
-            } else {
-                Color::TRANSPARENT
-            });
         tray = tray.child(
             row()
                 .size(Size::Fixed(tray_w), Size::Fixed(MORE_H))
                 .padding(edges(SPACE_MD, 0.0, 0.0, 0.0))
                 .align(Align::Center)
-                .child(
-                    Button::new(more_spec)
-                        .on_press(|s: &mut State| s.toggle_details(ALL_KEY.to_owned()))
-                        .build(state),
-                ),
+                .child(more_button(state, trays, total)),
         );
     }
     row()
@@ -509,6 +668,22 @@ pub(in crate::view) fn queue_panel(state: &State, chat_w: f32) -> El {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_rows_motion_identity_follows_its_prompt_not_its_position() {
+        let card = |text: &str| crate::state::QueuedCard {
+            preview: text.to_owned(),
+            extra_lines: 0,
+            full: text.to_owned(),
+            chat: None,
+            interrupts: false,
+            waiting: None,
+        };
+        let before = [card("a"), card("b"), card("b")];
+        let after = [card("b"), card("b")];
+        assert_eq!(row_identity(&before, 1), row_identity(&after, 0));
+        assert_ne!(row_identity(&before, 1), row_identity(&before, 2));
+    }
+
     use super::*;
 
     #[test]

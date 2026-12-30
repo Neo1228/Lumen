@@ -45,26 +45,6 @@ fn lane_label(lane: DashboardLane) -> String {
     }
 }
 
-fn summary_line(state: &State, cards: &[DashboardCard]) -> String {
-    let needs = cards
-        .iter()
-        .filter(|card| card.lane == DashboardLane::NeedsYou)
-        .count();
-    let working = cards
-        .iter()
-        .filter(|card| card.lane == DashboardLane::Working)
-        .count();
-    let _ = state;
-    tr_args(
-        "a11y_i18n.plural.dashboard.summary",
-        &[
-            ("total", Arg::Usize(cards.len())),
-            ("needs", Arg::Usize(needs)),
-            ("working", Arg::Usize(working)),
-        ],
-    )
-}
-
 /// Height of the search field and the filter pills beside it.
 const TOOLBAR_H: f32 = 34.0;
 /// Air between the page header hairline and the toolbar.
@@ -196,22 +176,6 @@ pub(super) fn dashboard_body(state: &State, width: f32) -> (El, f32) {
         blocks.push(dashboard_toolbar(state, width));
         total += TOOLBAR_H + TOOLBAR_TOP + 12.0;
     }
-    let summary = summary_line(state, &cards);
-    blocks.push(
-        row()
-            .key("dashboard.summary")
-            .size(Size::Fixed(width), Size::Fixed(28.0))
-            .align(Align::Center)
-            .gap(SPACE_MD)
-            .child(fixed_label(
-                &fit_text(&summary, FS_SMALL, width - 8.0, false),
-                FS_SMALL,
-                muted(),
-                17.0,
-            )),
-    );
-    total += 28.0 + 12.0;
-
     if cards.is_empty() && all_cards > 0 {
         blocks.push(
             col()
@@ -451,7 +415,7 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
     // The ⋯ button holds the top right corner.
     let name = fit_text(&card.name, FS_BODY, width - 16.0 - OVERFLOW_W - 12.0, true);
     let detail = fit_text(&card.detail, FS_TINY, width - 12.0, false);
-    let status_color = lane_color(card.lane);
+    let parked = card.archived || card.sleeping;
     let status = match card.lane {
         DashboardLane::NeedsYou => tr("dashboard.lane.needs_you"),
         DashboardLane::Working => tr("dashboard.lane.working"),
@@ -504,6 +468,11 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
         )
     };
     let status_w = 72.0_f32.min((width - 24.0) * 0.48);
+    let meta_w = if parked {
+        (width - 24.0 - status_w - 10.0).max(24.0)
+    } else {
+        width - 24.0
+    };
     let card_label = tr_args(
         "dashboard.card_aria",
         &[
@@ -578,42 +547,21 @@ fn dashboard_card(state: &State, index: usize, card: &DashboardCard, width: f32)
                                     .size(Size::Fixed(width - 16.0), Size::Fixed(16.0))
                                     .align(Align::Center)
                                     .gap(SPACE_XS)
-                                    .child(
-                                        row()
-                                            .size(Size::Fixed(6.0), Size::Fixed(6.0))
-                                            .fill(if card.lane == DashboardLane::Done {
-                                                green()
-                                            } else if card.lane == DashboardLane::Working {
-                                                cyan()
-                                            } else if card.archived || card.sleeping {
-                                                dim()
-                                            } else {
-                                                status_color
-                                            })
-                                            .radius(RADIUS_CHIP),
-                                    )
-                                    .child(
+                                    // The column already names the lane; only a state it does not
+                                    // say (archived, sleeping) is written on the card.
+                                    .children(parked.then(|| {
                                         El::text(
                                             fit_text(&status_text, FS_TINY, status_w, false),
                                             FS_TINY,
-                                            if card.archived || card.sleeping {
-                                                dim()
-                                            } else {
-                                                status_color
-                                            },
+                                            dim(),
                                         )
                                         .fit_content()
-                                        .height(Size::Fixed(16.0)),
-                                    )
-                                    .child(spacer())
+                                        .height(Size::Fixed(16.0))
+                                    }))
+                                    .children(parked.then(spacer))
                                     .child(
                                         El::text(
-                                            fit_text(
-                                                &meta,
-                                                FS_TINY,
-                                                (width - 24.0 - status_w - 10.0).max(24.0),
-                                                false,
-                                            ),
+                                            fit_text(&meta, FS_TINY, meta_w, false),
                                             FS_TINY,
                                             dim(),
                                         )

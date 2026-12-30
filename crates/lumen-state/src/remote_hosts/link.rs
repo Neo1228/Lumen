@@ -19,9 +19,13 @@ pub(crate) fn piped_command(
     Ok(command)
 }
 
+/// Lines read from a remote pipe and not yet taken. A full queue holds the reader, and with it
+/// the remote's output: a turn streaming faster than the UI draws cannot fill memory.
+const LINE_QUEUE: usize = 256;
+
 /// Read `pipe` line by line on a thread of its own.
 pub(crate) fn line_reader(pipe: impl Read + Send + 'static) -> Result<Receiver<String>, String> {
-    let (sender, lines) = mpsc::channel();
+    let (sender, lines) = mpsc::sync_channel(LINE_QUEUE);
     std::thread::Builder::new()
         .name("lumen-remote-stdout".to_owned())
         .spawn(lumen_i18n::inherit(move || {
@@ -251,5 +255,62 @@ impl Forward {
     pub(crate) fn stop(mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use super::*;
+
+    /// A pipe that shows whether its reader thread still holds it.
+    struct Held {
+        text: std::io::Cursor<String>,
+        _held: Arc<()>,
+    }
+
+    impl Read for Held {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            self.text.read(buf)
+        }
+    }
+
+    fn flood(lines: usize) -> (Held, Arc<()>) {
+        let text = (0..lines).map(|n| format!("{n}\n")).collect();
+        let held = Arc::new(());
+        let pipe = Held {
+            text: std::io::Cursor::new(text),
+            _held: Arc::clone(&held),
+        };
+        (pipe, held)
+    }
+
+    #[test]
+    fn a_remote_that_outpaces_the_reader_is_held_back_and_loses_no_line() {
+        let count = LINE_QUEUE * 8;
+        let (pipe, held) = flood(count);
+        let lines = line_reader(pipe).expect("reader");
+        std::thread::sleep(Duration::from_millis(100));
+        assert_eq!(
+            Arc::strong_count(&held),
+            2,
+            "the full queue holds the reader"
+        );
+        let got: Vec<String> = lines.iter().collect();
+        assert_eq!(got.len(), count);
+        assert!(
+            got.iter()
+                .enumerate()
+                .all(|(n, line)| *line == n.to_string())
+        );
+    }
+
+    #[test]
+    fn dropping_the_lines_ends_a_held_reader() {
+        let (pipe, held) = flood(LINE_QUEUE * 8);
+        drop(line_reader(pipe).expect("reader"));
+        lumen_common::testutil::wait_for("the reader to end", || Arc::strong_count(&held) == 1);
     }
 }

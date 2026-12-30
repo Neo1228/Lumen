@@ -1,5 +1,7 @@
 //! Editor buffer, path sandboxing and atomic save tests.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::*;
 use lumen_common::testutil::TestDir;
 static TEST_COUNTER: AtomicU64 = AtomicU64::new(0);

@@ -1,6 +1,8 @@
 //! The console and network drawer and the footer.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS_PLUS;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
@@ -51,7 +53,7 @@ pub(super) fn browser_logs(state: &State, width: f32, height: f32) -> El {
                 AppIcon::Refresh,
                 "browser.logs.refresh",
                 &tr("browser.refresh_logs"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| {
@@ -115,7 +117,7 @@ pub(super) fn log_body(lines: Vec<(String, Color)>, width: f32, height: f32, emp
     }
     let mut body = col()
         .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_LG, 5.0, SPACE_LG, 0.0))
+        .padding(edges(SPACE_LG, SPACE_XS_PLUS, SPACE_LG, 0.0))
         .gap(0.0)
         .clip();
     for (line, color) in &lines {

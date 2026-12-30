@@ -81,25 +81,6 @@ impl State {
         }
     }
 
-    pub fn remove_automation(&mut self, id: &str) {
-        match lumen_workspace::automations::remove(&mut self.automation.automations, id)
-            .and_then(|()| lumen_workspace::automations::save(&self.automation.automations))
-        {
-            Ok(()) => {
-                self.status = StatusMessage::success(lumen_i18n::tr_args(
-                    "state.msg.removed_automation_id",
-                    &[("id", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&id)))],
-                ))
-            }
-            Err(err) => {
-                self.status = StatusMessage::error(lumen_i18n::tr_args(
-                    "state.msg.automation_error_err",
-                    &[("err", lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&err)))],
-                ))
-            }
-        }
-    }
-
     /// Start an automation run. A non-empty precheck runs on a worker thread and finishes in
     /// `poll_automation_job`, so the UI never blocks on it; an empty precheck finishes at once.
     pub(super) fn run_automation(&mut self, selector: &str) -> Result<String, String> {

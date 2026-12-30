@@ -35,8 +35,8 @@ use filters::{Facet, Filters, RAIL_W, description, facets, filter_bar, passes, r
 use list::{heading_row, list_column, problem_row, reset_bar};
 use policy::{button_w, file_actions, fixed_h, fixed_w, policy_card};
 use recorder::{
-    CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, chip, conflict_buttons, controls_block,
-    hint_text, menu_button, recorder,
+    CAP_H, CONTROL_GAP, HINT_LINE_H, caps, caps_width, conflict_buttons, controls_block, hint_text,
+    menu_button, recorder, shortcut_pill,
 };
 
 const ELLIPSIS: &str = include_str!("../../../../../assets/icons/ellipsis.svg");

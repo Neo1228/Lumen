@@ -295,17 +295,13 @@ pub(super) const ALPHA_SOFT: u8 = 14;
 pub(super) const ALPHA_HOVER: u8 = 18;
 pub(super) const ALPHA_HOVER_STRONG: u8 = 20;
 
-/// Scale steps no shared widget draws yet.
-#[allow(unused_imports, reason = "steps adopted as call sites migrate")]
-pub(super) use crate::theme_tokens::{
-    CONTROL_MD, GROUP_GAP, ITEM_GAP, SECTION_GAP, SPACE_2XL, SPACE_3XL, SPACE_4XL, SPACE_LG,
-};
-
 /// Spacing, control, elevation, material and state tokens (`theme_tokens_scale.rs`).
 pub(super) use crate::theme_tokens::{
-    CONTROL_LG, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, Material,
-    ROW_DETAIL_H, ROW_DETAIL_H_COMPACT, ROW_H, ROW_H_COMPACT, SPACE_2XS, SPACE_MD, SPACE_SM,
-    SPACE_XL, SPACE_XS, disabled, focus_ring, state_hover, state_selected,
+    CONTROL_LG, CONTROL_MD, CONTROL_SM, CONTROL_XL, CONTROL_XS, Elevation, FOCUS_RING_W, HAIRLINE,
+    Material, ROW_DETAIL_H, ROW_DETAIL_H_COMPACT, ROW_H, ROW_H_COMPACT, SPACE_2XL, SPACE_2XS,
+    SPACE_2XS_PLUS, SPACE_3XL, SPACE_4XL, SPACE_5XL, SPACE_6XL, SPACE_LG, SPACE_LG_PLUS, SPACE_MD,
+    SPACE_SM, SPACE_XL, SPACE_XL_PLUS, SPACE_XS, SPACE_XS_PLUS, disabled, focus_ring, state_hover,
+    state_selected,
 };
 
 /// A step of the type hierarchy: size, line box and weight.
@@ -318,15 +314,9 @@ pub(super) struct TextStyle {
 
 /// Heading and text roles, so panes pick a level instead of a size and weight.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "role adopted as call sites migrate")]
 pub(super) enum TextRole {
-    /// Page and dialog titles.
-    PageTitle,
-    /// A titled section of a page.
-    SectionTitle,
     /// A group header inside a section or sidebar.
     GroupTitle,
-    Body,
     /// Row titles and control labels.
     Label,
     /// Secondary detail and hints.
@@ -337,10 +327,7 @@ impl TextRole {
     pub(super) const fn style(self) -> TextStyle {
         use lumen_framework::FontWeight::{Regular, SemiBold};
         let (size, line, weight) = match self {
-            Self::PageTitle => (FS_XL, 24.0, SemiBold),
-            Self::SectionTitle => (FS_MD, 20.0, SemiBold),
             Self::GroupTitle => (FS_SMALL, LINE_H_SMALL, SemiBold),
-            Self::Body => (FS_BODY, LINE_H_BODY, Regular),
             Self::Label => (FS_SMALL, LINE_H_SMALL, Regular),
             Self::Caption => (FS_TINY, LINE_H_SMALL, Regular),
         };
@@ -421,6 +408,14 @@ pub(super) const LINE_H_MICRO: f32 = 14.0;
 pub(super) const LINE_H_SMALL: f32 = 16.0;
 pub(super) const LINE_H_BODY: f32 = 18.0;
 
+/// Smallest pointer target (WCAG 2.2 SC 2.5.8).
+pub(super) const TARGET_MIN: f32 = 24.0;
+
+/// Text box height of a code line in a row `row_h` tall: the body line box at the default size.
+pub(super) fn code_line_h(font_size: f32, row_h: f32) -> f32 {
+    (font_size * 1.4).round().min(row_h)
+}
+
 /// Scrim opacities of the overlay materials.
 pub(super) const SCRIM_ALPHA: u8 = Material::ModalScrim.alpha();
 pub(super) const SHEET_SCRIM_ALPHA: u8 = Material::SheetScrim.alpha();
@@ -469,6 +464,12 @@ pub(super) const ICON_2XS: f32 = 8.0;
 pub(super) const ICON_LG_PLUS: f32 = 18.0;
 pub(super) const ICON_2XL: f32 = 24.0;
 pub(super) const ICON_3XL: f32 = 32.0;
+/// Half steps that several rows already share.
+pub(super) const ICON_XS_PLUS: f32 = 11.0;
+pub(super) const ICON_SM_PLUS: f32 = 13.0;
+pub(super) const ICON_MD_PLUS: f32 = 15.0;
+/// Height of a framed icon-only button.
+pub(super) const ICON_BUTTON_H: f32 = 28.0;
 pub(super) const FS_HERO: f32 = 24.0;
 pub(super) const FS_3XL: f32 = 26.0;
 pub(super) const FS_DISPLAY: f32 = 28.0;

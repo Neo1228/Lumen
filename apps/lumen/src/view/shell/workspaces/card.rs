@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
+use crate::theme_tokens::{SPACE_LG_PLUS, SPACE_MD_PLUS};
+use crate::view::theme::ICON_SM;
 
 /// Tone of the attention state: the "Needs you" pill and its orange status dot.
 pub(super) fn attention_ink() -> Color {
@@ -122,21 +124,9 @@ pub(super) fn card_fill(active: bool, hovered: bool) -> Color {
 
 /// Display name of an agent glyph id, for tooltips and the accessible label.
 pub(in crate::view) fn glyph_name(glyph: &str) -> String {
-    match glyph {
-        "anthropic" | "claude" => "Claude", // i18n-ignore
-        "openai" | "codex" => "Codex",      // i18n-ignore
-        "google" | "gemini" => "Gemini",    // i18n-ignore
-        "ollama" | "local" => "Ollama",     // i18n-ignore
-        "opencode" => "OpenCode",           // i18n-ignore
-        "aider" => "Aider",                 // i18n-ignore
-        "goose" => "Goose",                 // i18n-ignore
-        "copilot" => "Copilot",             // i18n-ignore
-        "cursor-agent" => "Cursor",         // i18n-ignore
-        "droid" => "Droid",                 // i18n-ignore
-        "amp" => "Amp",                     // i18n-ignore
-        _ => "Lumen",                       // i18n-ignore // i18n-ignore
-    }
-    .to_owned()
+    crate::view::brand_marks::display_name(glyph)
+        .unwrap_or("Lumen") // i18n-ignore
+        .to_owned()
 }
 
 pub(in super::super) fn mark_state_label(state: AgentMarkState) -> String {
@@ -285,7 +275,10 @@ pub(super) fn workspace_card(
     }
     if working && !waiting {
         cluster_w += 12.0;
-        cluster.push(crate::view::widgets::working_spinner(12.0, working_ink()));
+        cluster.push(crate::view::widgets::working_spinner(
+            ICON_SM,
+            working_ink(),
+        ));
     } else {
         if dim_row {
             cluster_w += 14.0 + 4.0;
@@ -466,7 +459,7 @@ pub(super) fn workspace_card(
                 .selected(row_view.active || state.workspace_selected(&row_view.path))
                 .size(Size::Grow(1.0), Size::Fixed(card_h))
                 .radius(RADIUS_LG)
-                .padding(edges(11.0, pad_y, 9.0, pad_y))
+                .padding(edges(SPACE_LG_PLUS, pad_y, SPACE_MD_PLUS, pad_y))
                 .align(Align::Center)
                 .child(body),
             move |s: &mut State| s.press_workspace_row(&path),

@@ -68,6 +68,7 @@ impl State {
         }
         let root =
             lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
+        // Unbounded: one event per matching file, and a search stops at its result cap.
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);

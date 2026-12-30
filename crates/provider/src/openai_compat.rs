@@ -56,9 +56,8 @@ pub(crate) fn reasoning_effort(request: &ChatRequest) -> Option<&'static str> {
 /// prompt cache, the table price with its write rate. Zero leaves the pricing to the registry,
 /// which knows no write rate.
 ///
-/// The field is `usage.prompt_tokens_details.cache_write_tokens` of Chat Completions
-/// (<https://developers.openai.com/api/reference/resources/chat/subresources/completions/streaming-events>,
-/// read 2026-12-28).
+/// The field is `usage.prompt_tokens_details.cache_write_tokens` of the Chat Completions
+/// streaming events.
 pub(crate) fn cost_with_cache_write(
     pricing: ModelPricing,
     numbers: &UsageNumbers,

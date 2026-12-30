@@ -24,7 +24,7 @@ static RING: Mutex<VecDeque<Crumb>> = Mutex::new(VecDeque::new());
 static DURABLE: OnceLock<Mutex<Option<PathBuf>>> = OnceLock::new();
 
 fn clip(text: &str, max: usize) -> String {
-    let mut out: String = text.chars().take(max).collect();
+    let mut out = lumen_common::text::prefix_chars(text, max).to_owned();
     out.retain(|ch| !ch.is_control());
     out
 }

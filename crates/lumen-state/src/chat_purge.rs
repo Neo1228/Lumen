@@ -68,6 +68,9 @@ fn spill_ids(session: &Session) -> Vec<String> {
             let replaced = shake::shake_rounds(&msg.rounds, &spill::id_of).1;
             ids.extend(replaced.iter().map(|text| spill::id_of(text)));
             ids.extend(round_refs(&msg.rounds));
+            ids.push(spill::id_of(&shake::tool_spill_text(
+                msg.unrecorded_tools(),
+            )));
         }
     }
     ids

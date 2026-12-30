@@ -636,10 +636,7 @@ fn mobile_existing_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> 
     }
     rows.extend(tailscale_rows(state, cols, kp));
     rows.extend(discovery_rows(state, kp));
-    rows.push(settings_group_marker_desc(
-        "settings_b.mobile.connected_devices",
-        "settings_b.mobile.connected_devices_desc",
-    ));
+    rows.push(settings_group_marker(""));
     let device_count = mobile.devices().len();
     if device_count == 0 {
         rows.push(anchored(
@@ -920,15 +917,12 @@ fn discovery_rows(state: &State, kp: &str) -> Vec<El> {
         tr("settings.local_discovery_info")
     };
     vec![
-        settings_group_marker_desc(
-            "settings.local_discovery",
-            "settings.advertise_this_computer_on_the_local_network_so_the_app_and_cli_can_fi",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
             "local-discovery",
-            settings_info_row("settings.mdns_service", text),
+            settings_info_row("settings.local_discovery", text),
         ),
     ]
 }

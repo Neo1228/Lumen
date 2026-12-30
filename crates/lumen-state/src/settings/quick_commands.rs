@@ -5,6 +5,9 @@ use crate::pane_prefs::{AgentPermission, supports_permission};
 use crate::status::StatusMessage;
 use crate::workspaces::{MAX_QUICK_COMMANDS, NavOverlay, QuickAction, QuickCommand, QuickScope};
 
+/// The agent a preset without an explicit one starts.
+const DEFAULT_PRESET_AGENT: &str = "claude";
+
 /// Longest command or prompt the editor accepts, in bytes.
 const MAX_COMMAND_BYTES: usize = 8 * 1024;
 
@@ -45,7 +48,7 @@ pub struct QuickEditor {
 }
 
 #[derive(Debug, Default)]
-pub(crate) struct QuickExt {
+pub(crate) struct QuickMenuState {
     pub(crate) query: String,
     pub(crate) editor: Option<QuickEditor>,
     /// Saved index waiting for the delete confirmation.
@@ -113,26 +116,26 @@ impl State {
     /// Text typed into the menu's search field.
     #[must_use]
     pub fn quick_query(&self) -> &str {
-        &self.parts.terminal_browser.quick.query
+        &self.ws.quick.query
     }
 
     pub fn quick_set_query(&mut self, text: &str) {
-        self.parts.terminal_browser.quick.query = text.chars().take(120).collect();
+        self.ws.quick.query = text.chars().take(120).collect();
     }
 
     #[must_use]
     pub fn quick_editor(&self) -> Option<&QuickEditor> {
-        self.parts.terminal_browser.quick.editor.as_ref()
+        self.ws.quick.editor.as_ref()
     }
 
     /// The saved index whose delete is waiting for confirmation.
     #[must_use]
     pub fn quick_delete_pending(&self) -> Option<usize> {
-        self.parts.terminal_browser.quick.delete
+        self.ws.quick.delete
     }
 
     pub fn quick_editor_new(&mut self) {
-        self.parts.terminal_browser.quick.editor = Some(QuickEditor {
+        self.ws.quick.editor = Some(QuickEditor {
             index: None,
             label: String::new(),
             command: String::new(),
@@ -163,16 +166,16 @@ impl State {
             model: saved.model.clone(),
             permission: saved.permission,
         };
-        self.parts.terminal_browser.quick.editor = Some(editor);
+        self.ws.quick.editor = Some(editor);
         self.layout.pending_focus_key = Some("quick.edit.label".to_owned());
     }
 
     pub fn quick_editor_close(&mut self) {
-        self.parts.terminal_browser.quick.editor = None;
+        self.ws.quick.editor = None;
     }
 
     pub fn quick_editor_set(&mut self, field: QuickEditorField, text: &str) {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() else {
+        let Some(editor) = self.ws.quick.editor.as_mut() else {
             return;
         };
         editor.error = None;
@@ -183,13 +186,13 @@ impl State {
     }
 
     pub fn quick_editor_toggle_enter(&mut self) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.enter = !editor.enter;
         }
     }
 
     pub fn quick_editor_toggle_agent(&mut self) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.agent_prompt = !editor.agent_prompt;
             editor.error = None;
         }
@@ -198,16 +201,20 @@ impl State {
     /// The agent a preset without an explicit one starts.
     #[must_use]
     pub fn quick_preset_agent<'a>(&self, agent: &'a str) -> &'a str {
-        if agent.is_empty() { "claude" } else { agent }
+        if agent.is_empty() {
+            DEFAULT_PRESET_AGENT
+        } else {
+            agent
+        }
     }
 
-    /// Agents a preset can start: the installed, enabled CLIs (`claude` always), as
+    /// Agents a preset can start: the enabled CLIs that are installed (the default one even when not), as
     /// `(id, name)`.
     #[must_use]
     pub fn quick_agent_options(&self) -> Vec<(String, String)> {
         self.agent_clis()
             .iter()
-            .filter(|row| row.status.path().is_some() || row.id == "claude")
+            .filter(|row| row.status.path().is_some() || row.id == DEFAULT_PRESET_AGENT)
             .filter(|row| self.pane_prefs().agent_enabled(row.id))
             .map(|row| (row.id.to_owned(), row.name.to_owned()))
             .collect()
@@ -216,23 +223,18 @@ impl State {
     /// `(agent, model, permission)` of the open preset editor.
     #[must_use]
     pub fn quick_editor_preset(&self) -> Option<(String, String, Option<AgentPermission>)> {
-        self.parts
-            .terminal_browser
-            .quick
-            .editor
-            .as_ref()
-            .map(|editor| {
-                (
-                    editor.agent.clone(),
-                    editor.model.clone(),
-                    editor.permission,
-                )
-            })
+        self.ws.quick.editor.as_ref().map(|editor| {
+            (
+                editor.agent.clone(),
+                editor.model.clone(),
+                editor.permission,
+            )
+        })
     }
 
     /// Choose the preset's agent; its model and mode start over.
     pub fn quick_editor_set_agent(&mut self, agent: &str) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.agent = agent.to_owned();
             editor.model.clear();
             editor.permission = None;
@@ -242,7 +244,7 @@ impl State {
     /// The preset agent's saved model (empty) and its suggested ones.
     #[must_use]
     pub fn quick_editor_model_options(&self) -> Vec<String> {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+        let Some(editor) = self.ws.quick.editor.as_ref() else {
             return Vec::new();
         };
         let mut choices = vec![String::new()];
@@ -253,7 +255,7 @@ impl State {
     }
 
     pub fn quick_editor_set_model(&mut self, model: &str) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.model = model.to_owned();
         }
     }
@@ -261,7 +263,7 @@ impl State {
     /// The saved mode (`None`) and the permission modes the preset's agent has a flag for.
     #[must_use]
     pub fn quick_editor_permission_options(&self) -> Vec<Option<AgentPermission>> {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+        let Some(editor) = self.ws.quick.editor.as_ref() else {
             return Vec::new();
         };
         let agent = self.quick_preset_agent(&editor.agent);
@@ -276,40 +278,14 @@ impl State {
     }
 
     pub fn quick_editor_set_permission(&mut self, mode: Option<AgentPermission>) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.permission = mode;
-        }
-    }
-
-    /// Step the preset to the next installed agent; its model and mode start over.
-    pub fn quick_editor_next_agent(&mut self) {
-        let choices: Vec<String> = self
-            .quick_agent_options()
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect();
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() else {
-            return;
-        };
-        let current = if editor.agent.is_empty() {
-            "claude"
-        } else {
-            editor.agent.as_str()
-        };
-        let next = choices
-            .iter()
-            .position(|id| id == current)
-            .map_or(0, |at| (at + 1) % choices.len().max(1));
-        if let Some(id) = choices.get(next) {
-            editor.agent.clone_from(id);
-            editor.model.clear();
-            editor.permission = None;
         }
     }
 
     /// Step through the agent's suggested models, ending at its saved model.
     pub fn quick_editor_next_model(&mut self) {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+        let Some(editor) = self.ws.quick.editor.as_ref() else {
             return;
         };
         let current = editor.model.clone();
@@ -318,14 +294,14 @@ impl State {
             .iter()
             .position(|model| *model == current)
             .map_or(0, |at| (at + 1) % choices.len());
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.model.clone_from(&choices[next]);
         }
     }
 
     /// Step through the permission modes the agent has a flag for.
     pub fn quick_editor_next_permission(&mut self) {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.as_ref() else {
+        let Some(editor) = self.ws.quick.editor.as_ref() else {
             return;
         };
         let current = editor.permission;
@@ -334,20 +310,20 @@ impl State {
             .iter()
             .position(|mode| *mode == current)
             .map_or(0, |at| (at + 1) % choices.len());
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.permission = choices[next];
         }
     }
 
     pub fn quick_editor_toggle_scope(&mut self) {
-        if let Some(editor) = self.parts.terminal_browser.quick.editor.as_mut() {
+        if let Some(editor) = self.ws.quick.editor.as_mut() {
             editor.project_scope = !editor.project_scope;
         }
     }
 
     /// Validate and save the form.
     pub fn quick_editor_submit(&mut self) {
-        let Some(editor) = self.parts.terminal_browser.quick.editor.clone() else {
+        let Some(editor) = self.ws.quick.editor.clone() else {
             return;
         };
         let workspace = lumen_common::paths::canonicalize(&self.ws.cwd)
@@ -371,9 +347,9 @@ impl State {
                     .map_err(|err| QuickEditorError::Save(lumen_i18n::error_text::localize(&err)))
             });
         match result {
-            Ok(()) => self.parts.terminal_browser.quick.editor = None,
+            Ok(()) => self.ws.quick.editor = None,
             Err(error) => {
-                if let Some(open) = self.parts.terminal_browser.quick.editor.as_mut() {
+                if let Some(open) = self.ws.quick.editor.as_mut() {
                     open.error = Some(error);
                 }
             }
@@ -391,16 +367,16 @@ impl State {
 
     pub fn quick_delete_ask(&mut self, index: usize) {
         if index < self.quick_commands().len() {
-            self.parts.terminal_browser.quick.delete = Some(index);
+            self.ws.quick.delete = Some(index);
         }
     }
 
     pub fn quick_delete_cancel(&mut self) {
-        self.parts.terminal_browser.quick.delete = None;
+        self.ws.quick.delete = None;
     }
 
     pub fn quick_delete_confirm(&mut self) {
-        if let Some(index) = self.parts.terminal_browser.quick.delete.take() {
+        if let Some(index) = self.ws.quick.delete.take() {
             self.remove_quick_command(index);
         }
     }
@@ -416,7 +392,7 @@ impl State {
 
     /// Run the first saved command that matches the query (Enter in the search field).
     pub fn quick_run_first_match(&mut self) {
-        let query = self.parts.terminal_browser.quick.query.clone();
+        let query = self.ws.quick.query.clone();
         let first = self
             .visible_quick_commands()
             .into_iter()
@@ -440,10 +416,10 @@ impl State {
     /// closed. Called every tick.
     pub(crate) fn sync_quick_menu(&mut self) {
         if self.ws.nav.overlay != NavOverlay::QuickMenu {
-            self.parts.terminal_browser.quick = QuickExt::default();
+            self.ws.quick = QuickMenuState::default();
             return;
         }
-        let query = self.parts.terminal_browser.quick.query.clone();
+        let query = self.ws.quick.query.clone();
         if query.trim().is_empty() {
             return;
         }
@@ -453,7 +429,7 @@ impl State {
             .map(|(_, c)| quick_matches(&query, &c.label, &c.command))
             .collect();
         let cursor = self.quick_menu_cursor();
-        let last = self.parts.terminal_browser.quick.last_cursor;
+        let last = self.ws.quick.last_cursor;
         // The footer row follows the visible rows and always stays reachable.
         let at = |from: usize, forward: bool| {
             if forward {
@@ -474,7 +450,7 @@ impl State {
                 self.set_quick_cursor(target);
             }
         }
-        self.parts.terminal_browser.quick.last_cursor = self.quick_menu_cursor();
+        self.ws.quick.last_cursor = self.quick_menu_cursor();
     }
 }
 

@@ -129,11 +129,10 @@ pub(super) fn overview_rows(state: &State, bot: &Bot, cols: SettingsCols, kp: &s
     rows
 }
 
-/// The bot's name and state with what an owner does most: chat first, then pause and who may ask.
+/// The bot's name and state with what an owner does most: chat first, then who may ask.
 fn main_actions(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> El {
     let first: Option<ConnectorKind> = bot.connectors.first().map(|config| config.kind);
     let chat_id = bot.id.clone();
-    let paused = bot.paused;
     let controls = vec![
         primary_action_button(
             state,
@@ -145,17 +144,6 @@ fn main_actions(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -> El {
                 "Continue chat"
             },
             move |s| s.bots_open_home_chat(&chat_id),
-        ),
-        action_button(
-            state,
-            kp,
-            "bots.overview.pause",
-            if paused {
-                "settings_a.bots_ui.resume"
-            } else {
-                "settings_a.bots_ui.pause"
-            },
-            move |s| s.bots_set_paused(!paused),
         ),
         gated_button(
             state,

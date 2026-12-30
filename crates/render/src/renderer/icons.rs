@@ -180,6 +180,8 @@ pub(crate) struct IconKey {
     pub(super) a: u8,
     pub(super) width: u32,
     pub(super) height: u32,
+    /// A spinner turns about the middle of its viewBox, so its ink is not moved.
+    pub(super) spins: bool,
 }
 
 pub(crate) struct IconTexture {
@@ -226,7 +228,19 @@ impl Renderer {
             return false;
         }
         let color = Color::rgba(key.r, key.g, key.b, key.a);
-        let Some(data) = crate::svg_icon::rasterize(source, key.width, key.height, color) else {
+        // The ink is measured once per document, whatever sizes and colours it is painted in.
+        let ink = *self
+            .icon_inks
+            .entry((source.as_ptr().addr(), source.len()))
+            .or_insert_with(|| crate::svg_icon::icon_ink(source));
+        let placement = ink
+            .filter(|_| !key.spins)
+            .map_or(crate::svg_icon::Placement::AUTHORED, |ink| {
+                ink.placement(key.width as f32, key.height as f32)
+            });
+        let Some(data) =
+            crate::svg_icon::rasterize_icon(source, key.width, key.height, color, placement)
+        else {
             // Rasterising fails on the document (the clamped sizes are always valid), so
             // every size and colour of this source fails the same way.
             if self.bad_icons.len() >= BAD_ICON_LIMIT {
@@ -315,6 +329,7 @@ impl Renderer {
             a: 0,
             width: image.width(),
             height: image.height(),
+            spins: false,
         };
         if let Some(texture) = self.icon_cache.get_mut(&key) {
             texture.generation = generation;
@@ -384,7 +399,7 @@ impl Renderer {
         self.icon_draws.clear();
         for index in 0..self.frame_layers.len() {
             let layer = self.frame_layers[index].layer;
-            for icon in &scene.icons {
+            for (index, icon) in scene.icons.iter().enumerate() {
                 if icon.layer != layer {
                     continue;
                 }
@@ -404,6 +419,10 @@ impl Renderer {
                     a: icon.color.a,
                     width: (icon.rect.w.ceil() as u32).clamp(1, MAX_ICON_SIDE),
                     height: (icon.rect.h.ceil() as u32).clamp(1, MAX_ICON_SIDE),
+                    spins: scene
+                        .spinners
+                        .iter()
+                        .any(|&(turning, _)| turning as usize == index),
                 };
                 if !self.ensure_icon(device, queue, key, icon_generation) {
                     continue;

@@ -74,7 +74,7 @@ Windows and Linux keep the in-window bar (and the command palette); no native me
 - Shell selection: executable `$SHELL`, else account shell, else `/bin/zsh` (macOS) or `/bin/bash`, else `/bin/sh`.
 - macOS starts a login shell (`-l`).
 - Closing a session kills the process group and descendants with a pid-reuse guard.
-- `pkill -s` does not exist on macOS, so session kill uses a `ps` snapshot (`session_kill`).
+- `pkill -s` does not exist on macOS, so session kill walks a `ps` snapshot (`kill_process_tree`).
 
 ## Single instance and signals
 

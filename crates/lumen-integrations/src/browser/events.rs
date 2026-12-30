@@ -42,12 +42,7 @@ pub(super) struct EventLog {
 }
 
 fn cap_text(text: &str) -> String {
-    if text.chars().count() <= MAX_EVENT_TEXT_CHARS {
-        return text.to_owned();
-    }
-    let mut out: String = text.chars().take(MAX_EVENT_TEXT_CHARS).collect();
-    out.push('…');
-    out
+    lumen_common::text::truncate_chars(text, MAX_EVENT_TEXT_CHARS, "\u{2026}")
 }
 
 fn str_field<'a>(value: &'a Value, key: &str) -> &'a str {

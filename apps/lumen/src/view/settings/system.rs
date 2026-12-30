@@ -5,7 +5,7 @@ use crate::state::data_removal::Category;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{
-    action_button, danger_button, muted_line, status_word, text_field,
+    action_button, destructive_action, muted_line, status_word, text_field,
 };
 use crate::view::settings::general::preview_lines;
 use crate::view::settings::i18n::tr;
@@ -88,7 +88,7 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
                 cols,
                 title,
                 desc,
-                vec![danger_button(
+                vec![destructive_action(
                     state,
                     kp,
                     id,
@@ -147,26 +147,9 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
     // settings page to open.
     let os = crate::state::DesktopOs::current();
     let has_page = |pane: &str| crate::state::settings_page(os, pane).is_some();
-    let (title_id, subtitle_id, refresh_id) = crate::state::privacy_card_ids(os);
+    let (title_id, subtitle_id, _) = crate::state::privacy_card_ids(os);
     rows.push(settings_group_marker_desc(title_id, subtitle_id));
     let notify = state.notification_status();
-    rows.push(anchored(
-        state,
-        kp,
-        "permissions-refresh",
-        settings_action_row(
-            cols,
-            "settings_a.privacy.refresh",
-            &tr(refresh_id),
-            vec![action_button(
-                state,
-                kp,
-                "permission.refresh",
-                "settings_a.privacy.refresh",
-                |s: &mut State| s.privacy_refresh_permissions(),
-            )],
-        ),
-    ));
     if has_page("notifications") {
         rows.push(anchored(
             state,
@@ -184,12 +167,6 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
                     |s: &mut State| s.open_os_privacy(false),
                 )],
             ),
-        ));
-    }
-    if notify.desktop_supported {
-        rows.push(settings_info_row(
-            "settings_a.notify.permission_title",
-            tr("settings_a.notify.permission_unknown"),
         ));
     }
     if !notify.permission_note.is_empty() {
@@ -316,12 +293,12 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
         "settings.network_use",
         tr("settings.only_the_model_provider_you_choose_and_the_tools_you_run_are_con"),
     ));
-    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
-        state, cols, kp,
-    ));
     rows.push(settings_info_row(
         "settings_b.privacy.telemetry_env",
         tr("settings_b.privacy.telemetry_env_desc"),
+    ));
+    rows.extend(crate::view::settings::platform_rows::privacy_extra_rows(
+        state, cols, kp,
     ));
 
     // SetPanesC43: every configured provider endpoint that can leave the machine.
@@ -400,7 +377,7 @@ pub(in crate::view) fn privacy_rows(state: &State, cols: SettingsCols, kp: &str)
                     "a11y_i18n.plural.settings.plaintext_provider_keys_found",
                     &[("count", Arg::Usize(secrets.plaintext_keys))],
                 ),
-                vec![danger_button(
+                vec![destructive_action(
                     state,
                     kp,
                     "privacy.migrate_keys",
@@ -808,12 +785,6 @@ pub(in crate::view) fn advanced_rows(state: &State, cols: SettingsCols, kp: &str
                     status_word("settings.not_found", yellow(), 72.0)
                 }),
         );
-    }
-    if doctor.results().is_empty() && !doctor.running() {
-        rows.push(muted_line(
-            tr("settings.tools_lumen_relies_on_found_the_way_a_new_terminal_finds_them"),
-            cols.content_w - 32.0,
-        ));
     }
     rows
 }

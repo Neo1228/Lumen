@@ -9,20 +9,30 @@ pub(crate) const SPACE_2XS: f32 = 2.0;
 pub(crate) const SPACE_XS: f32 = 4.0;
 pub(crate) const SPACE_SM: f32 = 6.0;
 pub(crate) const SPACE_MD: f32 = 8.0;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) const SPACE_LG: f32 = 10.0;
 pub(crate) const SPACE_XL: f32 = 12.0;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) const SPACE_2XL: f32 = 16.0;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) const SPACE_3XL: f32 = 20.0;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) const SPACE_4XL: f32 = 24.0;
+pub(crate) const SPACE_5XL: f32 = 28.0;
+pub(crate) const SPACE_6XL: f32 = 32.0;
+
+// Half steps, for dense rows and optical insets that fall between two steps.
+pub(crate) const SPACE_2XS_PLUS: f32 = 3.0;
+pub(crate) const SPACE_XS_PLUS: f32 = 5.0;
+pub(crate) const SPACE_SM_PLUS: f32 = 7.0;
+pub(crate) const SPACE_MD_PLUS: f32 = 9.0;
+pub(crate) const SPACE_LG_PLUS: f32 = 11.0;
+pub(crate) const SPACE_XL_PLUS: f32 = 14.0;
+pub(crate) const SPACE_2XL_PLUS: f32 = 18.0;
+pub(crate) const SPACE_3XL_PLUS: f32 = 22.0;
+
+/// One-pixel insets and gaps: the room a hairline border or divider takes.
+pub(crate) const HAIRLINE: f32 = 1.0;
 
 // Control heights.
 pub(crate) const CONTROL_XS: f32 = 20.0;
 pub(crate) const CONTROL_SM: f32 = 24.0;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) const CONTROL_MD: f32 = 28.0;
 pub(crate) const CONTROL_LG: f32 = 32.0;
 pub(crate) const CONTROL_XL: f32 = 36.0;
@@ -32,14 +42,6 @@ pub(crate) const ROW_H: f32 = 28.0;
 pub(crate) const ROW_H_COMPACT: f32 = 24.0;
 pub(crate) const ROW_DETAIL_H: f32 = 44.0;
 pub(crate) const ROW_DETAIL_H_COMPACT: f32 = 38.0;
-
-// Section rhythm: between sections, between groups of one section, between items of one group.
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
-pub(crate) const SECTION_GAP: f32 = SPACE_4XL;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
-pub(crate) const GROUP_GAP: f32 = SPACE_XL;
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
-pub(crate) const ITEM_GAP: f32 = SPACE_MD;
 
 /// Opacity of a disabled control's ink and fills.
 const DISABLED_ALPHA: f32 = 0.5;
@@ -88,7 +90,6 @@ pub(crate) struct DropShadow {
 
 /// How far a surface stands off what is behind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[allow(dead_code, reason = "scale step adopted as call sites migrate")]
 pub(crate) enum Elevation {
     /// Cards and outline controls.
     Card,

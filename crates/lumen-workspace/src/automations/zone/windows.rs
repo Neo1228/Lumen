@@ -1,8 +1,7 @@
 //! Windows time zone ids and the IANA region each one stands for.
 //!
 //! Generated from the Unicode CLDR 49.1 (released 2026-12-23) file
-//! `common/supplemental/windowsZones.xml`, territory `001` (the default region of each id):
-//! <https://github.com/unicode-org/cldr/blob/release-49-1/common/supplemental/windowsZones.xml>.
+//! `common/supplemental/windowsZones.xml`, territory `001` (the default region of each id).
 //! CLDR data is Copyright © 1991-2026 Unicode, Inc., under the Unicode License v3.
 
 pub(super) const ZONES: &[(&str, &str)] = &[

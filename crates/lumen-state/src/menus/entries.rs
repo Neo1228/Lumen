@@ -222,7 +222,10 @@ impl State {
         if let Some(rows) = self.scm_menu_entries(key) {
             return Some(rows);
         }
-        if key.starts_with("edit.") || key.starts_with("split.line.") {
+        if key.starts_with("edit.")
+            || key.starts_with("split.line.")
+            || (key.starts_with("foldline.") && self.code.edit_mode)
+        {
             return Some(editor_body_menu_entries());
         }
         if let Some(line) = key

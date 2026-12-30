@@ -6,7 +6,7 @@ use crate::state::{BotPage, SettingsField};
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::gated_button;
-use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, settings_action_row, settings_group_marker_desc, settings_info_row,
@@ -360,7 +360,7 @@ pub(super) fn members_rows(state: &State, room_id: &str, cols: SettingsCols, kp:
         cols,
         "settings_a.bots_ui.delete_room",
         "settings_a.bots_ui.delete_room_desc",
-        vec![danger_button(
+        vec![destructive_action(
             state,
             kp,
             "bots.members.delete",

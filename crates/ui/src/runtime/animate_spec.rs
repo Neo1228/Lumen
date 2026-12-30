@@ -25,8 +25,6 @@ const DURATION_TOAST_STACK: f32 = 0.400;
 pub(crate) const SETTINGS_SHELL_DURATION: f32 = 0.180;
 /// Media stage image crossfade (`media-stage-crossfade`: 120 ms ease-out from opacity 0.28).
 pub(crate) const MEDIA_CROSSFADE_DURATION: f32 = 0.120;
-/// Compact agent expansion grid and content reveal (180 ms `cubic-bezier(0.16, 1, 0.3, 1)`).
-pub(crate) const COMPACT_EXPANSION_DURATION: f32 = 0.180;
 /// Browser agent cursor glow breathe (`browser-agent-glow-breathe`: 2.4 s ease-in-out, infinite).
 pub(crate) const BROWSER_GLOW_PERIOD: f32 = 2.4;
 /// Sidebar fold and unfold (`sidebar-workspaces-fold` / `-unfold`: 180 ms SwiftOut).
@@ -35,12 +33,6 @@ pub(crate) const SIDEBAR_FOLD_DURATION: f32 = 0.180;
 pub(crate) const BOARD_CARD_IN_DURATION: f32 = 0.240;
 /// Agent board card exit (180 ms `cubic-bezier(0.4, 0, 1, 1)`).
 pub(crate) const BOARD_CARD_OUT_DURATION: f32 = 0.180;
-/// Quiet turn leave whole animation (`native-chat-quiet-turn-leave`: 580 ms linear).
-pub(crate) const QUIET_TURN_LEAVE_DURATION: f32 = 0.580;
-/// Quiet turn leave fade phase (first 300 ms, ease).
-pub(crate) const QUIET_TURN_FADE_DURATION: f32 = 0.300;
-/// Quiet turn leave collapse phase (last 280 ms, `cubic-bezier(0.2, 0, 0, 1)`).
-pub(crate) const QUIET_TURN_COLLAPSE_DURATION: f32 = 0.280;
 /// Tab-entry caret full period (`tab-entry-caret`: 850 ms step-end, infinite).
 pub(crate) const TAB_ENTRY_CARET_PERIOD: f32 = 0.850;
 
@@ -250,9 +242,6 @@ pub mod transitions {
     /// Media stage image swap crossfade: 120 ms ease-out.
     pub const MEDIA_CROSSFADE: Transition =
         Transition::new(super::MEDIA_CROSSFADE_DURATION, Easing::CssEaseOut);
-    /// Compact agent expansion and content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
-    pub const COMPACT_EXPANSION: Transition =
-        Transition::new(super::COMPACT_EXPANSION_DURATION, Easing::SwiftOut);
     /// Sidebar section fold and unfold: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`.
     pub const SIDEBAR_FOLD: Transition =
         Transition::new(super::SIDEBAR_FOLD_DURATION, Easing::SwiftOut);
@@ -262,15 +251,6 @@ pub mod transitions {
     /// Agent board card exit: 180 ms `cubic-bezier(0.4, 0, 1, 1)`.
     pub const BOARD_CARD_OUT: Transition =
         Transition::new(super::BOARD_CARD_OUT_DURATION, Easing::EaseIn);
-    /// Quiet turn leave: 580 ms linear overall.
-    pub const QUIET_TURN_LEAVE: Transition =
-        Transition::new(super::QUIET_TURN_LEAVE_DURATION, Easing::Linear);
-    /// Quiet turn leave fade: 300 ms ease.
-    pub const QUIET_TURN_FADE: Transition =
-        Transition::new(super::QUIET_TURN_FADE_DURATION, Easing::Ease);
-    /// Quiet turn leave collapse: 280 ms `cubic-bezier(0.2, 0, 0, 1)`.
-    pub const QUIET_TURN_COLLAPSE: Transition =
-        Transition::new(super::QUIET_TURN_COLLAPSE_DURATION, Easing::Board);
     /// Browser agent cursor glow breathe: 2.4 s ease-in-out (repeating).
     pub const BROWSER_GLOW: Transition =
         Transition::new(super::BROWSER_GLOW_PERIOD, Easing::CssEaseInOut);
@@ -322,13 +302,6 @@ pub struct Enter {
     /// Slide the exit ends at, overriding `slide` (the element's own width and height fractions
     /// still apply). Useful when a list folds one way and unfolds the other.
     pub exit_slide: Option<(f32, f32)>,
-    /// Separate fade transition on exit; when set the ghost fades to transparent over this
-    /// transition instead of using the exit transition and [`Enter::alpha`].
-    pub exit_fade: Option<Transition>,
-    /// Fraction of the exit duration to wait before the clip/slide geometry starts collapsing.
-    pub exit_collapse_delay: f32,
-    /// Curve of the exit geometry phase when it differs from the exit transition.
-    pub exit_collapse: Option<Transition>,
 }
 
 impl Enter {
@@ -348,9 +321,6 @@ impl Enter {
             clip_y: false,
             exit_scale: None,
             exit_slide: None,
-            exit_fade: None,
-            exit_collapse_delay: 0.0,
-            exit_collapse: None,
         }
     }
 
@@ -432,22 +402,6 @@ impl Enter {
         self
     }
 
-    /// Fade out over `fade` on exit (a separate phase from the overall exit transition).
-    #[must_use]
-    pub const fn with_exit_fade(mut self, fade: Transition) -> Self {
-        self.exit_fade = Some(fade);
-        self
-    }
-
-    /// Start the exit's clip and slide geometry only `delay` seconds into the exit, over
-    /// `collapse`.
-    #[must_use]
-    pub const fn with_exit_collapse(mut self, delay: f32, collapse: Transition) -> Self {
-        self.exit_collapse_delay = delay;
-        self.exit_collapse = Some(collapse);
-        self
-    }
-
     /// How far (0 = start, 1 = settled) the enter is `elapsed` seconds in.
     #[must_use]
     pub fn enter_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
@@ -459,48 +413,6 @@ impl Enter {
     pub fn exit_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
         self.exit
             .map_or(0.0, |exit| 1.0 - exit.progress(elapsed, reduce_motion))
-    }
-
-    /// Remaining opacity of the exit (1 at its start, 0 once faded), following
-    /// [`Enter::exit_fade`] when set and the overall exit transition otherwise.
-    #[must_use]
-    pub fn exit_fade_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
-        let Some(exit) = self.exit else {
-            return 0.0;
-        };
-        if reduce_motion {
-            return 0.0;
-        }
-        match self.exit_fade {
-            Some(fade) => 1.0 - fade.progress(elapsed, false),
-            None => 1.0 - exit.progress(elapsed, false),
-        }
-    }
-
-    /// Remaining geometry (clip and slide) of the exit (1 at its start, 0 collapsed), holding
-    /// full until [`Enter::exit_collapse_delay`] then following [`Enter::exit_collapse`] or the
-    /// exit transition.
-    #[must_use]
-    pub fn exit_geometry_progress(&self, elapsed: f32, reduce_motion: bool) -> f32 {
-        let Some(exit) = self.exit else {
-            return 0.0;
-        };
-        if reduce_motion {
-            return 0.0;
-        }
-        let delay = self.exit_collapse_delay.max(0.0);
-        if elapsed < delay {
-            return 1.0;
-        }
-        let remaining = elapsed - delay;
-        if let Some(collapse) = self.exit_collapse {
-            return 1.0 - collapse.progress(remaining, false);
-        }
-        if delay > 0.0 {
-            let duration = (exit.duration - delay).max(f32::EPSILON);
-            return 1.0 - exit.easing.apply(remaining / duration);
-        }
-        1.0 - exit.progress(elapsed, false)
     }
 }
 
@@ -647,7 +559,7 @@ fn intern_spec(
         .intern(stops, reduced_stop)
 }
 
-/// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or demo element
+/// A keyframed flash on an element ([`crate::El::flash`]): an overlay ring, tint or preview element
 /// animates through the stops over `duration`. Reduced motion holds the reduced stop when set and
 /// the first stop otherwise, unless `reduced_animates` is set. A repeating flash loops forever on
 /// the runtime clock and keeps the host animating while it is on screen.

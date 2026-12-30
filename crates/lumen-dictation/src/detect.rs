@@ -156,7 +156,7 @@ fn resolve_recorder_override(raw: &str, path_var: &OsStr) -> Option<Recorder> {
         });
     }
     let program = if path.components().count() > 1 {
-        is_executable(path).then(|| path.to_path_buf())
+        lumen_core::proc::is_program(path).then(|| path.to_path_buf())
     } else {
         find_program(raw, path_var)
     }?;
@@ -173,7 +173,7 @@ fn detect_whisper(path_var: &OsStr, override_bin: Option<&str>) -> Option<PathBu
     if let Some(raw) = override_bin.map(str::trim).filter(|raw| !raw.is_empty()) {
         let path = Path::new(raw);
         if path.components().count() > 1 {
-            if is_executable(path) {
+            if lumen_core::proc::is_program(path) {
                 return Some(path.to_path_buf());
             }
         } else if let Some(found) = find_program(raw, path_var) {
@@ -207,21 +207,6 @@ const fn recorder_candidates() -> &'static [&'static str] {
     }
 }
 
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
-}
-
 /// Find an executable named `program` in `path_var` without invoking a shell.
 fn find_program(program: &str, path_var: &OsStr) -> Option<PathBuf> {
     if program.is_empty() {
@@ -229,7 +214,7 @@ fn find_program(program: &str, path_var: &OsStr) -> Option<PathBuf> {
     }
     let direct = Path::new(program);
     if direct.components().count() > 1 {
-        return is_executable(direct).then(|| direct.to_path_buf());
+        return lumen_core::proc::is_program(direct).then(|| direct.to_path_buf());
     }
     lumen_core::proc::find_on_path(program, path_var)
         .filter(|path| lumen_common::host::allows(path))

@@ -425,6 +425,7 @@ impl State {
                 // The fsync runs off this thread, and the store write still waits for it: text
                 // that moved from the transcript into the composer is durable before the
                 // transcript without it is.
+                // Unbounded: closes once.
                 let (done, after) = std::sync::mpsc::channel();
                 self.start_draft_write(Some(done));
                 job.after = Some(after);
@@ -639,6 +640,28 @@ impl State {
                         card["detail"] = markdown.into();
                     }
                     _ => {
+                        // What the computer's card says above the request, in its words; the
+                        // phone words only the undo answer itself.
+                        if let Some(summary) = self.approval_summary(item.id) {
+                            card["headline"] = summary.headline.into();
+                            if let Some(undo) = summary.undo {
+                                card["undo"] = match undo {
+                                    crate::Undo::All => "all",
+                                    crate::Undo::Files => "files",
+                                    crate::Undo::No => "no",
+                                }
+                                .into();
+                            }
+                        }
+                        if let Some(risk) = self.approval_risk(item.id) {
+                            card["risk"] = lumen_i18n::tr(risk.message_key()).into();
+                        }
+                        if let Some(reason) = extra.context.reason {
+                            card["reason"] = reason.into();
+                        }
+                        if let Some(why) = self.approval_default_why(item.id) {
+                            card["why"] = why.into();
+                        }
                         if extra.context.network {
                             card["needs_network"] = true.into();
                         }

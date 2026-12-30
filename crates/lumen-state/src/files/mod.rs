@@ -212,6 +212,7 @@ impl State {
 
     fn ensure_file_channel(&mut self) {
         if self.files.tree.scan_tx.is_none() || self.files.tree.scan_rx.is_none() {
+            // Unbounded: one result per scan request.
             let (tx, rx) = mpsc::channel();
             let request_tx = tree::start_scan_worker(tx.clone());
             self.files.tree.scan_tx = Some(tx);

@@ -3,8 +3,8 @@
 
 use crate::view::prelude::*;
 use crate::view::widgets::enter::{
-    Side, board_card, browser_agent_glow, compact_expansion_content, context_menu, media_stage,
-    quiet_turn_leave, settings_shell, sidebar_fold, tab_entry_caret,
+    Side, board_card, browser_agent_glow, context_menu, media_stage, settings_shell, sidebar_fold,
+    tab_entry_caret,
 };
 use lumen_framework::{Cx, Enter, Env, Flash, RectPrimitive, Runtime};
 
@@ -164,19 +164,6 @@ fn settings_shell_and_media_stage_enters_step_to_settled() {
 }
 
 #[test]
-fn compact_content_reveals_step_to_settled() {
-    let mut rt = mounted(compact_expansion_content("compact.content"));
-    let p = subject(&rt).expect("compact content");
-    assert!(near(p.rect.y, BASE.1 - 2.0), "{}", p.rect.y);
-    assert_eq!(p.fill.a, 0);
-    rt.frame(0.18);
-    let done = subject(&rt).expect("compact content done");
-    assert!(near(done.rect.y, BASE.1), "{}", done.rect.y);
-    assert_eq!(done.fill.a, 255);
-    assert!(!rt.animating());
-}
-
-#[test]
 fn board_cards_enter_240ms_and_exit_180ms_with_scale_096() {
     let mut rt = mounted(board_card("dashboard.card.0"));
     let p = subject(&rt).expect("board card");
@@ -280,51 +267,6 @@ fn sidebar_fold_clips_vertically_and_moves_the_opposite_way_on_exit() {
     rt.frame(0.10);
     assert!(subject(&rt).is_none());
     assert!(!rt.animating());
-}
-
-#[test]
-fn quiet_turn_leave_fades_300ms_then_collapses_280ms() {
-    let mut rt = mounted(quiet_turn_leave("chat.turn.4"));
-    let p = subject(&rt).expect("quiet turn");
-    assert!(near(p.rect.y, BASE.1), "mount is instant: {}", p.rect.y);
-    assert_eq!(p.fill.a, 255);
-    assert!(!rt.animating(), "no enter animation");
-
-    rt.state_mut().on = false;
-    rt.frame(1.0 / 60.0);
-    rt.frame(0.15);
-    let fading = subject(&rt).expect("quiet fade");
-    assert!(
-        fading.fill.a > 0 && fading.fill.a < 255,
-        "{}",
-        fading.fill.a
-    );
-    let clip = fading.clip.expect("quiet clip");
-    assert!(near(clip.h, SIZE.1), "geometry holds: {clip:?}");
-    assert!(near(fading.rect.y, BASE.1), "{}", fading.rect.y);
-    rt.frame(0.15);
-    let faded = subject(&rt).expect("quiet faded");
-    assert_eq!(faded.fill.a, 0);
-    let clip = faded.clip.expect("quiet clip at 300ms");
-    assert!(near(clip.h, SIZE.1), "collapse not started: {clip:?}");
-    rt.frame(0.14);
-    let collapsing = subject(&rt).expect("quiet collapse");
-    assert_eq!(collapsing.fill.a, 0);
-    let clip = collapsing.clip.expect("collapsing clip");
-    assert!(clip.h > 0.0 && clip.h < SIZE.1, "{clip:?}");
-    assert!(
-        collapsing.rect.y < BASE.1,
-        "gap closes upward: {}",
-        collapsing.rect.y
-    );
-    rt.frame(0.14);
-    assert!(subject(&rt).is_none());
-    assert!(!rt.animating());
-    let rev = rt.scene_revision();
-    for _ in 0..10 {
-        assert!(!rt.frame(1.0 / 60.0));
-    }
-    assert_eq!(rt.scene_revision(), rev);
 }
 
 #[test]

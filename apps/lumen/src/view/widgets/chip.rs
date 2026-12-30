@@ -61,7 +61,6 @@ impl<'a> Chip<'a> {
     }
 
     /// A 12px glyph before the label, in the label's ink. The width includes it.
-    #[cfg_attr(not(test), allow(dead_code, reason = "adopted as chip rows migrate"))]
     pub(in crate::view) fn icon(mut self, svg: &'static str) -> Self {
         self.icon = Some(svg);
         self
@@ -125,11 +124,12 @@ impl<'a> Chip<'a> {
             (Color::TRANSPARENT, t().panel_border)
         };
         let ink = if selected { fg_text() } else { muted() };
+        // Fitted as bold, the nearest measure to the medium weight it is painted with.
         let shown = fit_text(
             self.label,
             FS_SMALL,
             self.width - 12.0 - self.icon_w(),
-            false,
+            true,
         );
         Pressable::new(key, self.label).rest(fill).build(
             row()

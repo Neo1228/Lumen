@@ -29,9 +29,7 @@ pub(super) fn card_room(state: &State, chat_w: f32, pane_h: f32) -> f32 {
     pane_h
         - peek
         - composer_row_height(state, chat_w, pane_h)
-        - todo_panel_height(state)
-        - queue_panel_height(state)
-        - turn_line_height(state)
+        - trays(state, chat_w, pane_h).total()
         - foreign_height(state)
         - attention::height(state, chat_w)
 }

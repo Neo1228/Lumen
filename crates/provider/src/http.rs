@@ -189,54 +189,17 @@ fn parse_duration_secs(raw: &str) -> Option<u64> {
     Some(total)
 }
 
-/// Minimal RFC 3339 parser (`YYYY-MM-DDTHH:MM:SS[.frac]Z` or `+HH:MM`), returning unix seconds.
+/// RFC 3339 (`YYYY-MM-DDTHH:MM:SS[.frac]` with `Z` or an offset) as unix seconds. Stricter than
+/// the shared parser about the shape: the date is fixed width and the zone is required.
 fn parse_rfc3339_secs(raw: &str) -> Option<u64> {
     let bytes = raw.as_bytes();
     if bytes.len() < 20 || bytes[4] != b'-' || bytes[7] != b'-' || bytes[10] != b'T' {
         return None;
     }
-    let year: i64 = raw.get(0..4)?.parse().ok()?;
-    let month: u32 = raw.get(5..7)?.parse().ok()?;
-    let day: u32 = raw.get(8..10)?.parse().ok()?;
-    let hour: i64 = raw.get(11..13)?.parse().ok()?;
-    let minute: i64 = raw.get(14..16)?.parse().ok()?;
-    let second: i64 = raw.get(17..19)?.parse().ok()?;
-    if !(1..=12).contains(&month)
-        || !(1..=31).contains(&day)
-        || !(0..=23).contains(&hour)
-        || !(0..=59).contains(&minute)
-        || !(0..=60).contains(&second)
-    {
+    if !raw.get(19..)?.contains(['Z', 'z', '+', '-']) {
         return None;
     }
-    let days = days_from_civil(year, month, day)?;
-    let mut secs = days
-        .checked_mul(86_400)?
-        .checked_add(hour * 3600 + minute * 60 + second)?;
-    let tail = raw.get(19..)?;
-    let tail = tail.trim_start_matches('.');
-    // Skip fractional seconds up to the zone designator.
-    let zone_at = tail.find(['Z', 'z', '+', '-'])?;
-    let zone = &tail[zone_at..];
-    if zone.eq_ignore_ascii_case("z") {
-        return u64::try_from(secs).ok();
-    }
-    let sign = if zone.starts_with('+') { 1i64 } else { -1i64 };
-    let (oh, om) = zone[1..].split_once(':')?;
-    let offset = (oh.parse::<i64>().ok()? * 3600) + (om.parse::<i64>().ok()? * 60);
-    secs -= sign * offset;
-    u64::try_from(secs).ok()
-}
-
-/// Days since 1970-01-01 for a proleptic Gregorian date (Howard Hinnant's algorithm).
-fn days_from_civil(year: i64, month: u32, day: u32) -> Option<i64> {
-    let y = if month <= 2 { year - 1 } else { year };
-    let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = y - era * 400;
-    let m = i64::from(month);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    Some(era * 146_097 + doe - 719_468)
+    u64::try_from(lumen_common::civil::parse_iso8601(raw)?).ok()
 }
 
 fn now_unix() -> u64 {

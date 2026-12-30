@@ -317,7 +317,7 @@ pub fn user_home() -> Option<PathBuf> {
 }
 
 fn gate_event(agent: &str) -> Option<&'static str> {
-    hooks(agent)?.gate_event
+    Some(hooks(agent)?.gate?.event)
 }
 
 pub fn installer_spec(agent: &str) -> Option<&'static InstallerSpec> {

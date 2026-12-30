@@ -1,6 +1,7 @@
 //! Row of recently pasted or dropped image chips under the terminal toolbar: a thumbnail and the
 //! file name per chip, newest first; pressing one opens the image.
 
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{ALPHA_SOFT, ICON_SM};
@@ -53,7 +54,7 @@ fn thumbnail(path: &Path) -> Option<Arc<Image>> {
 }
 
 /// Height the chip row takes above the grid (zero without chips or when switched off).
-pub(super) fn chips_row_h(state: &State) -> f32 {
+pub(super) fn recent_images_row_h(state: &State) -> f32 {
     if state.pane_prefs().terminal_image_previews && !state.terminal_recent_images().is_empty() {
         CHIP_ROW_H
     } else {
@@ -68,7 +69,7 @@ pub(super) fn terminal_chip_row(state: &State, width: f32, key_prefix: &str) -> 
         .role("list")
         .label(tr("terminal.chips.label"))
         .size(Size::Grow(1.0), Size::Fixed(CHIP_ROW_H))
-        .padding(Edges::xy(SPACE_MD, 3.0))
+        .padding(Edges::xy(SPACE_MD, SPACE_2XS_PLUS))
         .gap(SPACE_SM)
         .align(Align::Center)
         .clip();

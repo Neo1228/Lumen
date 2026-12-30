@@ -139,15 +139,6 @@ fn private_options() -> std::fs::OpenOptions {
     options
 }
 
-fn write_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    private_options()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .open(path)?
-        .write_all(bytes)
-}
-
 /// The lock every writer of the ledger at `path` holds while it appends or trims; the same file
 /// as `lumen_orchestration::ledger::lock_path`.
 fn ledger_lock(path: &Path) -> PathBuf {
@@ -281,7 +272,7 @@ pub(crate) fn save_restore_point(
             FileContent::Unknown => "unknown".to_owned(),
             FileContent::Bytes(bytes) => {
                 let blob = format!("{index}.before");
-                write_private(&point.join(&blob), bytes)?;
+                lumen_core::fsutil::write_private(&point.join(&blob), bytes)?;
                 blob
             }
         };
@@ -298,7 +289,7 @@ pub(crate) fn save_restore_point(
             "executable": file.change.executable,
         }));
     }
-    write_private(
+    lumen_core::fsutil::write_private(
         &point.join("manifest.json"),
         json!({ "files": entries }).to_string().as_bytes(),
     )?;

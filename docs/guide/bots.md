@@ -33,7 +33,7 @@ The bot list is `bots.json`; connector tokens are in `secrets.json` (mode `0600`
 
 ## The bot's page
 
-- **Home chat**: **Open chat** (or **Continue chat**) binds one Lumen chat session to the bot. The session opens in the chat view and runs with the bot's soul, instructions, memory, folder and tools; opening the bot's home chat again continues the same session.
+- **Home chat**: **Open chat** (or **Continue chat**) on the bot's overview binds one Lumen chat session to the bot. The session opens in the chat view and runs with the bot's soul, instructions, memory, folder and tools; opening the bot's home chat again continues the same session.
 - **Agent**: the model (or the app default), the permission mode (Plan reads only, Build edits, Full runs everything) and where it works: its home folder, a project folder, or a git worktree of a repository (`bot/<folder>`, created on first use).
 - **Memory**: add, forget and undo facts; **Remove duplicates**; **Tidy with model** asks the bot's model to merge and deduplicate facts and saves the result as one undoable snapshot (Undo restores the previous file).
 - **Items**: the bot's work board. **Add an item** creates an Open item; pressing the status button moves it to the next status (`Open`, `In progress`, `Waiting`, `Done`, `Dropped`); **Remove** deletes it. Items are stored in `items.json` and marked stale after the bot's `stale_after_days`.
@@ -97,6 +97,10 @@ Templates come with original skills. Skills and the two preview chat lines are t
 
 Bots run while Lumen is open.
 
+## Hand a workspace to a bot
+
+Right-click a workspace in the sidebar and pick a bot under **Hand to bot…**. The bot's working folder becomes that workspace, and it asks in its home chat what to do there. With no bot yet, the item opens the Bots pane.
+
 ## More than one window
 
 Only one Lumen process per data folder runs bot connectors, bot schedules and automations, normally the window that was opened first. When it quits, another takes over.
@@ -113,7 +117,6 @@ These are not built and why:
 - **Google and Composio**: OAuth apps and hosted connectors; not hosted by Lumen. Mail and calendar templates work on exported files instead.
 - **Sharing by link and mobile bot control**: later work. Package import ("From a link") only shows how to copy a package folder.
 - **Tool OAuth**: the MCP authorization flow (RFC 9728 protected-resource metadata, RFC 8414/OIDC authorization-server metadata, RFC 7591 dynamic client registration, PKCE authorization code and refresh with rotated refresh tokens, stored in `tool-oauth.json`) lives in `lumen-bots::tool_oauth` and is tested against a local stub HTTP server. The bot's MCP launch still does not perform the browser sign-in or inject the resulting bearer token into MCP requests, and no settings screen drives it yet.
-- **Hand to bot**: the takeover prompt builder and `State::bots_take_over_workspace` exist and are tested, but they are not yet exposed from the workspace context menu; the workspace is pointed to rather than moved under the bot's home.
 - **Telegram / Slack / avatar verification**: tested against local fakes only; no real Telegram bot, Slack workspace or avatar image was exercised in the app.
 
 See also: [Deep links and sharing](deep-links-and-sharing.md).

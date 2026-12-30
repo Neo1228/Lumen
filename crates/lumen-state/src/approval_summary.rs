@@ -246,7 +246,7 @@ fn call_summary(tool: &str, risk: Option<ApprovalRisk>, snapshots: bool) -> (Str
 /// Whether the agent behind `provider` reports what its shell commands write to checkpoints.
 /// Codex and ACP agents run theirs without a snapshot.
 fn snapshots_commands(provider: &str) -> bool {
-    !provider.is_empty() && provider != "codex-cli" && !provider.starts_with("acp-")
+    !provider.is_empty() && lumen_provider::provider_traits(provider).snapshots_commands
 }
 
 impl State {
@@ -318,7 +318,8 @@ impl State {
     }
 
     /// Why Lumen asks about tool call `id`, for a card that shows no risk, reason, network or
-    /// secret line of its own.
+    /// secret line of its own. `None` in Build, the default mode, where asking first is what
+    /// every card would say.
     #[must_use]
     pub fn approval_default_why(&self, id: u64) -> Option<String> {
         let extra = self.chat.approval.gate.extra(id);
@@ -328,6 +329,7 @@ impl State {
             || context.network
             || !context.secrets.is_empty()
             || self.approval_risk(id).is_some()
+            || (!context.explicit && self.models.mode == HarnessMode::Build)
         {
             return None;
         }

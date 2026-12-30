@@ -48,7 +48,7 @@ pub struct ConnectorForm {
     pub chats: bool,
     /// Help under "Allowed people".
     pub people_hint: &'static str,
-    /// Example input of "Allowed people".
+    /// Placeholder text of the "Allowed people" input.
     pub people_placeholder: &'static str,
     /// Help under the "Save and connect" row.
     pub apply_hint: &'static str,
@@ -58,6 +58,9 @@ pub struct ConnectorForm {
     pub pairing_code: bool,
     /// The bot can join group rooms on this service.
     pub rooms: bool,
+    /// The service also delivers room messages that do not address the bot; they can only
+    /// answer a waiting question.
+    pub overhears_rooms: bool,
     /// Other people can be let in, so the access page offers adding chats.
     pub shared_access: bool,
 }
@@ -92,6 +95,7 @@ impl ConnectorForm {
         setup: None,
         pairing_code: false,
         rooms: false,
+        overhears_rooms: false,
         shared_access: true,
     };
 }

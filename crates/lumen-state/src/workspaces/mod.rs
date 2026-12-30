@@ -28,6 +28,8 @@ mod prefs;
 mod quick;
 mod run;
 mod scene;
+mod scene_workspace;
+pub(crate) use scene_workspace::scene_git;
 mod setup_guide;
 mod tab_ops;
 mod task;

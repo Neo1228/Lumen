@@ -1,6 +1,7 @@
 //! The problems panel.
 
 use super::*;
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XS};
 
 /// The problems list under the text (opened from the footer).
@@ -31,7 +32,7 @@ pub(in crate::view::inspector) fn problems_panel(state: &State, width: f32) -> E
         return panel.child(
             El::text(tr("inspector.editor.no_problems"), FS_CAPTION, muted())
                 .size(Size::Grow(1.0), Size::Fixed(PROBLEM_ROW_H))
-                .padding(Edges::xy(SPACE_LG, 3.0)),
+                .padding(Edges::xy(SPACE_LG, SPACE_2XS_PLUS)),
         );
     }
     for (index, problem) in rows.iter().take(PROBLEM_ROWS).enumerate() {

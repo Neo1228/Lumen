@@ -471,11 +471,12 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
                 )
             }),
     ));
-    if cfg!(target_os = "macos") {
-        rows.push(anchored(
-            state,
-            kp,
-            "notify-system",
+    // One note about missing banners, under the anchor search opens.
+    rows.push(anchored(
+        state,
+        kp,
+        "notify-permission",
+        if cfg!(target_os = "macos") {
             settings_action_row(
                 cols,
                 "settings_a.notify.system_title",
@@ -487,24 +488,15 @@ pub(in crate::view) fn notifications_rows(state: &State, cols: SettingsCols, kp:
                     "settings_a.notify.open_system",
                     State::open_notification_settings,
                 )],
-            ),
-        ));
-    }
-    rows.extend([
-        anchored(
-            state,
-            kp,
-            "notify-permission",
+            )
+        } else {
             settings_info_row(
                 "settings.notification_permission",
                 tr("settings_a.general.notification_permission_desc"),
-            ),
-        ),
-        settings_group_marker_desc(
-            "settings.muted_workspaces",
-            "settings.workspaces_whose_notifications_are_turned_off",
-        ),
-    ]);
+            )
+        },
+    ));
+    rows.push(settings_group_marker(""));
     let muted = state.muted_workspace_paths();
     let summary = if muted.is_empty() {
         tr("settings.no_workspace_is_muted")

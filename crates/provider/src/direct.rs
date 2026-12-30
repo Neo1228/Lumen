@@ -16,7 +16,7 @@ use crate::native::direct_roots::{
 use crate::native::gate::{self, Gates};
 use crate::native::{
     Limits, Repeat, RepeatGuard, ToolOutcome, ToolScope, Vault, approval_detail, asks_first,
-    cancel_scope, edited_files, execute_tool_traced, head_tail, is_user_input,
+    auto_approved_rule, cancel_scope, edited_files, execute_tool_traced, head_tail, is_user_input,
     parse_tool_arguments, plan_denial_detail, plan_denied, post_edit_errors, preview_for_call,
     request_approval, requires_approval, run_user_input, split_image_result, start_mcp,
     tool_definitions_for, tool_summary, user_input_definitions, vault_scope,
@@ -309,6 +309,7 @@ impl ToolRuntime {
             self.vault.scrub_preview(&mut preview);
             preview
         });
+        let gated = required.is_some();
         let selection = match vault_scope(&self.vault, || {
             request_approval(
                 request.mode,
@@ -352,6 +353,15 @@ impl ToolRuntime {
                 result: "Request cancelled".to_string(),
             }));
             return "Request cancelled".to_string();
+        }
+        if let Some(by) = vault_scope(&self.vault, || {
+            auto_approved_rule(request.mode, name, &args, gated)
+        }) {
+            emit(ChatEvent::AutoApproved {
+                tool: name.to_string(),
+                detail: summary.clone(),
+                by,
+            });
         }
         let mut watched = Some(self.pipeline.watch(&tool));
         let mut edited = Vec::new();

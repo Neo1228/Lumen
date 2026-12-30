@@ -1,6 +1,7 @@
 //! The options and the create button.
 
 use super::*;
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 
 /// One `PROPERTY_ROW`: 107px key, then the value, below a 1px rule.
@@ -151,7 +152,7 @@ pub(super) fn also_section(state: &State, view: &NewWorkspaceView, inner: f32, s
         }
     };
     note(stack, &tr("task.dialog.hint"));
-    stack.gap(4.0);
+    stack.gap(SPACE_XS);
     for (index, project) in view.also.iter().enumerate() {
         let root = project.root.clone();
         let text_w = (inner - 16.0 - 10.0 - 4.0).max(40.0);
@@ -234,7 +235,7 @@ pub(super) fn create_button(state: &State, enabled: bool, others: usize) -> El {
     let hint = if mac {
         row()
             .size(Size::Fixed(hint_w), Size::Fixed(16.0))
-            .gap(3.0)
+            .gap(SPACE_2XS_PLUS)
             .justify(Justify::Center)
             .align(Align::Center)
             .child(El::text("⌘", FS_TINY, hint_color).size(Size::Fixed(12.0), Size::Fixed(16.0)))

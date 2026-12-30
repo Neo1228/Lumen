@@ -1,6 +1,7 @@
 //! The new workspace dialog itself.
 
 use super::*;
+use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::theme_tokens::{SPACE_MD, SPACE_XL};
 
 pub(in super::super) fn new_workspace_dialog(
@@ -170,7 +171,7 @@ pub(in super::super) fn new_workspace_dialog(
     {
         let failed = view.link_error.is_some() && !view.linking;
         let text = fit_text(&note, FS_TINY, inner, false);
-        stack.gap(4.0);
+        stack.gap(SPACE_XS);
         stack.push(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(16.0))
@@ -230,7 +231,7 @@ pub(in super::super) fn new_workspace_dialog(
     );
     if view.agent_menu {
         for (index, (choice, label)) in view.agent_choices.iter().enumerate() {
-            stack.gap(2.0);
+            stack.gap(SPACE_2XS);
             let picked = choice.clone();
             stack.push(
                 control(
@@ -251,7 +252,7 @@ pub(in super::super) fn new_workspace_dialog(
         }
     }
     if view.agent_on {
-        stack.gap(8.0);
+        stack.gap(SPACE_MD);
         let prompt_focus = view.focus == CreateField::Prompt;
         let prompt_w = (inner - 2.0 - 24.0).max(60.0);
         let prompt_y = stack.push(
@@ -277,7 +278,7 @@ pub(in super::super) fn new_workspace_dialog(
     }
 
     // Advanced.
-    stack.gap(6.0);
+    stack.gap(SPACE_SM);
     stack.push(
         row()
             .size(Size::Grow(1.0), Size::Fixed(52.0))
@@ -545,9 +546,9 @@ pub(in super::super) fn new_workspace_dialog(
     }
     stack.gap(if view.advanced_open { 15.0 } else { 16.0 });
     if let Some(message) = view.error.as_deref() {
-        let (block, h) = error_block(message, inner);
+        let (block, h) = nav_error(message, inner);
         stack.push(block, h);
-        stack.gap(12.0);
+        stack.gap(SPACE_XL);
     }
     // Footer: the `Create more` switch and the primary Create.
     let can_create = view.problem.is_none();

@@ -27,7 +27,7 @@ cargo test --doc --workspace
 
 ## Preflight
 
-`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names).
+`scripts/ci/preflight.sh` runs the CI gates on the local machine in one command, keeps going after a failure and ends with a table of results. Run it before a push. Name steps to run only those (`scripts/ci/preflight.sh clippy windows`; `--list` prints the names). Before the long steps it runs `scripts/ci/prune_build.sh`, which drops incremental caches and older build hash folders, and the tests run under a temp root it removes afterwards. `scripts/ci/ui_guards.sh --clean-temp` removes Chrome code-signing clones older than 30 minutes.
 
 | Step | Stands in for |
 | --- | --- |
@@ -56,12 +56,14 @@ Test groups:
 
 | Group | Limit | Members |
 | --- | --- | --- |
-| `pty` | 1 concurrent, 2 slots | `lumen-terminal` `terminal::tests::*` and 8 `lumen-state` tests that drive a live shell |
+| `pty` | 1 concurrent, 2 slots | `lumen-terminal` `terminal::tests::*` and the `lumen-state` tests that drive a live shell |
+| `scm-git` | 12 concurrent, 2 slots | `lumen-state` source-control panel tests against real repositories |
+| `render-heavy` | 4 concurrent | The scene determinism shards |
 | `subprocess` | 4 concurrent | Modules that spawn `sleep`/`sh` children and assert kill or timeout latency (`proc`, `jobs`, hooks, automation runs, forge/browser processes, diagnostics, formatters, provider processes, remote/CLI tests) and `lumen-state` tests that wait on workers |
 
 - Every test runs in its own process, so there are no in-process static or environment races.
 - The tracked flaky retry list is empty. Fix a flaky test instead of retrying it (readiness handshake or capped condition instead of a wall-clock deadline).
-- The current nextest list has 2,683 test items. Ignored items are opt-in benchmarks and real-tool tests.
+- Ignored items are opt-in timing runs and real-tool tests.
 - `cargo test --doc` runs separately because nextest does not run doctests.
 
 ## Tests and the host machine
@@ -81,14 +83,10 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 | Target | Location | Method |
 | --- | --- | --- |
 | Store schema | `crates/lumen-state/src/tests/persist_golden.rs` | Pins `sessions.json` bytes |
-| View state structure | `apps/lumen/src/view/tests/golden.rs` | Structure hash per state. `LUMEN_GOLDEN_DUMP`, `LUMEN_GOLDEN_LIST` | 
-| Layout | `lumen-ui/tests/layout_oracle.rs` | 2,000 random Fixed/Grow/Auto trees compared with a copy of the previous algorithm for identical rects |
-| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings tests; `--static` runs checks only (CI clippy job) |
+| UI guards | `scripts/ci/ui_guards.sh` | One command for scene fixture repo pollution, stray browser processes, forbidden names/links, empty root fit allow-list/new allow entries, baseline format, fit + alignment + narrow-layout + settings + token ratchet tests; `--static` runs checks only (CI clippy job) |
 | Pixel regression | `scripts/regression_gate.sh` | Every scene at 2x PNG hashes plus normalized tree hashes for the 5 live-PTY or data-size scenes; verified locally, no CI job |
-| Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene three times in process (undisturbed; every background job started 120 ms late with uneven ticks; wall clock 1.6 s on before the first poll) and requires identical painted primitives and element tree |
+| Scene determinism | `apps/lumen/src/view/tests/determinism.rs` | Renders every scene twice in process (undisturbed; every background job started late with uneven ticks), in 16 shards, and requires identical painted primitives and element tree |
 | Vim behaviour | `crates/lumen-editor/src/vim/tests/corpus.rs` | Text and cursor must match a 5,533-case corpus recorded from Vim 9.1 |
-| Pickers and palette | `lumen-workspace/src/quick/tests.rs` | New fuzzy score compared with the previous implementation on random queries |
-| Forge parsers | `lumen-integrations` | Typed parser compared with the previous parser on 3,000 payloads |
 
 ### Pixel gate
 
@@ -106,7 +104,7 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 
 1. Load every core (`perl -e 'while(1){}' &` once per core, or a parallel `cargo build`) and run `GATE_ATTEMPTS=1 scripts/regression_gate.sh check <baseline recorded on an idle machine>` ten times. `GATE_ATTEMPTS=1` turns off the retries that would otherwise hide a scene that only matches on its second render. Compare against a baseline recorded with the same `GATE_WORKSPACE`/`GATE_HOME_PREFIX`.
 2. For a scene that differs, render it twice (`--scene NAME --snap a.png --tree a.txt`) and diff the trees: a "Working…" status, a "Scanning workspaces…" row, a second counter or a missing section means a background job or a clock reached the snapshot.
-3. Reproduce without load: `cargo nextest run -p lumen -E 'test(/determinism/)'` delays every job and moves the clock. `LUMEN_DETERMINISM_SCENE=<name>` renders one scene; `LUMEN_DETERMINISM_DUMP=<dir>` writes each render's tree and `times.log`.
+3. Reproduce without load: `cargo nextest run -p lumen -E 'test(/determinism/)'` delays every job and moves the clock.
 4. Fix the cause: make the pump wait for the job, pin the value in the scene builder, or inject the clock. Never normalise it away in the gate.
 
 ### Vim corpus
@@ -116,14 +114,10 @@ Opt-in tests that drive the real machine need `LUMEN_TEST_REAL_HOST=1`; `scripts
 - The engine must match text and cursor on every case. Intentional differences go in `KNOWN_DIFFERENCES` with a reason; it is currently empty.
 - Behaviours the corpus cannot record (macro recording, clipboard seam, and similar) are covered by `behaviour.rs`.
 
-## Soak and leak tests
+## Fit sweeps and token ratchet
 
-`crates/lumen-state/src/tests/soak.rs` checks long-run accumulation.
-
-- Runs 10,000 ticks, 200 session switches, 500 file opens, 100 searches, and 100 terminal open/close cycles, then compares threads, file descriptors, child processes, and RSS.
-- Result: threads 2 → 3, fds 4 → 4, children 0 → 0, RSS +608 KiB.
-- Individual leak tests: PTY writer thread, file job workers, PR/search/SCM caches, launcher zombies, LSP/DAP queues and threads, provider drains and caps, companion transcript and approval caps, hooks and readers, unbounded scroll, undo, agent history, and shape caches.
-- Each fix carries a test that fails before the fix.
+- The `fit_*` tests (`apps/lumen/src/view/tests/fit_audit.rs`, `robustness.rs`) render scenes across widths and fail on clipped or overflowing content. `LUMEN_FIT_WIDTHS=480,700,960` narrows the widths. They only report outside macOS unless `LUMEN_STRICT_FIT=1`.
+- `token_guard.rs` counts raw colours, sizes and private widget copies per view file against `token_ratchet.txt`; a count may only fall. `UPDATE_TOKEN_RATCHET=1` rewrites the baseline. `TOKEN_RATCHET_STRICT=1` (set by `ui_guards.sh`) also fails when a count fell and the baseline did not.
 
 ## Fuzz-style and boundary tests
 
@@ -142,15 +136,13 @@ Deterministic seeded loops and adversarial inputs, with no external property-tes
 
 ## Opt-in real-tool tests
 
-`scripts/real-tools.sh` needs binaries outside the workspace. A missing tool prints the reason and is skipped; a group that runs must pass. Not part of the default gate.
+`scripts/real-tools.sh` needs binaries outside the workspace. A missing tool prints the reason and is skipped. Not part of the default gate.
 
 | Group | Condition | Tests |
 | --- | --- | --- |
-| rust-analyzer | Working `rust-analyzer` on `PATH` | `lumen-editor` `real_rust_analyzer` ignored tests, diagnostics publishing |
-| DAP (lldb-dap) | `LUMEN_DAP_BIN` executable | `lumen-state` `real_adapter` ignored tests |
-| debugpy | `debugpy` module in `python3` | `lumen-state` `real_debugpy` ignored tests |
-| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-integrations` `real_headless_chrome_e2e` ignored tests; `lumen-companion` `phone_page_e2e` (the phone page's approval flow at a 390x844 touch viewport; `LUMEN_BROWSER` names a browser outside the usual places) |
+| Chrome | `LUMEN_CHROME_E2E=1` | `lumen-companion` `phone_page_e2e` (the phone page's approval flow at a 390x844 touch viewport; `LUMEN_BROWSER` names a browser outside the usual places). The `lumen-integrations` browser tests are ignored tests behind the same variable |
 | vim, less, top | All three installed | `lumen-terminal` `tests_programs` on a real PTY |
+| Codex | `codex` on `PATH` | `lumen-provider`: the installed app server still accepts the `untrusted` approval policy |
 
 ## Render smoke
 
@@ -206,20 +198,9 @@ On macOS the helper needs Accessibility permission for the terminal that runs it
 | `scripts/screenshots.sh` | Regenerates the 2x documentation screenshots in `docs/screenshots` from scenes |
 | `scripts/check.sh` | Combined quality gate |
 
-## Ignored benchmarks
+## Timing runs
 
-| Benchmark | Location | Measures |
-| --- | --- | --- |
-| `bench_typing_in_a_5k_line_editor` | `lumen-state` | 5k-line editor keystroke p50 |
-| `bench_typing_in_a_200_line_composer` | `lumen-state` | 200-line composer keystrokes |
-| `bench_selection_drag_over_a_1000_message_transcript` | `lumen-state` | Selection drag, report, paint, select all, copy |
-| `bench_save_debounce_during_a_typing_burst` | `lumen-state` | Save requests and writes inside the debounce window |
-| `bench_save_now_latency` | `lumen-state` | `save_now` latency |
-| `caret_blink_bench`, `blink_flip_host_bench` | `apps/lumen` | Caret blink and host cost |
-| `provider_streaming_bench` | `lumen-provider` | SSE parse, framing, request body |
-| `font_start_bench` | `lumen-render` | Font scan and match startup |
-
-Run: `cargo test --release -p lumen-state bench_ -- --ignored --nocapture`.
+Timing runs are ignored tests; run them in release with `-- --ignored --nocapture`. The app budgets are the `perf_budget` tests (see [Benchmarks and size budget](benchmarks.md)). Others: `editor_latency_on_a_large_file`, `session_position_time`, `workspace_list_view_time` and `refresh_fingerprint_time` in `lumen-state`, `measure_cache_bench` in `lumen-render`, and the `perf_stream` and `perf_snapshot` runs in `lumen-provider`.
 
 ## Continuous integration
 

@@ -155,6 +155,13 @@ impl SettingsPane {
         if let Some(pane) = current {
             return Some((pane, None));
         }
+        // General used to link to a copy of the Editor pane; links saved then still open it.
+        if ["editor-link", "editor-diffs", "Editor and diffs"]
+            .iter()
+            .any(|old| old.eq_ignore_ascii_case(text))
+        {
+            return Some((Self::Editor, None));
+        }
         SETTINGS_ALIASES
             .iter()
             .find(|(slug, title, _, _)| {

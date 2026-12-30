@@ -14,9 +14,8 @@ use crate::view::prelude::*;
 use crate::view::text::{
     file_lang, fit_mono_head, fit_text, mono_width, text_width_px, wrap_to_width,
 };
-use crate::view::theme::{
-    FS_BODY, FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash,
-};
+use crate::view::theme::ICON_2XL;
+use crate::view::theme::{FS_SMALL, code_bg, code_border, dim, edges, fg_body, muted, wash};
 use crate::view::theme::{ICON_MD, RADIUS_XS};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{blank, fixed_label, is_hovered};
@@ -36,16 +35,16 @@ const HEADER_PAD_X: f32 = SPACE_XS;
 /// File row `h-6`, `space-y-0.5`; the chevron button beside it is 24px.
 const ROW_H: f32 = 24.0;
 const ROW_GAP: f32 = SPACE_2XS;
-const CHEVRON_W: f32 = 24.0;
+const CHEVRON_W: f32 = ICON_2XL;
 /// Type badge `size-5 rounded` inside `pl-1.5 pr-2 gap-2`.
 const BADGE: f32 = 20.0;
 const ROW_PAD_L: f32 = SPACE_SM;
 const ROW_PAD_R: f32 = SPACE_MD;
 const ROW_INNER_GAP: f32 = SPACE_MD;
-/// Unfolded file: `pl-2`, the card header (`min-h-6.5`) with `my-1`, the diff box `ml-6 mt-1`.
+/// Unfolded file: `pl-2`, the diff box `ml-6` with 4 px above and below. The file's own row
+/// heads it.
 const FOLD_INDENT: f32 = 8.0;
 const FOLD_MARGIN: f32 = 4.0;
-const FOLD_HEADER_H: f32 = 26.0;
 const BODY_INDENT: f32 = 24.0;
 const BODY_PAD_Y: f32 = 5.0;
 const HUNK_GAP: f32 = SPACE_MD;
@@ -75,11 +74,6 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
     for n in 0..turn.files.len() {
         if state.is_detail_expanded(&file_key(session_id, index, n)) {
             hash ^= 0x51ed_270b_u64.wrapping_mul(n as u64 + 2);
-            if let Some(file) = turn.files.get(n)
-                && state.is_detail_expanded(&fold_key(turn.id, &file.path))
-            {
-                hash ^= 0x2545_f491_u64.wrapping_mul(n as u64 + 3);
-            }
         }
     }
     if state.is_detail_expanded(&all_key(session_id, index)) {
@@ -90,11 +84,6 @@ pub(in crate::view) fn signature(state: &State, session_id: &str, index: usize) 
 
 fn file_key(session_id: &str, index: usize, n: usize) -> String {
     format!("{session_id}:{index}:roll.{n}")
-}
-
-/// Detail key of the unfolded card header whose body is folded away again.
-fn fold_key(turn_id: u64, path: &str) -> String {
-    format!("roll.fold.{turn_id}.{path}")
 }
 
 /// The file's diff as unified text (`+`, `-` and a space per line), for the copy button.
@@ -168,108 +157,16 @@ fn row_button_fill(hovered: bool) -> Color {
     }
 }
 
-/// The unfolded diff of one file: the card header and the bordered line box (or a note when the
-/// snapshots hold no text). Returns the element and its height.
+/// The unfolded diff of one file under its row: the bordered line box, or a note when the
+/// snapshots hold no text. Returns the element and its height.
 fn fold_content(
     state: &State,
     turn_id: u64,
     file: &crate::state::TurnChange,
     width: f32,
 ) -> (f32, El) {
-    let verb = match file.action {
-        FileAction::Added => tr("chat.turn_diff.created"),
-        FileAction::Deleted => tr("chat.turn_diff.deleted_verb"),
-        FileAction::Modified => tr("chat.turn_diff.edited"),
-    };
-    let (name, _) = split_path(&file.path);
-    let name = &*lumen_core::visible::reveal(name);
-    let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
-    let verb_w = text_width_px(&verb, FS_BODY, false).ceil() + 1.0;
-    let name_w = text_width_px(name, FS_BODY, false).ceil() + 1.0;
-    let fold_key = fold_key(turn_id, &file.path);
-    let folded = state.is_detail_expanded(&fold_key);
-    let copy_key = format!("msg.roll.{turn_id}.copy.{}", file.path);
-    let copy_hovered = is_hovered(state, &copy_key);
-    let copy_source = state
-        .turn_file_diff(turn_id, &file.path)
-        .map(|diff| diff_text(&diff))
-        .unwrap_or_default();
-    let chevron_key = format!("msg.roll.{turn_id}.fold.{}", file.path);
-    let chevron_hovered = is_hovered(state, &chevron_key);
-    let toggle_fold = fold_key;
-    // `NativeChatDiffCard` header: a `min-h-6.5` button (file-pen, verb, name, counts, chevron)
-    // beside a `size-6` copy button, `gap-2`.
-    let header = row()
-        .size(Size::Fixed(width), Size::Fixed(FOLD_HEADER_H))
-        .gap(SPACE_MD)
-        .align(Align::Center)
-        .child(
-            crate::view::widgets::press::Pressable::new(
-                chevron_key.clone(),
-                tr_args(
-                    "chat.turn_diff.show_diff",
-                    &[("path", Arg::Str(&file.path))],
-                ),
-            )
-            .rest(row_button_fill(chevron_hovered))
-            .build(
-                row()
-                    .size(Size::Grow(1.0), Size::Fixed(FOLD_HEADER_H))
-                    .radius(crate::theme_tokens::SHELL_CARD_RADIUS)
-                    .gap(SPACE_MD)
-                    .align(Align::Center)
-                    .checked(!folded)
-                    .child(
-                        row()
-                            .size(Size::Fixed(16.0), Size::Fixed(16.0))
-                            .center()
-                            .child(El::icon(icons::svg(AppIcon::FilePen), ICON_MD, dim())),
-                    )
-                    .child(
-                        El::text(verb, FS_BODY, dim()).size(Size::Fixed(verb_w), Size::Fixed(20.0)),
-                    )
-                    .child(
-                        El::text(name, FS_BODY, fg_body())
-                            .size(Size::Fixed(name_w), Size::Fixed(20.0)),
-                    )
-                    .child(counts_el)
-                    .child(crate::view::widgets::disclosure_chevron(
-                        format!("{chevron_key}.chev"),
-                        !folded,
-                        14.0,
-                        dim(),
-                    )),
-                move |s: &mut State| s.toggle_details(toggle_fold.clone()),
-            ),
-        )
-        .child(crate::view::widgets::controls::icon_button(
-            state,
-            IconButtonSpec::new(&copy_key, &tr("chat.code.copy"), icons::svg(AppIcon::Copy))
-                .size(CHEVRON_W)
-                .icon_size(ICON_MD)
-                .ink(if copy_hovered {
-                    t().accent_foreground
-                } else {
-                    dim()
-                })
-                .fill(row_button_fill(copy_hovered))
-                .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
-            {
-                let press_key = copy_key.clone();
-                move |s: &mut State| s.copy_with_feedback(&copy_source, "diff", &press_key)
-            },
-        ));
-    let _ = counts_w;
-    let mut col_el = col().size(Size::Fixed(width), Size::Fixed(0.0)).gap(0.0);
-    let mut height = FOLD_HEADER_H;
-    col_el = col_el.child(header);
-    let preview = if folded {
-        None
-    } else {
-        state.turn_file_diff(turn_id, &file.path)
-    };
     let body_w = (width - BODY_INDENT).max(80.0);
-    match preview {
+    let (height, child) = match state.turn_file_diff(turn_id, &file.path) {
         Some(preview) if preview.hunks.iter().any(|hunk| !hunk.lines.is_empty()) => {
             let lang = file_lang(&file.path);
             let inner_w = body_w - 2.0 * BORDER;
@@ -320,30 +217,25 @@ fn fold_content(
                 );
                 body_h += MORE_ROW_H;
             }
-            body = body.size(Size::Fixed(body_w), Size::Fixed(body_h));
-            col_el = col_el.child(
-                row()
-                    .size(Size::Fixed(width), Size::Fixed(body_h + 4.0))
-                    .padding(edges(BODY_INDENT, SPACE_XS, 0.0, 0.0))
-                    .child(body),
-            );
-            height += 4.0 + body_h;
+            (body_h, body.size(Size::Fixed(body_w), Size::Fixed(body_h)))
         }
-        _ if folded => {}
-        _ => {
-            col_el = col_el.child(
-                El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
-                    .size(Size::Fixed(width), Size::Fixed(20.0))
-                    .padding(edges(BODY_INDENT, SPACE_2XS, 0.0, 0.0)),
-            );
-            height += 20.0;
-        }
-    }
+        _ => (
+            20.0,
+            El::text(tr("chat.turn_diff.unavailable"), FS_SMALL, dim())
+                .size(Size::Fixed(body_w), Size::Fixed(20.0))
+                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0)),
+        ),
+    };
     let total = FOLD_MARGIN + height + FOLD_MARGIN;
     let wrapped = row()
         .size(Size::Fixed(width + FOLD_INDENT), Size::Fixed(total))
-        .padding(edges(FOLD_INDENT, FOLD_MARGIN, 0.0, FOLD_MARGIN))
-        .child(col_el.size(Size::Fixed(width), Size::Fixed(height)));
+        .padding(edges(
+            FOLD_INDENT + BODY_INDENT,
+            FOLD_MARGIN,
+            0.0,
+            FOLD_MARGIN,
+        ))
+        .child(child);
     (total, wrapped)
 }
 
@@ -359,7 +251,31 @@ fn file_row(
 ) -> El {
     let (name, dir) = split_path(&file.path);
     let file_glyph = crate::view::inspector::files::file_icon(name);
-    let row_w = width - CHEVRON_W - ROW_GAP;
+    // An open file offers its diff's text, beside the one control that closes it.
+    let copy = open.then(|| {
+        let key = format!("msg.roll.{turn_id}.copy.{}", file.path);
+        let hovered = is_hovered(state, &key);
+        let source = state
+            .turn_file_diff(turn_id, &file.path)
+            .map(|diff| diff_text(&diff))
+            .unwrap_or_default();
+        let press_key = key.clone();
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(&key, &tr("chat.code.copy"), icons::svg(AppIcon::Copy))
+                .size(CHEVRON_W)
+                .icon_size(ICON_MD)
+                .ink(if hovered {
+                    t().accent_foreground
+                } else {
+                    dim()
+                })
+                .fill(row_button_fill(hovered))
+                .radius(crate::theme_tokens::SHELL_CARD_RADIUS),
+            move |s: &mut State| s.copy_with_feedback(&source, "diff", &press_key),
+        )
+    });
+    let row_w = width - (CHEVRON_W + ROW_GAP) * if open { 2.0 } else { 1.0 };
     let open_key = format!("msg.roll.{turn_id}.file.{n}");
     let hovered = is_hovered(state, &open_key);
     let (counts_el, counts_w) = counts(file.added, file.removed, FS_SMALL, 16.0, 0.0);
@@ -444,7 +360,7 @@ fn file_row(
             .child(crate::view::widgets::disclosure_chevron(
                 chevron_glyph_key,
                 open,
-                14.0,
+                ICON_MD,
                 if chevron_hover {
                     t().accent_foreground
                 } else {
@@ -453,12 +369,15 @@ fn file_row(
             )),
         move |s: &mut State| s.toggle_details(toggle_key.clone()),
     );
-    row()
+    let mut entry = row()
         .size(Size::Fixed(width), Size::Fixed(ROW_H))
         .gap(ROW_GAP)
         .align(Align::Center)
-        .child(line)
-        .child(chevron)
+        .child(line);
+    if let Some(copy) = copy {
+        entry = entry.child(copy);
+    }
+    entry.child(chevron)
 }
 
 /// Files a pending restore names one by one.

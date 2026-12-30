@@ -375,6 +375,29 @@ fn context_hunks_change_the_place_their_anchors_name() {
 }
 
 #[test]
+fn an_anchor_that_is_only_part_of_a_line_must_point_to_one_place() {
+    let two = "fn new_with() {\n    a();\n}\nfn new_from() {\n    a();\n}\n";
+    let patch = "@@ fn new\n-    a();\n+    b();\n";
+    let error = hunked(two, patch).unwrap_err();
+    assert!(
+        error.contains("anchor `fn new` matches 2 places"),
+        "{error}"
+    );
+    // One such line is enough, but then the context has to be unambiguous too.
+    let error = hunked(two, "@@ new_with\n-    a();\n+    b();\n").unwrap_err();
+    assert!(error.contains("matches 2 places"), "{error}");
+    assert_eq!(
+        hunked(two, "@@ new_from\n-    a();\n+    b();\n").as_deref(),
+        Ok("fn new_with() {\n    a();\n}\nfn new_from() {\n    b();\n}\n")
+    );
+    // A whole-line anchor still picks the first match after it.
+    assert_eq!(
+        hunked(two, "@@ fn new_with() {\n-    a();\n+    b();\n").as_deref(),
+        Ok("fn new_with() {\n    b();\n}\nfn new_from() {\n    a();\n}\n")
+    );
+}
+
+#[test]
 fn context_hunks_refuse_what_they_cannot_place() {
     for (patch, expected) in [
         (

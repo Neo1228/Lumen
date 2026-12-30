@@ -29,6 +29,9 @@ const MAX_WALK_ENTRIES: usize = 6_000;
 /// Longest prompt kept as a session title (chars).
 const MAX_TITLE_CHARS: usize = 120;
 
+/// The id and display name of every agent whose sessions are scanned here.
+const AGENT_NAMES: [(&str, &str); 2] = [("claude", "Claude"), ("codex", "Codex")];
+
 /// A resumable session of an external CLI agent in the current workspace.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AgentSessionEntry {
@@ -51,11 +54,10 @@ pub struct AgentSessionEntry {
 impl AgentSessionEntry {
     /// Display name of the agent owning this session.
     pub fn agent_name(&self) -> &'static str {
-        match self.agent {
-            "claude" => "Claude",
-            "codex" => "Codex",
-            _ => "Agent",
-        }
+        AGENT_NAMES
+            .iter()
+            .find(|(id, _)| *id == self.agent)
+            .map_or("Agent", |(_, name)| *name)
     }
 }
 
@@ -85,16 +87,8 @@ fn read_bytes_capped(path: &Path, cap: u64) -> Option<Vec<u8>> {
 }
 
 fn shorten_title(text: &str) -> String {
-    let collapsed: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = String::new();
-    for (index, ch) in collapsed.chars().enumerate() {
-        if index >= MAX_TITLE_CHARS {
-            out.push('…');
-            break;
-        }
-        out.push(ch);
-    }
-    out
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    lumen_common::text::truncate_chars(&collapsed, MAX_TITLE_CHARS, "\u{2026}")
 }
 
 fn useful_prompt(text: &str) -> Option<String> {
@@ -611,5 +605,22 @@ mod tests {
         assert_eq!(codex.tokens, 450);
         assert_eq!(codex.model, "gpt-5-codex");
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn every_scanned_agent_has_a_name() {
+        for (id, name) in AGENT_NAMES {
+            let entry = AgentSessionEntry {
+                agent: id,
+                id: String::new(),
+                title: String::new(),
+                updated: 0,
+                tokens: 0,
+                model: String::new(),
+                preview: String::new(),
+            };
+            assert!(!name.is_empty());
+            assert_eq!(entry.agent_name(), name);
+        }
     }
 }

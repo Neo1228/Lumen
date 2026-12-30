@@ -404,3 +404,87 @@ fn token_guard_counts_spacing_motion_elevation_and_private_widgets() {
     assert_eq!(counts["elevation-literal"], 2);
     assert_eq!(counts["private-widget"], 2);
 }
+
+/// Calls that take a glyph or icon box size, with the position of that argument.
+const SIZE_ARGS: [(&str, usize); 10] = [
+    ("El::icon(", 1),
+    (".icon_size(", 0),
+    ("loading_spinner(", 0),
+    ("working_spinner(", 0),
+    ("shield_icon(", 1),
+    ("agent_glyph(", 1),
+    ("disclosure_chevron(", 2),
+    ("glyph_button(", 4),
+    ("icon_button(", 4),
+    ("icon_pill_button(", 4),
+];
+
+/// Words that mark an `f32` constant as an icon size.
+const SIZE_NAMES: [&str; 6] = ["ICON", "GLYPH", "SPINNER", "CHEVRON", "MARK_W", "MARK_PX"];
+
+/// Icon sizes stated as numbers: a call's size argument, or a constant named after an icon.
+fn icon_size_literals(source: &str) -> Vec<String> {
+    let text = active_lines(source).join("\n");
+    let mut found = Vec::new();
+    for (call, position) in SIZE_ARGS {
+        for (at, _) in text.match_indices(call) {
+            let args = top_level_args(&text[at + call.len()..]);
+            if let Some(arg) = args.get(position)
+                && is_nonzero_literal(arg)
+            {
+                found.push(format!("{call}{}", arg.trim()));
+            }
+        }
+    }
+    for (at, _) in text.match_indices("const ") {
+        let declaration = &text[at + "const ".len()..];
+        let Some((name, rest)) = declaration.split_once(": f32 =") else {
+            continue;
+        };
+        if name.chars().all(|c| c.is_ascii_uppercase() || c == '_')
+            && SIZE_NAMES.iter().any(|word| name.contains(word))
+            && is_nonzero_literal(rest)
+        {
+            found.push(name.to_owned());
+        }
+    }
+    found
+}
+
+/// Icon sizes come from the `ICON_*` tokens everywhere in the views, the shared kit included.
+/// There is no baseline: the count is zero and stays zero.
+#[test]
+fn token_guard_views_state_no_icon_size_literal() {
+    let root = view_root();
+    let mut files = Vec::new();
+    collect(&root, &mut files);
+    let mut found = Vec::new();
+    for path in files {
+        let rel = path
+            .strip_prefix(&root)
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_default();
+        if rel.starts_with("tests/") || rel.ends_with("_tests.rs") || rel == "theme.rs" {
+            continue;
+        }
+        let Ok(source) = fs::read_to_string(&path) else {
+            continue;
+        };
+        found.extend(
+            icon_size_literals(&source)
+                .into_iter()
+                .map(|literal| format!("{rel}: {literal}")),
+        );
+    }
+    assert!(
+        found.is_empty(),
+        "use an ICON_* token:\n{}",
+        found.join("\n")
+    );
+}
+
+#[test]
+fn token_guard_sees_wrapped_and_named_icon_sizes() {
+    let source = "const CHEVRON_PX: f32 = 12.0;\nfn a() {\n    El::icon(\n        svg(x),\n        14.0,\n        ink,\n    );\n    loading_spinner(ICON_MD, ink);\n}\n";
+    assert_eq!(icon_size_literals(source), ["El::icon(14.0", "CHEVRON_PX"]);
+}

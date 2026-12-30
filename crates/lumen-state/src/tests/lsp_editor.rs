@@ -430,3 +430,106 @@ fn an_agent_edit_never_waits_without_a_server() {
     assert!(hook(&[file]).is_empty());
     assert!(!state.code.tools.agent_lsp.has_work(), "nothing was queued");
 }
+
+#[test]
+fn an_agent_check_leaves_a_dirty_background_tab_alone() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-tab", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    fs::write(dir.join("workspace/two.rs"), "two\n").expect("write");
+    state.open_file("two.rs");
+    assert!(wait_until(|| {
+        state.tick();
+        state.editor_tabs().len() == 2
+    }));
+    state.switch_editor_tab(0);
+    state.enter_edit_mode();
+    type_text(&mut state, "unsaved ");
+    state.switch_editor_tab(1);
+    assert!(state.editor_tabs()[0].dirty, "note.rs rests dirty");
+    let note = dir.join("workspace/note.rs");
+    assert!(ask_diagnostics(&mut state, note).is_empty());
+    let documents = state.code.tools.lsp.as_ref().map(|s| s.open_documents());
+    assert!(
+        documents
+            .into_iter()
+            .flatten()
+            .any(|(path, _, text)| path.ends_with("note.rs") && text.contains("unsaved")),
+        "the server keeps the unsaved text"
+    );
+}
+
+#[test]
+fn a_document_two_agent_checks_share_closes_after_the_last() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-two", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    let other = dir.join("workspace/other.rs");
+    fs::write(&other, "BROKEN\n").expect("edit");
+    let workers: Vec<_> = (0..2)
+        .map(|_| {
+            let (hook, file) = (state.diagnostics_hook(), other.clone());
+            std::thread::spawn(move || hook(&[file]))
+        })
+        .collect();
+    assert!(wait_until(|| state.code.tools.agent_lsp.queued() == 2));
+    let held = |state: &State| {
+        state.code.tools.lsp.as_ref().is_some_and(|s| {
+            let documents = s.open_documents();
+            documents
+                .iter()
+                .any(|(path, ..)| path.ends_with("other.rs"))
+        })
+    };
+    state.poll_agent_lsp();
+    state.code.tools.agent_lsp.expire_oldest();
+    state.poll_agent_lsp();
+    assert!(held(&state), "the second check still needs the document");
+    state.code.tools.agent_lsp.expire_oldest();
+    state.poll_agent_lsp();
+    assert!(!held(&state));
+    for worker in workers {
+        worker.join().expect("hook");
+    }
+}
+
+#[test]
+fn a_server_that_keeps_timing_out_is_not_waited_for_until_it_publishes() {
+    let Some((mut state, dir, _log)) = lsp_state("lspe-agent-slow", "clean\n", &[]) else {
+        return;
+    };
+    ready(&mut state);
+    let other = dir.join("workspace/other.rs");
+    // Queue one check and hand it to the server without reading what the server says.
+    let ask = |state: &mut State, text: &str| {
+        fs::write(&other, text).expect("edit");
+        let (hook, file) = (state.diagnostics_hook(), other.clone());
+        let worker = std::thread::spawn(move || hook(&[file]));
+        assert!(wait_until(|| state.code.tools.agent_lsp.queued() == 1));
+        state.poll_agent_lsp();
+        worker
+    };
+    for round in 0..3 {
+        let worker = ask(&mut state, &format!("round {round}\n"));
+        state.code.tools.agent_lsp.expire_oldest();
+        state.poll_agent_lsp();
+        worker.join().expect("hook");
+    }
+    let skipped = ask(&mut state, "fourth\n");
+    // Answered by the single poll above, with the check still open for the publish.
+    assert!(skipped.join().expect("hook").is_empty());
+    assert!(state.code.tools.agent_lsp.has_work());
+    assert!(wait_until(|| {
+        state.tick();
+        !state.code.tools.agent_lsp.has_work()
+    }));
+    // The publish arrived, so the next edit is waited for again and gets its error.
+    let worker = ask(&mut state, "BROKEN\n");
+    assert!(wait_until(|| {
+        state.tick();
+        worker.is_finished()
+    }));
+    assert_eq!(worker.join().expect("hook").len(), 1);
+}

@@ -11,10 +11,10 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
-    BUTTON_H, NEW_PAD, NEW_W, dialog_frame, error_block, field_text, field_text_sized,
+    BUTTON_H, NEW_PAD, NEW_W, dialog_frame, field_text, field_text_sized, nav_error,
     new_workspace_creating,
 };
-use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
+use crate::view::text::{fit_text, mono_width, monogram, text_width_px, wrap_to_width};
 use crate::view::theme::ALPHA_HALF;
 use crate::view::theme::{
     ALPHA_HOVER, FS_BODY, FS_SMALL, FS_TINY, FS_XL, RADIUS_MD, RADIUS_SM, control_border, dim,
@@ -210,14 +210,9 @@ fn base_chip(state: &State, view: &NewWorkspaceView) -> El {
         )
 }
 
-/// The project badge: two initials on a tinted square (`OR`).
+/// The project badge: its letter on a tinted square.
 fn project_badge(name: &str) -> El {
-    let initials: String = name
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .collect();
+    let letter = monogram(name);
     let hash = name.bytes().fold(7u32, |acc, b| {
         acc.wrapping_mul(31).wrapping_add(u32::from(b))
     });
@@ -230,14 +225,14 @@ fn project_badge(name: &str) -> El {
         Color::rgb(0x22, 0xc5, 0x5e), // token-ignore: project swatch the user picks
     ];
     let tint = tints[(hash as usize) % tints.len()];
-    let text_w = text_width_px(&initials, 10.0, true) + 1.0;
+    let text_w = text_width_px(&letter, FS_3XS, true);
     row()
-        .size(Size::Fixed(20.0), Size::Fixed(16.0))
+        .size(Size::Fixed(16.0), Size::Fixed(16.0))
         .radius(RADIUS_SM)
         .fill(crate::view::theme::wash(tint, 46))
         .center()
         .child(
-            El::text(initials, FS_3XS, tint)
+            El::text(letter, FS_3XS, tint)
                 .semibold()
                 .size(Size::Fixed(text_w), Size::Fixed(14.0)),
         )
@@ -245,7 +240,7 @@ fn project_badge(name: &str) -> El {
 
 fn repo_select(state: &State, view: &NewWorkspaceView, width: f32) -> El {
     let focused = view.focus == CreateField::Repo;
-    let room = (width - 2.0 - 24.0 - 20.0 - 14.0 - 16.0).max(40.0);
+    let room = (width - 2.0 - 24.0 - 16.0 - 14.0 - 16.0).max(40.0);
     let name = fit_text(&view.repo_name, FS_BODY + 1.0, room, false);
     control(
         "newws.repo",

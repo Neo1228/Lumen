@@ -6,13 +6,10 @@
 #
 # Software adapters need no environment variable. The headless renderer asks wgpu for the best
 # adapter without reading the environment (crates/render/src/headless.rs: WGPU_BACKEND and
-# WGPU_ADAPTER_NAME would be ignored), and wgpu ranks CPU adapters last but still returns one:
-#   https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu-core/src/instance.rs (accessed 2026-12-29)
-# On Windows that is WARP, reported by the DX12 backend as "Microsoft Basic Render Driver":
-#   https://github.com/gfx-rs/wgpu/blob/v31.0.1/wgpu-hal/src/dx12/adapter.rs (accessed 2026-12-29)
+# WGPU_ADAPTER_NAME would be ignored), and wgpu 31 ranks CPU adapters last but still returns one.
+# On Windows that is WARP, reported by the DX12 backend as "Microsoft Basic Render Driver".
 # Linux runners have no GPU, so the job installs Mesa's lavapipe (mesa-vulkan-drivers); wgpu's
-# own CI renders on the same two rasterizers:
-#   https://github.com/gfx-rs/wgpu/blob/trunk/.github/workflows/ci.yml (accessed 2026-12-29)
+# own CI renders on the same two rasterizers.
 #
 # Usage: scripts/ci/render_smoke.sh
 # Env: LUMEN_BIN (default the dev build). Outputs go to <target>/render-smoke.

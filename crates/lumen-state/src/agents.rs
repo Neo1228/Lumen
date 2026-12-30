@@ -169,7 +169,9 @@ fn apply_agent_event(run: &mut AgentRun, event: ChatEvent) -> bool {
         | ChatEvent::CacheWrite { .. }
         | ChatEvent::Compacted { .. }
         | ChatEvent::ToolRound(_)
-        | ChatEvent::ResponseHeaders(_) => false,
+        | ChatEvent::ResponseHeaders(_)
+        // Kept in the agent's chat by the caller.
+        | ChatEvent::AutoApproved { .. } => false,
         // A spawned agent's cache misses are not part of a chat's usage.
         ChatEvent::CacheBreak { .. } => false,
         ChatEvent::Usage {
@@ -533,6 +535,19 @@ impl State {
             .join("\n")
     }
 
+    /// Queue a spawned agent's auto-approved call for the list in its chat, where the calls its
+    /// hook approved are already kept.
+    fn note_agent_auto_approved(&self, id: u32, event: &ChatEvent) {
+        if let ChatEvent::AutoApproved { tool, detail, by } = event {
+            self.chat.approval.gate.note_auto(
+                Some(crate::approvals::Owner::Agent(id)),
+                None,
+                &lumen_provider::ApprovalRequest::tool(tool, detail.clone()),
+                by,
+            );
+        }
+    }
+
     fn commit_finished_agent_checkpoints(&mut self) {
         let agents = &self.fleet.agents;
         self.chat.checkpoints.commit_agents(|id| {
@@ -571,6 +586,7 @@ impl State {
                             changed = true;
                             continue;
                         }
+                        self.note_agent_auto_approved(self.fleet.agents[index].id, &event);
                         if let ChatEvent::Tool(tool) = &event
                             && tool.status == ToolStatus::Done
                             && tool.kind() == lumen_provider::ToolKind::Edit

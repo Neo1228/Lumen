@@ -41,33 +41,6 @@ const NO_TOOL: &str = "No image clipboard tool found";
 
 static TEMP_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-/// First executable named `program` in `path_var`, honouring Windows `.exe` suffixes.
-fn find_program_in(path_var: Option<&std::ffi::OsStr>, program: &str) -> Option<PathBuf> {
-    let path_var = path_var?;
-    for dir in std::env::split_paths(path_var) {
-        let direct = dir.join(program);
-        if direct.is_file() {
-            return Some(direct);
-        }
-        #[cfg(windows)]
-        for suffix in [".exe", ".EXE", ".cmd", ".bat"] {
-            let candidate = dir.join(format!("{program}{suffix}"));
-            if candidate.is_file() {
-                return Some(candidate);
-            }
-        }
-    }
-    None
-}
-
-fn find_program(program: &str) -> Option<PathBuf> {
-    find_program_in(
-        lumen_common::proc::login_env::var_os("PATH").as_deref(),
-        program,
-    )
-    .filter(|path| lumen_common::host::allows(path))
-}
-
 #[cfg(target_os = "macos")]
 const MAC_SCRIPT: &str = "on run argv\n\
 set outPath to item 1 of argv\n\
@@ -88,7 +61,7 @@ fn detect_program() -> Option<PasteProgram> {
     let temp = temp_png_path();
     #[cfg(target_os = "macos")]
     {
-        let osascript = find_program("osascript")?;
+        let osascript = lumen_common::proc::find_program("osascript")?;
         Some(PasteProgram {
             program: osascript.display().to_string(),
             args: vec![
@@ -102,7 +75,7 @@ fn detect_program() -> Option<PasteProgram> {
     }
     #[cfg(target_os = "linux")]
     {
-        if let Some(wl_paste) = find_program("wl-paste") {
+        if let Some(wl_paste) = lumen_common::proc::find_program("wl-paste") {
             return Some(PasteProgram {
                 program: wl_paste.display().to_string(),
                 args: vec![
@@ -114,7 +87,7 @@ fn detect_program() -> Option<PasteProgram> {
                 env: Vec::new(),
             });
         }
-        if let Some(xclip) = find_program("xclip") {
+        if let Some(xclip) = lumen_common::proc::find_program("xclip") {
             return Some(PasteProgram {
                 program: xclip.display().to_string(),
                 args: vec![
@@ -133,7 +106,8 @@ fn detect_program() -> Option<PasteProgram> {
     }
     #[cfg(target_os = "windows")]
     {
-        let powershell = find_program("powershell").or_else(|| find_program("pwsh"))?;
+        let powershell = lumen_common::proc::find_program("powershell")
+            .or_else(|| lumen_common::proc::find_program("pwsh"))?;
         let script = "Add-Type -AssemblyName System.Windows.Forms; \
 Add-Type -AssemblyName System.Drawing; \
 $img = [System.Windows.Forms.Clipboard]::GetImage(); \
@@ -269,6 +243,7 @@ impl State {
             ));
             return;
         };
+        // Unbounded: one result per paste.
         let (tx, rx) = mpsc::channel();
         let spawned = thread::Builder::new()
             .name("lumen-clipboard-image".to_string())
@@ -360,27 +335,11 @@ impl State {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
     use lumen_common::testutil::TestDir;
 
-    #[test]
-    fn path_detection_finds_trimmed_entry_that_is_a_file() {
-        let dir = TestDir::with_prefix("lumen-clip-detect", "path");
-        let bin = dir.join("bin");
-        fs::create_dir_all(&bin).unwrap();
-        let tool = bin.join("wl-paste");
-        fs::write(&tool, b"#!/bin/sh\nexit 0\n").unwrap();
-        // `;` separates entries on Windows, where `:` belongs to the drive letter.
-        let path = std::env::join_paths([dir.join("missing"), bin]).unwrap();
-        let found = find_program_in(Some(&path), "wl-paste");
-        assert_eq!(found.as_deref(), Some(tool.as_path()));
-        assert!(find_program_in(Some(&path), "xclip").is_none());
-        assert!(find_program_in(None, "osascript").is_none());
-    }
-
-    #[cfg(unix)]
     #[test]
     fn pasted_clipboard_png_is_exported_off_thread_and_staged() {
         use std::os::unix::fs::PermissionsExt;

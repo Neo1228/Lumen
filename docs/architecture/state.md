@@ -59,11 +59,17 @@ The grouping follows use: of the functions that touch a field, about 70% touch o
 
 ## Hot paths
 
-Grouping adds no indirection and no clone: the groups are stored inline, and each rewritten access is the same field offset. These costs predate the split and are easier to fix now that each has one owner:
+Grouping adds no indirection and no clone: the groups are stored inline, and each rewritten access is the same field offset. Work that runs per streamed event, per row or per poll stays constant there:
 
-- `ChatList::session_position` scans the sessions by id, several times per streamed event.
-- `State::is_workspace_muted` canonicalizes the row path and every muted entry, and the workspace list calls it per row on the UI thread.
-- The workspace list builds `pending_approvals()` (a `Vec` of `Arc`s) once per row.
-- `BotsUi::refresh_fingerprint` hashes every bot's activity log on each poll.
+- `ChatList::session_position` remembers where it found each id and checks that place first, so direct edits of the list need no upkeep.
+- `Attention::is_muted` resolves a path once; the cache empties when the muted list changes or the workspace list is rescanned.
+- The workspace list takes approvals, turn folders and other windows' workspaces once (`RowContext`), not per row. A new per-row question that walks rows or locks belongs there.
+- `BotsUi::refresh_fingerprint` hashes a revision of the conversation logs, not the logs.
+
+The timing runs behind these are the ignored `*_time` tests next to each.
 
 A `&mut self` method on a group borrows the whole group. A caller that holds a reference into that group must clone first; keep such methods narrow, or pass the value in.
+
+## Channels
+
+A producer that sets its own pace (a remote's output, a child process, a provider stream, a debug adapter) sends through `sync_channel`, so a full queue holds its thread and, behind it, the pipe. Nothing is dropped. An unbounded `channel` is for a producer the user or a single job paces; a comment at the call says why.

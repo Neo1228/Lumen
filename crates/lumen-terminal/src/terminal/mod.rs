@@ -73,17 +73,17 @@ mod tests_images;
 mod tests_integration;
 #[cfg(unix)]
 #[cfg(test)]
+mod tests_kitty_keyboard;
+#[cfg(unix)]
+#[cfg(test)]
 mod tests_predict;
+#[cfg(test)]
+mod tests_program_status;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_programs;
 #[cfg(test)]
 mod tests_replay;
-#[cfg(unix)]
-#[cfg(test)]
-mod tests_round25;
-#[cfg(test)]
-mod tests_round29;
 #[cfg(unix)]
 #[cfg(test)]
 mod tests_shell_integration;

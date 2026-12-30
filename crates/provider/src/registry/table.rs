@@ -21,12 +21,6 @@ use crate::{
 /// Provider ids, for code that treats one provider apart.
 pub const OPENGATEWAY_ID: &str = "opengateway";
 pub const NATIVE_ID: &str = "lumen-native";
-pub const CLAUDE_CLI_ID: &str = claude::PROVIDER_ID;
-pub const CODEX_CLI_ID: &str = codex::PROVIDER_ID;
-pub const OLLAMA_ID: &str = ollama::PROVIDER_ID;
-pub const ANTHROPIC_ID: &str = anthropic::PROVIDER_ID;
-pub const GEMINI_ID: &str = gemini::PROVIDER_ID;
-pub const OPENAI_ID: &str = openai_compat::PROVIDER_ID;
 /// Prefix of the ids of the installed ACP agents. A row id ending in `-` matches by prefix.
 pub const ACP_PREFIX: &str = "acp-";
 
@@ -81,6 +75,8 @@ pub(crate) struct Provider {
     pub(crate) runs_own_tools: bool,
     /// Takes the workspace gates through its own hook protocol.
     pub(crate) gates_by_hook: bool,
+    /// What its shell commands write reaches the checkpoints.
+    snapshots_commands: bool,
     /// The user may add a model id of their own.
     pub(crate) typed_models: bool,
     /// Models run on this machine, with the smaller default context window.
@@ -132,6 +128,12 @@ pub struct ProviderTraits {
     pub acp_agent: bool,
     pub cache_ttl_secs: u64,
     pub reads_project_commands: bool,
+    pub snapshots_commands: bool,
+}
+
+/// The id of every provider row; one ending in `-` is a prefix.
+pub fn provider_ids() -> impl Iterator<Item = &'static str> {
+    PROVIDERS.iter().map(|row| row.id)
 }
 
 /// The traits of provider `id`.
@@ -149,6 +151,7 @@ pub fn provider_traits(id: &str) -> ProviderTraits {
         acp_agent: row.acp_agent,
         cache_ttl_secs: row.cache_ttl_secs,
         reads_project_commands: row.reads_project_commands,
+        snapshots_commands: row.snapshots_commands,
     }
 }
 
@@ -171,6 +174,7 @@ const BASE: Provider = Provider {
     id: "",
     runs_own_tools: false,
     gates_by_hook: false,
+    snapshots_commands: true,
     typed_models: true,
     local: false,
     family: None,
@@ -243,6 +247,7 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         label: "Codex CLI",
         cli: true,
         runs_own_tools: true,
+        snapshots_commands: false,
         family: Some(ModelFamily::OpenAi),
         efforts: &[
             Effort::Low,
@@ -303,6 +308,7 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         label: "ACP agent",
         acp_agent: true,
         runs_own_tools: true,
+        snapshots_commands: false,
         // The agent chooses its own model.
         typed_models: false,
         efforts: &[Effort::Medium],
@@ -613,12 +619,34 @@ mod tests {
                 "{id}"
             );
             assert_eq!(traits.reads_project_commands, id == "claude-cli", "{id}");
+            let unseen = id == "codex-cli" || id.starts_with("acp-");
+            assert_eq!(traits.snapshots_commands, !unseen, "{id}");
             let ttl = match id {
                 "anthropic" => 300,
                 "openai" => 3600,
                 _ => 24 * 3600,
             };
             assert_eq!(traits.cache_ttl_secs, ttl, "{id}");
+        }
+    }
+
+    #[test]
+    fn every_row_shakes_exactly_where_lumen_builds_the_request() {
+        for row in PROVIDERS {
+            assert_eq!(
+                provider_traits(row.id).applies_shake,
+                matches!(row.id, "lumen-native" | "openai" | "anthropic" | "gemini"),
+                "{}",
+                row.id
+            );
+        }
+    }
+
+    #[test]
+    fn every_row_says_whether_checkpoints_see_its_commands() {
+        for row in PROVIDERS {
+            let unseen = [codex::PROVIDER_ID, ACP_PREFIX].contains(&row.id);
+            assert_eq!(row.snapshots_commands, !unseen, "{}", row.id);
         }
     }
 

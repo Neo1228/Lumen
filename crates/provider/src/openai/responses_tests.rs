@@ -16,32 +16,73 @@ fn only_models_that_need_responses_use_it_and_custom_bases_never_do() {
         "gpt-5-pro",
         "o3-pro",
     ] {
-        assert!(applies("openai", openai, model), "{model}");
+        assert!(applies("openai", openai, model, true), "{model}");
     }
+    // Without tools OpenAI answers on chat completions, except the models it serves only here.
+    assert!(!applies("openai", openai, "gpt-6-sol", false));
+    assert!(applies("openai", openai, "gpt-5.3-codex", false));
     for model in ["gpt-5.2", "gpt-5-mini", "gpt-4o", "gpt-4.1", "o3", "my-pro"] {
-        assert!(!applies("openai", openai, model), "{model}");
+        assert!(!applies("openai", openai, model, true), "{model}");
     }
-    assert!(applies(
-        "openai",
-        "https://eu.api.openai.com/v1",
-        "gpt-6-sol"
-    ));
+    let regional = "https://eu.api.openai.com/v1";
+    assert!(applies("openai", regional, "gpt-6-sol", true));
     // A custom base may only speak chat completions.
     for base in [
         "http://127.0.0.1:1234/v1",
         "https://api.openai.com.evil.test/v1",
     ] {
-        assert!(!applies("openai", base, "gpt-6-sol"), "{base}");
+        assert!(!applies("openai", base, "gpt-6-sol", true), "{base}");
     }
     let gateway = "https://apis.opengateway.ai/v1";
-    assert!(applies("lumen-native", gateway, "openai/gpt-6.1-terra"));
-    assert!(applies("opengateway", gateway, "openai/gpt-6-astra"));
-    assert!(!applies("lumen-native", gateway, "openai/gpt-oss-120b"));
-    assert!(!applies(
-        "lumen-native",
-        gateway,
-        "anthropic/claude-sonnet-5-6"
-    ));
+    let native = |model: &str| applies("lumen-native", gateway, model, true);
+    assert!(native("openai/gpt-6.1-terra"));
+    assert!(applies("opengateway", gateway, "openai/gpt-6-astra", false));
+    assert!(!native("openai/gpt-oss-120b"));
+    assert!(!native("anthropic/claude-sonnet-5-6"));
+}
+
+fn refusal(status: &str, message: &str) -> String {
+    let body = json!({"error": {"message": message}}).to_string();
+    http::http_reply(status, "application/json", &[], &body)
+}
+
+#[test]
+fn a_host_without_responses_is_asked_on_chat_completions_from_then_on() {
+    let chat = || {
+        let body = json!({"choices": [{"message": {"content": "over chat"}}]}).to_string();
+        http::http_reply("200 OK", "application/json", &[], &body)
+    };
+    let (base, requests) = server(vec![refusal("404 Not Found", "no route"), chat(), chat()]);
+    for _ in 0..2 {
+        let (result, events) = run(&base);
+        result.unwrap();
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ChatEvent::Done { text } if text == "over chat"))
+        );
+    }
+    let paths: Vec<String> = requests.try_iter().map(|(path, _)| path).collect();
+    assert_eq!(
+        paths,
+        ["/responses", "/chat/completions", "/chat/completions"]
+    );
+}
+
+#[test]
+fn a_chat_refusal_after_the_fallback_names_both_endpoints() {
+    let (base, _requests) = server(vec![
+        refusal("405 Method Not Allowed", "no"),
+        refusal("400 Bad Request", "tools are not supported for this model"),
+    ]);
+    let error = run(&base).0.unwrap_err().to_string();
+    for part in [
+        format!("{base}/responses"),
+        format!("{base}/chat/completions"),
+        "tools are not supported".to_owned(),
+    ] {
+        assert!(error.contains(&part), "{error}");
+    }
 }
 
 #[test]
@@ -207,6 +248,29 @@ fn a_tool_turn_replays_the_models_reasoning_with_the_result() {
             .iter()
             .any(|event| matches!(event, ChatEvent::Done { text } if text == "Done."))
     );
+}
+
+#[test]
+fn a_cut_off_answer_says_why_and_runs_no_cut_off_call() {
+    let cut = sse(&[
+        json!({"type": "response.output_item.done", "item": {"type": "reasoning", "id": "rs_1", "encrypted_content": "sealed"}}),
+        json!({"type": "response.output_item.done", "item": {"type": "function_call", "status": "incomplete", "call_id": "c1", "name": "write_file", "arguments": "{\"path\":\"a\",\"content\":\"ha"}}),
+        json!({"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}}),
+    ]);
+    let (base, requests) = server(vec![cut]);
+    let (result, events) = run(&base);
+    result.unwrap();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ChatEvent::Status(status) if status == "response stopped at the output token limit"
+    )));
+    assert!(
+        !events
+            .iter()
+            .any(|event| matches!(event, ChatEvent::Tool(_)))
+    );
+    // Nothing ran, so nothing was sent back.
+    assert_eq!(requests.try_iter().count(), 1);
 }
 
 #[test]

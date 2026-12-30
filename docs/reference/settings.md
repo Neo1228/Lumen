@@ -1,13 +1,13 @@
 # Settings keys and panes
 
-The **Settings** view takes over the window below the title bar, with a searchable navigation column of 24 panes in six groups. The [settings guide](../guide/settings.md#panes) lists each pane and what it controls.
+The **Settings** view takes over the window below the title bar, with a searchable navigation column of 25 panes in six groups. The [settings guide](../guide/settings.md#panes) lists each pane and what it controls.
 
 ## Settings panes
 
 | Group | Panes |
 | --- | --- |
 | App | General, Appearance, Notifications, Keyboard shortcuts, Privacy & security, Sharing, Usage & history |
-| Agents & models | Agents, AI Accounts, Bots, Voice |
+| Agents & models | Agents, AI Accounts, Bots, Voice, Orchestration |
 | Workspace | Workspaces, Repository, Git & source control, Task sources |
 | Editor & terminal | Editor, Terminal |
 | Connections | Integrations, MCP servers, Plugins, Browser & computer use, SSH hosts, Mobile |
@@ -130,6 +130,18 @@ These preferences have no slot in the session store and live in `preferences.jso
 | `agent_status_hooks_consented` | bool | false | Agent status -> Hooks consent accepted |
 
 Font sizes round to 0.5 px steps when changed from the UI. Out-of-range values are clamped on read.
+
+## pane_prefs.json keys
+
+Agent, browser, terminal, mobile and sharing pane options live in `pane_prefs.json` beside `preferences.json`. Spending pauses are set here; 0 turns a pause off.
+
+| Key | Type | Default | Pane |
+| --- | --- | --- | --- |
+| `session_spend_limit_cents` | integer | 0 | Usage & history -> pause a chat that cost this much |
+| `daily_spend_limit_cents` | integer | 0 | Usage & history -> pause when all chats of one local day cost this much |
+| `usage_analytics` | bool | true | Usage & history -> Usage Analytics summary |
+
+A pause holds the next turn until you send again; a notice comes first at four fifths of the amount. The day total is kept in `spend-day.json`.
 
 ## Keys in other files
 

@@ -19,7 +19,7 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::io::{self, Read};
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -528,7 +528,7 @@ pub fn merge_into_store(
     let list: Vec<&ImportedCookie> = merged.values().collect();
     let text = serde_json::to_string(&list).map_err(|err| err.to_string())?;
     let path = store_path(data_dir);
-    write_private(&path, text.as_bytes()).map_err(|err| {
+    lumen_core::fsutil::write_private_with_parents(&path, text.as_bytes()).map_err(|err| {
         IntegrationsError::from(format!("cannot write {}: {err}", path.display()))
     })?;
     Ok(list.len())
@@ -537,13 +537,6 @@ pub fn merge_into_store(
 /// Remove every stored cookie. Returns whether a store existed.
 pub fn clear_store(data_dir: &Path) -> bool {
     fs::remove_file(store_path(data_dir)).is_ok()
-}
-
-fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent)?;
-    }
-    lumen_core::fsutil::write_private(path, bytes)
 }
 
 /// Kept in a browser's profile folder while it runs; names the cookies it was given.

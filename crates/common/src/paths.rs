@@ -66,6 +66,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn tilde_expands_only_as_a_whole_first_component() {
+        let home = Some(Path::new("/h"));
+        assert_eq!(expand_tilde("~", home), Some(PathBuf::from("/h")));
+        assert_eq!(
+            expand_tilde("~/a/b", home),
+            Some(Path::new("/h").join("a/b"))
+        );
+        assert_eq!(expand_tilde("~\\a", home), Some(Path::new("/h").join("a")));
+        assert_eq!(expand_tilde("~//a", home), Some(Path::new("/h").join("a")));
+        assert_eq!(expand_tilde("~a", home), None);
+        assert_eq!(expand_tilde("/a/~", home), None);
+        assert_eq!(expand_tilde("~/a", None), None);
+    }
+
+    #[test]
     fn canonical_paths_lose_the_verbatim_prefix() {
         let dir = canonicalize(std::env::temp_dir()).expect("temp dir");
         assert!(!dir.to_string_lossy().starts_with(r"\\?\"), "{dir:?}");
@@ -93,6 +108,24 @@ mod tests {
 #[must_use]
 pub fn same_file(a: &Path, b: &Path) -> bool {
     a == b || canonicalize(a).is_ok_and(|a| canonicalize(b).is_ok_and(|b| a == b))
+}
+
+/// `input` with a leading `~` (alone, or before `/` or `\`) replaced by `home`; further leading
+/// separators of the tail are dropped, so the result stays under `home`. `None` when there is no
+/// such prefix or no home.
+#[must_use]
+pub fn expand_tilde(input: &str, home: Option<&Path>) -> Option<PathBuf> {
+    if input != "~" && !input.starts_with("~/") && !input.starts_with("~\\") {
+        return None;
+    }
+    let tail = input[1..].trim_start_matches(['/', '\\']);
+    home.map(|home| {
+        if tail.is_empty() {
+            home.to_path_buf()
+        } else {
+            home.join(tail)
+        }
+    })
 }
 
 /// `path` with a leading `home` replaced by `~`. Matches whole path components, so

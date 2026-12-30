@@ -3,6 +3,7 @@
 use crate::icons::{self, AppIcon};
 use crate::markdown::Block;
 use crate::state::Msg;
+use crate::theme_tokens::SPACE_3XL_PLUS;
 use crate::theme_tokens::SPACE_MD;
 use crate::view::chat::blocks::{InChat, Lines, build_markdown_items_in, plain_len, wrapped_plain};
 use crate::view::chat::inline::{rich_line, rich_line_boundaries, wrap_inline_to_width};
@@ -150,7 +151,7 @@ pub(in crate::view) fn assistant_items(
                 items.push(20.0, |_| {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(20.0))
-                        .padding(edges(22.0, 0.0, 0.0, 0.0))
+                        .padding(edges(SPACE_3XL_PLUS, 0.0, 0.0, 0.0))
                         .child(fixed_label(line, FS_BODY, dim(), 20.0))
                 });
             }
@@ -305,6 +306,8 @@ pub(in crate::view) fn assistant_items(
                 let reason = tr(match by.as_str() {
                     "accept_edits" => "ui_polish.audit.accept_edits",
                     "auto_mode" => "ui_polish.audit.auto_mode",
+                    "full_access" => "ui_polish.audit.full_access",
+                    "computer_setting" => "ui_polish.audit.computer_setting",
                     _ => "ui_polish.audit.saved_rule",
                 });
                 let call = decision_call(&decision.tool, &decision.detail);

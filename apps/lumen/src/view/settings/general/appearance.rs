@@ -1,6 +1,7 @@
 //! The Appearance pane.
 
 use super::*;
+use crate::view::theme::ICON_LG;
 use crate::view::theme::SPACE_MD;
 
 /// The Theme row's three modes: follow the OS, or force dark or light.
@@ -603,7 +604,7 @@ pub(super) fn advanced_row(state: &State, _cols: SettingsCols, kp: &str) -> El {
                 .child(disclosure_chevron(
                     "appearance.advanced.chevron",
                     open,
-                    16.0,
+                    ICON_LG,
                     muted(),
                 )),
             |s: &mut State| s.toggle_appearance_advanced(),

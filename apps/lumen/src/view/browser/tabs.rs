@@ -1,6 +1,7 @@
 //! The browser tab strip.
 
 use super::*;
+use crate::theme_tokens::{HAIRLINE, SPACE_XS_PLUS};
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL};
 use crate::view::widgets::inline_empty;
 
@@ -99,11 +100,11 @@ pub(super) fn browser_tabs(state: &State, body_h: f32) -> El {
                     .size(Size::Fixed(TABS_W), Size::Fixed(row_h))
                     .justify(Justify::Center)
                     .padding(edges(SPACE_XL, SPACE_2XS, SPACE_XL, SPACE_2XS))
-                    .gap(1.0)
+                    .gap(HAIRLINE)
                     .child(
                         row()
                             .size(Size::Grow(1.0), Size::Fixed(24.0))
-                            .gap(5.0)
+                            .gap(SPACE_XS_PLUS)
                             .align(Align::Center)
                             .child(favicon_tile(&letter, 14.0))
                             .child(

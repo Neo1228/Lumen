@@ -267,7 +267,7 @@ fn toast_card(
     let icon_box = row().size(Size::Fixed(16.0), Size::Fixed(16.0)).child(
         if toast.kind == ToastKind::Test {
             // Sonner's loading toast: the icon turns.
-            crate::view::widgets::loading_spinner(16.0, fg_text())
+            crate::view::widgets::loading_spinner(ICON_LG, fg_text())
         } else {
             El::icon(
                 icons::svg(icon_for(toast.kind)),
@@ -288,7 +288,7 @@ fn toast_card(
         .size(Size::Fixed(inner_w), Size::Fixed(ACTION_H))
         .align(Align::Center)
         .gap(SPACE_LG)
-        .padding(edges(16.0 + ROW_GAP, 0.0, 0.0, 0.0));
+        .padding(edges(SPACE_2XL + ROW_GAP, 0.0, 0.0, 0.0));
     let undo = toast.kind == ToastKind::Deleted;
     let open_label = tr(if undo {
         "session.undo.action"

@@ -387,6 +387,7 @@ impl State {
             root.join(cleaned)
         };
         if self.files.tree.open_tx.is_none() || self.files.tree.open_rx.is_none() {
+            // Unbounded: one result per file the user opens.
             let (tx, rx) = mpsc::channel();
             self.files.tree.open_tx = Some(tx);
             self.files.tree.open_rx = Some(rx);

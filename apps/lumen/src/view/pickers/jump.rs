@@ -1,6 +1,8 @@
 //! The jump dialog.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
+use crate::theme_tokens::{SPACE_4XL, SPACE_XL_PLUS};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_SM};
 use crate::view::theme::Elevation;
 use crate::view::widgets::menu::MenuItem;
@@ -263,7 +265,7 @@ pub(super) fn jump_search_field(state: &State, placeholder: &str, list_w: f32) -
         // `bg-muted/28 border-border/55`.
         .fill(fg_u8(ALPHA_ROW_HOVER))
         .border(over(fg_u8(ALPHA_FAINT), t().dialog_surface), 1.0)
-        .padding(Edges::xy(14.0, 0.0))
+        .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
         .gap(SPACE_LG)
         .align(Align::Center)
         .child(El::icon(icons::svg(AppIcon::Search), ICON_LG, muted()));
@@ -325,7 +327,7 @@ pub(super) fn jump_filter_chips(state: &State) -> El {
 pub(super) fn jump_footer() -> El {
     let mut footer = row()
         .size(Size::Grow(1.0), Size::Fixed(JUMP_FOOTER_H - 1.0))
-        .padding(Edges::xy(25.0, 0.0))
+        .padding(Edges::xy(SPACE_4XL + HAIRLINE, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .justify(Justify::End);

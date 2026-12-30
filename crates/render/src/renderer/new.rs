@@ -79,6 +79,7 @@ impl Renderer {
             icon_globals_bind_group: icons.globals_bind_group,
             icon_texture_layout: icons.texture_layout,
             icon_cache: HashMap::default(),
+            icon_inks: HashMap::default(),
             bad_icons: HashSet::new(),
             icon_generation: 0,
             icon_vertices: Vec::new(),

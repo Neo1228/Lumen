@@ -289,8 +289,12 @@ impl State {
             }
             Event::Diagnostics { path, items } => {
                 self.code.lsp_diagnostics.retain(|diag| diag.path != path);
+                let tools = &mut self.code.tools;
+                if let Some((session, plan)) = tools.lsp.as_ref().zip(tools.lsp_plan.as_ref()) {
+                    let root = session.root();
+                    tools.agent_lsp.published(root, &plan.label, &path, &items);
+                }
                 self.code.lsp_diagnostics.extend(items);
-                self.code.tools.agent_lsp.published(&path);
             }
             Event::Response {
                 kind,
@@ -572,6 +576,7 @@ impl State {
             }
             return;
         }
+        // Unbounded: one result per run.
         let (tx, rx) = mpsc::channel();
         self.code.diag.rx = Some(rx);
         self.code.diag.running = true;

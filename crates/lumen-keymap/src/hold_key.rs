@@ -3,6 +3,7 @@
 //! the platform primary modifier, so `Ctrl+Space` and `Cmd+Space` stay distinct on macOS. The
 //! stored text is portable: `Ctrl` always names the Control key, `Mod` the platform primary.
 
+use lumen_input::chord::{key_name, parse_key};
 use lumen_input::{Chord, ChordKey, ChordMods, HoldChord};
 
 /// US-layout shifted symbols folded into base key plus `shift`.
@@ -28,24 +29,6 @@ const SHIFTED: &[(char, char)] = &[
     ('*', '8'),
     ('(', '9'),
     (')', '0'),
-];
-
-/// Long key names accepted in shortcut text.
-const KEY_NAMES: &[(&str, char)] = &[
-    ("comma", ','),
-    ("period", '.'),
-    ("dot", '.'),
-    ("slash", '/'),
-    ("backslash", '\\'),
-    ("minus", '-'),
-    ("equal", '='),
-    ("equals", '='),
-    ("bracketleft", '['),
-    ("bracketright", ']'),
-    ("semicolon", ';'),
-    ("quote", '\''),
-    ("backquote", '`'),
-    ("space", ' '),
 ];
 
 /// Canonical form: lowercase ASCII letters, shifted symbols folded into base key + shift.
@@ -112,65 +95,6 @@ fn parse_for(text: &str, mac: bool) -> Result<HoldChord, String> {
     }
     let key = parse_key(key_part)?;
     Ok(normalize(HoldChord { key, mods, ctrl }))
-}
-
-fn parse_key(text: &str) -> Result<ChordKey, String> {
-    let mut chars = text.chars();
-    if let (Some(ch), None) = (chars.next(), chars.next()) {
-        return if ch.is_ascii() && !ch.is_ascii_control() {
-            Ok(ChordKey::Char(ch))
-        } else {
-            Err(format!("unsupported key `{text}`"))
-        };
-    }
-    let lower = text.to_ascii_lowercase();
-    if let Some(&(_, ch)) = KEY_NAMES.iter().find(|(name, _)| *name == lower) {
-        return Ok(ChordKey::Char(ch));
-    }
-    if lower == "plus" {
-        return Ok(ChordKey::Char('+'));
-    }
-    if let Some(number) = lower.strip_prefix('f')
-        && let Ok(n) = number.parse::<u8>()
-        && (1..=12).contains(&n)
-    {
-        return Ok(ChordKey::F(n));
-    }
-    Ok(match lower.as_str() {
-        "left" | "arrowleft" => ChordKey::Left,
-        "right" | "arrowright" => ChordKey::Right,
-        "up" | "arrowup" => ChordKey::Up,
-        "down" | "arrowdown" => ChordKey::Down,
-        "home" => ChordKey::Home,
-        "end" => ChordKey::End,
-        "pageup" => ChordKey::PageUp,
-        "pagedown" => ChordKey::PageDown,
-        "backspace" => ChordKey::Backspace,
-        "delete" | "del" => ChordKey::Delete,
-        "enter" | "return" => ChordKey::Enter,
-        "insert" => ChordKey::Insert,
-        _ => return Err(format!("unknown key `{text}`")),
-    })
-}
-
-fn key_name(key: ChordKey) -> String {
-    match key {
-        ChordKey::Char(' ') => "Space".to_owned(),
-        ChordKey::Char(ch) => ch.to_ascii_uppercase().to_string(),
-        ChordKey::Left => "Left".to_owned(),
-        ChordKey::Right => "Right".to_owned(),
-        ChordKey::Up => "Up".to_owned(),
-        ChordKey::Down => "Down".to_owned(),
-        ChordKey::Home => "Home".to_owned(),
-        ChordKey::End => "End".to_owned(),
-        ChordKey::PageUp => "PageUp".to_owned(),
-        ChordKey::PageDown => "PageDown".to_owned(),
-        ChordKey::Backspace => "Backspace".to_owned(),
-        ChordKey::Delete => "Delete".to_owned(),
-        ChordKey::Enter => "Enter".to_owned(),
-        ChordKey::Insert => "Insert".to_owned(),
-        ChordKey::F(n) => format!("F{n}"),
-    }
 }
 
 /// Text stored in `keybindings.json`: `Ctrl+Space`, `Mod+Alt+Space`.

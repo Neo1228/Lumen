@@ -5,7 +5,8 @@
 //! ease-in-out); reduced motion paints the plain bar.
 
 use crate::view::prelude::*;
-use crate::view::text::wrap_to_width;
+use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_MD, SPACE_XS, TextRole, dim, edges,
     fg_text, muted,
@@ -15,7 +16,7 @@ use crate::view::theme::{
 pub(in crate::view) const SKELETON_ROW_H: f32 = 12.0;
 pub(in crate::view) const SKELETON_GAP: f32 = 10.0;
 /// Loading mark size (`size-4`).
-const SPINNER_SIZE: f32 = 16.0;
+const SPINNER_SIZE: f32 = ICON_LG;
 
 /// The loading mark: a turning ring in the muted tone.
 fn spinner() -> El {
@@ -39,8 +40,8 @@ pub(in crate::view) fn loading_row(label: &str, width: f32, height: f32) -> El {
         )
 }
 
-/// The empty state inside a list or narrow panel: a muted line and an optional quieter, wrapped
-/// hint, centred. A whole pane uses [`empty_state`].
+/// The empty state inside a list or narrow panel: a muted title (at most two lines, then an
+/// ellipsis) and an optional quieter, wrapped hint, centred. A whole pane uses [`empty_state`].
 pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     let line = TextRole::Label.style();
     let small = TextRole::Caption.style();
@@ -49,6 +50,13 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
     } else {
         wrap_to_width(hint, small.size, (width - 2.0 * SPACE_MD).max(80.0), false)
     };
+    let title_w = (width - 2.0 * SPACE_MD).max(80.0);
+    let mut title_lines = wrap_to_width(title, line.size, title_w, false);
+    if title_lines.len() > 2 {
+        let rest = title_lines.split_off(1).join(" ");
+        title_lines.push(fit_text(&rest, line.size, title_w, false));
+    }
+    let title_h = line.line * title_lines.len() as f32;
     let hint_h = if hint_lines.is_empty() {
         0.0
     } else {
@@ -59,15 +67,22 @@ pub(in crate::view) fn inline_empty(title: &str, hint: &str, width: f32) -> El {
         .enter(super::enter::state_swap(&format!("empty.inline:{title}")))
         .size(
             Size::Fixed(width),
-            Size::Fixed(2.0 * SPACE_MD + line.line + hint_h),
+            Size::Fixed(2.0 * SPACE_MD + title_h + hint_h),
         )
         .padding(Edges::all(SPACE_MD))
         .align(Align::Center)
-        .child(
-            El::text(title, line.size, muted())
+        .label(title);
+    let mut heading = col()
+        .align(Align::Center)
+        .size(Size::Fixed(width - 2.0 * SPACE_MD), Size::Fixed(title_h));
+    for text in title_lines {
+        heading = heading.child(
+            El::text(text, line.size, muted())
                 .fit_content()
                 .height(Size::Fixed(line.line)),
         );
+    }
+    body = body.child(heading);
     if !hint_lines.is_empty() {
         let mut block = col().align(Align::Center).size(
             Size::Fixed(width - 2.0 * SPACE_MD),

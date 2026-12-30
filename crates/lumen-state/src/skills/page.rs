@@ -261,12 +261,6 @@ impl State {
         self.pages.skills.selected = 0;
     }
 
-    pub fn skills_cycle_filter(&mut self) {
-        self.skills_ensure_loaded();
-        self.pages.skills.filter = self.pages.skills.filter.next();
-        self.pages.skills.selected = 0;
-    }
-
     pub fn skills_set_query(&mut self, query: &str) {
         self.skills_ensure_loaded();
         self.pages.skills.query = query.to_owned();
@@ -323,10 +317,15 @@ impl State {
         self.pages.skills.share_path = None;
     }
 
-    /// Editing keys for the open Skills install dialog; true when consumed.
+    /// Editing keys for the open Skills install dialog, and Escape out of an open review; true
+    /// when consumed.
     pub(crate) fn skills_page_key(&mut self, key: &KeyInput) -> bool {
         if !self.pages.skills.install_open {
-            return false;
+            let close = matches!(key, KeyInput::Escape) && self.pages.skills.review.is_some();
+            if close {
+                self.pages.skills.review = None;
+            }
+            return close;
         }
         if matches!(key, KeyInput::Escape) {
             self.pages.skills.install_open = false;

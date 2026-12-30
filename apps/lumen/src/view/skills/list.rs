@@ -93,18 +93,6 @@ pub(in super::super) fn skills_body(state: &State, width: f32) -> (El, f32) {
     total_h += TOOLBAR_H + GAP;
     blocks.push(
         row()
-            .size(Size::Fixed(width), Size::Fixed(16.0))
-            .align(Align::Center)
-            .child(fixed_label(
-                &tr_args("skills.shown_n", &[("n", Arg::Usize(entries.len()))]),
-                FS_TINY,
-                dim(),
-                15.0,
-            )),
-    );
-    total_h += 16.0 + GAP;
-    blocks.push(
-        row()
             .size(Size::Fixed(width), Size::Fixed(1.0))
             .fill(divider()),
     );

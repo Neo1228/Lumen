@@ -109,8 +109,7 @@ pub use openai_compat::{EndpointError, endpoint_error};
 pub use prefix::{CacheBreakCause, in_conversation};
 pub use registry::ProviderRegistry;
 pub use registry::table::{
-    ACP_PREFIX, ANTHROPIC_ID, CLAUDE_CLI_ID, CODEX_CLI_ID, GEMINI_ID, NATIVE_ID, OLLAMA_ID,
-    OPENAI_ID, OPENGATEWAY_ID, ProviderTraits, provider_traits,
+    ACP_PREFIX, NATIVE_ID, OPENGATEWAY_ID, ProviderTraits, provider_ids, provider_traits,
 };
 pub use tokens::{
     CalibrationEntry, CountKind, TokenCalibration, TokenCount, TokenCounter, TokenEncoding,

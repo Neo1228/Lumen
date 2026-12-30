@@ -280,12 +280,15 @@ impl State {
 mod agents;
 mod browser;
 mod chat;
+mod chat_surface;
 mod editor;
+mod forge;
 mod git;
 mod platform;
 mod settings;
 mod shell;
 mod terminal;
+pub(crate) mod viewers;
 mod workspace;
 
 /// Puts a `State` into one named scene.
@@ -339,6 +342,19 @@ mod tests {
     use std::collections::HashSet;
 
     use super::{SCENE_GROUPS, group_scenes, scenes};
+
+    #[test]
+    fn a_scene_window_without_a_workspace_leaves_the_launch_folder() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-scene", "launch");
+        let mut state = crate::State::new_with_data_dir(dir.to_path_buf());
+        state.begin_scene();
+        assert!(
+            state.ws.cwd.join("docs/guide/files.md").is_file(),
+            "{:?}",
+            state.ws.cwd
+        );
+        assert_ne!(Some(state.ws.cwd.clone()), std::env::current_dir().ok());
+    }
 
     /// Rows listed twice with the same builder; the scene count includes them.
     const REPEATS: [&str; 2] = ["light-settings-mcp", "light-settings-mobile"];

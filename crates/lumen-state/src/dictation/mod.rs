@@ -535,8 +535,11 @@ impl State {
                 return;
             }
         };
+        // Unbounded: Stop and Cancel presses.
         let (tx, cmd_rx) = std::sync::mpsc::channel();
+        // Unbounded: a few states, and one partial text per finished transcription.
         let (event_tx, event_rx) = std::sync::mpsc::channel();
+        // Unbounded: closes once.
         let (release, released) = std::sync::mpsc::channel();
         let abort = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let spec = worker::PipelineSpec {

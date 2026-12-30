@@ -84,11 +84,6 @@ pub struct Emulators {
     boot_poll: Duration,
 }
 
-fn find_on_path(name: &str) -> Option<PathBuf> {
-    lumen_core::proc::find_on_path(name, &lumen_common::proc::login_env::var_os("PATH")?)
-        .filter(|path| lumen_common::host::allows(path))
-}
-
 fn home_dir() -> PathBuf {
     lumen_core::proc::home_dir().unwrap_or_else(|| PathBuf::from("."))
 }
@@ -100,7 +95,7 @@ fn discover_system_sdk(os: &str) -> Option<Sdk> {
         home: &home,
         os,
         exists: &|path| path.is_file() && lumen_common::host::allows(path),
-        on_path: &find_on_path,
+        on_path: &lumen_common::proc::find_program,
     })
 }
 

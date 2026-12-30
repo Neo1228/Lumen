@@ -9,6 +9,7 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, TryRecvError};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use lumen_core::jobs::{Job, JobPoll};
@@ -243,6 +244,46 @@ fn clone_error(tail: &[String]) -> String {
 /// A clone that runs this long is stopped; a hung remote must not hold the worker forever.
 const CLONE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
+/// Progress lines waiting for the clone worker. A full queue holds the reader, and with it git's
+/// stderr pipe: a chatty remote cannot fill memory, and no line is lost.
+const PROGRESS_QUEUE: usize = 64;
+/// Longest stderr line kept; the rest of a longer one is dropped.
+const MAX_PROGRESS_LINE: usize = 4096;
+
+/// Read git's stderr on a thread of its own. Git rewrites its progress line with `\r`: split on
+/// both separators. Drop the receiver before joining, or a full queue never lets the thread end.
+fn progress_reader(mut stderr: impl Read + Send + 'static) -> (Receiver<String>, JoinHandle<()>) {
+    let (sender, receiver) = mpsc::sync_channel::<String>(PROGRESS_QUEUE);
+    let reader = std::thread::spawn(lumen_i18n::inherit(move || {
+        let mut chunk = [0u8; 2048];
+        let mut line = Vec::new();
+        while let Ok(count) = stderr.read(&mut chunk) {
+            if count == 0 {
+                break;
+            }
+            for byte in &chunk[..count] {
+                if *byte == b'\r' || *byte == b'\n' {
+                    if !line.is_empty() {
+                        if sender
+                            .send(String::from_utf8_lossy(&line).into_owned())
+                            .is_err()
+                        {
+                            return;
+                        }
+                        line.clear();
+                    }
+                } else if line.len() < MAX_PROGRESS_LINE {
+                    line.push(*byte);
+                }
+            }
+        }
+        if !line.is_empty() {
+            let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
+        }
+    }));
+    (receiver, reader)
+}
+
 /// Worker half of a clone: run `git clone --progress`, publish phase and percentage, stop when
 /// `cancel` is set (removing what the clone created).
 fn clone_worker(
@@ -267,39 +308,17 @@ fn clone_worker(
         lumen_i18n::tr_with("korean.msg.could_not_run_git_2", &[("error", &error)])
     })?;
     let started = std::time::Instant::now();
-    let Some(mut stderr) = child.stderr.take() else {
+    let Some(stderr) = child.stderr.take() else {
         return Err(lumen_i18n::tr("addrepo.err.failed"));
     };
-    let (sender, receiver) = mpsc::channel::<String>();
-    // Git rewrites its progress line with `\r`: split on both separators.
-    let reader = std::thread::spawn(lumen_i18n::inherit(move || {
-        let mut chunk = [0u8; 2048];
-        let mut line = Vec::new();
-        while let Ok(count) = stderr.read(&mut chunk) {
-            if count == 0 {
-                break;
-            }
-            for byte in &chunk[..count] {
-                if *byte == b'\r' || *byte == b'\n' {
-                    if !line.is_empty() {
-                        let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
-                        line.clear();
-                    }
-                } else {
-                    line.push(*byte);
-                }
-            }
-        }
-        if !line.is_empty() {
-            let _ = sender.send(String::from_utf8_lossy(&line).into_owned());
-        }
-    }));
+    let (receiver, reader) = progress_reader(stderr);
     let mut tail: Vec<String> = Vec::new();
     let status = loop {
         let timed_out = started.elapsed() >= CLONE_TIMEOUT;
         if cancel.load(Ordering::Relaxed) || timed_out {
             lumen_common::proc::kill_tree(&mut child);
             let _ = child.wait();
+            drop(receiver);
             let _ = reader.join();
             if !existed {
                 let _ = std::fs::remove_dir_all(dest);
@@ -633,7 +652,7 @@ impl State {
             ));
             return;
         }
-        let init = lumen_common::proc::command("git")
+        let init = lumen_common::proc::git_command()
             .arg("-C")
             .arg(&dest)
             .args(["init", "-q", "-b", "main"])
@@ -686,6 +705,7 @@ impl State {
         let Some(command) = crate::settings::folder_chooser() else {
             return;
         };
+        // Unbounded: one folder-dialog answer.
         let (tx, rx) = mpsc::channel();
         let spawned = std::thread::Builder::new()
             .name("lumen-folder-picker".to_owned())
@@ -854,6 +874,31 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_flood_of_clone_output_waits_for_the_worker_and_ends_when_it_stops_listening() {
+        let flood = "remote: noise\n".repeat(PROGRESS_QUEUE * 100);
+        let (receiver, reader) = progress_reader(std::io::Cursor::new(flood));
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!reader.is_finished(), "the full queue holds the reader");
+        drop(receiver);
+        reader.join().expect("reader ends");
+    }
+
+    #[test]
+    fn every_clone_line_arrives_in_order_and_a_runaway_line_is_cut() {
+        let count = PROGRESS_QUEUE * 3;
+        let mut text: String = (0..count).map(|n| format!("line {n}\r")).collect();
+        text.push_str(&"x".repeat(MAX_PROGRESS_LINE * 2));
+        let (receiver, reader) = progress_reader(std::io::Cursor::new(text));
+        let lines: Vec<String> = receiver.iter().collect();
+        reader.join().expect("reader ends");
+        assert_eq!(lines.len(), count + 1);
+        for (n, line) in lines[..count].iter().enumerate() {
+            assert_eq!(line, &format!("line {n}"));
+        }
+        assert_eq!(lines[count].len(), MAX_PROGRESS_LINE);
+    }
 
     #[test]
     fn folder_names_come_from_the_last_url_segment() {

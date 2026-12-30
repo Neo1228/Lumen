@@ -271,7 +271,7 @@ pub(in crate::view) fn update_pill_row(state: &State, width: f32) -> Option<El> 
         true,
     );
     let phase_icon = match &pill.stage {
-        UpdateStage::Downloading => crate::view::widgets::loading_spinner(14.0, tone_ink),
+        UpdateStage::Downloading => crate::view::widgets::loading_spinner(ICON_MD, tone_ink),
         UpdateStage::Ready | UpdateStage::Installing => {
             El::icon(icons::svg(AppIcon::CircleCheck), ICON_MD, tone_ink)
         }

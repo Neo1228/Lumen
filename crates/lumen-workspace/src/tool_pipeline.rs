@@ -100,15 +100,6 @@ impl GateSet {
         set
     }
 
-    /// Whether every gate that applies belongs to `folder` itself.
-    #[must_use]
-    pub fn only_from(&self, folder: &Path) -> bool {
-        let folder = lumen_common::paths::canonicalize(folder);
-        self.gates
-            .iter()
-            .all(|(own, _)| folder.as_ref().is_ok_and(|folder| own == folder))
-    }
-
     /// The folders the turn may work in, the working directory first.
     #[must_use]
     pub fn roots(&self) -> &[PathBuf] {

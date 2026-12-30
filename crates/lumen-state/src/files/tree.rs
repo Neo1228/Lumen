@@ -137,6 +137,7 @@ pub(super) fn scan_dir_job(
 /// folder's sorted listing until the tree epoch changes, so loading page two never re-reads
 /// or re-sorts the folder.
 pub(super) fn start_scan_worker(tx: mpsc::Sender<ScanResult>) -> mpsc::Sender<ScanRequest> {
+    // Unbounded: at most one request per folder not already loading.
     let (request_tx, request_rx) = mpsc::channel::<ScanRequest>();
     std::thread::spawn(move || {
         let mut cache: HashMap<String, DirListing> = HashMap::new();

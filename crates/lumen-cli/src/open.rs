@@ -7,6 +7,7 @@
 //! `cli-queue.lock`) and exit. `--new-window [path]` starts another independent window process:
 //! it skips the desktop lock and is tracked in the shared window registry instead.
 
+use std::borrow::Cow;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{File, OpenOptions};
@@ -14,6 +15,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
+use lumen_common::percent::{self, DecodeError};
 use lumen_companion::cli_queue::{self, CliRequest};
 
 /// File in the data directory holding the desktop process lock.
@@ -303,54 +305,21 @@ fn decode_file_url(value: &str) -> String {
 }
 
 fn percent_decode(text: &str) -> Result<String, OpenError> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let hex = bytes
-                .get(index + 1..index + 3)
-                .ok_or_else(|| OpenError::usage(format!("truncated percent escape in '{text}'")))?;
-            let hi = hex_value(hex[0]);
-            let lo = hex_value(hex[1]);
-            let (Some(hi), Some(lo)) = (hi, lo) else {
-                return Err(OpenError::usage(format!(
-                    "invalid percent escape in '{text}'"
-                )));
-            };
-            out.push(hi * 16 + lo);
-            index += 3;
-        } else {
-            out.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(out).map_err(|_| OpenError::usage(format!("URL is not valid UTF-8: {text}")))
-}
-
-fn hex_value(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        b'A'..=b'F' => Some(byte - b'A' + 10),
-        _ => None,
-    }
+    percent::decode_strict(text, false)
+        .map(Cow::into_owned)
+        .map_err(|err| {
+            OpenError::usage(match err {
+                DecodeError::Truncated => format!("truncated percent escape in '{text}'"),
+                DecodeError::Invalid => format!("invalid percent escape in '{text}'"),
+                DecodeError::Utf8 => format!("URL is not valid UTF-8: {text}"),
+            })
+        })
 }
 
 fn expand_tilde(path: &Path) -> PathBuf {
-    let text = path.to_string_lossy();
-    if text == "~" || text.starts_with("~/") || text.starts_with("~\\") {
-        let home = lumen_core::proc::home_dir();
-        if let Some(home) = home {
-            let tail = text.trim_start_matches('~').trim_start_matches(['/', '\\']);
-            return if tail.is_empty() {
-                home
-            } else {
-                home.join(tail)
-            };
-        }
-    }
-    path.to_path_buf()
+    let home = lumen_core::proc::home_dir();
+    lumen_common::paths::expand_tilde(&path.to_string_lossy(), home.as_deref())
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 fn resolve_path(path: &Path, line: Option<usize>) -> Result<OpenTarget, OpenError> {

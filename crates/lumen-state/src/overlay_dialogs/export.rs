@@ -34,7 +34,10 @@ impl State {
             .host
             .data_dir
             .join("exports")
-            .join(format!("{}-transcript.md", export_slug(&title)))
+            .join(format!(
+                "{}-transcript.md",
+                lumen_common::text::title_slug(&title)
+            ))
             .display()
             .to_string();
         self.close_other_modals();
@@ -70,25 +73,5 @@ impl State {
             _ => {}
         }
         true
-    }
-}
-
-/// Lowercase dash-separated slug for an export file name.
-pub(super) fn export_slug(title: &str) -> String {
-    let slug: String = title
-        .chars()
-        .map(|c| {
-            if c.is_alphanumeric() {
-                c.to_ascii_lowercase()
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let trimmed = slug.trim_matches('-');
-    if trimmed.is_empty() {
-        "session".to_owned()
-    } else {
-        trimmed.chars().take(48).collect()
     }
 }

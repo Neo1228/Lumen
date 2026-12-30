@@ -11,6 +11,8 @@ use crate::types::ContextMenuState;
 /// Pointer, hover, open menus and one-shot motion cues.
 pub(crate) struct FrameState {
     pub(crate) pointer: (f32, f32),
+    /// Element the runtime last moved keyboard focus to, for fields that draw a focus ring.
+    pub(crate) element_focus: Option<String>,
     pub(crate) context_menu: Option<ContextMenuState>,
     pub(crate) menu: MenuSession,
     /// Serial of the editor reveal flash (a link opened an already-visible document).
@@ -39,6 +41,7 @@ impl FrameState {
     pub(crate) fn new() -> Self {
         Self {
             pointer: (0.0, 0.0),
+            element_focus: None,
             context_menu: None,
             menu: MenuSession::default(),
             editor_reveal_flash: None,
@@ -145,6 +148,14 @@ impl FrameState {
             && self
                 .hover_since
                 .is_some_and(|since| since.elapsed() < Duration::from_millis(500))
+    }
+}
+
+impl crate::State {
+    /// Whether the element `key` has keyboard focus.
+    #[must_use]
+    pub fn tb_focused(&self, key: &str) -> bool {
+        self.frame.element_focus.as_deref() == Some(key)
     }
 }
 

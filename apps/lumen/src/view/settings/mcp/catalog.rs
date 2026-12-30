@@ -1,6 +1,7 @@
 //! The MCP server catalog overlay.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::view::theme::{SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(super) fn catalog_pill(
@@ -295,7 +296,7 @@ pub(in crate::view) fn mcp_catalog_overlay(state: &State, width: f32, height: f3
     let chips_h = chip_rows_n * 28.0 + (chip_rows_n - 1.0).max(0.0) * 6.0 + 10.0;
     let mut chips = col()
         .size(Size::Fixed(panel_w), Size::Fixed(chips_h))
-        .padding(Edges::xy(SPACE_4XL, 5.0))
+        .padding(Edges::xy(SPACE_4XL, SPACE_XS_PLUS))
         .gap(SPACE_SM);
     for chip_row in chip_rows {
         chips = chips.child(

@@ -103,9 +103,29 @@ fn shell_for(program: &str, args: &[&str]) -> Option<&'static Shell> {
         .to_str()?
         .to_ascii_lowercase();
     let shell = SHELLS.iter().find(|s| s.names.contains(&name.as_str()))?;
+    if cfg!(windows) && name == "bash" && !reads_windows_paths(program) {
+        return None;
+    }
     args.iter()
         .all(|arg| shell.flags.contains(&arg.to_ascii_lowercase().as_str()))
         .then_some(shell)
+}
+
+/// Whether this Windows `bash.exe` can read a script by its Windows path: Git Bash and MSYS2
+/// can. The WSL launchers (`System32`, `WindowsApps`) and a bare name, which finds them, cannot,
+/// and `--init-file` there would replace the user's `.bashrc` with nothing.
+fn reads_windows_paths(program: &str) -> bool {
+    let parts: Vec<String> = program
+        .split(['/', '\\'])
+        .map(str::to_ascii_lowercase)
+        .collect();
+    let [folders @ .., bin, _file] = parts.as_slice() else {
+        return false;
+    };
+    bin == "bin"
+        && folders
+            .iter()
+            .any(|part| part == "git" || part == "portablegit" || part.starts_with("msys"))
 }
 
 /// Write the scripts that are missing or differ, in an owner-only folder.
@@ -146,7 +166,11 @@ fn bash(cmd: &mut CommandBuilder, dir: &Path, args: &[&str]) -> Vec<OsString> {
     } else {
         cmd.env_remove("LUMEN_BASH_LOGIN");
     }
-    vec!["--init-file".into(), dir.join("lumen.bash").into()]
+    let script = dir.join("lumen.bash").into_os_string();
+    // Git Bash takes `C:/...`; a backslash is an escape to some of its path handling.
+    #[cfg(windows)]
+    let script = OsString::from(script.to_string_lossy().replace('\\', "/"));
+    vec!["--init-file".into(), script]
 }
 
 /// fish loads `vendor_conf.d` from every folder in `XDG_DATA_DIRS`; the script takes ours out
@@ -222,6 +246,28 @@ mod tests {
             args_for("/opt/homebrew/bin/bash", &["-l"], Some(&dir)),
             ["--init-file", script.as_str()]
         );
+    }
+
+    #[test]
+    fn only_git_and_msys_bash_read_a_windows_script_path() {
+        for bash in [
+            r"C:\Program Files\Git\bin\bash.exe",
+            r"C:\Program Files\Git\usr\bin\bash.exe",
+            r"D:\PortableGit\bin\bash.exe",
+            r"C:\msys64\usr\bin\bash.exe",
+            "C:/Users/me/scoop/apps/git/current/bin/bash.exe",
+        ] {
+            assert!(reads_windows_paths(bash), "{bash}");
+        }
+        for bash in [
+            r"C:\Windows\System32\bash.exe",
+            r"C:\Users\me\AppData\Local\Microsoft\WindowsApps\bash.exe",
+            r"C:\cygwin64\bin\bash.exe",
+            "bash.exe",
+            "bash",
+        ] {
+            assert!(!reads_windows_paths(bash), "{bash}");
+        }
     }
 
     #[test]

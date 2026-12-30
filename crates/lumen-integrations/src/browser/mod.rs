@@ -13,6 +13,7 @@
 
 pub mod input;
 pub mod ops;
+pub mod panel;
 
 mod agent;
 mod annotate;

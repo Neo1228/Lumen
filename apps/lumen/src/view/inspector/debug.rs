@@ -3,6 +3,7 @@
 
 use crate::state::{BpMark, Category, DebugView, Section};
 use crate::theme_tokens::fg_u8;
+use crate::theme_tokens::{HAIRLINE, SPACE_2XL_PLUS, SPACE_2XS_PLUS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::inspector::metrics::COMPACT_BUTTON_PAD_X_PX;
 use crate::view::prelude::*;
@@ -91,7 +92,7 @@ fn section_id(section: Section) -> &'static str {
 }
 
 fn empty_row(text: &str, width: f32) -> El {
-    row_text(text.to_owned(), muted(), width - 28.0).padding(Edges::xy(18.0, 1.0))
+    row_text(text.to_owned(), muted(), width - 28.0).padding(Edges::xy(SPACE_2XL_PLUS, HAIRLINE))
 }
 
 /// The rows of the active section.
@@ -101,7 +102,7 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
     let item = |indent: f32| {
         row()
             .size(Size::Grow(1.0), Size::Fixed(ROW_H))
-            .padding(Edges::xy(indent, 1.0))
+            .padding(Edges::xy(indent, HAIRLINE))
             .gap(SPACE_SM)
             .align(Align::Center)
     };
@@ -117,7 +118,10 @@ fn section_rows(state: &State, view: &DebugView, width: f32) -> Vec<El> {
                 };
                 rows.push(empty_row(&text, width));
                 if !view.live {
-                    rows.push(row_text(debug_hint(), muted(), inner).padding(Edges::xy(18.0, 1.0)));
+                    rows.push(
+                        row_text(debug_hint(), muted(), inner)
+                            .padding(Edges::xy(SPACE_2XL_PLUS, HAIRLINE)),
+                    );
                 }
             }
             for var in &view.vars {
@@ -412,7 +416,7 @@ fn console_pane(state: &State, view: &DebugView, width: f32, lines: usize) -> El
     pane.child(spacer()).child(
         row()
             .size(Size::Grow(1.0), Size::Fixed(INPUT_H))
-            .padding(Edges::xy(SPACE_LG, 3.0))
+            .padding(Edges::xy(SPACE_LG, SPACE_2XS_PLUS))
             .child(input),
     )
 }

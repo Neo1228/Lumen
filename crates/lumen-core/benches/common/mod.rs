@@ -7,14 +7,14 @@ use std::hint::black_box;
 use std::time::{Duration, Instant};
 
 /// Run `work` repeatedly and print the median, 95th percentile and minimum of one call.
-/// Calls shorter than a sample are batched, so the clock resolution does not show.
+/// Very short calls are batched, so the clock resolution does not show.
 pub fn case<R>(name: &str, mut work: impl FnMut() -> R) {
     let mut args = std::env::args().skip(1).filter(|arg| !arg.starts_with('-'));
     if args.next().is_some_and(|filter| !name.contains(&filter)) {
         return;
     }
     let budget = Duration::from_secs(1);
-    // One untimed call warms caches and sizes the batch: about 1 ms per sample.
+    // One untimed call warms caches and sizes the batch: about 1 ms per batch.
     black_box(work());
     let start = Instant::now();
     black_box(work());

@@ -35,12 +35,7 @@ fn bool_field(body: &Value, key: &str) -> bool {
 }
 
 fn truncate(text: &str, max_chars: usize) -> String {
-    if text.chars().count() <= max_chars {
-        return text.to_owned();
-    }
-    let mut out: String = text.chars().take(max_chars).collect();
-    out.push('…');
-    out
+    lumen_common::text::truncate_chars(text, max_chars, "\u{2026}")
 }
 
 /// One-line preview of a tool's input: the command, path or query when obvious, else the
@@ -128,10 +123,6 @@ fn subagent_update(body: &Value, state: AgentStatusState, now: u64) -> Option<Su
 
 fn claude_event(body: &Value, event_name: &str, now: u64) -> Option<HookUpdate> {
     let mut payload = base_payload(body, "claude");
-    let agent_type = payload
-        .agent_type
-        .clone()
-        .unwrap_or_else(|| "claude".to_owned());
     let mut opens_turn = false;
     let mut turn_boundary = false;
 
@@ -217,7 +208,6 @@ fn claude_event(body: &Value, event_name: &str, now: u64) -> Option<HookUpdate> 
                 AgentStatusState::Done
             };
             let child = subagent_update(body, state, now)?;
-            let _ = agent_type;
             return Some(HookUpdate {
                 source: "claude".to_owned(),
                 event_name: event_name.to_owned(),

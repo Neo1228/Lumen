@@ -20,7 +20,6 @@ Open items that the documentation already names, collected in one place. This is
 ## Agents, bots and tools
 
 - Sign in to MCP tools from a bot, and add a settings screen for it ([bots: not included](docs/guide/bots.md#not-included)).
-- Offer **Hand to bot** from the workspace menu ([bots: not included](docs/guide/bots.md#not-included)).
 - Test the chat connectors against the real services ([bots: not included](docs/guide/bots.md#not-included)).
 - Verify computer use on Windows and on GNOME and KDE Wayland ([computer use limits](docs/guide/computer-use.md#limits)).
 

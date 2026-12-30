@@ -253,24 +253,6 @@ impl State {
         }
     }
 
-    /// Why `provider` has no usable model although a key is set ("Key rejected (401)").
-    #[must_use]
-    pub fn provider_problem(&self, provider: &str) -> Option<String> {
-        if provider != "openai" || self.connections_are_fixed() {
-            return None;
-        }
-        Some(match lumen_provider::endpoint_error()? {
-            lumen_provider::EndpointError::KeyRejected(code) => lumen_i18n::tr_args(
-                "onboarding.provider.key_rejected",
-                &[("code", lumen_i18n::Arg::Str(&code.to_string()))],
-            ),
-            lumen_provider::EndpointError::Unreachable(base) => lumen_i18n::tr_args(
-                "onboarding.provider.unreachable",
-                &[("url", lumen_i18n::Arg::Str(&base))],
-            ),
-        })
-    }
-
     /// "Sign in" on a turn that failed for want of a login.
     pub fn sign_in_selected_provider(&mut self) {
         if let Some(kind) = cli_kind(&self.models.provider) {

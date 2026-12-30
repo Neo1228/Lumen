@@ -14,7 +14,7 @@ use crate::state::{
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
-use crate::view::settings::fields::{action_button, danger_button, muted_line, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, muted_line, text_field};
 use crate::view::settings::general::{choice_options, preview_lines};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{

@@ -201,7 +201,7 @@ pub(super) fn remove_model_button(state: &State, kp: &str, index: u8) -> El {
     let armed = state
         .settings_ui()
         .confirm_armed(&Confirm::VoiceModelRemove(index));
-    danger_button(
+    destructive_action(
         state,
         kp,
         &format!("voice.model.delete.{index}"),
@@ -389,10 +389,7 @@ pub(in crate::view) fn dictation_rows(state: &State, cols: SettingsCols, kp: &st
                 ],
             ),
         ),
-        settings_group_marker_desc(
-            "settings_a.voice.vocabulary_title",
-            "settings_a.voice.vocabulary_desc",
-        ),
+        settings_group_marker_desc("settings.voice_words", "settings.voice_words_desc"),
         anchored(
             state,
             kp,
@@ -422,7 +419,6 @@ pub(in crate::view) fn dictation_rows(state: &State, cols: SettingsCols, kp: &st
                 ],
             ),
         ),
-        settings_group_marker_desc("settings.voice_words", "settings.voice_words_desc"),
         anchored(
             state,
             kp,
@@ -437,7 +433,7 @@ pub(in crate::view) fn dictation_rows(state: &State, cols: SettingsCols, kp: &st
                 State::set_remove_fillers,
             ),
         ),
-        settings_group_marker("settings.privacy"),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -452,8 +448,9 @@ pub(in crate::view) fn dictation_rows(state: &State, cols: SettingsCols, kp: &st
             ),
         ),
     ];
-    // Above the privacy heading, which is the second to last row.
-    let privacy_pos = rows.len().saturating_sub(2);
-    rows.splice(privacy_pos..privacy_pos, voice_model_rows(state, cols, kp));
+    // Model downloads belong with the speech model, before the Words group.
+    // The Words and Privacy groups are the last five entries.
+    let words_pos = rows.len().saturating_sub(5);
+    rows.splice(words_pos..words_pos, voice_model_rows(state, cols, kp));
     rows
 }

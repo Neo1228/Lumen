@@ -119,7 +119,7 @@ fn prompt_starters(state: &State, cols: SettingsCols, kp: &str) -> El {
                 .gap(SPACE_MD)
                 .child(El::icon(icons::svg(AppIcon::Sparkles), ICON_MD, muted()))
                 .child(fixed_label_medium(
-                    &tr("Try it — example prompts"),
+                    &tr("Try it — suggested prompts"),
                     14.0,
                     fg_text(),
                     20.0,
@@ -178,10 +178,9 @@ pub(in crate::view) fn computer_use_rows(state: &State, cols: SettingsCols, kp: 
     ));
     if prefs.computer_use {
         let steps = lumen_computer::permission_steps(current_os);
-        rows.push(settings_action_row(
-            cols,
+        rows.push(settings_info_row(
             "settings_a.computer.summary_title",
-            &format!(
+            format!(
                 "{} {}",
                 tr("settings_a.computer.summary_desc"),
                 tr_args(
@@ -189,13 +188,6 @@ pub(in crate::view) fn computer_use_rows(state: &State, cols: SettingsCols, kp: 
                     &[("n", Arg::Usize(steps.len()))],
                 )
             ),
-            vec![action_button(
-                state,
-                kp,
-                "computer.refresh",
-                "settings_a.computer.refresh",
-                |s| s.privacy_refresh_permissions(),
-            )],
         ));
         rows.push(settings_action_row(
             cols,
@@ -388,68 +380,6 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
         ),
     ];
     if prefs.browser_agent_use {
-        rows.push(settings_action_row(
-            cols,
-            "Use an existing browser session",
-            if cfg!(target_os = "macos") {
-                "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill and grant privacy permissions on macOS."
-            } else {
-                "Computer Use can control local apps and use existing browser sessions. Install the Lumen Computer Use skill to start."
-            },
-            vec![action_button(
-                state,
-                kp,
-                "browser.session.open",
-                "Open computer use",
-                |s| {
-                    s.show_settings_anchor(crate::state::SettingsPane::Browser, "computer-use");
-                },
-            )],
-        ));
-        rows.push(settings_action_row(
-            cols,
-            "Install browser use skill",
-            "Install the Browser Use skill so agents can operate Lumen's browser.",
-            vec![
-                El::text(tr("Ready"), FS_LABEL, crate::view::theme::green())
-                    .size(Size::Fixed(82.0), Size::Fixed(20.0)),
-                action_button(state, kp, "browser.skill.recheck", "Re-check", |s| {
-                    s.sync_agent_tools();
-                    s.settings_show_note(&tr("Browser tools re-checked"));
-                }),
-            ],
-        ));
-        let stored = state.browser_imported_cookie_count();
-        let mut description = tr("settings_a.browser.import_cookies_desc");
-        if stored > 0 {
-            description.push(' ');
-            description.push_str(&tr_args(
-                "settings.browser_cookies_count",
-                &[("n", Arg::Usize(stored))],
-            ));
-        }
-        let mut controls = vec![action_button(
-            state,
-            kp,
-            "browser.cookies.dialog",
-            if stored > 0 { "Re-import" } else { "Import" },
-            |s| s.browser_dialog_open("cookies"),
-        )];
-        if stored > 0 {
-            controls.push(action_button(
-                state,
-                kp,
-                "browser.cookies.forget",
-                "settings.browser_cookies_forget",
-                |s| s.browser_forget_imported_cookies(),
-            ));
-        }
-        rows.push(settings_action_row(
-            cols,
-            "Import browser cookies",
-            &description,
-            controls,
-        ));
         rows.push(prompt_starters(state, cols, kp));
     }
     rows.push(settings_group_marker(""));
@@ -687,35 +617,9 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             state,
             kp,
             "browser-session-cookies",
-            settings_action_row(
-                cols,
-                "Session & cookies",
-                "Choose the default profile above. Import cookies from another browser here or from the ··· toolbar menu.",
-                vec![
-                    action_button(state, kp, "browser.profile.import", "Import cookies", |s| {
-                        s.browser_dialog_open("cookies");
-                    }),
-                ],
-            ),
-        ),
-        settings_action_row(
-            cols,
-            "Cookies",
-            "Remove cookies stored for the active browser profile.",
-            vec![clear_button(state, kp, "browser.cookies.clear", "Clear cookies…", BrowserClearKind::Cookies)],
-        ),
-        settings_action_row(
-            cols,
-            "Google cookies",
-            "Lumen skips device-bound Google cookies. For sign-in problems, clear Google cookies in the active profile and sign in again. Other sites stay signed in.",
-            vec![clear_button(state, kp, "browser.google_cookies.clear", "Clear Google cookies…", BrowserClearKind::Cookies)],
+            import_cookies_row(state, cols, kp),
         ),
     ]);
-    // Lumen's own browsing data controls stay below the reference rows.
-    rows.push(settings_group_marker_desc(
-        "Stored data",
-        "Cookies, cache and site storage used by the built-in browser.",
-    ));
     rows.push(anchored(
         state,
         kp,
@@ -750,6 +654,36 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
         cols.content_w - 8.0,
     ));
     rows
+}
+
+/// The one place cookies are imported or an import is forgotten.
+fn import_cookies_row(state: &State, cols: SettingsCols, kp: &str) -> El {
+    let stored = state.browser_imported_cookie_count();
+    let mut description = tr("settings_a.browser.import_cookies_desc");
+    if stored > 0 {
+        description.push(' ');
+        description.push_str(&tr_args(
+            "settings.browser_cookies_count",
+            &[("n", Arg::Usize(stored))],
+        ));
+    }
+    let mut controls = vec![action_button(
+        state,
+        kp,
+        "browser.cookies.dialog",
+        if stored > 0 { "Re-import" } else { "Import" },
+        |s| s.browser_dialog_open("cookies"),
+    )];
+    if stored > 0 {
+        controls.push(action_button(
+            state,
+            kp,
+            "browser.cookies.forget",
+            "settings.browser_cookies_forget",
+            |s| s.browser_forget_imported_cookies(),
+        ));
+    }
+    settings_action_row(cols, "Import browser cookies", &description, controls)
 }
 
 fn browser_modal_button(

@@ -313,43 +313,6 @@ impl State {
     }
 }
 
-impl State {
-    /// The tab on the real repository of the working directory (never pinned): the panel as a
-    /// user sees it, for captures taken in a scratch repository.
-    pub(crate) fn scene_scm_live(&mut self, open_first: bool) {
-        self.set_inspector_tab(InspectorTab::SourceControl);
-        self.settle_background_jobs(std::time::Duration::from_secs(10));
-        for _ in 0..400 {
-            self.tick();
-            if self.scm.refresh.is_none() && self.scm.load != ScmLoad::Loading {
-                break;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        if open_first {
-            let first = self.scm_rows().into_iter().find_map(|row| match row {
-                super::ScmRow::Entry { entry, .. } => Some(entry.clone()),
-                _ => None,
-            });
-            if let Some(entry) = first {
-                self.scm_open_entry(&entry);
-                for _ in 0..400 {
-                    self.tick();
-                    if self
-                        .scm
-                        .diff
-                        .as_ref()
-                        .is_some_and(|d| d.load != DiffLoad::Loading)
-                    {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(10));
-                }
-            }
-        }
-    }
-}
-
 /// Source Control panel with the file list as a directory tree.
 impl State {
     pub(crate) fn scene_scm_tree(&mut self) {
@@ -904,7 +867,7 @@ impl State {
     pub(crate) fn scene_scm_image_diff(&mut self, mode: u8) {
         use lumen_editor::image_compare::CompareMode;
         self.scene_scm_base();
-        let (before, after) = crate::scenes_viewers::image_diff_pair();
+        let (before, after) = crate::scenes::viewers::image_diff_pair();
         let mut view = DiffView::new(
             "assets/images/checkout-card.png",
             None,

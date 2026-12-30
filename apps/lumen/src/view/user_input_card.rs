@@ -2,6 +2,7 @@
 //! agent's next command needs, and a step to do by hand. They replace the tool approval card above
 //! the composer and take no text from it.
 
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::approval::shield_icon;
 use crate::view::approval_context::context_block;
@@ -9,6 +10,7 @@ use crate::view::approval_reply::{Look, answer};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, wrap_to_width};
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{FS_BODY, FS_SMALL, RADIUS_MD, edges, fg_text, muted, over, t};
 use crate::view::widgets::{fixed_label, fixed_label_semibold};
 use lumen_core::visible::reveal_prose;
@@ -118,7 +120,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
                 .size(Size::Grow(1.0), Size::Fixed(24.0))
                 .align(Align::Center)
                 .gap(SPACE_MD)
-                .child(shield_icon(muted(), 16.0))
+                .child(shield_icon(muted(), ICON_LG))
                 .child(fixed_label_semibold(&title, FS_BODY, fg_text(), 20.0))
                 .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
                 .child(cancel),
@@ -199,5 +201,7 @@ pub(super) fn card(card: El, state: &State, chat_w: f32, id: u64, more: &str, ca
                 .child(decline.el)
                 .child(confirm.el),
         );
-    card.padding(edges(1.0, 1.0, 1.0, 1.0)).gap(0.0).child(body)
+    card.padding(edges(HAIRLINE, HAIRLINE, HAIRLINE, HAIRLINE))
+        .gap(0.0)
+        .child(body)
 }

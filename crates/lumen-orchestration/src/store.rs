@@ -593,11 +593,8 @@ pub fn validate_run_id(run_id: &str) -> Result<(), OrchestrationError> {
 
 /// Write a private (0600 on Unix) file atomically.
 pub fn write_private(path: &Path, text: &str) -> Result<(), OrchestrationError> {
-    let cannot = |err| OrchestrationError::io(format!("cannot write {}", path.display()), err);
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(cannot)?;
-    }
-    lumen_core::fsutil::write_private(path, text).map_err(cannot)
+    lumen_core::fsutil::write_private_with_parents(path, text)
+        .map_err(|err| OrchestrationError::io(format!("cannot write {}", path.display()), err))
 }
 
 fn encode(events: &[Event]) -> Result<String, OrchestrationError> {

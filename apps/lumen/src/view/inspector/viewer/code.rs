@@ -1,19 +1,43 @@
 //! The read and edit code rows of the viewer, with gutter, diagnostics and scroll marks.
 
 use super::*;
-use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM};
+use crate::theme_tokens::SPACE_XL_PLUS;
+use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_SM, TARGET_MIN, code_line_h};
 
 /// Most scrollbar markers drawn for one file (search hits and diagnostics).
 pub(super) const MAX_SCROLL_MARKS: usize = 200;
 
 /// The gutter dot of a breakpoint: filled for a plain one, a smaller inner dot when it has a
 /// condition or hit count, a ring for a log point, a faint ring while the adapter has not placed it.
-pub(super) fn breakpoint_marker(mark: crate::state::BpMark) -> El {
+/// A source line is document text, not a control: a click on it is dispatched by its key.
+fn text_line(row: El, key: String, line_index: usize) -> El {
+    row.key(key).role("paragraph").label(tr_args(
+        "inspector.tabs.line",
+        &[("n", Arg::Usize(line_index + 1))],
+    ))
+}
+
+/// The fold control of a line: a full pointer target that overlaps the gutter.
+fn fold_chevron(line_index: usize, glyph: &'static str, label: String, row_h: f32) -> El {
+    crate::view::widgets::press::Pressable::new(format!("fold.{line_index}"), label).build(
+        row()
+            .size(Size::Fixed(TARGET_MIN), Size::Fixed(TARGET_MIN))
+            .absolute(0.0, ((row_h - TARGET_MIN) * 0.5).floor())
+            .align(Align::Center)
+            .child(
+                El::text(glyph, FS_TINY, muted())
+                    .size(Size::Fixed(12.0), Size::Fixed(LINE_H_SMALL)),
+            ),
+        move |s: &mut State| s.toggle_fold(line_index),
+    )
+}
+
+pub(super) fn breakpoint_marker(mark: crate::state::BpMark, row_h: f32) -> El {
     use crate::state::BpMark;
     let dot = row()
         .size(Size::Fixed(8.0), Size::Fixed(8.0))
         .radius(RADIUS_XS)
-        .absolute(32.0, 5.0);
+        .absolute(32.0, ((row_h - 8.0) * 0.5).floor());
     match mark {
         BpMark::Plain => dot.fill(t().destructive),
         BpMark::Conditional => dot.fill(t().destructive).border(t().warning_text, 1.5),
@@ -53,7 +77,7 @@ pub(super) fn viewer_line_row(flags: LineFlags, line: &str, row_h: f32) -> El {
         .radius(RADIUS_XS)
         .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(0.0)
-        .align(Align::Start);
+        .align(Align::Center);
     if current_match {
         line_row
             .fill(fg_u8(ALPHA_PRESSED))
@@ -87,6 +111,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     let prefs = state.settings_ui().prefs();
     let font_size = prefs.editor_font_size();
     let row_h = prefs.editor_row_height(font_size);
+    let text_h = code_line_h(font_size, row_h);
     let code_type = |mut el: El| {
         let mut el2 = el.ligatures(prefs.editor_ligatures_enabled()).weight(
             lumen_framework::FontWeight::from_value(prefs.editor_font_weight()),
@@ -157,7 +182,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
         children.push(
             El::text(tr("inspector.viewer.empty_file"), FS_LABEL, muted())
                 .size(Size::Grow(1.0), Size::Fixed(26.0))
-                .padding(Edges::xy(14.0, 0.0)),
+                .padding(Edges::xy(SPACE_XL_PLUS, 0.0)),
         );
     } else {
         let first_visible = (scroll_top / row_h).ceil().max(0.0) as usize;
@@ -260,25 +285,23 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     diff_line: viewer.path.starts_with("git diff")
                         || viewer.path.starts_with("diff "),
                 };
-                let mut line_row = crate::view::widgets::press::Pressable::new(
-                    format!("fold.{line_index}"),
-                    tr_args(
-                        "a11y_i18n.plural.inspector.viewer.unfold_lines",
-                        &[("n", Arg::Usize(last - line_index + 1))],
-                    ),
-                )
-                .frame(viewer_line_row(flags, &placeholder, row_h));
-                if editing {
-                    line_row = line_row.key(format!("edit.{line_index}.0.0"));
-                }
-                line_row = line_row.on_press(move |s: &mut State| s.toggle_fold(line_index));
+                let line_row = text_line(
+                    viewer_line_row(flags, &placeholder, row_h),
+                    format!("foldline.{line_index}"),
+                    line_index,
+                );
+                let unfold = tr_args(
+                    "a11y_i18n.plural.inspector.viewer.unfold_lines",
+                    &[("n", Arg::Usize(last - line_index + 1))],
+                );
                 children.push(
                     line_row
                         .child(
                             El::mono(number, FS_CAPTION, dim())
-                                .size(Size::Fixed(40.0), Size::Fixed(row_h)),
+                                .size(Size::Fixed(40.0), Size::Fixed(LINE_H_SMALL)),
                         )
-                        .child(code_type(El::mono(placeholder, font_size, muted()))),
+                        .child(code_type(El::mono(placeholder, font_size, muted())))
+                        .child(fold_chevron(line_index, "▸", unfold, row_h)),
                 );
                 continue;
             }
@@ -331,30 +354,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     line_row = line_row.fill(t().warning_text.alpha(46));
                 }
                 if let Some(mark) = breakpoint_here {
-                    line_row = line_row.child(breakpoint_marker(mark));
-                }
-                if chunk_index == 0
-                    && foldable.contains(&line_index)
-                    && !folds.iter().any(|(f, _)| *f == line_index)
-                {
-                    let open = line_index;
-                    line_row = line_row.child(
-                        crate::view::widgets::press::Pressable::new(
-                            format!("fold.{line_index}"),
-                            tr_args(
-                                "inspector.viewer.fold_line",
-                                &[("n", Arg::Usize(line_index + 1))],
-                            ),
-                        )
-                        .build(
-                            row()
-                                .size(Size::Fixed(12.0), Size::Fixed(14.0))
-                                .absolute(0.0, 2.0)
-                                .center()
-                                .child(El::text("▾", FS_TINY, muted())),
-                            move |s: &mut State| s.toggle_fold(open),
-                        ),
-                    );
+                    line_row = line_row.child(breakpoint_marker(mark, row_h));
                 }
                 if chunk_index == 0 {
                     for col in crate::state::indent_guides(&viewer.lines, line_index, guide_unit) {
@@ -372,20 +372,11 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 }
                 if editing {
                     // Clicks place the caret: the key carries the row's line and character range.
-                    line_row = line_row.key(format!(
-                        "edit.{line_index}.{}.{}",
-                        chunk_range.0, chunk_range.1
-                    ));
+                    let key = format!("edit.{line_index}.{}.{}", chunk_range.0, chunk_range.1);
+                    line_row = text_line(line_row, key, line_index);
                 } else if chunk_index == 0 {
-                    line_row = crate::view::widgets::press::Pressable::new(
-                        format!("viewline.{line_index}"),
-                        tr_args(
-                            "inspector.viewer.select_line",
-                            &[("n", Arg::Usize(line_index + 1))],
-                        ),
-                    )
-                    .frame(line_row)
-                    .on_press(move |s: &mut State| s.select_viewer_line(line_index));
+                    let key = format!("viewline.{line_index}");
+                    line_row = text_line(line_row, key, line_index);
                 }
                 let last_chunk = chunk_index + 1 == chunk_count;
                 if let Some(marks) = marks.as_ref() {
@@ -424,7 +415,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                             .size(Size::Fixed(6.0), Size::Fixed(6.0))
                             .radius(RADIUS_CHIP)
                             .fill(severity_color(*severity))
-                            .absolute(0.0, 7.0),
+                            .absolute(0.0, ((row_h - 6.0) * 0.5).floor()),
                     );
                 }
                 // Only the first wrapped row carries the line's gutter key: continuation rows
@@ -464,15 +455,27 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                         );
                     }
                 }
-                children.push(line_row.child(gutter).child(editor_line_code(
+                let mut line_row = line_row.child(gutter).child(editor_line_code(
                     state,
                     editing,
                     line_index,
                     (&chunk, chunk_range, last_chunk),
                     (lang, row_carry),
                     font_size,
-                    row_h,
-                )));
+                    text_h,
+                ));
+                // Last, so its target wins over the gutter it overlaps.
+                if chunk_index == 0
+                    && foldable.contains(&line_index)
+                    && !folds.iter().any(|(f, _)| *f == line_index)
+                {
+                    let label = tr_args(
+                        "inspector.viewer.fold_line",
+                        &[("n", Arg::Usize(line_index + 1))],
+                    );
+                    line_row = line_row.child(fold_chevron(line_index, "▾", label, row_h));
+                }
+                children.push(line_row);
             }
         }
     }
@@ -498,7 +501,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 muted(),
             )
             .size(Size::Grow(1.0), Size::Fixed(28.0))
-            .padding(Edges::xy(14.0, 0.0)),
+            .padding(Edges::xy(SPACE_XL_PLUS, 0.0)),
         );
     }
     let mut overlays: Vec<El> = Vec::new();

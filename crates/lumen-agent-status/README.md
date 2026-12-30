@@ -4,16 +4,12 @@ Agent status: hook installation and reception, payload normalisation and the sta
 
 ## Dependencies
 
-`lumen-common`, `lumen-core`, `lumen-i18n`, `lumen-terminal`.
+`lumen-agents`, `lumen-common`, `lumen-core`, `lumen-i18n`.
 
 ## Test
 
 ```sh
 cargo test -p lumen-agent-status
 ```
-
-## Status
-
-Manifest only: the code still lives in `lumen-state` and moves here in the separation pass.
 
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.

@@ -30,10 +30,25 @@ pub struct BotChatRow {
 /// Cached log summaries, refreshed by the poll so drawing never touches the disk.
 #[derive(Default)]
 pub(crate) struct ActivityCache {
-    pub(crate) logs: HashMap<String, Vec<(String, ConversationSummary)>>,
+    /// Written only through the methods below, so `revision` follows it.
+    logs: HashMap<String, Vec<(String, ConversationSummary)>>,
+    /// Counts the changes of `logs`: the poll compares this instead of hashing every summary.
+    revision: u64,
     files: HashMap<PathBuf, (SystemTime, Option<ConversationSummary>)>,
     /// Conversations a scene shows as being answered, by bot id.
     pub(crate) scene_working: HashMap<String, Vec<String>>,
+}
+
+impl ActivityCache {
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Scenes: the conversations of one bot, without a disk behind them.
+    pub(super) fn set_bot_logs(&mut self, bot: String, logs: Vec<(String, ConversationSummary)>) {
+        self.logs.insert(bot, logs);
+        self.revision += 1;
+    }
 }
 
 impl BotsUi {
@@ -73,7 +88,10 @@ impl BotsUi {
             found.sort_by(|a, b| b.1.last_at.cmp(&a.1.last_at).then_with(|| a.0.cmp(&b.0)));
             logs.insert(bot.id.clone(), found);
         }
-        self.activity.logs = logs;
+        if logs != self.activity.logs {
+            self.activity.logs = logs;
+            self.activity.revision += 1;
+        }
     }
 }
 

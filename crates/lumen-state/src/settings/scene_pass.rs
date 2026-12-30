@@ -64,7 +64,6 @@ impl State {
             "folder" => self.settings_open_sub(crate::SettingsSub::WorkspaceFolder),
             "worktrees" => self.settings_open_sub(crate::SettingsSub::Worktrees),
             "open-in" => self.settings_open_sub(crate::SettingsSub::OpenIn),
-            "editor-diffs" => self.settings_open_sub(crate::SettingsSub::EditorDiffs),
             _ => {}
         }
         if var("LUMEN_SCENE_NAV") == "1" {

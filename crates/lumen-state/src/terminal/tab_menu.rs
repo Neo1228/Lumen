@@ -18,9 +18,9 @@ pub(crate) const TAB_COLOR_NAMES: [&str; TAB_COLOR_COUNT as usize] = [
     "Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Pink", "Gray",
 ];
 
-/// Agents whose CLI can resume a conversation into a copy of it.
+/// Whether the agent's CLI can resume a conversation into a copy of it.
 fn can_fork(agent: &str) -> bool {
-    matches!(agent, "claude" | "codex")
+    lumen_agents::spec(agent).is_some_and(|spec| spec.fork.is_some())
 }
 
 impl State {

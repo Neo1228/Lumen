@@ -12,8 +12,4 @@ Actions, chord resolution, `keybindings.json` and menu keys. No dependency on `l
 cargo test -p lumen-keymap
 ```
 
-## Status
-
-Manifest only: the code still lives in `lumen-state` and moves here in the separation pass.
-
 See [docs/architecture/crates.md](../../docs/architecture/crates.md) for the workspace map.

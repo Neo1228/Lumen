@@ -64,11 +64,6 @@ const TOOLS: [(&str, &str, &str); 5] = [
     ("ssh", "remote shells and git over SSH", "-V"),
 ];
 
-/// Single-quote `text` for a POSIX shell.
-fn sh_quote(text: &str) -> String {
-    format!("'{}'", text.replace('\'', "'\\''"))
-}
-
 /// Shell script that prints one `name|path|version` line per tool, `path` empty when missing.
 /// `shell` is the program the terminal starts (checked by path, not by name).
 pub(crate) fn doctor_script(shell: &str) -> String {
@@ -78,7 +73,7 @@ pub(crate) fn doctor_script(shell: &str) -> String {
             "p=$(command -v {name}) && v=$({name} {arg} 2>&1 | head -n 1) && echo \"{name}|$p|$v\" || echo \"{name}||\"\n",
         ));
     }
-    let quoted = sh_quote(shell);
+    let quoted = lumen_common::proc::shell_quote(shell);
     script.push_str(&format!(
         "if [ -x {quoted} ]; then v=$({quoted} --version 2>&1 | head -n 1); printf 'shell|%s|%s\\n' {quoted} \"$v\"; else echo \"shell||\"; fi\n"
     ));
@@ -804,12 +799,6 @@ impl State {
         if path.is_file() {
             self.open_file(&path.to_string_lossy());
         }
-    }
-
-    /// Re-evaluate OS permission statuses for the Privacy pane.
-    pub fn privacy_refresh_permissions(&mut self) {
-        let _ = self.notification_status();
-        self.settings_note(lumen_i18n::tr("settings_a.privacy.refreshed"));
     }
 
     /// SetPanesC43: endpoints the configured model providers contact.

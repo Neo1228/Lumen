@@ -152,8 +152,14 @@ impl State {
                     }
                     Event::Diagnostics { path, items } => {
                         self.code.lsp_diagnostics.retain(|diag| diag.path != path);
+                        let root = session.root();
+                        self.code.tools.agent_lsp.published(
+                            root,
+                            &parked.plan.label,
+                            &path,
+                            &items,
+                        );
                         self.code.lsp_diagnostics.extend(items);
-                        self.code.tools.agent_lsp.published(&path);
                         changed = true;
                     }
                     Event::ApplyEdit { id, .. } => session.reply_apply_edit(

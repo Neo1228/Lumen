@@ -6,6 +6,7 @@ use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{format_tokens, text_width_px};
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{FS_SMALL, dim, edges};
 use crate::view::widgets::is_hovered;
 use lumen_i18n::Arg;
@@ -68,7 +69,7 @@ pub(super) const CODE_ACTION_BTN_PX: f32 = 28.0;
 pub(super) const CODE_ACTION_GAP_PX: f32 = SPACE_2XS;
 pub(super) const CODE_ACTIONS_W_PX: f32 = 50.0;
 pub(super) const CODE_ACTION_INSET_PX: f32 = 6.0;
-pub(super) const CODE_ACTION_ICON_PX: f32 = 16.0;
+pub(super) const CODE_ACTION_ICON_PX: f32 = ICON_LG;
 /// Overflow test slack (px).
 pub(super) const CODE_OVERFLOW_EPS_PX: f32 = 0.5;
 /// Header row `h-7.5 px-3 gap-2` (`NativeChatCodeBlock.tsx`).
@@ -157,8 +158,9 @@ pub(in crate::view) fn five_numbers_line(parts: UsageParts) -> String {
 pub(super) fn turn_usage(state: &State, msg: &Msg, key: String, shown: bool) -> Option<(El, f32)> {
     let parts = UsageParts::of(msg)?;
     let mut full = five_numbers_line(parts);
+    // The price leads: a narrow row cuts the line at its end.
     if parts.cost_usd > 0.0 {
-        full = format!("{full} · {}", format_usd(parts.cost_usd));
+        full = format!("{} · {full}", format_usd(parts.cost_usd));
     }
     for note in msg.usage_detail.iter().flat_map(|d| &d.cache_breaks) {
         full = format!("{full} · {}", miss_reason(&note.cause));

@@ -14,6 +14,7 @@ use crate::view::inspector::source_control_field::field_fill;
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, text_width_px, text_width_px_weight};
 use crate::view::theme::ICON_MD;
+use crate::view::theme::ICON_XS;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_CAPTION, FS_SMALL, FS_TINY, LINE_H_BODY, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, SPACE_2XS,
@@ -239,7 +240,7 @@ fn toggles_row(state: &State, width: f32) -> El {
         .size(Size::Fixed(width), Size::Fixed(TOGGLE_H))
         .gap(SPACE_XS)
         .align(Align::Center)
-        .child(chip(
+        .child(match_toggle(
             state,
             "search.toggle.structural",
             "{}",
@@ -251,7 +252,7 @@ fn toggles_row(state: &State, width: f32) -> El {
     // Case, whole word and regular expression are text matching; a code pattern has none.
     if !panel.structural {
         row_el = row_el
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.case",
                 "Aa",
@@ -260,7 +261,7 @@ fn toggles_row(state: &State, width: f32) -> El {
                 chip_w,
                 |s: &mut State| s.search_toggle_case(),
             ))
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.word",
                 "ab",
@@ -269,7 +270,7 @@ fn toggles_row(state: &State, width: f32) -> El {
                 chip_w,
                 |s: &mut State| s.search_toggle_word(),
             ))
-            .child(chip(
+            .child(match_toggle(
                 state,
                 "search.toggle.regex",
                 ".*",
@@ -294,7 +295,7 @@ fn toggles_row(state: &State, width: f32) -> El {
     row_el
 }
 
-fn chip(
+fn match_toggle(
     state: &State,
     key: &str,
     text: &str,
@@ -664,7 +665,7 @@ fn file_row(state: &State, path: &str, count: usize, collapsed: bool, width: f32
                         .child(crate::view::widgets::disclosure_chevron(
                             format!("search.file.chev.{path}"),
                             !collapsed,
-                            10.0,
+                            ICON_XS,
                             muted(),
                         )),
                 )

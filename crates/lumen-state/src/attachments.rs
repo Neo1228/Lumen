@@ -26,42 +26,7 @@ const MAX_STORE_BYTES: u64 = 64 * 1024 * 1024;
 /// Most stored attachment files.
 const MAX_STORE_FILES: usize = 512;
 
-pub(crate) fn decode_base64(data: &str) -> Option<Vec<u8>> {
-    let bytes = data.as_bytes();
-    if !bytes.len().is_multiple_of(4) {
-        return None;
-    }
-    let value = |ch: u8| -> Option<u8> {
-        match ch {
-            b'A'..=b'Z' => Some(ch - b'A'),
-            b'a'..=b'z' => Some(ch - b'a' + 26),
-            b'0'..=b'9' => Some(ch - b'0' + 52),
-            b'+' => Some(62),
-            b'/' => Some(63),
-            _ => None,
-        }
-    };
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3);
-    for chunk in bytes.chunks(4) {
-        let pad = chunk.iter().rev().take_while(|&&ch| ch == b'=').count();
-        if pad > 2 {
-            return None;
-        }
-        let mut bits = 0u32;
-        for &ch in &chunk[..4 - pad] {
-            bits = (bits << 6) | u32::from(value(ch)?);
-        }
-        bits <<= 6 * pad as u32;
-        out.push((bits >> 16) as u8);
-        if pad < 2 {
-            out.push((bits >> 8) as u8);
-        }
-        if pad < 1 {
-            out.push(bits as u8);
-        }
-    }
-    Some(out)
-}
+pub(crate) use lumen_common::base64::decode as decode_base64;
 
 fn attachments_dir(data_dir: &Path) -> PathBuf {
     data_dir.join(ATTACHMENTS_DIR)
@@ -461,22 +426,6 @@ mod tests {
         let loaded =
             load_message_images(&state.host.data_dir, &state.chats.sessions[0].messages[0]);
         assert!(loaded.is_empty());
-    }
-
-    #[test]
-    fn base64_decode_matches_encode_for_all_tail_lengths() {
-        for raw in [
-            &b""[..],
-            b"f",
-            b"fo",
-            b"foo",
-            b"hello",
-            b"\x89PNG\r\n\x1a\nframe",
-        ] {
-            let encoded = base64_encode(raw);
-            assert_eq!(decode_base64(&encoded).as_deref(), Some(raw));
-        }
-        assert!(decode_base64("not base64!").is_none());
     }
 
     #[test]

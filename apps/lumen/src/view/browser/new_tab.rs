@@ -1,6 +1,7 @@
 //! The new tab page.
 
 use super::*;
+use crate::theme_tokens::SPACE_6XL;
 use crate::view::theme::{SPACE_LG, SPACE_MD, SPACE_XL};
 
 /// New Tab page: a centered empty state, or Suggested tiles from bookmarks and recent visits.
@@ -35,7 +36,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             .size(Size::Grow(1.0), Size::Grow(1.0))
             .fill(canvas())
             .align(Align::Center)
-            .padding(Edges::xy(0.0, 64.0))
+            .padding(Edges::xy(0.0, SPACE_6XL * 2.0))
             .gap(SPACE_LG)
             .clip()
             .child(
@@ -66,7 +67,7 @@ pub(super) fn browser_new_tab_page(state: &State, width: f32, height: f32) -> El
             right: ((width - inner_w) / 2.0).max(12.0),
             bottom: 48.0,
         })
-        .gap(32.0)
+        .gap(SPACE_6XL)
         .clip();
     if !bookmarks.is_empty() {
         page = page.child(newtab_section(

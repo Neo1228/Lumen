@@ -232,7 +232,9 @@ impl State {
                     });
                     let images = replayed_images(msg, shake);
                     (msg.role as u8, hash, images).hash(&mut replayed);
-                    tokens.saturating_add(images.saturating_mul(IMAGE_TOKENS))
+                    tokens
+                        .saturating_add(images.saturating_mul(IMAGE_TOKENS))
+                        .saturating_add(crate::chat_context::reasoning_tokens(msg, shake))
                 })
                 .sum()
         });

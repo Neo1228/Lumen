@@ -1,6 +1,7 @@
 //! The terminal body: grid, exit row and prompts over it.
 
 use super::*;
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 
 pub(in super::super) fn terminal_body(
@@ -35,8 +36,6 @@ pub(in super::super) fn terminal_body_with(
     key_prefix: &str,
     origin: (f32, f32),
 ) -> El {
-    let split_mode =
-        embedded || (state.panels().split_terminal && state.panels().center_tab == CenterTab::Chat);
     let card_h = height.max(100.0);
     let live = state.terminal_view();
     let flash = live.as_ref().is_some_and(|view| view.bell_flash);
@@ -49,14 +48,8 @@ pub(in super::super) fn terminal_body_with(
         col()
             .size(Size::Fixed(chat_w), Size::Fixed(card_h))
             .border(
-                if flash {
-                    yellow()
-                } else if key_prefix == "floating." || embedded || !split_mode {
-                    // The floating panel, the split pane and the centre card draw the frame.
-                    Color::TRANSPARENT
-                } else {
-                    over(t().border, crate::theme_tokens::terminal_bg())
-                },
+                // The floating panel, the split pane and the centre card draw the frame.
+                if flash { yellow() } else { Color::TRANSPARENT },
                 if flash { 2.0 } else { 1.0 },
             )
             .radius(if key_prefix == "floating." {
@@ -75,13 +68,12 @@ pub(in super::super) fn terminal_body_with(
     card = card.child(terminal_toolbar(
         state,
         embedded,
-        split_mode,
         key_prefix,
         title.as_deref(),
         rename.as_ref(),
         chat_w,
     ));
-    if chips_row_h(state) > 0.0 {
+    if recent_images_row_h(state) > 0.0 {
         card = card.child(terminal_chip_row(state, chat_w, key_prefix));
     }
     card = card.child(terminal_content(
@@ -128,7 +120,7 @@ pub(in super::super) fn terminal_body_with(
 
 /// Rows the card shows between the toolbar and the hint row.
 pub(super) fn grid_rows(state: &State, card_h: f32, row_h: f32, exited: bool) -> u16 {
-    let top = TERMINAL_TOOLBAR_H + chips_row_h(state);
+    let top = TERMINAL_TOOLBAR_H + recent_images_row_h(state);
     let free = card_h - 2.0 * CARD_BORDER - top - exit_row_h(exited) - 2.0 * GRID_PAD_Y;
     (free / row_h).floor().max(4.0) as u16
 }
@@ -158,8 +150,11 @@ pub(super) fn terminal_content(
     let font_size = terminal_font(state);
     let family = terminal_family(state);
     let row_h = terminal_row_h(state);
-    let region_h =
-        card_h - 2.0 * CARD_BORDER - TERMINAL_TOOLBAR_H - chips_row_h(state) - exit_row_h(exited);
+    let region_h = card_h
+        - 2.0 * CARD_BORDER
+        - TERMINAL_TOOLBAR_H
+        - recent_images_row_h(state)
+        - exit_row_h(exited);
     let region = col()
         .size(Size::Grow(1.0), Size::Fixed(region_h.max(0.0)))
         .padding(edges(GRID_PAD_X, GRID_PAD_Y, 0.0, GRID_PAD_Y));
@@ -252,7 +247,7 @@ pub(super) fn terminal_content(
     let grid_h = f32::from(rows) * row_h;
     // Window position of cell (0, 0): card + title toolbar + padding.
     let grid_x = origin.0 + GRID_PAD_X;
-    let grid_y = origin.1 + TERMINAL_TOOLBAR_H + chips_row_h(state) + GRID_PAD_Y;
+    let grid_y = origin.1 + TERMINAL_TOOLBAR_H + recent_images_row_h(state) + GRID_PAD_Y;
     let lane_x = origin.0 + card_w - CARD_BORDER - LANE_W;
     let track = (live.snapshot.history > 0).then_some(GridRect {
         x: lane_x,
@@ -564,7 +559,7 @@ pub(super) fn terminal_exit_row(
     row()
         .size(Size::Grow(1.0), Size::Fixed(TERMINAL_EXIT_ROW_H))
         .align(Align::Center)
-        .padding(Edges::xy(14.0, 0.0))
+        .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
         .gap(SPACE_MD)
         .child(
             fixed_label(&text, FS_CAPTION, red(), 16.0).key(format!("{key_prefix}terminal.hint")),

@@ -10,7 +10,7 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialog_kit::{
-    FIELD_BLOCK_H, PAD, button, error_block, field, footer, frame, panel_height, stacked,
+    FIELD_BLOCK_H, PAD, button, capped_dialog_error, field, footer, frame, panel_height, stacked,
     title_block,
 };
 use crate::view::text::fit_text;
@@ -254,7 +254,7 @@ fn forward_panel(state: &State, form: &ForwardForm) -> (El, f32) {
         heights.push(line_h);
     }
     if let Some(error) = &form.error {
-        let (el, h) = error_block(&forward_error_text(error), INNER);
+        let (el, h) = capped_dialog_error(&forward_error_text(error), INNER);
         blocks.push(el);
         heights.push(h);
     }

@@ -4,7 +4,6 @@
 //! Unix hosts read the system database. Windows ships none, so there the copy embedded by
 //! `jiff-tzdb` answers for every name `$TZDIR` does not.
 
-pub(super) mod civil;
 mod posix;
 mod tzif;
 #[cfg(any(windows, test))]
@@ -501,8 +500,7 @@ fn registry_zone() -> Option<LocalZone> {
 }
 
 /// Minutes east of UTC from `reg query` output: `ActiveTimeBias REG_DWORD 0xfffffde4`, where the
-/// value is the signed number of minutes to add to local time to get UTC
-/// (<https://learn.microsoft.com/en-us/windows/win32/api/timezoneapi/ns-timezoneapi-time_zone_information>).
+/// value is the signed number of minutes to add to local time to get UTC.
 #[cfg(any(windows, test))]
 fn active_offset_minutes(output: &str) -> Option<i32> {
     let line = output

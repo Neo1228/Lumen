@@ -2,6 +2,7 @@
 //! agent state, branch, pull request and CI status, last activity and quick actions.
 
 use crate::state::{BoardRowView, FieldBox};
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
 use crate::view::dialog_scroll::{Fitted, fit_panel};
@@ -212,7 +213,7 @@ fn board_row(state: &State, index: usize, card: &BoardRowView, inner: f32) -> El
                     .child(
                         col()
                             .size(Size::Fixed(name_w), Size::Fixed(32.0))
-                            .gap(1.0)
+                            .gap(HAIRLINE)
                             .child(title)
                             .child(fixed_label(&subtitle, FS_CAPTION, muted(), 15.0)),
                     )

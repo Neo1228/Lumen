@@ -232,23 +232,6 @@ impl State {
         self.persist_updates();
     }
 
-    /// Save the release-signing public key (blank returns to the built-in key).
-    pub fn set_update_public_key(&mut self, text: &str) {
-        let trimmed = text.trim();
-        if !trimmed.is_empty()
-            && let Err(err) = lumen_platform::updater::trust_key(trimmed)
-        {
-            self.platform_error(
-                "platform.update.key_invalid",
-                &[("reason", &err.to_string())],
-            );
-            return;
-        }
-        self.app.updates.settings.public_key = trimmed.to_owned();
-        self.persist_updates();
-        self.platform_info("platform.update.key_saved", &[]);
-    }
-
     /// Start downloading and verifying the offered release. Never installs.
     pub fn download_update(&mut self) {
         let Some(release) = self.app.platform.flow.release.clone() else {

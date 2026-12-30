@@ -21,7 +21,7 @@ use crate::chat_compact::{
     summary_request,
 };
 use crate::chat_context::{
-    ShakenRow, applies_shake, base_system_prompt, build_context_for_model_with_images,
+    Context, ShakenRow, applies_shake, base_system_prompt, build_context_for_model_with_images,
     compose_system_prompt, estimate_messages_for_model, estimate_tokens_for_model, expand_mentions,
     is_context_marker, marker_message, shaken_rows,
 };

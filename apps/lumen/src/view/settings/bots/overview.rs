@@ -44,6 +44,7 @@ pub(super) fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -
         &format!("{kp}settings.bots.paused"),
         State::bots_set_paused,
     ));
+    rows.push(settings_info_row("Home folder", state.bots_home_label(bot)));
     rows.push(settings_group_marker("Notifications"));
     rows.push(settings_switch_row(
         state,
@@ -80,34 +81,6 @@ pub(super) fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -
         bot.notify_could_not_finish,
         &format!("{kp}settings.bots.notify.could_not_finish"),
         State::bots_set_notify_could_not_finish,
-    ));
-    rows.push(settings_info_row("Home folder", state.bots_home_label(bot)));
-    let chat_id = bot.id.clone();
-    let has_chat = !bot.home_session.is_empty();
-    rows.push(settings_action_row(
-        cols,
-        "Home chat",
-        &crate::view::i18n::tr("korean.bots.open_or_continue_this_bot_s_chat_as_a_lumen_chat"),
-        vec![named_button(
-            state,
-            kp,
-            "bots.home_chat",
-            if has_chat {
-                "Continue chat"
-            } else {
-                "Open chat"
-            },
-            format!(
-                "{} {}",
-                tr(if has_chat {
-                    "Continue chat"
-                } else {
-                    "Open chat"
-                }),
-                bot.name
-            ),
-            move |s| s.bots_open_home_chat(&chat_id),
-        )],
     ));
     // Agent.
     rows.extend(agent_rows(state, bot, cols, kp, field_w));
@@ -181,7 +154,7 @@ pub(super) fn bot_page(state: &State, bot: &Bot, cols: SettingsCols, kp: &str) -
         cols,
         "Delete this bot",
         "This cannot be undone.",
-        vec![danger_button(
+        vec![destructive_action(
             state,
             kp,
             "bots.delete",

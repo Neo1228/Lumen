@@ -12,7 +12,7 @@ use std::path::PathBuf;
 use lumen_provider::{McpServerStats, McpToolChange};
 use serde_json::{Map, Value};
 
-use super::nav::{Confirm, SettingsField};
+use super::nav::SettingsField;
 use crate::State;
 use crate::status::StatusMessage;
 

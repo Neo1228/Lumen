@@ -163,6 +163,7 @@ impl State {
         };
         let cancel = Arc::new(AtomicBool::new(false));
         let cancelled = Arc::clone(&cancel);
+        // Unbounded: two events, the sign-in page and the outcome.
         let (send, events) = std::sync::mpsc::channel();
         let data_dir = self.host.data_dir.clone();
         std::thread::spawn(move || {

@@ -2,6 +2,7 @@
 //! A card previews the scheme's background, foreground text and eight ANSI colours; pressing
 //! one makes it the terminal's colour scheme, and the first card returns to the named palette.
 
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::view::theme::ALPHA_ROW_HOVER;
 use crate::view::theme::RADIUS_XXS;
 use lumen_framework::{Align, Color, Edges, El, Size, col, row};
@@ -32,7 +33,7 @@ fn scheme_card(scheme: &BundledScheme, selected: bool, key_prefix: &str, card_w:
     let id = scheme.id;
     let background = rgb(scheme.background);
     let mut dots = row()
-        .gap(3.0)
+        .gap(SPACE_2XS_PLUS)
         .align(Align::Center)
         .size(Size::Grow(1.0), Size::Fixed(8.0));
     for index in [1usize, 2, 3, 4, 5, 6, 7] {

@@ -404,12 +404,6 @@ impl State {
         simple
     }
 
-    /// Open the "Move to…" menu of the card at `path` at `(x, y)`.
-    pub fn dashboard_open_lane_menu(&mut self, path: &str, x: f32, y: f32) {
-        self.dashboard_select(Some(path.to_owned()));
-        self.handle_context(x, y, Some(format!("{LANE_MENU_PREFIX}{path}")));
-    }
-
     /// Open the workspace of a card.
     pub fn dashboard_open(&mut self, path: &str) -> bool {
         if !self.dashboard_cards().iter().any(|card| card.path == path) {

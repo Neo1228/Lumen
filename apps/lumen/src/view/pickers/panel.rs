@@ -1,6 +1,7 @@
 //! The list and frame around a picker.
 
 use super::*;
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::{SPACE_2XS, SPACE_XL};
 
 pub(in super::super) fn picker_rows_cols(state: &State, _chat_w: f32) -> (usize, usize) {
@@ -132,7 +133,7 @@ pub(super) fn picker_panel_shell(state: &State, chat_w: f32, panel_h: f32) -> El
         } else {
             10.0
         })
-        .padding(Edges::xy(14.0, SPACE_XL))
+        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_2XS)
         .then_if(picker_is_dialog(state), |el| {
             el.shadow(crate::view::theme::Elevation::Dialog.shadow())

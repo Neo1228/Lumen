@@ -270,11 +270,14 @@ fn bash_login_reads_the_profile_and_keeps_the_users_hooks() {
 }
 
 #[test]
-fn bash_login_runs_the_logout_file_before_the_users_exit_trap() {
-    for bash in installed("bash") {
+fn bash_login_exit_and_logout_run_the_logout_file_once_before_the_users_trap() {
+    for (bash, leave) in installed("bash")
+        .iter()
+        .flat_map(|bash| [(bash, "exit\r"), (bash, "logout\r")])
+    {
         let mut pane = Pane::start(
             "integration-logout",
-            &bash,
+            bash,
             &["-l"],
             &[
                 (
@@ -284,7 +287,7 @@ fn bash_login_runs_the_logout_file_before_the_users_exit_trap() {
                 (".bash_logout", "echo logout >> ~/left\n"),
             ],
         );
-        pane.session.write(b"exit\r");
+        pane.session.write(leave.as_bytes());
         let left = pane.dir.join("home/left");
         wait_for("the logout file and the trap", || {
             pane.session.poll();

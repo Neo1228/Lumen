@@ -126,24 +126,7 @@ impl ThemeFile {
 }
 
 pub(super) fn slug(name: &str) -> String {
-    let mut out = String::new();
-    let mut dash = false;
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() {
-            if dash && !out.is_empty() {
-                out.push('-');
-            }
-            out.push(ch.to_ascii_lowercase());
-            dash = false;
-        } else {
-            dash = true;
-        }
-    }
-    if out.is_empty() {
-        "theme".to_owned()
-    } else {
-        out
-    }
+    lumen_common::text::slug_or(name, "theme")
 }
 
 pub(super) fn parse_ansi(values: &[String]) -> Option<[(u8, u8, u8); 16]> {

@@ -1,6 +1,7 @@
 //! Claude-shaped JSON hook configs (Claude, Gemini, Copilot and their relatives).
 
 use super::*;
+use crate::agents::gate_protocol;
 
 pub(super) fn is_owned_command(command: &str, agent: &str) -> bool {
     let script = crate::scripts::script_file_name(agent);
@@ -84,21 +85,17 @@ pub(super) fn claude_definition(
 
 /// The hook object that asks `lumen hook gate` before a tool runs.
 pub(super) fn gate_hook(agent: &str, gate: &Gate<'_>, windows: bool) -> Value {
-    // Claude Code on Windows starts a program with arguments without any shell, which neither
-    // PowerShell's quoting nor the console's code page can break.
-    let mut hook = if windows && agent == "claude" {
+    // An argument list without a shell survives PowerShell's quoting and the console's code page.
+    let protocol = gate_protocol(agent);
+    let mut hook = if windows && protocol.windows_exec_form {
         json!({"type": "command", "command": gate.program.to_string_lossy(), "args": [
             "hook", "gate", "--agent", agent, "--data-dir", gate.data_dir.to_string_lossy()]})
     } else {
         json!({"type": "command", "command": hook_command_for(agent, gate.script, windows)})
     };
-    hook["timeout"] = if agent == "gemini" {
-        json!(GATE_TIMEOUT_SECONDS * 1_000)
-    } else {
-        json!(GATE_TIMEOUT_SECONDS)
-    };
+    hook["timeout"] = json!(GATE_TIMEOUT_SECONDS * protocol.timeout_per_second);
     // Claude Code otherwise runs the call when the hook times out or cannot start.
-    if agent == "claude" {
+    if protocol.block_on_failure {
         hook["onFailure"] = json!("block");
     }
     hook

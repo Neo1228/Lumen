@@ -427,10 +427,7 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
                 ],
             ),
         ),
-        settings_group_marker_desc(
-            "Source Control AI defaults",
-            "Choose whether AI actions appear in Source Control.",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -468,10 +465,7 @@ pub(super) fn git_workflow_rows(state: &State, cols: SettingsCols, kp: &str) -> 
         ),
     ];
     rows.extend([
-        settings_group_marker_desc(
-            "Updates",
-            "How often to check for pull request and CI changes.",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,

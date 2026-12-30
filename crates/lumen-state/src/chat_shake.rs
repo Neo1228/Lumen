@@ -276,6 +276,7 @@ fn store_detached(item: Detach, estimate: &dyn Fn(&str) -> usize) -> Option<Deta
 fn cost(msg: &Msg, estimate: &dyn Fn(&str) -> usize) -> usize {
     estimate(&replay_content(msg, true))
         .saturating_add(replayed_images(msg, true).saturating_mul(IMAGE_TOKENS))
+        .saturating_add(crate::chat_context::reasoning_tokens(msg, true))
 }
 
 fn cut_blocks(msg: &Msg, min_bytes: u32) -> usize {
@@ -417,12 +418,9 @@ pub(crate) struct CacheTerms {
 /// lifetime, so that a warm cache is not taken for a cold one. An unpriced model is assumed to
 /// read at 0.05 of the input price, the low end, so keeping its cache is not undervalued.
 ///
-/// Lifetimes (read 2026-12-28): Anthropic keeps a default entry 5 minutes
-/// (<https://platform.claude.com/docs/en/about-claude/pricing>); OpenAI keeps a GPT-5.6+ prefix
-/// at least 30 minutes and earlier ones up to an hour
-/// (<https://developers.openai.com/api/docs/guides/prompt-caching>); Gemini keeps one up to 24
-/// hours (<https://aistudio.google.com/docs/caching>) and DeepSeek hours to days
-/// (<https://api-docs.deepseek.com/guides/kv_cache>).
+/// Lifetimes: Anthropic keeps a default entry 5 minutes; OpenAI keeps a GPT-5.6+ prefix at
+/// least 30 minutes and earlier ones up to an hour; Gemini keeps one up to 24 hours and DeepSeek
+/// hours to days.
 pub(crate) fn cache_terms(provider: &str, model: &str) -> CacheTerms {
     let ttl_secs = lumen_provider::provider_traits(provider).cache_ttl_secs;
     let pricing = lumen_provider::model_info(provider, model).pricing;

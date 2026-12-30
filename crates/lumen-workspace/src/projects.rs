@@ -413,24 +413,7 @@ pub fn summary(store: &ProjectStore) -> String {
 }
 
 fn slugify(name: &str) -> String {
-    let mut slug = String::new();
-    let mut pending_dash = false;
-    for character in name.chars() {
-        if character.is_ascii_alphanumeric() {
-            if pending_dash && !slug.is_empty() {
-                slug.push('-');
-            }
-            pending_dash = false;
-            slug.push(character.to_ascii_lowercase());
-        } else {
-            pending_dash = true;
-        }
-    }
-    if slug.is_empty() {
-        "project".to_owned()
-    } else {
-        slug
-    }
+    lumen_common::text::slug_or(name, "project")
 }
 
 #[cfg(test)]

@@ -9,7 +9,7 @@ use crate::view::field::{FieldLook, single_line_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{ALPHA_HOVER, FS_XL, ICON_SM};
+use crate::view::theme::{ALPHA_HOVER, FS_XL};
 use crate::view::theme::{ALPHA_SOFT, ICON_MD, ICON_XL, RADIUS_XS};
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, dim, divider, edges, fg_text, green, muted,
@@ -94,7 +94,7 @@ fn outline_button(state: &State, label: &str, key: &str, width: f32) -> El {
     Button::new(spec).build(state)
 }
 
-fn chip_button(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
+fn checkable_button(state: &State, label: &str, key: &str, active: bool, width: f32) -> El {
     use crate::view::widgets::controls::{Button, ButtonSemantics, ButtonSpec, ButtonVariant};
     // One shape for both states; only the fill and the ink change.
     let mut spec = ButtonSpec::new(key, label)

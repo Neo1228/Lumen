@@ -9,13 +9,13 @@
 //!
 //! What a stub changes for readers: `Session::messages` is empty and `State::cold_message_count`
 //! has the real count. Export, fork, search and `sessions.read` use `State::transcript`, which
-//! reads the spill file without loading the session back. Quick-open shows `State::cold_preview`.
+//! reads the spill file without loading the session back; search reads it on a worker.
+//! Quick-open shows `State::cold_preview`.
 //! The 24-message model context never reads a cold session: only the active one is sent.
 
 use lumen_core::session::ToolRound;
 use std::borrow::Cow;
-use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,7 @@ use lumen_core::timeutil::now_secs;
 use super::store::Spill;
 use super::{Persisted, read_persisted};
 use crate::State;
+use crate::session::{ColdHits, Needle};
 use crate::status::StatusMessage;
 use crate::util::shorten;
 use lumen_store::stream::JsonText;
@@ -40,9 +41,6 @@ pub(crate) const COLD_MIN_MESSAGES: usize = 2_000;
 /// A session whose messages hold this many bytes may leave memory whatever its message count
 /// (a few huge tool outputs weigh more than two thousand short chat lines).
 pub(crate) const COLD_MIN_BYTES: usize = 8 * 1024 * 1024;
-
-/// Queries remembered per cold transcript before the answers are dropped.
-const MATCH_CACHE: usize = 64;
 
 /// What readers need from a transcript that is not in memory.
 #[derive(Clone, Debug, Default)]
@@ -55,8 +53,6 @@ pub(crate) struct ColdSummary {
     last_line: Option<(RoleKind, String)>,
     /// Hashes of the attached images, so pruning keeps their files.
     images: Vec<String>,
-    /// Text search answers; the spill file never changes, so they stay valid with the entry.
-    matches: RefCell<HashMap<String, bool>>,
 }
 
 impl ColdSummary {
@@ -69,7 +65,6 @@ impl ColdSummary {
             usage: crate::cost::UsageSummary::of(messages.iter()),
             last_line: last_line(messages),
             images: image_hashes(messages).map(str::to_owned).collect(),
-            matches: RefCell::default(),
         }
     }
 }
@@ -101,10 +96,26 @@ fn image_hashes(messages: &[Msg]) -> impl Iterator<Item = &str> {
         .flat_map(|msg| msg.images.iter().map(|image| image.sha256.as_str()))
 }
 
-fn contains_text(messages: &[Msg], query: &str) -> bool {
-    messages
+/// The ids of `targets` whose transcript holds `needle`; the store stands in for a spill file
+/// that is gone. Reads files, so it runs on a worker.
+fn scan_cold(
+    targets: &[(String, PathBuf, usize)],
+    store: &Path,
+    needle: &Needle,
+) -> HashSet<String> {
+    let mut stored: Option<Option<Persisted>> = None;
+    targets
         .iter()
-        .any(|msg| msg.text.to_lowercase().contains(query))
+        .filter(|(id, path, len)| match read_spill(path, *len) {
+            Some((messages, _)) => needle.matches_any(&messages),
+            None => stored
+                .get_or_insert_with(|| read_persisted(store))
+                .iter()
+                .flat_map(|persisted| &persisted.sessions)
+                .any(|session| session.id == *id && needle.matches_any(&session.messages)),
+        })
+        .map(|(id, _, _)| id.clone())
+        .collect()
 }
 
 /// The messages in a spill file, when it is still the one that was written.
@@ -181,32 +192,50 @@ impl State {
         Some(Cow::Owned(messages))
     }
 
-    /// Whether any message of `session` contains `query` (already lowercased).
-    pub(crate) fn transcript_contains(&self, session: &Session, query: &str) -> bool {
-        if contains_text(&session.messages, query) {
-            return true;
-        }
-        let known = {
+    /// Whether any message of `session` holds `needle`; `cold` answers for the spilled ones.
+    pub(crate) fn transcript_contains(
+        &self,
+        session: &Session,
+        needle: &Needle,
+        cold: &ColdHits,
+    ) -> bool {
+        self.chats
+            .search_index
+            .borrow_mut()
+            .contains(session, needle)
+            || cold.as_ref().is_some_and(|hits| hits.contains(&session.id))
+    }
+
+    /// The cold sessions holding `needle`; `None` while a worker is still reading their files.
+    /// The finished flag of [`crate::view_jobs`] redraws the view, which asks again.
+    pub(crate) fn cold_hits(&self, needle: &Needle) -> ColdHits {
+        let targets: Vec<(String, PathBuf, usize)> = {
             let cache = self.store.sessions_cache.borrow();
-            let Some(spill) = cache.spill_of(&session.id) else {
-                return false;
-            };
-            spill.summary.matches.borrow().get(query).copied()
+            self.chats
+                .sessions
+                .iter()
+                .filter_map(|session| {
+                    let spill = cache.spill_of(&session.id)?;
+                    Some((session.id.clone(), spill.path.clone(), spill.len))
+                })
+                .collect()
         };
-        if let Some(hit) = known {
-            return hit;
+        if targets.is_empty() {
+            return Some(Arc::default());
         }
-        let hit = self
-            .transcript(session)
-            .is_some_and(|messages| contains_text(&messages, query));
-        if let Some(spill) = self.store.sessions_cache.borrow().spill_of(&session.id) {
-            let mut matches = spill.summary.matches.borrow_mut();
-            if matches.len() >= MATCH_CACHE {
-                matches.clear();
-            }
-            matches.insert(query.to_owned(), hit);
+        let key = (needle.as_str().to_owned(), targets);
+        let mut index = self.chats.search_index.borrow_mut();
+        if let Some(running) = index.scanning.clone()
+            && running != key
+            && index.scans.get(running, || None).is_none()
+        {
+            return None;
         }
-        hit
+        index.scanning = Some(key.clone());
+        let (targets, store, needle) = (key.1.clone(), self.store.path.clone(), needle.clone());
+        index.scans.get(key, move || {
+            Some(Arc::new(scan_cold(&targets, &store, &needle)))
+        })
     }
 
     /// The usage breakdown of a cold session's spilled messages; `None` when it is in memory.

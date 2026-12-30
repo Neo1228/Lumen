@@ -3,9 +3,11 @@
 use super::fit_path::fit_middle;
 use crate::icons::{self, AppIcon};
 use crate::state::{FileInlineView, FileTreeEntry, GitMark, InlineMode};
+use crate::theme_tokens::{HAIRLINE, SPACE_MD_PLUS};
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
 use crate::view::text::fit_text;
+use crate::view::theme::ICON_LG;
 use crate::view::theme::ICON_SM;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::SPACE_2XL;
@@ -35,7 +37,7 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(35.0))
         .fill(sidebar_surface())
-        .padding(edges(9.0, 0.0, 10.0 + controls_inset, 0.0))
+        .padding(edges(SPACE_MD_PLUS, 0.0, SPACE_LG + controls_inset, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(pill)
@@ -46,7 +48,7 @@ pub(in crate::view) fn inspector_files_header(state: &State, width: f32) -> El {
                 AppIcon::PanelRight,
                 "inspector.close",
                 &tr("inspector.files.close_inspector"),
-                16.0,
+                ICON_LG,
                 muted(),
             )
             .on_press(|s: &mut State| s.toggle_inspector()),
@@ -83,7 +85,7 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
                 AppIcon::Search,
                 "files.filter",
                 &tr("inspector.files.filter"),
-                12.0,
+                ICON_SM,
                 if state.file_filter_open() {
                     fg_text()
                 } else {
@@ -106,7 +108,7 @@ pub(in crate::view) fn inspector_path_row(state: &State, width: f32) -> El {
                 AppIcon::Refresh,
                 "files.refresh",
                 &tr("inspector.files.refresh"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| {
@@ -299,7 +301,7 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         .min(rows.len().saturating_sub(visible));
     let mut body = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(1.0, SPACE_MD, 0.0, SPACE_MD));
+        .padding(edges(HAIRLINE, SPACE_MD, 0.0, SPACE_MD));
     body = body.child(
         col()
             .key("files.filter.panel")
@@ -493,7 +495,7 @@ fn inspector_file_row_with(
                     .child(crate::view::widgets::disclosure_chevron(
                         chev_key,
                         expanded,
-                        12.0,
+                        ICON_SM,
                         muted(),
                     ))
                     .child(El::icon(

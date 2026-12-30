@@ -2,7 +2,11 @@
 
 use std::path::{Path, PathBuf};
 
-pub use lumen_common::fs_atomic::{write_atomic, write_private, write_private_with};
+pub use lumen_common::fs_atomic::{
+    Step, write_atomic, write_atomic_steps, write_private, write_private_with,
+    write_private_with_parents,
+};
+pub use lumen_common::proc::is_executable;
 use std::time::Duration;
 
 /// Path of the copy kept for an unreadable store (`automations.json` -> `automations.json.corrupt`).
@@ -64,22 +68,6 @@ pub fn load_store<T>(path: &Path, cap: u64, parse: impl FnOnce(&[u8]) -> Option<
     } else {
         preserve_corrupt(path);
         Loaded::Corrupt
-    }
-}
-
-/// Whether the file at `path` can be run as a program; always false where files carry no mode.
-#[must_use]
-pub fn is_executable(path: &Path) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::metadata(path)
-            .is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = path;
-        false
     }
 }
 

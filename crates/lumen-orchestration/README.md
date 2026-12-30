@@ -6,4 +6,4 @@ See [the architecture guide](../../docs/architecture/crates.md) and the [orchest
 
 ## Dependencies
 
-`lumen-common`, `lumen-core`, `lumen-workspace`, `rand`, `serde`, `serde_json`.
+`lumen-agents`, `lumen-share`, `lumen-common`, `lumen-core`, `lumen-workspace`, `rand`, `serde`, `serde_json`.

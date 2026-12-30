@@ -7,14 +7,15 @@
 //! [`FileContent::Unknown`], never as created or deleted, so a restore cannot remove it.
 //!
 //! The kept bytes of the last snapshot of a few roots stay in memory, so the next snapshot reads
-//! only the files whose length, times or inode changed since.
+//! only the files whose length, times or inode changed since. They are dropped after a while
+//! without a command there.
 
 use crate::native::patch::line_counts;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use crate::types::{FileChange, FileContent};
 
@@ -32,6 +33,8 @@ const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CHANGES: usize = 200;
 /// Most roots whose kept bytes are held between snapshots.
 const MAX_REUSED_ROOTS: usize = 4;
+/// Kept bytes of a root no command ran in for this long are dropped.
+const REUSE_IDLE: Duration = Duration::from_secs(10 * 60);
 /// A file changed this recently is read again next time: a second write within the file
 /// system's timestamp granularity would leave its stamp as it was.
 const SETTLE: Duration = Duration::from_secs(2);
@@ -97,25 +100,68 @@ impl Stamp {
 type Reusable = HashMap<String, (Stamp, Arc<[u8]>)>;
 
 /// The reusable bytes per root, least recently captured first.
-static REUSE: Mutex<Vec<(PathBuf, Arc<Reusable>)>> = Mutex::new(Vec::new());
+struct Cache {
+    roots: Vec<(PathBuf, Instant, Arc<Reusable>)>,
+    /// A thread is waiting to drop what goes idle.
+    sweeping: bool,
+}
+
+impl Cache {
+    const fn new() -> Self {
+        Self {
+            roots: Vec::new(),
+            sweeping: false,
+        }
+    }
+}
+
+static REUSE: Mutex<Cache> = Mutex::new(Cache::new());
 
 fn reusable(root: &Path) -> Option<Arc<Reusable>> {
     let held = REUSE.lock().unwrap_or_else(PoisonError::into_inner);
-    held.iter()
-        .find(|(path, _)| path == root)
-        .map(|(_, files)| Arc::clone(files))
+    held.roots
+        .iter()
+        .find(|(path, ..)| path == root)
+        .map(|(.., files)| Arc::clone(files))
 }
 
 fn keep_for_reuse(root: &Path, files: Reusable) {
-    let mut held = REUSE.lock().unwrap_or_else(PoisonError::into_inner);
-    held.retain(|(path, _)| path != root);
+    keep_in(&REUSE, root, files, REUSE_IDLE);
+}
+
+fn keep_in(cache: &'static Mutex<Cache>, root: &Path, files: Reusable, idle: Duration) {
+    let mut held = cache.lock().unwrap_or_else(PoisonError::into_inner);
+    held.roots.retain(|(path, ..)| path != root);
     if files.is_empty() {
         return;
     }
-    if held.len() >= MAX_REUSED_ROOTS {
-        held.remove(0);
+    if held.roots.len() >= MAX_REUSED_ROOTS {
+        held.roots.remove(0);
     }
-    held.push((root.to_path_buf(), Arc::new(files)));
+    held.roots
+        .push((root.to_path_buf(), Instant::now(), Arc::new(files)));
+    if !held.sweeping {
+        held.sweeping = std::thread::Builder::new()
+            .name("lumen-snapshot-sweep".to_owned())
+            .spawn(move || sweep(cache, idle))
+            .is_ok();
+    }
+}
+
+/// Drop roots as they go idle; ends once nothing is held.
+fn sweep(cache: &Mutex<Cache>, idle: Duration) {
+    let mut wait = idle;
+    loop {
+        std::thread::sleep(wait);
+        let mut held = cache.lock().unwrap_or_else(PoisonError::into_inner);
+        held.roots.retain(|(_, used, _)| used.elapsed() < idle);
+        // The list is in capture order, so the first root is the next to go idle.
+        let Some((_, used, _)) = held.roots.first() else {
+            held.sweeping = false;
+            return;
+        };
+        wait = idle.saturating_sub(used.elapsed());
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -238,7 +284,7 @@ fn capture_settled(root: &Path, settle: Duration) -> WorkspaceSnapshot {
                 Seen {
                     len: meta.len(),
                     modified: meta.modified().ok(),
-                    executable: is_executable(&meta),
+                    executable: lumen_common::proc::has_exec_bit(&meta),
                     captured,
                 },
             );
@@ -246,20 +292,6 @@ fn capture_settled(root: &Path, settle: Duration) -> WorkspaceSnapshot {
     }
     keep_for_reuse(root, next);
     snapshot
-}
-
-/// Whether the walked file can be run as a program, from the metadata already read.
-fn is_executable(meta: &fs::Metadata) -> bool {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = meta;
-        false
-    }
 }
 
 /// Changes between `before` and `after`, bounded to [`MAX_CHANGES`] files in path order.
@@ -466,6 +498,26 @@ mod tests {
     }
 
     #[test]
+    fn kept_bytes_are_dropped_once_a_root_is_idle() {
+        static CACHE: Mutex<Cache> = Mutex::new(Cache::new());
+        let bytes: Arc<[u8]> = Arc::from(&b"x"[..]);
+        let stamp = Stamp {
+            len: 1,
+            modified: (0, 0),
+            changed: (0, 0),
+            inode: (0, 0),
+        };
+        let files = Reusable::from([("a".to_owned(), (stamp, Arc::clone(&bytes)))]);
+        keep_in(&CACHE, Path::new("idle"), files, Duration::from_millis(20));
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while Arc::strong_count(&bytes) > 1 && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(Arc::strong_count(&bytes), 1, "the bytes were not dropped");
+        assert!(CACHE.lock().unwrap().roots.is_empty());
+    }
+
+    #[test]
     fn a_file_changed_just_now_is_not_kept_for_reuse() {
         let dir = TestDir::with_prefix("lumen-shell-snap", "fresh");
         let root: &Path = &dir;
@@ -494,7 +546,7 @@ mod tests {
         std::thread::sleep(Duration::from_secs(3));
         let mut times = Vec::new();
         for run in 0..8 {
-            let start = std::time::Instant::now();
+            let start = Instant::now();
             let before = capture(root);
             let after = capture(root);
             assert!(diff(&before, &after).is_empty());

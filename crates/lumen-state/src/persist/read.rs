@@ -2,8 +2,7 @@
 //!
 //! `serde_json::from_reader` is the obvious way to bound memory, but its reader parses
 //! byte-at-a-time and is about eight times slower than a slice parse (measured on a 24 MiB store,
-//! release build: 19 ms with `from_str`, 153 ms streamed; see
-//! <https://github.com/serde-rs/json/issues/160>). Instead the file is read in chunks and split
+//! release build: 19 ms with `from_str`, 153 ms streamed; a known `serde_json` limit). Instead the file is read in chunks and split
 //! by a small JSON-aware scanner ([`split_store`]) into
 //!
 //! - everything except the sessions (a few KiB: settings, tabs, dock), with the sessions array

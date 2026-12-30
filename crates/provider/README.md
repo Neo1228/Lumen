@@ -9,7 +9,7 @@ Multi-provider LLM transport for Lumen: OpenAI-compatible SSE (OpenGateway), Ant
 - `attachment_from_bytes`, `attachment_from_path`, `base64_encode`
 - `todo::{TodoItem, TodoStatus, read_todos, save_todos}`
 - MCP resources and prompts: `list_mcp_resources`, `read_mcp_resource`, `list_mcp_prompts`, `get_mcp_prompt`, `map_prompt_arguments`
-- Config: `DataDirEnv`, `lumen_data_dir`, `lumen_data_dir_for`, `config_problems`
+- Config: `DataDirEnv`, `lumen_data_dir`, `lumen_data_dir_for`
 - MCP: `McpConfig`, `parse_mcp_config`, `load_mcp_config_from_paths`, workspace trust helpers, resources and prompts
 - `run_shell_bounded`, `ProviderError`
 
@@ -17,7 +17,7 @@ Providers read keys from `ANTHROPIC_API_KEY`/`ANTHROPIC_API_KEYS`, `GEMINI_API_K
 
 ## Dependencies
 
-`lumen-common`, `serde`, `serde_json`, `thiserror`, `ureq`; dev: `lumen-core`. Also `lumen-computer`, `lumen-integrations`, `lumen-workspace`.
+`lumen-agents`, `lumen-common`, `lumen-computer`, `lumen-core`, `lumen-i18n`, `lumen-integrations`, `lumen-workspace`, `serde`, `serde_json`, `thiserror`, `ureq`.
 
 ## Test
 

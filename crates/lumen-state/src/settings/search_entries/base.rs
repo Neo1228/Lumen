@@ -41,16 +41,10 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "files tabs centre center inspector viewer markdown diff preview editor",
     ),
     entry(
-        P::General,
+        P::Editor,
         "auto-save",
         "Auto save",
         "save edits pause automatically editor write",
-    ),
-    entry(
-        P::General,
-        "editor-link",
-        "Editor and diffs",
-        "editor settings font wrap keybindings format",
     ),
     entry(
         P::General,

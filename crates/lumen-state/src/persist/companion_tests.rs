@@ -202,3 +202,23 @@ fn a_long_history_keeps_the_newest_sessions_and_every_request() {
     state.save();
     assert!(snapshot(&data).get("trimmed").is_none());
 }
+
+#[test]
+fn a_waiting_card_carries_the_summary_the_computer_shows() {
+    let root = TestDir::with_prefix("lumen-companion-summary", "card");
+    let data = folder(&root, "data");
+    let mut state = State::new_with_data_dir(data.clone());
+    raise(&state, 1, "cargo build", None);
+    state.save();
+    let card = &snapshot(&data)["approvals"][0];
+    let summary = state
+        .approval_summary(1)
+        .expect("a tool call has a summary");
+    assert_eq!(card["headline"], summary.headline.as_str(), "{card}");
+    assert_eq!(card["undo"], "no", "{card}");
+    assert_eq!(
+        card["why"].as_str(),
+        state.approval_default_why(1).as_deref(),
+        "{card}"
+    );
+}

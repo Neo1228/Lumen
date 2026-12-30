@@ -693,7 +693,11 @@ impl Ctx<'_> {
         let label = tr_args("inspector.diff.fold", &[("n", Arg::Usize(count))]);
         let key = format!("scm.diff.fold.{start}");
         let hovered = is_hovered(self.state, &key);
-        let label_w = text_width(&label, FS_TINY, false) + 2.0;
+        let label_w = crate::view::text::text_width_px_weight(
+            &label,
+            FS_TINY,
+            lumen_framework::FontWeight::Medium,
+        ) + 1.0;
         crate::view::widgets::press::Pressable::new(key, label.clone())
             .rest(if hovered {
                 mix_alpha(t().accent, 60.0, 255)

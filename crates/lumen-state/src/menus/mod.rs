@@ -203,6 +203,12 @@ pub enum MenuAction {
     NewWorkspace,
     OpenTasks,
     OpenAgentCatalog,
+    /// Hand the workspace at `path` to a bot; without one, open the Bots pane to make one.
+    HandToBot {
+        bot: Option<String>,
+        path: String,
+        name: String,
+    },
     ToggleSidebar,
     ToggleInspector,
     /// A tab of the inspector's activity bar that did not fit in it.
@@ -413,6 +419,16 @@ impl State {
             MenuAction::NewWorkspace => self.open_new_workspace(),
             MenuAction::OpenTasks => self.open_tasks(),
             MenuAction::OpenAgentCatalog => self.open_agent_catalog(),
+            MenuAction::HandToBot {
+                bot: Some(bot),
+                path,
+                name,
+            } => {
+                if self.bots_take_over_workspace(&bot, &name, &path) {
+                    self.bots_open(Some(&bot));
+                }
+            }
+            MenuAction::HandToBot { bot: None, .. } => self.bots_open(None),
             MenuAction::ToggleSidebar => self.toggle_sidebar(),
             MenuAction::ToggleInspector => self.toggle_inspector(),
             MenuAction::ShowInspectorTab(tab) => self.set_inspector_tab(tab),

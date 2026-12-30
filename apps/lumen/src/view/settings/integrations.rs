@@ -3,6 +3,8 @@
 //! (URL, account, token), the connection test result with scopes and rate limit, the saved accounts and,
 //! where the host supports it, device or browser sign-in.
 
+use crate::theme_tokens::HAIRLINE;
+use crate::view::theme::ICON_LG;
 use crate::view::theme::{
     FS_BODY, FS_LABEL, FS_MD, FS_SMALL, ICON_XL, RADIUS_MD, SPACE_MD, SPACE_XL,
 };
@@ -41,7 +43,7 @@ fn brand_color(provider: Provider) -> Color {
     }
 }
 
-fn chip_color(chip: Chip) -> Color {
+fn connection_color(chip: Chip) -> Color {
     match chip {
         Chip::Connected => green(),
         Chip::Rejected | Chip::Unreachable => red(),
@@ -51,23 +53,23 @@ fn chip_color(chip: Chip) -> Color {
 }
 
 /// The widest status chip any provider shows.
-fn chip_column_width(state: &State) -> f32 {
+fn connection_column_width(state: &State) -> f32 {
     Provider::ALL
         .into_iter()
-        .map(|provider| chip_width(&tr(state.integrations().chip(provider).label())))
+        .map(|provider| connection_width(&tr(state.integrations().chip(provider).label())))
         .fold(0.0, f32::max)
 }
 
-fn chip_width(text: &str) -> f32 {
+fn connection_width(text: &str) -> f32 {
     crate::view::text::text_width_px_weight(text, FS_SMALL, lumen_framework::FontWeight::Medium)
         + 29.0
 }
 
-fn chip(chip: Chip) -> El {
+fn connection_chip(chip: Chip) -> El {
     let text = tr(chip.label());
     StatusChip::new(&text)
-        .tone(ChipTone::Tint(chip_color(chip)))
-        .width(chip_width(&text))
+        .tone(ChipTone::Tint(connection_color(chip)))
+        .width(connection_width(&text))
         .view()
 }
 
@@ -83,18 +85,25 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
     // Everything left of the status chip and the chevron; the description is cut with an
     // ellipsis only when even that is too narrow.
     // One status column as wide as the longest status, so chips and chevrons line up.
-    let chip_w = chip_column_width(state);
+    let chip_w = connection_column_width(state);
     let text_w = (w - ICON_XL - 16.0 - chip_w - 4.0 * 12.0 - 8.0).max(140.0);
     // Two lines at most: the second is cut with an ellipsis, never the first.
     let mut desc_lines = crate::view::text::wrap_to_width(&description, 12.5, text_w, false);
-    if desc_lines.len() > 2 {
+    let cut = desc_lines.len() > 2;
+    if cut {
         let rest = desc_lines.split_off(1).join(" ");
-        desc_lines.push(fit_text(&rest, 12.5, text_w, false));
+        desc_lines.push(crate::view::settings::fields::fill_text(
+            &rest, 12.5, text_w,
+        ));
     }
     row()
         .key(key)
         .role("button")
-        .label(format!("{name}: {status_label}"))
+        .label(if cut {
+            format!("{name}: {status_label}. {description}")
+        } else {
+            format!("{name}: {status_label}")
+        })
         .focusable(true)
         .size(
             Size::Grow(1.0),
@@ -112,7 +121,7 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
                         Size::Fixed(21.0 + 17.0 * desc_lines.len() as f32),
                     )
                     .justify(Justify::Center)
-                    .gap(1.0)
+                    .gap(HAIRLINE)
                     .child(
                         El::text(name.to_owned(), FS_MD, fg_text())
                             .medium()
@@ -131,12 +140,12 @@ fn provider_row(state: &State, kp: &str, cols: SettingsCols, provider: Provider)
             row()
                 .size(Size::Fixed(chip_w), Size::Fixed(24.0))
                 .justify(Justify::End)
-                .child(chip(status)),
+                .child(connection_chip(status)),
         )
         .child(crate::view::widgets::disclosure_chevron(
             format!("integrations.chev.{}", provider.id()),
             open,
-            16.0,
+            ICON_LG,
             dim(),
         ))
 }

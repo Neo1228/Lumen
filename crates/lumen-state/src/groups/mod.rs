@@ -9,7 +9,6 @@
 //! | a terminal pane | `terms.rs` |
 //! | an agent run or agent CLI | `fleet.rs` |
 //! | a bot connector | `automation.rs` (`BotsUi` owns the running connectors) |
-//! | one owner's feature flag or dialog | the owner's `*_parts.rs` (`State::parts`) |
 //!
 //! See [State layout](../../../../docs/architecture/state.md).
 

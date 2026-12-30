@@ -80,7 +80,6 @@ pub(super) const KILO: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://kilo.ai/cli/install | bash",
         },
-        // https://kilo.ai/docs/code-with-ai/platforms/cli
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "npm install -g @kilocode/cli",
@@ -112,7 +111,7 @@ pub(super) const KIRO: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://cli.kiro.dev/install | bash",
         },
-        // https://cli.kiro.dev/install.ps1 (usage line in the script; Windows 11)
+        // Usage line in the script; Windows 11.
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "irm https://cli.kiro.dev/install.ps1 | iex",
@@ -254,7 +253,6 @@ pub(super) const KIMI: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://code.kimi.com/kimi-code/install.sh | bash",
         },
-        // https://github.com/MoonshotAI/kimi-code#install
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "irm https://code.kimi.com/kimi-code/install.ps1 | iex",

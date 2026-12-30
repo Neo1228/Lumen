@@ -55,11 +55,11 @@ Lumen reads OSC 133 shell integration markers (`A` prompt start, `B` prompt end,
 | Shell | How the integration is added |
 | --- | --- |
 | zsh | `ZDOTDIR` points at a `.zshenv` that restores yours, runs it, and adds the hooks at the first prompt. Your other startup files are read as usual. |
-| bash (3.2 and later) | `--init-file` runs your startup files, then adds the hooks. A login shell reads `/etc/profile`, your profile and, on exit, `~/.bash_logout` the same way, but `shopt login_shell` is off. |
+| bash (3.2 and later) | `--init-file` runs your startup files, then adds the hooks. A login shell reads `/etc/profile`, your profile and, on `exit` or `logout`, `~/.bash_logout`. `shopt -q login_shell` reads false; turning Shell integration off restores a plain login shell. |
 | fish | A `vendor_conf.d` file found through `XDG_DATA_DIRS` adds what your fish does not write itself. |
 | PowerShell | Loaded after your profiles. Commands are marked when PSReadLine is loaded. A script execution policy that blocks the file leaves the shell unchanged. |
 
-No startup file of yours is edited; the scripts live in `shell-integration` in the data folder. Only interactive shells get them: programs, `-c` commands and agent CLIs do not. A prompt or hook that already writes OSC 133 keeps its own marks, and Lumen adds none. Turn it off with **Settings → Terminal → Shell integration**; the change applies to new shells. Other shells, `cmd.exe`, WSL and remote hosts need their own integration.
+No startup file of yours is edited; the scripts live in `shell-integration` in the data folder. Only interactive shells get them: programs, `-c` commands and agent CLIs do not. A prompt or hook that already writes OSC 133 keeps its own marks, and Lumen adds none. Turn it off with **Settings → Terminal → Shell integration**; the change applies to new shells. Other shells, `cmd.exe`, WSL (including its `bash.exe`) and remote hosts need their own integration; on Windows, bash gets it only when the shell is the full path of a Git Bash or MSYS2 `bash.exe`.
 
 Shells that emit the markers get:
 

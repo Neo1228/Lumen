@@ -70,30 +70,11 @@ fn is_app(value: &str) -> bool {
 }
 
 fn decode_base64(encoded: &str) -> Option<Vec<u8>> {
-    let unpadded = encoded.trim_end_matches('=');
-    if unpadded.len() % 4 == 1 {
+    // Padding is optional, but a lone trailing symbol carries no byte.
+    if encoded.trim_end_matches('=').len() % 4 == 1 {
         return None;
     }
-    let mut out = Vec::with_capacity(unpadded.len() * 3 / 4);
-    let mut buffer = 0u32;
-    let mut bits = 0u32;
-    for byte in unpadded.bytes() {
-        let value = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            _ => return None,
-        };
-        buffer = (buffer << 6) | u32::from(value);
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push(u8::try_from((buffer >> bits) & 0xff).ok()?);
-        }
-    }
-    Some(out)
+    lumen_common::base64::decode_lenient(encoded.as_bytes()).ok()
 }
 
 /// Decoded single-line text, or `None` when the report must be discarded whole.

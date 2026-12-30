@@ -99,8 +99,11 @@ fn stream_completion(
 ) -> Result<(), ProviderError> {
     let url = format!("{}/chat/completions", base.trim_end_matches('/'));
     let mut messages = messages_json(&request.system, &request.messages);
-    if responses::applies(&request.provider, base, &request.model) {
-        return respond(agent, base, key, request, &messages, emit);
+    if responses::applies(&request.provider, base, &request.model, false) {
+        match respond(agent, base, key, request, &messages, emit) {
+            Err(error) if responses::note_missing(base, &request.model, &error) => {}
+            answered => return answered,
+        }
     }
     responses::strip_items(&mut messages);
     let mut body = json!({
@@ -125,9 +128,9 @@ fn stream_completion(
     emit_response_headers(resp.headers(), emit);
     let status = resp.status().as_u16();
     if !is_success(status) {
-        return Err(status_error(&mut resp, status));
+        let error = status_error(&mut resp, status);
+        return Err(responses::explain(base, &request.model, error));
     }
-
     let mut state = StreamState {
         pricing: model_info(&request.provider, &request.model).pricing,
         ..StreamState::default()
@@ -209,6 +212,9 @@ fn respond(
             cached_input_tokens: numbers.cached_input_tokens,
             cost_usd: cost_with_cache_write(pricing, &numbers, usage),
         });
+    }
+    if let Some(status) = responses::early_stop(&answer) {
+        emit(ChatEvent::Status(status));
     }
     emit(ChatEvent::Done { text });
     Ok(())

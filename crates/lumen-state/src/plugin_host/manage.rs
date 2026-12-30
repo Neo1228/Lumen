@@ -17,10 +17,6 @@ impl State {
         };
     }
 
-    pub fn plugin_consent_summary(&self, id: &str) -> Option<ConsentSummary> {
-        v2_of(&self.ext.plugins, id).map(|v2| summarize(v2))
-    }
-
     pub fn plugin_runtime_status(&self, id: &str) -> Option<RuntimeStatus> {
         self.ext
             .plugin_host

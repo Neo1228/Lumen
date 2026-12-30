@@ -116,9 +116,7 @@ flowchart LR
   GIT --> CORE
   GIT --> EDIT
   GIT --> I18N
-  STORE --> COMMON
   STORE --> CORE
-  STORE --> I18N
   KEYMAP --> CORE
   KEYMAP --> I18N
   KEYMAP --> INPUT
@@ -208,6 +206,7 @@ flowchart LR
   AGENTS["lumen-agents"]
   EDIT["lumen-editor"]
   INT["lumen-integrations"]
+  GIT["lumen-git"]
   PLATFORM["lumen-platform"]
   SHARE["lumen-share"]
   TERM["lumen-terminal"]
@@ -236,6 +235,7 @@ flowchart LR
   WS --> I18N
   EDIT --> I18N
   EDIT --> INPUT
+  INT --> GIT
   INT --> I18N
   INT --> INPUT
   PLATFORM --> I18N
@@ -268,10 +268,10 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 | `lumen-orchestration` | `crates/lumen-orchestration` | Multi-agent orchestration: task DAG validation and deterministic scheduling, per-task git worktree dispatch of agent CLIs, tests/review gates, retries/timeouts, JSONL event store with replay recovery, mailbox and loopback HTTP API, MCP stdio tool surface | `model`, `graph`, `store`, `decompose`, `agent`, `runtime`, `server`, `mcp` |
 | `lumen-state` | `crates/lumen-state` | `State` hub: chat turns, sessions/tabs/dock, slash commands, keymap, editor/terminal/files/LSP/DAP/git/agents, approvals, inbox, persistence, job slots | `lib`, `tick`, `persist`, `slash`, `keymap`, `input`, `files`, `git`, `editor`, `terminal`, `agents`, `approvals`, `settings` |
 | `lumen-agent-status` | `crates/lumen-agent-status` | Agent status: hook installation and reception, payload normalisation, status store; one `AgentHooks` row per agent | `agents`, `install`, `store`, `normalize`, `hook_server`, `scripts` |
-| `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship | `lib.rs` |
+| `lumen-git` | `crates/lumen-git` | Git reads, diff model, conflicts, line authorship | `scm`, `diff`, `authorship`, `conflict`, `status` |
 | `lumen-store` | `crates/lumen-store` | Session-store IO: streamed snapshot encoding and purge scrubbing; record types stay with their owners | `stream`, `scrub` |
-| `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys, hold-to-talk shortcuts | `table`, `hold_key`, `menu_nav` |
-| `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, recorder detection, transcription worker | `worker`, `native`, `detect` |
+| `lumen-keymap` | `crates/lumen-keymap` | Action table, chord resolution, `keybindings.json`, menu keys, hold-to-talk shortcuts | `table`, `keymap`, `hold_key`, `menu_nav` |
+| `lumen-dictation` | `crates/lumen-dictation` | Microphone capture, voice activity detection, WAV, recorder detection, transcription worker | `worker`, `native`, `detect`, `vad`, `wav` |
 | `lumen-agent-history` | `crates/lumen-agent-history` | Read-only scanners for external agent CLI session history and usage, bounded search index, token/cost rollups and rate-limit readers | `scanners`, `index`, `usage`, `pricing`, `ratelimit`, `transcript` |
 | `lumen-agents` | `crates/lumen-agents` | Agent CLI catalog (47 launch modes as const data), PATH detection, launch planning, composer readiness, folder-trust writers, failure classification, hibernation planner, install/update command plans, latest-release lookup, ACP registry, pins of started agent programs | `catalog`, `detect`, `launch`, `ready`, `trust`, `failure`, `sleep`, `maintain`, `release`, `registry`, `pins` |
 | `lumen-cli` | `crates/lumen-cli` | Headless subcommands (`status`, `sessions`, `ask`, `session send`, `file open`, `open`, `workspaces`, `approvals`, `ipc`, `mcp serve`, `update`, `telemetry`, `crash`, `worktree`, `remote`, `companion`, `serve`, `completions`) and SSH REPL | `cli`, `remote` |
@@ -287,7 +287,9 @@ Dev-dependencies are omitted; several crates reference each other only in tests.
 4. Only `lumen-state` and `lumen-cli` read `State`. Fields are private; the view uses borrowed views (`reads.rs`), getters, and intent methods.
 5. `lumen-cli` exposes `dispatch(&[String]) -> Option<i32>` and `help_text()`. The `ssh` feature (on by default) gates `lumen-remote` and `lumen remote`.
 6. The `lumen-state` `test-support` feature adds `State::raw`, `apply_scene`, and `seed_*` hooks for view tests. Normal builds exclude it.
-7. Prefer `pub(crate)` or `pub(super)` inside a crate. Keep only items other crates use as `pub`.
+7. `scripts/ci/arch_check.sh` enforces rule 1, the graph above and the member count. Only `lumen-cli` and the app may depend on `lumen-state`. `lumen-common`, `lumen-input` and `lumen-i18n` are leaves. `lumen-ui` may use only `lumen-input`.
+8. Denied chains, direct or transitive: `lumen-git` must not reach `lumen-provider` or `lumen-state`. `lumen-agent-status` must not reach `lumen-terminal`, `lumen-provider` or `lumen-state`. `lumen-store` must not reach `lumen-state`, `lumen-workspace`, `lumen-editor`, `lumen-terminal`, `lumen-provider`, `lumen-companion`, `lumen-platform`, `lumen-integrations` or `lumen-agent-status`.
+9. Prefer `pub(crate)` or `pub(super)` inside a crate. Keep only items other crates use as `pub`.
 
 ## State boundary
 

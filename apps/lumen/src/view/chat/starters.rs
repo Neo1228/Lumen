@@ -1,13 +1,13 @@
-//! The first-run form of the empty chat: three tasks to start with one press, under a line that
-//! says typing works too.
+//! The first-run form of the empty chat: three tasks to start with one press. The composer's
+//! own placeholder says that typing works too.
 
 use crate::theme_tokens::SPACE_MD;
 use crate::view::i18n::tr;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px, wrap_to_width};
-use crate::view::theme::{FS_MD, FS_SMALL, LINE_H_SMALL, fg_text, muted};
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_MD, fg_text};
 use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVariant};
-use crate::view::widgets::{blank, fixed_label, sized_label};
+use crate::view::widgets::{blank, sized_label};
 use lumen_framework::FontWeight;
 use lumen_state::Starter;
 
@@ -18,16 +18,16 @@ const BUTTON_MAX_W: f32 = 320.0;
 
 /// The block and its height, `chat_w` wide.
 pub(super) fn item(state: &State, chat_w: f32, starters: &[Starter]) -> (f32, El) {
-    let heading = tr("chat.empty.heading");
-    let hint = wrap_to_width(
-        &tr("ui_polish.starter.hint"),
-        FS_SMALL,
-        chat_w - 24.0,
-        false,
+    let width = (chat_w - 24.0).clamp(160.0, BUTTON_MAX_W);
+    // A narrow lane cuts the heading with an ellipsis.
+    let heading = fit_text(
+        &tr("chat.empty.heading"),
+        FS_MD,
+        (chat_w - 24.0).max(40.0),
+        true,
     );
     let buttons = starters.len() as f32 * (ButtonSize::Md32.height() + BUTTON_GAP);
-    let height = 24.0 + TITLE_H + 8.0 + hint.len() as f32 * LINE_H_SMALL + 12.0 + buttons + 12.0;
-    let width = (chat_w - 24.0).clamp(160.0, BUTTON_MAX_W);
+    let height = 24.0 + TITLE_H + 12.0 + buttons + 12.0;
     let mut block = col()
         .size(Size::Grow(1.0), Size::Fixed(height))
         .align(Align::Center)
@@ -40,11 +40,7 @@ pub(super) fn item(state: &State, chat_w: f32, starters: &[Starter]) -> (f32, El
             FontWeight::Medium,
             false,
         ))
-        .child(blank(8.0));
-    for line in hint {
-        block = block.child(fixed_label(&line, FS_SMALL, muted(), LINE_H_SMALL));
-    }
-    block = block.child(blank(12.0));
+        .child(blank(12.0));
     for starter in starters.iter().copied() {
         let label = starter.label();
         let font = ButtonSize::Md32.font();

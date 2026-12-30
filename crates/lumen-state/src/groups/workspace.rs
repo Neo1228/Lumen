@@ -8,9 +8,11 @@ use std::time::Duration;
 use crate::git;
 use crate::notes;
 use crate::persist;
+use crate::remote_hosts::ssh_dialog::SshForm;
+use crate::settings::quick_commands;
 use crate::types::WorkspaceMeta;
 use crate::workspace_info;
-use crate::workspaces;
+use crate::workspaces::{self, port_forward};
 use lumen_companion::window_registry;
 
 /// The open folder, the other workspaces and their lists.
@@ -31,6 +33,12 @@ pub(crate) struct WorkspaceState {
     pub(crate) restore_scroll: Option<f32>,
     /// Workspace list, new-workspace and cleanup dialogs, ports, quick commands, blame.
     pub(crate) nav: workspaces::NavState,
+    /// Port forwards and the dialogs over them.
+    pub(crate) forward: port_forward::ForwardState,
+    /// The add-host form of the SSH popover.
+    pub(crate) ssh_form: Option<SshForm>,
+    /// The quick commands menu: its search, editor and pending delete.
+    pub(crate) quick: quick_commands::QuickMenuState,
     /// Bound for git and worktree helper commands run in the workspace ([`git::WORKSPACE_SHELL_TIMEOUT`]).
     pub(crate) shell_timeout: Duration,
     pub(crate) windows: window_registry::WindowsState,
@@ -51,6 +59,9 @@ impl WorkspaceState {
             workspace_attached: false,
             restore_scroll: None,
             nav: workspaces::NavState::new(data_dir),
+            forward: Default::default(),
+            ssh_form: None,
+            quick: Default::default(),
             shell_timeout: git::WORKSPACE_SHELL_TIMEOUT,
             windows: window_registry::WindowsState::new(data_dir),
             cwd: std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),

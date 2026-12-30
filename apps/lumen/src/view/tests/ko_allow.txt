@@ -49,7 +49,7 @@ Cloudflare
 Coal Mine
 Datadog
 DeepSeek V4.1 Flash Eco · agent
-DeepSeek V4.1 Fla…
+DeepSeek V4.1 Flas…
 Desert Cactus
 Deutsch
 Dev server — npm run dev

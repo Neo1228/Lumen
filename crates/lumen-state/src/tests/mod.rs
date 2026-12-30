@@ -1,5 +1,20 @@
 //! State unit tests.
 
+/// Names the unit tests reach through `use crate::*`.
+pub(crate) mod prelude {
+    pub(crate) use std::cell::RefCell;
+    pub(crate) use std::collections::HashSet;
+    pub(crate) use std::path::{Path, PathBuf};
+    pub(crate) use std::sync::Arc;
+    pub(crate) use std::time::{Duration, Instant};
+
+    pub(crate) use lumen_core::dock::PRIMARY_GROUP;
+    pub(crate) use lumen_core::timeutil::now_secs;
+
+    pub(crate) use crate::app_state::sample_data_flag_enabled;
+    pub(crate) use crate::types::{ContextMenuState, FocusArea, ViewerState};
+}
+
 mod agent_backend;
 mod agent_history;
 mod agent_launch;
@@ -15,7 +30,7 @@ mod background_tasks;
 mod bots;
 mod bots_host;
 mod centre_tabs;
-mod chat_extras;
+mod chat_interaction;
 mod chat_mention;
 mod chat_options;
 mod chat_turns;
@@ -76,6 +91,7 @@ mod restore_safety;
 mod save_cost;
 mod save_worker;
 mod scroll_menus;
+mod search;
 mod search_quick;
 mod security;
 mod send_queue;
@@ -91,6 +107,7 @@ mod skill_draft;
 mod slash_paths;
 mod split_panes;
 mod state_ops_off_thread;
+mod status_lint;
 mod support;
 mod tab_invariants;
 mod terminal_panes;

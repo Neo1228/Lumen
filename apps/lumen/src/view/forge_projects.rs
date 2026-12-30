@@ -8,7 +8,8 @@ use crate::view::brand as rt;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::page::scrollable_page;
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, monogram, text_width_px};
+use crate::view::theme::ICON_XS_PLUS;
 use crate::view::theme::{ALPHA_FAINT, ALPHA_SOFT, SPACE_MD, SPACE_SM};
 use crate::view::theme::{
     ALPHA_ROW_HOVER, FS_3XS, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_SM, RADIUS_XS,
@@ -100,7 +101,7 @@ fn option_chip(label: &str, color: Color, width: f32) -> El {
         .view()
 }
 
-/// A 20px initials avatar for project assignees.
+/// A 20px letter avatar for project assignees.
 fn avatar(login: &str) -> El {
     let palette = [
         rt::FORGE_BLUE,
@@ -114,12 +115,7 @@ fn avatar(login: &str) -> El {
         .bytes()
         .fold(7usize, |h, b| h.wrapping_mul(31) ^ usize::from(b));
     let color = palette[hash % palette.len()];
-    let initials: String = login
-        .chars()
-        .filter(|ch| ch.is_alphanumeric())
-        .take(2)
-        .collect::<String>()
-        .to_uppercase();
+    let initials = monogram(login);
     row()
         .size(Size::Fixed(20.0), Size::Fixed(20.0))
         .fill(mix(color, t().background, 22.0))
@@ -270,7 +266,7 @@ pub(super) fn projects_pane(state: &State, main_w: f32, height: f32, key_prefix:
                     icons::svg(AppIcon::Close),
                 )
                 .chip(18.0)
-                .icon_size(11.0)
+                .icon_size(ICON_XS_PLUS)
                 .ink(if clear_hover { fg_text() } else { muted() })
                 .fill(if clear_hover {
                     fg_u8(ALPHA_SOFT)

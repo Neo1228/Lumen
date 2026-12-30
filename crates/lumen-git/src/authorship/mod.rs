@@ -480,7 +480,7 @@ impl Tracker {
         let known = Self::read(&file).filter(|record| record.path == rel);
         let fresh = known.is_none();
         let mut record = match known {
-            // Already recorded, for example by both a tool event and a hook.
+            // Already recorded, such as by both a tool event and a hook.
             Some(record) if record.current().lines == *last => return,
             Some(mut record) => {
                 // Whatever differs from what was last observed happened outside our view.

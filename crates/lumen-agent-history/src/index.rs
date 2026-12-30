@@ -12,9 +12,9 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::model::{ScanLimits, SessionMeta, Source, SourcePrefs};
-use crate::privacy::write_private;
 use crate::scanners::scan;
 use crate::transcript::load_transcript;
+use lumen_core::fsutil::write_private_with_parents;
 
 /// Index format version; a mismatch rebuilds.
 pub(crate) const INDEX_VERSION: u32 = 1;
@@ -95,7 +95,7 @@ pub fn load_index(data_dir: &Path) -> SearchIndex {
 pub fn save_index(data_dir: &Path, index: &SearchIndex) -> std::io::Result<()> {
     let body = serde_json::to_vec(index)
         .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    write_private(&index_path(data_dir), &body)
+    write_private_with_parents(&index_path(data_dir), &body)
 }
 
 /// Build or refresh the index for the opted-in sources.

@@ -1,6 +1,7 @@
 //! The status bar popovers.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::theme_tokens::{SPACE_MD, SPACE_XS};
 
 // ---- terminal header button --------------------------------------------------------------------
@@ -37,7 +38,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
                 Color::TRANSPARENT
             })
             .gap(SPACE_XS)
-            .padding(Edges::xy(5.0, 0.0))
+            .padding(Edges::xy(SPACE_XS_PLUS, 0.0))
             .align(Align::Center)
             .child(El::icon(
                 icons::svg(AppIcon::Play),
@@ -72,7 +73,7 @@ pub(in crate::view) fn quick_commands_button(state: &State, key_prefix: &str) ->
             &tr("shell.popovers.quick_commands"),
             icons::svg(AppIcon::ChevronDown),
         )
-        .icon_size(11.0)
+        .icon_size(ICON_MD)
         .ink(if menu_hovered {
             t().accent_foreground
         } else {

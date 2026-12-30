@@ -211,21 +211,6 @@ impl State {
         })
     }
 
-    /// Open the share dialog for the selected skill (or the first visible one).
-    pub fn skills_share_current(&mut self) -> Option<String> {
-        let entries = self.skills_visible();
-        let path = entries
-            .get(self.pages.skills.selected)
-            .filter(|entry| entry.kind != SkillKind::Instructions)
-            .or_else(|| {
-                entries
-                    .iter()
-                    .find(|entry| entry.kind != SkillKind::Instructions)
-            })
-            .map(|entry| entry.path.to_string_lossy().into_owned())?;
-        self.skills_share_path(&path)
-    }
-
     pub fn skills_query(&self) -> &str {
         &self.pages.skills.query
     }
@@ -355,24 +340,7 @@ impl State {
         reason = "one scene fixture / exhaustive menu router and fixture data"
     )]
     pub(crate) fn scene_skills(&mut self) {
-        // The scene installs and mutates skills on disk; parallel scene renders (dark, light, ko,
-        // determinism shards) must not share one fixture directory.
-        static SCENE_SKILLS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _scene_guard = SCENE_SKILLS_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        let _file_guard = lumen_core::fsutil::FileLock::acquire(
-            &std::env::temp_dir().join("lumen-scene-skills.lock"),
-            std::time::Duration::from_secs(30),
-        );
-        // Never write fixtures into a source checkout: when the working directory
-        // sits inside a git worktree (tests, tooling), use a stable temp folder.
-        let inside_checkout = self.ws.cwd.ancestors().any(|dir| dir.join(".git").exists());
-        let root = if inside_checkout {
-            std::env::temp_dir().join("lumen-scene-workspace")
-        } else {
-            self.ws.cwd.join("scene-workspace")
-        };
+        let root = self.scene_fixture_dir("lumen-scene-workspace");
         let files: [(&str, &str); 5] = [
             (
                 ".claude/skills/release-notes/SKILL.md",
@@ -436,37 +404,12 @@ impl State {
             }
         }
         // Seed one installed skill with an available update: install from a local source, then
-        // change the source and run the freshness check. Clear any copy a previous scene run left.
-        let dest_root = root.join(lumen_core::paths::LUMEN_DIR).join("skills");
-        if let Ok(entries) = fs::read_dir(&dest_root) {
-            for entry in entries.flatten() {
-                if entry
-                    .file_name()
-                    .to_string_lossy()
-                    .starts_with("release-digest")
-                {
-                    let _ = fs::remove_dir_all(entry.path());
-                }
-            }
-        }
-        let mut installed_clean = false;
-        if let Some(store_path) = self
-            .pages
+        // change the source and run the freshness check. Drop the record a previous run saved.
+        self.pages
             .skills
             .installed
-            .iter()
-            .position(|item| item.key.contains("release-digest"))
-        {
-            let _ = store_path;
-            installed_clean = true;
-        }
-        if installed_clean {
-            self.pages
-                .skills
-                .installed
-                .retain(|item| !item.key.contains("release-digest"));
-            self.skills_save_disabled();
-        }
+            .retain(|item| !item.key.contains("release-digest"));
+        self.skills_save_disabled();
         let source = root.join("sources").join("release-digest");
         let _ = fs::create_dir_all(&source);
         let _ = fs::write(

@@ -1,12 +1,16 @@
 //! The session list, the open one, usage totals, undo buffers and the sidebar search.
 
 use std::cell::RefCell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use crate::model::RewindBackup;
 use crate::model::Session;
+use crate::session::SearchIndex;
 use crate::session_nav;
 use crate::session_undo;
+
+/// Sidebar hits for a query, a transcript shape and whether cold transcripts had answered.
+pub(crate) type SidebarHits = (String, u64, bool, Vec<usize>);
 
 /// The session list, the open one, usage totals, undo buffers and the sidebar search.
 pub(crate) struct ChatList {
@@ -17,13 +21,17 @@ pub(crate) struct ChatList {
     pub(crate) searching: bool,
     /// Transcripts removed by `/rewind`, newest last, so a rewind can be restored.
     pub(crate) rewind_backups: Vec<RewindBackup>,
-    pub(crate) search_cache: RefCell<Option<(String, u64, Vec<usize>)>>,
+    pub(crate) search_cache: RefCell<Option<SidebarHits>>,
+    pub(crate) search_index: RefCell<SearchIndex>,
     pub(crate) session_nav: session_nav::SessionNav,
     /// Sessions removed by the latest delete, kept until [`session_undo::UNDO_WINDOW`] ends.
     pub(crate) deleted_sessions: Option<session_undo::DeletedSessions>,
     pub(crate) total_tokens: u64,
     pub(crate) total_cost: f64,
     counter: u64,
+    /// Where each looked-up id was last found. `sessions` is edited freely elsewhere, so a
+    /// hit is checked against the list and an outdated one is found again.
+    positions: RefCell<HashMap<String, usize>>,
 }
 
 impl ChatList {
@@ -36,11 +44,13 @@ impl ChatList {
             searching: false,
             rewind_backups: Vec::new(),
             search_cache: RefCell::new(None),
+            search_index: RefCell::default(),
             session_nav: Default::default(),
             deleted_sessions: None,
             total_tokens: 0,
             total_cost: 0.0,
             counter: 0,
+            positions: RefCell::default(),
         }
     }
 
@@ -58,15 +68,33 @@ impl ChatList {
         self.sessions.get_mut(index)
     }
 
+    /// The index of the session `id`. Constant time while the list keeps its order: streamed
+    /// events ask several times each.
     pub(crate) fn session_position(&self, id: &str) -> Option<usize> {
-        self.sessions.iter().position(|session| session.id == id)
+        let mut positions = self.positions.borrow_mut();
+        if let Some(&index) = positions.get(id)
+            && self
+                .sessions
+                .get(index)
+                .is_some_and(|session| session.id == id)
+        {
+            return Some(index);
+        }
+        let found = self.sessions.iter().position(|session| session.id == id);
+        match found {
+            Some(index) => {
+                positions.insert(id.to_owned(), index);
+            }
+            None => {
+                positions.remove(id);
+            }
+        }
+        found
     }
 
     pub(crate) fn chat_title(&self, id: &str) -> Option<&str> {
-        self.sessions
-            .iter()
-            .find(|session| session.id == id)
-            .map(|session| session.title.as_str())
+        self.session_position(id)
+            .map(|index| self.sessions[index].title.as_str())
     }
 
     /// The serial of the newest session id handed out.
@@ -143,5 +171,69 @@ impl ChatList {
                 session.id = format!("s{}-{}", self.counter, session.updated);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn session(id: String) -> Session {
+        Session {
+            id,
+            parent_id: None,
+            title: String::new(),
+            badge: String::new(),
+            badge_color: 0,
+            messages: Vec::new(),
+            updated: 0,
+            unread: false,
+        }
+    }
+
+    fn list(count: usize) -> ChatList {
+        let mut chats = ChatList::new();
+        chats.sessions = (0..count)
+            .map(|n| session(format!("s{n}-1797678153")))
+            .collect();
+        chats
+    }
+
+    #[test]
+    fn session_position_follows_every_edit_of_the_list() {
+        let mut chats = list(4);
+        let id = |n: usize| format!("s{n}-1797678153");
+        assert_eq!(chats.session_position(&id(2)), Some(2));
+        assert_eq!(chats.session_position(&id(2)), Some(2));
+        chats.sessions.remove(0);
+        assert_eq!(chats.session_position(&id(2)), Some(1));
+        chats.sessions.insert(0, session(id(9)));
+        chats.sessions.swap(0, 3);
+        for n in [1, 2, 3, 9] {
+            let scanned = chats.sessions.iter().position(|s| s.id == id(n));
+            assert_eq!(chats.session_position(&id(n)), scanned, "{n}");
+        }
+        chats.sessions.retain(|s| s.id != id(2));
+        assert_eq!(chats.session_position(&id(2)), None);
+        chats.sessions.push(session(id(2)));
+        assert_eq!(chats.session_position(&id(2)), Some(3));
+        chats.sessions.clear();
+        assert_eq!(chats.session_position(&id(9)), None);
+    }
+
+    #[test]
+    #[ignore = "timing run, not a check"]
+    fn session_position_time() {
+        let chats = list(5_000);
+        let ids: Vec<String> = (4_990..5_000).map(|n| format!("s{n}-1797678153")).collect();
+        let started = std::time::Instant::now();
+        for round in 0..10_000 {
+            let found = chats.session_position(std::hint::black_box(&ids[round % ids.len()]));
+            assert!(found.is_some());
+        }
+        println!(
+            "LATENCY session_position: {:.3} us per lookup in 5000 chats",
+            started.elapsed().as_secs_f64() * 100.0
+        );
     }
 }

@@ -10,7 +10,7 @@ Native SSH remote access for Lumen: transport, authentication, host keys, channe
 
 ## Dependencies
 
-`russh`, `rand`, `tokio`, `thiserror`.
+`lumen-common`, `russh`, `rand`, `tokio`, `thiserror`.
 
 ## Test
 

@@ -2,14 +2,17 @@
 //! state owns its text); pressing it focuses it, and `State::settings_field_key` edits it.
 
 use crate::state::SettingsField;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::field::{FieldLook, single_line_body};
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX};
 use crate::view::settings::rows::page_content_w;
 use crate::view::text::{text_width_px, wrap_to_width};
+use crate::view::theme::ICON_XL;
 use crate::view::theme::{Elevation, FS_SMALL, ICON_MD, RADIUS_MD};
 use crate::view::theme::{control_border, dim, fg_text, muted, wash};
+use unicode_segmentation::UnicodeSegmentation;
 
 /// Fill of a settings control (`dark:bg-input/30`): a faint wash in dark, none in light.
 pub(in crate::view) fn control_fill() -> Color {
@@ -106,7 +109,7 @@ pub(in crate::view) fn search_field(
 }
 
 /// Width the magnifier and its gap take inside a search box.
-const SEARCH_ICON_W: f32 = 22.0;
+const SEARCH_ICON_W: f32 = ICON_XL;
 
 #[expect(
     clippy::too_many_arguments,
@@ -171,7 +174,7 @@ fn input(
         .shadow(Elevation::Card.shadow())
         .padding(Edges::xy(FIELD_PAD_X, 0.0))
         .align(Align::Center)
-        .gap(1.0)
+        .gap(HAIRLINE)
         .on_press(move |s: &mut State| s.settings_focus_field(field));
     let el = if search {
         el.child(
@@ -226,6 +229,23 @@ pub(in crate::view) fn status_word_width(text: &str) -> f32 {
 pub(in crate::view) fn status_word(text: &str, color: Color, width: f32) -> El {
     let width = width.max(status_word_width(text));
     El::text(tr(text), DESC_FS_PX, color).size(Size::Fixed(width), Size::Fixed(DESC_LINE_H_PX))
+}
+
+/// `text`, or its longest prefix plus an ellipsis that fits `max_width` as shaped. Unlike
+/// `fit_text`, which adds up cluster widths, a long unbroken name leaves no gap before the end.
+pub(in crate::view) fn fill_text(text: &str, size: f32, max_width: f32) -> String {
+    if text_width_px(text, size, false) <= max_width {
+        return text.to_owned();
+    }
+    let ends: Vec<usize> = text
+        .grapheme_indices(true)
+        .map(|(index, _)| index)
+        .collect();
+    let cut = |end: usize| format!("{}…", &text[..end]);
+    let fitting = ends.partition_point(|&end| text_width_px(&cut(end), size, false) <= max_width);
+    fitting
+        .checked_sub(1)
+        .map_or_else(String::new, |index| cut(ends[index]))
 }
 
 /// A row-height muted line of text (used for empty lists and read-only notes).
@@ -334,7 +354,7 @@ pub(in crate::view) fn locked_button(state: &State, key: &str, label: &str) -> E
 
 /// A settings button for a destructive action: the shared confirm button under the pane's key
 /// prefix.
-pub(in crate::view) fn danger_button(
+pub(in crate::view) fn destructive_action(
     state: &State,
     key_prefix: &str,
     id: &str,

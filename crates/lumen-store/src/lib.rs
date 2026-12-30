@@ -7,6 +7,3 @@
 
 pub mod scrub;
 pub mod stream;
-
-// Wired ahead of the code that moves here; drop a line once the crate uses it.
-use lumen_i18n as _;

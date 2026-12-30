@@ -272,15 +272,7 @@ pub(crate) fn convert_eol(text: &str, mode: crate::settings::EditorEndOfLine) ->
 /// `YYYYMMDD` (UTC) of a Unix time in seconds, for branch name templates.
 #[must_use]
 pub(crate) fn ymd(unix: u64) -> String {
-    let days = (unix / 86_400) as i64 + 719_468;
-    let era = days.div_euclid(146_097);
-    let doe = days.rem_euclid(146_097);
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let day = doy - (153 * mp + 2) / 5 + 1;
-    let month = if mp < 10 { mp + 3 } else { mp - 9 };
-    let year = yoe + era * 400 + i64::from(month <= 2);
+    let (year, month, day) = lumen_common::civil::civil_from_days((unix / 86_400) as i64);
     format!("{year:04}{month:02}{day:02}")
 }
 
@@ -687,5 +679,15 @@ impl State {
             "jira" => p.task_show_jira = on,
             _ => {}
         });
+    }
+}
+
+#[cfg(test)]
+mod ymd_tests {
+    #[test]
+    fn branch_template_dates_are_compact_utc() {
+        assert_eq!(super::ymd(0), "19700101");
+        assert_eq!(super::ymd(1_709_164_800 + 86_399), "20240229");
+        assert_eq!(super::ymd(1_797_699_600), "20261219");
     }
 }

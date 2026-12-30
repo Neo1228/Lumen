@@ -92,6 +92,7 @@ impl State {
         }
         // The probe runs the Tailscale CLI; keep it off this thread.
         if self.app.settings_ui.mobile.tailscale.is_none() {
+            // Unbounded: one status.
             let (tx, rx) = mpsc::channel();
             let bin = self.app.settings_ui.mobile.tailscale_bin.clone();
             std::thread::spawn(lumen_i18n::inherit(move || {

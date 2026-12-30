@@ -337,15 +337,18 @@ fn external_usage_card(state: &State, width: f32) -> (El, f32) {
                 20.0,
             ))
             .child(spacer())
-            .child(fixed_label(
-                &tr_args(
-                    "a11y_i18n.plural.stats.agent_sessions_indexed",
-                    &[("n", Arg::Usize(sessions))],
-                ),
-                FS_TINY,
-                muted(),
-                16.0,
-            )),
+            // A zero count next to "enable a source" says nothing.
+            .children((sessions > 0 || !prefs.enabled.is_empty()).then(|| {
+                fixed_label(
+                    &tr_args(
+                        "a11y_i18n.plural.stats.agent_sessions_indexed",
+                        &[("n", Arg::Usize(sessions))],
+                    ),
+                    FS_TINY,
+                    muted(),
+                    16.0,
+                )
+            })),
     ];
     rows.extend(lines);
     (
@@ -502,10 +505,6 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .child(fixed_label_medium(&label, FS_SMALL, fg_text(), 17.0)),
         );
     }
-    let max_label = tr_args(
-        "stats.tokens_peak",
-        &[("value", Arg::Str(&format_tokens(snapshot.max_day_tokens())))],
-    );
     card(
         "stats.daily.tokens".to_owned(),
         width,
@@ -520,9 +519,7 @@ fn daily_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     FS_LABEL,
                     fg_text(),
                     20.0,
-                ))
-                .child(spacer())
-                .child(fixed_label(&max_label, FS_TINY, muted(), 16.0)),
+                )),
             values,
             chart,
             labels,
@@ -580,10 +577,6 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                 .child(bar(bar_w.min(CHART_BAR_MAX_W), h, color)),
         );
     }
-    let peak = tr_args(
-        "stats.cost_peak",
-        &[("value", Arg::Str(&format_cost(snapshot.max_day_cost())))],
-    );
     card(
         "stats.daily.cost".to_owned(),
         width,
@@ -598,9 +591,7 @@ fn cost_chart_card(width: f32, snapshot: &StatsSnapshot, height: f32) -> El {
                     FS_LABEL,
                     fg_text(),
                     20.0,
-                ))
-                .child(spacer())
-                .child(fixed_label(&peak, FS_TINY, muted(), 16.0)),
+                )),
             values,
             chart,
             row()

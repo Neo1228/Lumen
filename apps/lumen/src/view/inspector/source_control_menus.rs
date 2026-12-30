@@ -4,6 +4,7 @@
 use super::fit_path::text_width;
 use crate::icons::{self, AppIcon};
 use crate::state::{ScmAction, ScmArea, ScmConfirm, ScmField, ScmMenu, ScmView};
+use crate::theme_tokens::SPACE_3XL_PLUS;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_mono_head, fit_text, mono_width, wrap_to_width};
@@ -268,7 +269,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
                 row()
                     .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
                     .radius(RADIUS_SM)
-                    .padding(edges(22.0, 0.0, SPACE_MD, 0.0))
+                    .padding(edges(SPACE_3XL_PLUS, 0.0, SPACE_MD, 0.0))
                     .align(Align::Center)
                     .child(
                         El::text(tr("scm.use_default_branch"), FS_SMALL, muted())
@@ -287,7 +288,7 @@ pub(super) fn base_menu(state: &State, width: f32, y: f32, panel_h: f32) -> El {
         menu = menu.child(
             El::text(&message, FS_TINY, muted())
                 .size(Size::Fixed(w - 10.0), Size::Fixed(26.0))
-                .padding(edges(22.0, SPACE_XS, 0.0, 0.0)),
+                .padding(edges(SPACE_3XL_PLUS, SPACE_XS, 0.0, 0.0)),
         );
     }
     for name in refs.iter().take(8) {

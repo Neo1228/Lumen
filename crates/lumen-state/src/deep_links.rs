@@ -44,33 +44,26 @@ impl State {
         }
         ext.recent_links.push((canonical, now));
         match link {
-            DeepLink::SkillShare { id } => {
-                self.app.deep_links.pending_skill_share = Some(id);
+            DeepLink::SkillShare { .. } => {
                 self.open_skills_page();
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
                 ));
             }
-            DeepLink::BotShare { id } => {
-                self.app.deep_links.pending_bot_share = Some(id);
+            DeepLink::BotShare { .. } => {
                 self.bots_open(None);
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.share_links_carry_no_files_open_the_bundle",
                 ));
             }
             DeepLink::Bot { id, item, .. } => self.open_bot_link(&id, item),
-            DeepLink::BotAccessRequest { token } => {
-                self.app.deep_links.pending_access_request = Some(token);
+            DeepLink::BotAccessRequest { .. } => {
                 self.bots_open(None);
                 self.status = StatusMessage::info(lumen_i18n::tr(
                     "state.msg.review_the_access_request_in_bots",
                 ));
             }
-            DeepLink::ConnectorLink { source, token } => {
-                let name = source.name().to_owned();
-                let pending = &mut self.app.deep_links.pending_connector_tokens;
-                pending.retain(|(service, _)| *service != name);
-                pending.push((name, token));
+            DeepLink::ConnectorLink { source, .. } => {
                 self.show_settings_pane(SettingsPane::Integrations);
                 let name = match source {
                     ConnectorSource::Github => "GitHub",
@@ -108,32 +101,6 @@ impl State {
                 },
             },
         }
-    }
-
-    /// Take the latest pending skill share id (from a deep link).
-    pub fn consume_skill_share(&mut self) -> Option<String> {
-        self.app.deep_links.pending_skill_share.take()
-    }
-
-    /// Take the latest pending bot share id (from a deep link).
-    pub fn consume_bot_share(&mut self) -> Option<String> {
-        self.app.deep_links.pending_bot_share.take()
-    }
-
-    /// The pending connector token for `source`, if a connector link asked to connect.
-    #[must_use]
-    pub fn pending_connector_token(&self, source: &str) -> Option<&str> {
-        self.app
-            .deep_links
-            .pending_connector_tokens
-            .iter()
-            .find(|(service, _)| service == source)
-            .map(|(_, token)| token.as_str())
-    }
-
-    /// Take the pending access-request token.
-    pub fn consume_access_request(&mut self) -> Option<String> {
-        self.app.deep_links.pending_access_request.take()
     }
 
     /// `lumen://bot/<id>[?botItem=<n>]`: the bot's page, with item `n` of its board selected.

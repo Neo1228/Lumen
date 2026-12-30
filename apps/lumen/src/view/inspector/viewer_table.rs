@@ -1,6 +1,7 @@
 //! JSON / CSV / TSV table view and the metadata card shown when image pixels are not decoded
 //! (a JPEG, GIF or WebP whose data failed to decode).
 
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -125,7 +126,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         Some(Err(err)) => {
             return col()
                 .size(Size::Grow(1.0), Size::Fixed(body_h))
-                .padding(Edges::xy(14.0, SPACE_LG))
+                .padding(Edges::xy(SPACE_XL_PLUS, SPACE_LG))
                 .child(El::text(
                     tr_args(
                         "inspector.table.failed",
@@ -342,7 +343,7 @@ pub(in crate::view) fn viewer_table_body(state: &State, width: f32, body_h: f32)
         row()
             .key("table.summary")
             .size(Size::Grow(1.0), Size::Fixed(26.0))
-            .padding(Edges::xy(14.0, 0.0))
+            .padding(Edges::xy(SPACE_XL_PLUS, 0.0))
             .gap(SPACE_SM)
             .align(Align::Center)
             .child(
@@ -395,7 +396,7 @@ pub(in crate::view) fn viewer_image_metadata(
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(14.0, SPACE_XL))
+        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_SM);
     card = card
         .child(

@@ -2,6 +2,7 @@
 //! name, dimensions and position, previous/next buttons for a set and a close button.
 
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL};
+use crate::view::theme::ICON_MD;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -241,7 +242,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Minus,
                 "lightbox.zoom_out",
                 &tr("chat_agents.lightbox.zoom_out"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.0 / 1.25)),
@@ -256,7 +257,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Plus,
                 "lightbox.zoom_in",
                 &tr("chat_agents.lightbox.zoom_in"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.zoom_image_lightbox(1.25)),
@@ -267,7 +268,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Refresh,
                 "lightbox.rotate",
                 &tr("chat_agents.lightbox.rotate"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.rotate_image_lightbox(true)),
@@ -278,7 +279,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                 AppIcon::Maximize,
                 "lightbox.fit",
                 &tr("chat_agents.lightbox.fit"),
-                14.0,
+                ICON_MD,
                 ON_SCRIM,
             )
             .on_press(|s: &mut State| s.fit_image_lightbox()),
@@ -291,7 +292,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     AppIcon::ChevronLeft,
                     "lightbox.prev",
                     &tr("chat.lightbox.prev"),
-                    14.0,
+                    ICON_MD,
                     ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(-1)),
@@ -302,7 +303,7 @@ pub(in crate::view) fn image_lightbox_overlay(
                     AppIcon::ChevronRight,
                     "lightbox.next",
                     &tr("chat.lightbox.next"),
-                    14.0,
+                    ICON_MD,
                     ON_SCRIM,
                 )
                 .on_press(|s: &mut State| s.step_image_lightbox(1)),
@@ -314,7 +315,7 @@ pub(in crate::view) fn image_lightbox_overlay(
             AppIcon::Close,
             "lightbox.close",
             &tr("chat.lightbox.close"),
-            14.0,
+            ICON_MD,
             ON_SCRIM,
         )
         .on_press(|s: &mut State| s.close_image_lightbox()),

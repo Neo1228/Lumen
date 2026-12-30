@@ -5,14 +5,18 @@ use std::time::Instant;
 
 use lumen_core::session::ToolStatus;
 use lumen_core::timeutil::now_secs;
-use lumen_provider::{ChatEvent, Failure, ToolActivity, ToolKind};
+use lumen_provider::{ChatEvent, Failure};
 
 use crate::State;
 use crate::approvals::Owner;
-use crate::model::ToolNote;
 use crate::status::StatusMessage;
 use crate::turn_machine::PhaseKind;
 use crate::util::shorten;
+
+mod finish;
+mod tools;
+
+use tools::record_tool;
 
 /// The elapsed time every scene shows for a running turn.
 const SCENE_TURN_SECS: u64 = 1;
@@ -195,6 +199,9 @@ impl State {
                     }
                 }
                 ChatEvent::ToolRound(round) => self.keep_round(slot, round),
+                ChatEvent::AutoApproved { tool, detail, by } => {
+                    self.record_auto_approved_call(id, slot, &tool, &detail, by);
+                }
                 ChatEvent::ResponseHeaders(headers) => self.record_chat_headers(id, headers),
                 ChatEvent::CacheWrite { tokens } => self.note_cache_write(id, slot, tokens),
                 // A summary that arrived is paid for and complete: stopping keeps it.
@@ -221,7 +228,7 @@ impl State {
 
     fn keep_round(&mut self, slot: Option<(usize, usize)>, round: lumen_provider::ToolRound) {
         if let Some(msg) = self.msg_at(slot) {
-            msg.rounds.push(round);
+            msg.keep_round(round);
         }
     }
 
@@ -265,6 +272,22 @@ impl State {
         Some((secs, step))
     }
 
+    /// What the on-screen chat's running turn has spent so far; `None` while no price is known
+    /// for any of it.
+    pub fn turn_cost_usd(&self) -> Option<f64> {
+        let id = self.active_session_id();
+        self.chat.turn.chat(&id).filter(|machine| machine.busy())?;
+        let (session, message) = self.turn_slot(&id)?;
+        let cost = self
+            .chats
+            .sessions
+            .get(session)?
+            .messages
+            .get(message)?
+            .cost_usd;
+        (cost > 0.0).then_some(cost)
+    }
+
     /// Show a running turn's status line only while its chat is on screen.
     fn turn_status(&mut self, id: &str, status: StatusMessage) {
         if self.session_on_screen(id) {
@@ -303,8 +326,23 @@ impl State {
 
     fn stream_round(&mut self, id: &str, round: lumen_provider::ToolRound) -> bool {
         self.clear_stale_reply(id, false);
-        self.with_stream_msg(id, |msg| msg.rounds.push(round));
+        self.with_stream_msg(id, |msg| msg.keep_round(round));
         true
+    }
+
+    /// An event that only adds a note to the running reply.
+    fn stream_note(&mut self, id: &str, event: ChatEvent) {
+        let slot = self.turn_slot(id);
+        match event {
+            ChatEvent::AutoApproved { tool, detail, by } => {
+                self.record_auto_approved_call(id, slot, &tool, &detail, by);
+            }
+            ChatEvent::CacheWrite { tokens } => self.note_cache_write(id, slot, tokens),
+            ChatEvent::CacheBreak { cause, prefix } => {
+                self.note_cache_break(id, slot, cause, &prefix);
+            }
+            _ => {}
+        }
     }
 
     fn drain_turn_events(&mut self, id: &str, rx: &Receiver<ChatEvent>) -> TurnDrain {
@@ -335,6 +373,14 @@ impl State {
                     drain.changed = true;
                 }
                 Ok(ChatEvent::ToolRound(round)) => drain.changed |= self.stream_round(id, round),
+                Ok(
+                    note @ (ChatEvent::AutoApproved { .. }
+                    | ChatEvent::CacheWrite { .. }
+                    | ChatEvent::CacheBreak { .. }),
+                ) => {
+                    self.stream_note(id, note);
+                    drain.changed = true;
+                }
                 Ok(ChatEvent::FileChange(change)) => {
                     self.apply_file_change(id, change);
                     drain.changed = true;
@@ -343,18 +389,8 @@ impl State {
                     self.record_chat_headers(id, headers);
                     drain.changed = true;
                 }
-                Ok(ChatEvent::CacheWrite { tokens }) => {
-                    let slot = self.turn_slot(id);
-                    self.note_cache_write(id, slot, tokens);
-                    drain.changed = true;
-                }
                 Ok(ChatEvent::Compacted { summary }) => {
                     self.apply_compacted(id, summary);
-                    drain.changed = true;
-                }
-                Ok(ChatEvent::CacheBreak { cause, prefix }) => {
-                    let slot = self.turn_slot(id);
-                    self.note_cache_break(id, slot, cause, &prefix);
                     drain.changed = true;
                 }
                 Ok(ChatEvent::Usage {
@@ -459,61 +495,6 @@ impl State {
                     }
                 }
             });
-        }
-    }
-
-    /// Keep a change the running turn reported. A replay of a joined turn repeats the ones the
-    /// run that left already put in a checkpoint: those are skipped.
-    fn apply_file_change(&mut self, id: &str, change: lumen_provider::FileChange) {
-        if !self.change_already_kept(id, &change) {
-            self.evidence_file(id, &change);
-            self.checkpoint_record_change(id, change);
-        }
-    }
-
-    fn change_already_kept(&self, id: &str, change: &lumen_provider::FileChange) -> bool {
-        let Some(message) = self
-            .chat
-            .turn
-            .chat(id)
-            .and_then(|machine| machine.current())
-            .filter(|run| run.joined)
-            .map(|run| run.message)
-        else {
-            return false;
-        };
-        self.turn_checkpoint(id, message)
-            .map(|turn| turn.id)
-            .and_then(|turn| self.turn_file_texts(turn, &change.path))
-            .is_some_and(|(_, after)| same_text(&after, change.after.bytes()))
-    }
-
-    fn apply_tool_event(&mut self, id: &str, tool: ToolActivity, buffered: usize) {
-        if tool.kind() == ToolKind::Todo {
-            self.invalidate_todos();
-        }
-        if tool.status == ToolStatus::Done && tool.kind() == ToolKind::Edit {
-            self.code.diag.auto_pending = true;
-        }
-        // A replay of a joined turn repeats the calls the run that left already ended, and
-        // the ledger has them.
-        let kept = self
-            .chat
-            .turn
-            .chat(id)
-            .and_then(|machine| machine.current())
-            .is_some_and(|run| run.ended_calls.contains(&tool.id));
-        let mut ended = None;
-        self.with_stream_msg(id, |msg| {
-            if msg.tools.is_empty() {
-                let lead = msg.text.len() + buffered;
-                msg.lead = (lead > 0).then_some(lead);
-            }
-            let row = record_tool(&mut msg.tools, tool);
-            ended = msg.tools.get(row).filter(|_| !kept).cloned();
-        });
-        if let Some(note) = ended {
-            self.evidence_tool(id, &note);
         }
     }
 
@@ -627,244 +608,5 @@ impl State {
         if routed.is_none() && one_request && self.session_on_screen(id) {
             self.record_token_calibration(input_tokens);
         }
-    }
-
-    fn apply_turn_text(&mut self, id: &str, drain: &TurnDrain, elapsed: u32) {
-        if drain.thought.is_empty() && drain.delta.is_empty() {
-            return;
-        }
-        self.with_stream_msg(id, |msg| {
-            if !drain.thought.is_empty() {
-                if !msg.thought.is_empty() {
-                    msg.thought.push('\n');
-                }
-                msg.thought.push_str(&drain.thought);
-            }
-            if !drain.delta.is_empty() {
-                msg.text.push_str(&drain.delta);
-            }
-            if msg.thought_secs.is_none() {
-                msg.thought_secs = Some(elapsed);
-            }
-        });
-    }
-
-    fn apply_turn_error(&mut self, id: &str, error: &Failure, elapsed: u32) -> StatusMessage {
-        // The provider that ran the turn, which need not be the one selected now.
-        let agent = self
-            .chat
-            .turn
-            .chat(id)
-            .and_then(|machine| machine.current())
-            .and_then(|run| self.models.providers.find(&run.provider, &run.model))
-            .map_or_else(
-                || self.provider_agent_label(),
-                |spec| spec.provider_label.clone(),
-            );
-        let shown = crate::errors::friendly_error(error, &agent);
-        self.note_usage_limit(id, &agent, error);
-        let failed_on = self
-            .chat
-            .turn
-            .chat(id)
-            .and_then(|machine| machine.current())
-            .filter(|run| !run.provider.is_empty())
-            .map(|run| {
-                Box::new(lumen_core::session::FailedOn {
-                    provider: run.provider.clone(),
-                    model: run.model.clone(),
-                })
-            });
-        self.with_stream_msg(id, |msg| {
-            if msg.text.trim().is_empty() {
-                msg.text = shown;
-            } else {
-                msg.text.push_str("\n\n");
-                msg.text.push_str(&shown);
-            }
-            msg.error = true;
-            msg.failed_on = failed_on;
-            // "Thought for Ns" only when the model actually produced reasoning.
-            if msg.thought_secs.is_none() && !msg.thought.is_empty() {
-                msg.thought_secs = Some(elapsed);
-            }
-            msg.worked_secs = Some(elapsed);
-        });
-        StatusMessage::error(lumen_i18n::tr_args(
-            "state.msg.error_arg0",
-            &[(
-                "arg0",
-                // Localized before shortening: a cut message matches no template.
-                lumen_i18n::Arg::Str(&shorten(
-                    &lumen_i18n::error_text::localize(&error.message),
-                    60,
-                )),
-            )],
-        ))
-    }
-
-    fn apply_turn_done(&mut self, id: &str, text: String, elapsed: u32) -> StatusMessage {
-        self.with_stream_msg(id, |msg| {
-            if msg.text.trim().is_empty() && !text.is_empty() {
-                msg.text = text;
-            }
-            if msg.thought_secs.is_none() {
-                msg.thought_secs = Some(elapsed);
-            }
-            msg.worked_secs = Some(elapsed);
-        });
-        StatusMessage::ready()
-    }
-
-    /// Close the turn: release the streaming slot, persist, and raise the "turn complete" notice
-    /// when it ended well.
-    fn finish_turn(&mut self, id: &str, outcome: Result<(), String>, turn_ok: bool, body: &str) {
-        let Some(run) = self
-            .chat
-            .turn
-            .chat_mut(id)
-            .and_then(|machine| machine.finish(outcome))
-        else {
-            return;
-        };
-        self.forget_held_turn(id);
-        self.retire_pending_summaries(id);
-        self.checkpoint_commit_turn(id);
-        self.scm_reread_turn_scope();
-        self.flush_agent_sessions();
-        // Keep what this turn learned about its agent's models, commands and window.
-        self.refresh_model_catalog();
-        let turn_session = self
-            .chats
-            .session_position(id)
-            .and_then(|index| self.chats.sessions.get(index))
-            .map(|session| (session.id.clone(), session.title.clone()));
-        let turn_cwd = run.cwd;
-        self.announce_pending_hooks();
-        self.save();
-        if turn_ok && let Some((session_id, session_title)) = turn_session.as_ref() {
-            self.complete_attention_in(
-                session_id,
-                &turn_cwd,
-                &lumen_i18n::tr_args(
-                    "state.msg.turn_complete_title",
-                    &[(
-                        "title",
-                        lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
-                            &(shorten(session_title, 42)),
-                        )),
-                    )],
-                ),
-                body,
-                "turn",
-            );
-            self.save();
-        } else if !turn_ok {
-            let title = turn_session.as_ref().map_or_else(
-                || lumen_i18n::tr("state.msg.turn_failed"),
-                |(_, session_title)| {
-                    lumen_i18n::tr_args(
-                        "state.msg.turn_failed_title",
-                        &[(
-                            "title",
-                            lumen_i18n::Arg::Str(&lumen_i18n::display_arg(
-                                &(shorten(session_title, 42)),
-                            )),
-                        )],
-                    )
-                },
-            );
-            let session_id = turn_session.map(|(id, _)| id).unwrap_or_default();
-            self.record_error_in(&session_id, &turn_cwd, &title, body);
-            self.save();
-        }
-    }
-}
-
-/// Whether a file holding `bytes` holds the text `recorded` of a checkpoint.
-fn same_text(recorded: &str, bytes: Option<&[u8]>) -> bool {
-    bytes
-        .and_then(|bytes| lumen_common::text_encoding::decode(bytes).ok())
-        .is_some_and(|(text, _)| text == recorded)
-}
-
-/// Add a tool event to a message's rows. A call that has an id updates its own row; one without
-/// is matched by name and arguments.
-fn record_tool(tools: &mut Vec<ToolNote>, tool: ToolActivity) -> usize {
-    let existing = tools.iter().position(|row| {
-        if tool.id.is_empty() {
-            row.id.is_empty() && row.name == tool.name && row.detail == tool.detail
-        } else {
-            row.id == tool.id
-        }
-    });
-    if let Some((index, row)) = existing.and_then(|index| Some((index, tools.get_mut(index)?))) {
-        row.status = tool.status.to_string();
-        // Arguments arrive while the call runs; a finished event's detail only previews the
-        // result, so it never replaces them.
-        if !tool.detail.is_empty() && (row.detail.is_empty() || tool.status == ToolStatus::Running)
-        {
-            row.detail = tool.detail;
-        }
-        if !tool.result.is_empty() {
-            row.result = tool.result;
-        }
-        index
-    } else {
-        tools.push(ToolNote {
-            id: tool.id,
-            parent: tool.parent,
-            name: tool.name,
-            detail: tool.detail,
-            status: tool.status.to_string(),
-            result: tool.result,
-        });
-        tools.len() - 1
-    }
-}
-
-#[cfg(test)]
-mod tool_row_tests {
-    use super::*;
-
-    fn event(id: &str, parent: &str, detail: &str, status: ToolStatus) -> ToolActivity {
-        ToolActivity {
-            id: id.to_owned(),
-            parent: parent.to_owned(),
-            name: "Read".to_owned(),
-            detail: detail.to_owned(),
-            status,
-            result: String::new(),
-        }
-    }
-
-    #[test]
-    fn a_replayed_change_to_a_marked_file_matches_its_recorded_text() {
-        use lumen_common::text_encoding::{Encoding, encode};
-        for encoding in [Encoding::Utf8Bom, Encoding::Utf16Le, Encoding::Utf16Be] {
-            let bytes = encode("two\n", encoding);
-            assert!(same_text("two\n", Some(&bytes)), "{encoding:?}");
-            assert!(!same_text("one\n", Some(&bytes)), "{encoding:?}");
-        }
-        assert!(!same_text("", None));
-    }
-
-    #[test]
-    fn a_call_keeps_one_row_under_its_parent_from_start_to_finish() {
-        let mut rows = Vec::new();
-        record_tool(&mut rows, event("a", "task", "", ToolStatus::Running));
-        record_tool(&mut rows, event("a", "task", "a.rs", ToolStatus::Running));
-        record_tool(&mut rows, event("a", "task", "fn main", ToolStatus::Done));
-        // The same arguments in another call are another row.
-        record_tool(&mut rows, event("b", "", "a.rs", ToolStatus::Running));
-        assert_eq!(rows.len(), 2);
-        assert_eq!(
-            (
-                rows[0].detail.as_str(),
-                rows[0].status.as_str(),
-                rows[0].parent.as_str()
-            ),
-            ("a.rs", "done", "task")
-        );
     }
 }

@@ -8,7 +8,7 @@ use crate::view::i18n::tr;
 use crate::view::pickers::picker_empty;
 use crate::view::pickers::{JUMP_ROW_H, JUMP_SECTION_H};
 use crate::view::prelude::*;
-use crate::view::text::{fit_text, text_width_px};
+use crate::view::text::{fit_text, monogram, text_width_px};
 use crate::view::theme::{ALPHA_FAINT, ALPHA_PRESSED, ALPHA_TINT, RADIUS_CHIP};
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, FS_TINY, PICKER_ROW_H, RADIUS_LG, RADIUS_MD, dim, edges,
@@ -585,18 +585,12 @@ fn jump_leading(entry: &JumpEntry, selected: bool) -> El {
 }
 
 /// The project chip at the row's right end: `rounded-md border bg-muted px-2 py-1 text-[11px]
-/// font-semibold`, led by a 14px badge with the first letters of the name.
+/// font-semibold`, led by an 18px badge with the letter of the name.
 fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
     if project.is_empty() {
         return None;
     }
-    let initials: String = project
-        .split(|c: char| !c.is_alphanumeric())
-        .filter(|part| !part.is_empty())
-        .take(2)
-        .filter_map(|part| part.chars().next())
-        .flat_map(char::to_uppercase)
-        .collect();
+    let letter = monogram(project);
     let name = fit_text(
         project,
         FS_TINY,
@@ -620,8 +614,8 @@ fn jump_chip(project: &str, max_w: f32) -> Option<(El, f32)> {
                 .radius(RADIUS_XS)
                 .fill(wash(badge, 60))
                 .center()
-                .child(El::text(initials.clone(), FS_TINY, badge).semibold().size(
-                    Size::Fixed(text_width_px(&initials, FS_TINY, true) + 1.0),
+                .child(El::text(letter.clone(), FS_TINY, badge).semibold().size(
+                    Size::Fixed(text_width_px(&letter, FS_TINY, true)),
                     Size::Fixed(15.0),
                 )),
         )

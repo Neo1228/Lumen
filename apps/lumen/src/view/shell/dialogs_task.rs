@@ -7,9 +7,10 @@ use crate::view::dialog_scroll::{Fitted, fit_panel};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::dialogs::{
-    ButtonVariant, DIALOG_PAD, dialog_frame, error_block, field_text, footer_button, panel, stack,
+    ButtonVariant, DIALOG_PAD, dialog_frame, field_text, footer_button, nav_error, panel, stack,
 };
 use crate::view::text::{fit_text, text_width_px, wrap_to_width};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{
     FS_BODY, FS_CAPTION, FS_SMALL, FS_XL, RADIUS_MD, dim, fg_body, fg_text, green, muted, over,
     red, yellow,
@@ -365,13 +366,13 @@ pub(super) fn task_group_dialog(
                 .size(Size::Grow(1.0), Size::Fixed(20.0))
                 .gap(SPACE_MD)
                 .align(Align::Center)
-                .child(crate::view::widgets::loading_spinner(14.0, muted()))
+                .child(crate::view::widgets::loading_spinner(ICON_MD, muted()))
                 .child(fixed_label(label, FS_SMALL, fg_body(), 16.0)),
             20.0,
         ));
     }
     if let Some(error) = &view.error {
-        blocks.push(error_block(error, inner));
+        blocks.push(nav_error(error, inner));
     }
     if view.confirm.is_some() {
         let confirm = confirm_blocks(state, view, inner);

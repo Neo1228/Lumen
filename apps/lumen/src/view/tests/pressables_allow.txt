@@ -3,7 +3,6 @@
 # Text lines of the code views: one line box is the target, as in any editor.
 small-target	edit.gutter.#
 small-target	scm.diff.row.#
-small-target	viewline.#
 # Splitters: a 6px seam between panes; widening it would cover the panes' own content.
 small-target	resize.left
 small-target	resize.right

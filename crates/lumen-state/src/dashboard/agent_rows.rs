@@ -11,8 +11,9 @@ use crate::terminal::FLOATING_GROUP;
 use crate::util::shorten;
 use crate::workspaces::cleanup::age_label;
 use crate::workspaces::{AgentMark, AgentMarkState};
-use crate::{PRIMARY_GROUP, State, StatusMessage};
+use crate::{State, StatusMessage};
 use lumen_agent_status::{AgentStatusRow, DotState};
+use lumen_core::dock::PRIMARY_GROUP;
 
 /// Rows a card lists before it folds the rest into "+N more".
 pub const DASHBOARD_AGENT_ROWS_SHOWN: usize = 3;

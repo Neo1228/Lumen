@@ -1,7 +1,8 @@
 //! The answer buttons and the rows of other sessions.
 
 use super::*;
-use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::theme::ICON_MD;
 use crate::view::widgets::enter::{self, Side};
 
 /// Rows that name other chats waiting for an answer, and the most of them shown.
@@ -30,7 +31,7 @@ pub(super) fn foreign_row(state: &State, chat_w: f32, session: String, title: &s
         .padding(Edges::xy(SPACE_LG, 0.0))
         .gap(SPACE_MD)
         .align(Align::Center)
-        .child(shield_icon(muted(), 14.0))
+        .child(shield_icon(muted(), ICON_MD))
         .child(sized_label(
             &text,
             FS_SMALL,
@@ -167,13 +168,15 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
     };
     let undo = summary.and_then(|summary| summary.undo);
     let badge = undo.filter(|_| badge_in_header(state, chat_w));
-    let badge_w = badge.map_or(0.0, |undo| badge_width(&undo_words(undo)) + 6.0);
-    let title_text = fit_text(
-        &title,
-        FS_BODY,
-        (chat_w - 56.0 - stop_run_width() - badge_w).max(80.0),
-        true,
-    );
+    // What the header's padding, glyph, badge, button and gaps leave the title. The full card has
+    // 16 px sides, a 16 px glyph and 8 px gaps; the quiet one 10, 14 and 6.
+    let title_room = if full {
+        chat_w - 2.0 - 2.0 * SPACE_2XL - 16.0 - 3.0 * SPACE_MD - stop_run_width()
+    } else {
+        let badge_w = badge.map_or(0.0, |undo| badge_width(&undo_words(undo)));
+        chat_w - 2.0 - 2.0 * SPACE_LG - 14.0 - 4.0 * SPACE_SM - stop_run_width() - badge_w
+    };
+    let title_text = fit_text(&title, FS_BODY, title_room.max(24.0), true);
     let spec = footer_spec(state, id, kind, item.diff());
     let footer = reply_footer(
         state,
@@ -191,7 +194,8 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
         t().card
     };
     // An `alert`: assistive technology announces the request when it appears, with what it asks.
-    let mut announce = title_text.clone();
+    // The title is whole here, however short the header cuts it.
+    let mut announce = title.clone();
     // The key is on no button of a tool call, so the card names it.
     let deny_key = state.shortcut_label("approval.deny");
     if kind == ApprovalKind::Tool && state.approval_keys_answer() && !deny_key.is_empty() {
@@ -248,7 +252,7 @@ pub(super) fn own_approval_row(state: &State, chat_w: f32, height: f32, room: f3
             id,
             preview,
             PreviewCard {
-                title_text: &title_text,
+                title_text: &title,
                 extra: &extra,
                 ctx,
                 footer,

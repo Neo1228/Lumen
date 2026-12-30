@@ -13,6 +13,7 @@ use crate::view::text::{fit_text, mono_width, text_width_px, wrap_to_width};
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{FS_3XS, FS_TINY, ICON_MD, ICON_SM, RADIUS_LG, RADIUS_MD};
 use crate::view::theme::{FS_BODY, FS_SMALL, accent, dim, edges, fg_body, fg_text, muted, wash};
+use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_6XL, SPACE_XL_PLUS};
 use crate::view::widgets::{fixed_label, fixed_label_medium, fixed_label_semibold, is_hovered};
 use lumen_i18n::Arg;
 use lumen_provider::{AgentQuestion, ApprovalKind};
@@ -160,6 +161,12 @@ pub(super) fn plan_metrics(
 /// Question card geometry (`NativeChatQuestionCard`): a tinted header bar, option rows, the typed
 /// answer row and a footer with the buttons.
 const Q_HEAD_PAD: f32 = SPACE_MD;
+
+/// The question header band: its lines, set 2 px down so that the first one shares the centre
+/// line of the 24 px glyph box and buttons.
+fn question_head_h(lines: usize) -> f32 {
+    2.0 * Q_HEAD_PAD + (lines as f32 * 20.0 + 4.0).max(24.0)
+}
 const Q_SIDE: f32 = 14.0;
 const Q_OPTION_H: f32 = 42.0;
 const Q_OPTION_DESC_H: f32 = 58.0;
@@ -309,7 +316,7 @@ pub(super) fn question_metrics(state: &State, id: u64, chat_w: f32) -> AgentCard
             .get(current)
             .is_some_and(|typed| !typed.trim().is_empty());
     let lines = q_lines(question, chat_w, current, questions.len(), answered);
-    let head_h = 2.0 * Q_HEAD_PAD + (lines.len() as f32 * 20.0).max(24.0);
+    let head_h = question_head_h(lines.len());
     let typed_h = if question.allow_other {
         8.0 + Q_TYPED_H
     } else {
@@ -490,7 +497,7 @@ fn option_row(
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(preview_h + 8.0))
-                .padding(edges(44.0, 0.0, SPACE_XL, 0.0))
+                .padding(edges(SPACE_6XL + SPACE_XL, 0.0, SPACE_XL, 0.0))
                 .child(preview),
         )
 }
@@ -498,14 +505,9 @@ fn option_row(
 fn header(title: &str, cancel: El) -> El {
     row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .align(Align::Start)
+        .align(Align::Center)
         .gap(SPACE_MD)
-        .child(
-            row()
-                .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
-                .child(shield_icon(muted(), 16.0)),
-        )
+        .child(shield_icon(muted(), ICON_LG))
         .child(fixed_label_semibold(title, FS_BODY, fg_text(), 20.0))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel)
@@ -542,10 +544,14 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
             .get(current)
             .is_some_and(|typed| !typed.trim().is_empty());
     let lines = q_lines(question, chat_w, current, total, current_answered);
-    let head_h = 2.0 * Q_HEAD_PAD + (lines.len() as f32 * 20.0).max(24.0);
+    let head_h = question_head_h(lines.len());
     // Header bar.
     let mut title = col()
-        .size(Size::Grow(1.0), Size::Fixed(lines.len() as f32 * 20.0))
+        .size(
+            Size::Grow(1.0),
+            Size::Fixed(lines.len() as f32 * 20.0 + 4.0),
+        )
+        .padding(edges(0.0, SPACE_2XS, 0.0, SPACE_2XS))
         .gap(0.0);
     for line in &lines {
         title = title.child(fixed_label_medium(line, FS_BODY, fg_text(), 20.0));
@@ -612,12 +618,12 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .fill(wash(primary, 23))
         // Clipping is rectangular, so the band rounds its own top corners inside the border.
         .radius_top(Q_RADIUS - 1.0)
-        .padding(edges(14.0, Q_HEAD_PAD, SPACE_SM, Q_HEAD_PAD))
+        .padding(edges(SPACE_XL_PLUS, Q_HEAD_PAD, SPACE_SM, Q_HEAD_PAD))
         .gap(SPACE_SM)
         .align(Align::Start)
         .child(
             row()
-                .size(Size::Fixed(14.0), Size::Fixed(20.0))
+                .size(Size::Fixed(ICON_MD), Size::Fixed(24.0))
                 .center()
                 .child(El::icon(
                     icons::svg(AppIcon::MessageCircleQuestion),
@@ -628,7 +634,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
         .child(title)
         .child(right);
     let mut card = card
-        .padding(edges(1.0, 1.0, 1.0, 1.0))
+        .padding(edges(HAIRLINE, HAIRLINE, HAIRLINE, HAIRLINE))
         .gap(0.0)
         .radius(Q_RADIUS)
         .clip()
@@ -840,7 +846,7 @@ pub(super) fn question_card(card: El, state: &State, chat_w: f32, id: u64, extra
     }
     let mut buttons = row()
         .size(Size::Grow(1.0), Size::Fixed(Q_FOOTER_H))
-        .padding(edges(Q_SIDE, SPACE_XL, Q_SIDE, 14.0))
+        .padding(edges(Q_SIDE, SPACE_XL, Q_SIDE, SPACE_XL_PLUS))
         .gap(SPACE_MD)
         .align(Align::Center);
     if current > 0 {
@@ -914,7 +920,7 @@ pub(super) fn plan_card(
             body = body.child(el);
         }
     }
-    card.padding(edges(1.0, 1.0, 1.0, 1.0))
+    card.padding(edges(HAIRLINE, HAIRLINE, HAIRLINE, HAIRLINE))
         .gap(0.0)
         .child(top.child(body))
         .child(footer)

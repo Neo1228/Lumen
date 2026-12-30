@@ -4,6 +4,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::{
     RemoteEntry, RemoteSidebarRow, RemoteStatus, RemoteTab, SidebarPlan, SidebarSection,
 };
+use crate::theme_tokens::SPACE_5XL;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -289,7 +290,7 @@ pub(in crate::view) fn section_head(
                             el.child(disclosure_chevron(
                                 format!("{key}.chevron"),
                                 !collapsed,
-                                12.0,
+                                ICON_SM,
                                 tone,
                             ))
                         }),
@@ -490,7 +491,7 @@ fn remote_section(state: &State, width: f32) -> Vec<El> {
                     row()
                         .size(Size::Grow(1.0), Size::Fixed(height))
                         .align(Align::Center)
-                        .padding(edges(28.0, 0.0, SPACE_MD, 0.0))
+                        .padding(edges(SPACE_5XL, 0.0, SPACE_MD, 0.0))
                         .child(fixed_label(&text, FS_TINY, muted(), 16.0)),
                     move |s: &mut State| s.remote_show_more_files(index),
                 )

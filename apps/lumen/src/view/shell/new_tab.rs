@@ -15,6 +15,7 @@ use crate::view::theme::{
     FS_3XS, FS_BODY, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, dim, edges, fg_text, muted,
     over,
 };
+use crate::view::theme::{ICON_3XL, ICON_BUTTON_H, SPACE_XS};
 use crate::view::theme::{ICON_LG, ICON_MD, RADIUS_SM};
 use crate::view::theme::{RADIUS_CARD, RADIUS_MD};
 use crate::view::widgets::menu::MenuItem;
@@ -24,9 +25,8 @@ use crate::view::widgets::{
 
 const PANEL_W: f32 = 288.0;
 const PANEL_PAD: f32 = 4.0;
-const ICON_BTN_W: f32 = 36.0;
-const ICON_BTN_H: f32 = 28.0;
-const GEAR_W: f32 = 28.0;
+const ICON_BTN_W: f32 = ICON_3XL + SPACE_XS;
+const ICON_BTN_H: f32 = ICON_BUTTON_H;
 const ROW_H: f32 = 36.0;
 const ROW_GAP: f32 = 1.0;
 const SEPARATOR_ABOVE: f32 = 6.0;
@@ -120,25 +120,7 @@ fn icon_row(state: &State) -> El {
                 )),
         );
     }
-    strip = strip.child(spacer());
-    let gear_hovered = is_hovered(state, "newtab.create.settings");
-    strip.child(
-        row()
-            .key("newtab.create.settings")
-            .role("button")
-            .label(tr("shell.newtab.create_settings"))
-            .focusable(true)
-            .size(Size::Fixed(GEAR_W), Size::Fixed(ICON_BTN_H))
-            .radius(RADIUS_MD)
-            .fill(row_fill(gear_hovered))
-            .center()
-            .on_press(|s: &mut State| s.new_tab_run(NewTabAction::Settings))
-            .child(El::icon(
-                icons::svg(AppIcon::Settings),
-                ICON_MD,
-                if gear_hovered { fg_text() } else { muted() },
-            )),
-    )
+    strip
 }
 
 /// Row leading glyph: the agent brand glyph, an action icon or a workspace/session icon.
@@ -146,7 +128,7 @@ fn row_glyph(row: &NewTabRow) -> El {
     let color = muted();
     match (&row.kind, &row.action) {
         (NewTabRowKind::Agent, Some(NewTabAction::LaunchAgent(id, _))) => {
-            agent_glyph(id, 14.0, color)
+            agent_glyph(id, ICON_MD, color)
         }
         (NewTabRowKind::Workspace, _) => El::icon(icons::svg(AppIcon::FolderGit), ICON_MD, color),
         (NewTabRowKind::Session, _) => El::icon(icons::svg(AppIcon::MessageSquare), ICON_MD, color),

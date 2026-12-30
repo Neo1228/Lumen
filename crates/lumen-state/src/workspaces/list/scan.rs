@@ -260,6 +260,7 @@ impl State {
                         self.save_nav_prefs();
                     }
                     self.ws.nav.list.repos = repos;
+                    self.attention.forget_canonical_paths();
                     changed = true;
                     self.nav_list_rescanned();
                 }

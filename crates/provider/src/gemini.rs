@@ -426,7 +426,7 @@ fn stream_turn(
     let url = format!(
         "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
         base.trim_end_matches('/'),
-        percent_encode_path(&request.model)
+        lumen_common::percent::encode(&request.model, b"")
     );
     let mut resp = crate::native::send_with_retry(&request.cancel, body, || {
         agent
@@ -582,17 +582,6 @@ fn absorb_chunk(
     Ok(())
 }
 
-fn percent_encode_path(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for byte in text.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
 /// Drop old tool screenshots in batches, so the cached request prefix stays stable (user
 /// attachments stay).
 fn prune_tool_images(contents: &mut [Value]) {

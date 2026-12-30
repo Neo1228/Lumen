@@ -19,7 +19,7 @@ A provider that needs an API key or a base URL of its own also needs a field on
 
 ## Agent CLI in a terminal tab
 
-1. Add an `AgentSpec` to `AGENTS` in a group file under `lumen-agents/src/catalog/`, list it in `AGENTS`
+1. Add an `AgentSpec` in a group file under `lumen-agents/src/catalog/`, list it in `AGENTS`
    (`catalog.rs`) and raise the array length. Status hooks, process detection and title keywords are
    one `AgentHooks` row in `lumen-agent-status/src/agents.rs`.
 2. Only for new behaviour, add a variant in `lumen-agents/src/spec.rs` (`TrustKind`,

@@ -15,10 +15,10 @@ use crate::state::{DiffSource, ScmArea, ScmEntry, ScmKind, ScmRow};
 use crate::theme_tokens::mix_alpha;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::fit_text;
+use crate::view::text::{fit_text, text_width_px_weight};
 use crate::view::theme::{
-    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, divider_strong, edges, fg_text, inspector_surface,
-    muted,
+    FS_SMALL, FS_TINY, RADIUS_MD, RADIUS_SM, SPACE_2XS_PLUS, divider_strong, edges, fg_text,
+    inspector_surface, muted,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, thumb_len,
@@ -135,7 +135,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
             &format!("{key}|{suffix}"),
             glyph,
             label,
-            14.0,
+            ICON_MD,
             muted(),
         )
     };
@@ -201,7 +201,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
     let label = area_label.to_uppercase();
     let label_w = text_width(&label, FS_SMALL, true) + 2.0;
     let count_text = count.to_string();
-    let count_w = text_width(&count_text, FS_TINY, false) + 1.0;
+    let count_w = medium_width(&count_text, FS_TINY) + 1.0;
     let chev_key = format!("scm.section.chev.{key}");
     let toggle = crate::view::widgets::press::Pressable::new(key, area_label).build(
         row()
@@ -223,7 +223,7 @@ fn section_header(state: &State, width: f32, area: ScmArea, count: usize, collap
             .child(crate::view::widgets::disclosure_chevron(
                 chev_key,
                 !collapsed,
-                14.0,
+                ICON_MD,
                 mix_alpha(fg_text(), 70.0, 255),
             )),
         move |s: &mut State| s.scm_toggle_section(area),
@@ -289,7 +289,7 @@ fn dir_row(
                 &format!("{key}|{suffix}"),
                 glyph,
                 &label,
-                14.0,
+                ICON_MD,
                 muted(),
             )
         };
@@ -352,7 +352,7 @@ fn dir_row(
             .child(crate::view::widgets::disclosure_chevron(
                 format!("scm.dir.chev.{key}"),
                 !collapsed,
-                12.0,
+                ICON_SM,
                 muted(),
             ))
             .child(El::icon(icons::svg(AppIcon::Folder), ICON_MD, muted()))
@@ -403,7 +403,7 @@ fn entry_row(
                 &format!("{key}|viewed"),
                 icons::svg(AppIcon::Check),
                 &label,
-                14.0,
+                ICON_MD,
                 if viewed {
                     git_color(ScmKind::Added)
                 } else {
@@ -431,7 +431,7 @@ fn entry_row(
                     &format!("{key}|{suffix}"),
                     glyph,
                     &label,
-                    14.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(move |s: &mut State| s.scm_request_discard(area, &path)),
@@ -447,7 +447,7 @@ fn entry_row(
                         &format!("{key}|unstage"),
                         icons::svg(AppIcon::Minus),
                         &tr("scm.action.unstage"),
-                        14.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.scm_unstage(&path, old.as_deref())),
@@ -462,7 +462,7 @@ fn entry_row(
                         &format!("{key}|stage"),
                         icons::svg(AppIcon::Plus),
                         &tr("scm.action.stage"),
-                        14.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.scm_stage(&path)),
@@ -503,7 +503,7 @@ fn entry_row(
         if let Some(label) = entry.conflict {
             let label = lumen_i18n::tr_source(label);
             let label = label.as_str();
-            let w = text_width(label, 10.0, false) + 2.0;
+            let w = medium_width(label, FS_3XS) + 2.0;
             right_parts.push((
                 El::text(label, FS_3XS, t().destructive)
                     .medium()
@@ -512,7 +512,7 @@ fn entry_row(
             ));
         } else {
             if let Some((added, removed)) = entry.counts.filter(|(a, r)| a + r > 0) {
-                let mut counts = row().gap(3.0).align(Align::Center);
+                let mut counts = row().gap(SPACE_2XS_PLUS).align(Align::Center);
                 let mut w = 0.0_f32;
                 for (text, tone) in [
                     (format!("+{added}"), (added > 0).then_some(ScmKind::Added)),
@@ -645,7 +645,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
     let unsent = notes.unsent();
     let total = notes.all().len();
     let total_text = total.to_string();
-    let total_text_w = text_width(&total_text, FS_TINY, false) + 1.0;
+    let total_text_w = medium_width(&total_text, FS_TINY) + 1.0;
     let toggle_hover = is_hovered(state, "scm.notes.toggle");
     let send_label = if unsent > 0 {
         tr_args("scm.send_n", &[("n", Arg::Usize(unsent))])
@@ -697,7 +697,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                         .child(crate::view::widgets::disclosure_chevron(
                             "scm.notes.chev",
                             open,
-                            14.0,
+                            ICON_MD,
                             muted(),
                         )),
                     |s: &mut State| s.scm_toggle_notes_shelf(),
@@ -710,7 +710,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 AppIcon::Trash,
                 "scm.notes.clear-sent",
                 &tr("git.scm.clear_sent_notes"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.notes_clear_sent()),
@@ -723,7 +723,7 @@ pub(super) fn notes_shelf(state: &State, width: f32, height: f32) -> El {
                 AppIcon::Copy,
                 "scm.notes.copy",
                 &tr("scm.copy_notes"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(|s: &mut State| s.notes_copy()),
@@ -847,11 +847,16 @@ fn note_row(state: &State, width: f32, note: &crate::state::ReviewNote) -> El {
                 &format!("{key}|note-delete"),
                 glyphs::TRASH,
                 &tr("scm.action.note_delete"),
-                12.0,
+                ICON_SM,
                 muted(),
             )
             .on_press(move |s: &mut State| s.note_delete(id)),
         );
     }
     el
+}
+
+/// Width of a label painted medium: measured regular, its box cuts the last letter.
+fn medium_width(text: &str, size: f32) -> f32 {
+    text_width_px_weight(text, size, lumen_framework::FontWeight::Medium)
 }

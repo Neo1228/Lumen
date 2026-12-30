@@ -307,7 +307,7 @@ impl State {
             .max(256);
         let image_refs = self.persist_turn_images(&images);
         let trimmed = self.shake_before_turn(session_index, history_budget, &provider, &model);
-        let Some((history, placeholder_index, session_id, compaction)) = self.prepare_chat_turn(
+        let Some((context, placeholder_index, session_id, compaction)) = self.prepare_chat_turn(
             session_index,
             (&raw, &content),
             &image_refs,
@@ -345,7 +345,7 @@ impl State {
             cwd: cwd.clone(),
             extra_roots: self.turn_extra_roots(bot_binding.is_some(), &cwd),
             system: String::new(),
-            messages: history,
+            messages: context.history,
             cancel: Arc::clone(&cancel),
             approval,
             mcp_servers: plugin_mcp_servers(&self.ext.plugins),
@@ -355,7 +355,7 @@ impl State {
             diagnostics: Some(self.diagnostics_hook()),
         };
         self.hold_agent_turn(&session_id, &request, placeholder_index);
-        let extras = self.turn_extras(session_index, &request.provider, content);
+        let extras = self.turn_extras(session_index, &request.provider, content, context.spills);
         let prep = TurnPrep {
             models: self.turn_started(&session_id, &raw, &request.provider, &request.model),
             base_system,
@@ -433,14 +433,17 @@ impl State {
         session_index: usize,
         provider: &str,
         content: String,
+        // What the history cuts from recorded calls on top of the marks.
+        cut: Vec<ShakenRow>,
     ) -> TurnExtras {
-        let spills = self
+        let mut spills: Vec<ShakenRow> = self
             .chats
             .sessions
             .get(session_index)
             .filter(|_| applies_shake(provider))
             .map(|session| shaken_rows(&session.messages))
             .unwrap_or_default();
+        spills.extend(cut);
         TurnExtras {
             conversation: self
                 .chats
@@ -596,7 +599,7 @@ impl State {
         history_budget: usize,
         provider: &str,
         model: &str,
-    ) -> Option<(Vec<ChatMessage>, usize, String, Option<CompactionPlan>)> {
+    ) -> Option<(Context, usize, String, Option<CompactionPlan>)> {
         let data_dir = self.host.data_dir.clone();
         let images_of = |msg: &Msg| crate::attachments::load_message_images(&data_dir, msg);
         let checkpoints = &mut self.chat.checkpoints;
@@ -654,12 +657,7 @@ impl State {
             session.messages.push(user_msg);
             session.messages.push(Msg::assistant("").at(now_secs()));
             session.updated = now_secs();
-            (
-                context.history,
-                placeholder_index,
-                session.id.clone(),
-                compaction,
-            )
+            (context, placeholder_index, session.id.clone(), compaction)
         });
         // An over-cap attachment leaves the chat as soon as a worker has stored it.
         if let Some((_, reply, ..)) = &prepared {

@@ -4,8 +4,10 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SetupAction, SetupGuideView, SetupMilestone};
+use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::fg_u8;
 use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::theme_tokens::{SPACE_2XL_PLUS, SPACE_2XS_PLUS, SPACE_XL_PLUS, SPACE_XS_PLUS};
 use crate::view::dialog_scroll::{DIALOG_MARGIN, scroll_body};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -83,7 +85,7 @@ pub(in crate::view) fn setup_guide_dialog(
     let detail_w = inner_w - 2.0 * PAD_X - nav_w - STEP_GAP * 2.0 - 1.0;
     let body = row()
         .size(Size::Grow(1.0), Size::Fixed(body_h))
-        .padding(Edges::xy(PAD_X, 19.0))
+        .padding(Edges::xy(PAD_X, SPACE_2XL_PLUS + HAIRLINE))
         .gap(STEP_GAP)
         .child(nav_column(state, view, nav_w, body_h - 38.0))
         .child(
@@ -126,8 +128,8 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         .child(
             col()
                 .size(Size::Grow(1.0), Size::Fixed(HEAD_H))
-                .padding(edges(0.0, 18.0, 0.0, 0.0))
-                .gap(3.0)
+                .padding(edges(0.0, SPACE_2XL_PLUS, 0.0, 0.0))
+                .gap(SPACE_2XS_PLUS)
                 .child(
                     El::text(tr("setup.title"), FS_XL, fg_text())
                         .semibold()
@@ -146,7 +148,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(hide_w), Size::Fixed(24.0 + 13.0))
-                .padding(edges(0.0, 13.0, 0.0, 0.0))
+                .padding(edges(0.0, SPACE_XL + HAIRLINE, 0.0, 0.0))
                 .child(
                     crate::view::widgets::press::Pressable::new("setup.hide", hide_label.clone())
                         .rest(if hide_hover {
@@ -174,7 +176,7 @@ fn header(state: &State, view: &SetupGuideView, inner_w: f32) -> El {
         .child(
             row()
                 .size(Size::Fixed(24.0), Size::Fixed(24.0 + 13.0))
-                .padding(edges(0.0, 13.0, 0.0, 0.0))
+                .padding(edges(0.0, SPACE_XL + HAIRLINE, 0.0, 0.0))
                 .child(crate::view::widgets::controls::dialog_close(
                     state,
                     "setup.close",
@@ -365,8 +367,8 @@ fn detail_column(state: &State, view: &SetupGuideView, width: f32, height: f32) 
         .build(state);
     col()
         .size(Size::Grow(1.0), Size::Fixed(height))
-        .padding(edges(0.0, 5.0, 0.0, 0.0))
-        .gap(14.0)
+        .padding(edges(0.0, SPACE_XS_PLUS, 0.0, 0.0))
+        .gap(SPACE_XL_PLUS)
         .child(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(28.0))

@@ -7,7 +7,7 @@ use crate::theme_tokens::{fg_u8, mix};
 use crate::view::i18n::{lang, tr_args};
 use crate::view::prelude::*;
 use crate::view::settings::bots_controls::{gated_button, who_label};
-use crate::view::settings::fields::{action_button, danger_button, named_button, text_field};
+use crate::view::settings::fields::{action_button, destructive_action, named_button, text_field};
 use crate::view::settings::i18n::tr;
 use crate::view::settings::rows::{
     SettingsCols, controls_width, settings_action_row, settings_group_marker_desc,
@@ -501,7 +501,7 @@ fn item_pane(state: &State, item: &Item, cols: SettingsCols, kp: &str, field_w: 
         "settings_a.bots_ui.remove_item",
         "This cannot be undone.",
         vec![
-            danger_button(
+            destructive_action(
                 state,
                 kp,
                 "bots.item.remove",

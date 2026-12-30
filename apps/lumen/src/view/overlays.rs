@@ -1,6 +1,5 @@
 //! Hover tooltips: the label for a control key and the overlay that shows it.
 
-use crate::state::CenterTab;
 use crate::theme_tokens::{SPACE_SM, SPACE_XL};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -96,7 +95,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "newtab.create.browser" => Some(tr("shell.newtab.create_browser")),
         "newtab.create.file" => Some(tr("shell.newtab.create_file")),
         "newtab.create.chat" => Some(tr("shell.newtab.create_chat")),
-        "newtab.create.settings" => Some(tr("shell.newtab.create_settings")),
         "status.files" => Some(tr_args(
             "shell.status.cwd",
             &[("cwd", Arg::Str(&state.cwd_display()))],
@@ -252,15 +250,6 @@ pub(in crate::view) fn tooltip_static_label(state: &State, key: &str) -> Option<
         "tab.overflow" => Some(tr("overlays.more_tabs")),
         "terminal.copy" => Some(tr("overlays.copy_terminal")),
         "terminal.restart" => Some(tr("overlays.restart_terminal")),
-        "terminal.chat" => {
-            let split_mode = state.terminal_split_active()
-                || (state.panels().split_terminal && state.panels().center_tab == CenterTab::Chat);
-            Some(if split_mode {
-                tr("overlays.close_split")
-            } else {
-                tr("overlays.back_to_chat")
-            })
-        }
         "resize.left" | "resize.right" => Some(tr("overlays.drag_resize")),
         "chat.find.close" => Some(tr("overlays.close_find")),
         "chat.find.next" => Some(tr("overlays.next_match")),
@@ -530,4 +519,4 @@ fn tooltip_enter(above: bool) -> lumen_framework::Enter {
 }
 
 /// Small filled diamond behind a tooltip pointing back at the hovered control.
-const TOOLTIP_ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12"><rect x="3.4" y="3.4" width="6.8" height="6.8" rx="1.2" transform="rotate(45 6.8 6.8)" fill="currentColor"/></svg>"#;
+const TOOLTIP_ARROW: &str = r#"<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 12 12" data-optical=""><rect x="3.4" y="3.4" width="6.8" height="6.8" rx="1.2" transform="rotate(45 6.8 6.8)" fill="currentColor"/></svg>"#;

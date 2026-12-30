@@ -1,9 +1,9 @@
 //! The full and compact forms of the card.
 
 use super::*;
-use crate::theme_tokens::{
-    SPACE_2XL, SPACE_2XS, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL,
-};
+use crate::theme_tokens::HAIRLINE;
+use crate::theme_tokens::{SPACE_2XL, SPACE_3XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL};
+use crate::view::theme::{ICON_LG, ICON_MD};
 
 /// Whether the full card names the tool: not for plans and questions, whose title says it and
 /// whose tool id is an internal name.
@@ -28,16 +28,12 @@ pub(super) fn approval_card_full(
     footer: El,
     cancel: El,
 ) -> El {
+    // Glyph, title and the 24 px button share one centre line.
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .align(Align::Start)
+        .align(Align::Center)
         .gap(SPACE_MD)
-        .child(
-            row()
-                .size(Size::Fixed(16.0), Size::Fixed(20.0))
-                .padding(edges(0.0, SPACE_2XS, 0.0, 0.0))
-                .child(shield_icon(muted(), 16.0)),
-        )
+        .child(shield_icon(muted(), ICON_LG))
         .child(fixed_label_semibold(title_text, FS_BODY, fg_text(), 20.0))
         .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
         .child(cancel);
@@ -93,7 +89,7 @@ pub(super) fn approval_card_full(
             .child(blank(8.0))
             .child(fixed_label(extra, FS_BODY, muted(), 20.0));
     }
-    card.padding(edges(1.0, 1.0, 1.0, 1.0))
+    card.padding(edges(HAIRLINE, HAIRLINE, HAIRLINE, HAIRLINE))
         .gap(0.0)
         .child(top)
         .child(blank(12.0))
@@ -115,19 +111,14 @@ pub(super) fn approval_card_compact(
 ) -> El {
     let header = row()
         .size(Size::Grow(1.0), Size::Fixed(24.0))
-        .align(Align::Start)
+        .align(Align::Center)
         .gap(SPACE_SM)
-        .child(
-            row()
-                .size(Size::Fixed(14.0), Size::Fixed(24.0))
-                .padding(edges(0.0, 5.0, 0.0, 0.0))
-                .child(shield_icon(dim(), 14.0)),
-        )
+        .child(shield_icon(dim(), ICON_MD))
         .child(sized_label(
             title_text.to_owned(),
             FS_BODY,
             fg_body(),
-            21.0,
+            20.0,
             FontWeight::Medium,
             true,
         ))
@@ -168,7 +159,7 @@ pub(super) fn approval_card_compact(
                 .child(fixed_label(extra, FS_BODY, dim(), 20.0)),
         );
     }
-    card.padding(edges(1.0, 1.0, 1.0, 1.0))
+    card.padding(edges(HAIRLINE, HAIRLINE, HAIRLINE, HAIRLINE))
         .gap(0.0)
         .child(top)
         .child(blank(8.0))

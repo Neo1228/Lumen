@@ -185,6 +185,7 @@ impl State {
         let keychain = !cfg!(any(test, feature = "test-support"));
         let claude_missing = lumen_i18n::tr("chat_agents.usage.claude_no_login");
         let codex_missing = lumen_i18n::tr("chat_agents.usage.codex_no_login");
+        // Unbounded: one result per fetch.
         let (sender, receiver) = std::sync::mpsc::channel();
         self.fleet.agent_history.limits_fetched = now;
         self.fleet.agent_history.limits_job = Some(receiver);
@@ -230,13 +231,9 @@ impl State {
     /// Settings, else the folder the environment names, else the CLI's own default.
     fn agent_logins(&self) -> [Option<PathBuf>; 2] {
         ["claude", "codex"].map(|agent| {
-            let name = if agent == "claude" {
-                "CLAUDE_CONFIG_DIR"
-            } else {
-                "CODEX_HOME"
-            };
+            let name = lumen_agents::spec(agent).and_then(|spec| spec.home_env);
             let inherited = (!cfg!(any(test, feature = "test-support")))
-                .then(|| lumen_common::proc::login_env::var(name).ok())
+                .then(|| name.and_then(|name| lumen_common::proc::login_env::var(name).ok()))
                 .flatten();
             self.cli_account_dir(agent)
                 .or_else(|| inherited.filter(|dir| !dir.is_empty()).map(PathBuf::from))

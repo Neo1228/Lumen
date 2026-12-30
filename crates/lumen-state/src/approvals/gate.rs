@@ -75,7 +75,7 @@ pub(super) struct AutoApproval {
     pub(super) folder: Option<std::path::PathBuf>,
     pub(super) tool: String,
     pub(super) detail: String,
-    /// `accept_edits`, `auto_mode` or `saved_rule`.
+    /// `accept_edits`, `auto_mode`, `saved_rule`, `full_access` or `computer_setting`.
     pub(super) by: &'static str,
 }
 

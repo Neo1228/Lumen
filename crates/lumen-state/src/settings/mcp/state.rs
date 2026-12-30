@@ -96,14 +96,6 @@ impl State {
         }
     }
 
-    /// Remove `name` (asks for a second press).
-    pub fn mcp_remove(&mut self, name: &str) {
-        if !self.settings_confirm(Confirm::McpRemove(name.to_owned())) {
-            return;
-        }
-        self.mcp_remove_confirmed(name);
-    }
-
     /// Remove `name` after the user confirmed it.
     pub(crate) fn mcp_remove_confirmed(&mut self, name: &str) {
         // The server's token leaves with it.

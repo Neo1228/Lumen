@@ -10,7 +10,7 @@ use crate::terminal::{CursorShape, Highlight, TerminalCell, Underline};
 use crate::view::chat::select::selection_fill;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::terminal_chips::{chips_row_h, terminal_chip_row};
+use crate::view::terminal_chips::{recent_images_row_h, terminal_chip_row};
 use crate::view::terminal_images::inline_image_el;
 use crate::view::text::{fit_text, mod_key, mono_width_family, shorten, text_width_px};
 use crate::view::theme::{

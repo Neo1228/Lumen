@@ -10,7 +10,7 @@ Settings that an [administrator policy](administrator-policy.md) limits are labe
 
 | Pane | Group | What it controls |
 | --- | --- | --- |
-| General | App | Working directory, worktrees from other tools, Open in apps, tab order, preview tabs, auto save, confirmations |
+| General | App | Working directory, worktrees from other tools, Open in apps, tab order, preview tabs, confirmations |
 | Appearance | App | Language, menu bar, theme, colour theme, UI zoom, reduce motion, window translucency, sidebar, inspector, status bar, title bar, terminal palette matching |
 | Notifications | App | Desktop banners, sounds, per-event switches, do not disturb, quiet hours, focus muting, test notification, muted workspaces |
 | Keyboard shortcuts | App | Keymap editor with recording, per-action disable and reset, filters, conflict notes |

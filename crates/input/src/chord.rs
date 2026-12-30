@@ -113,7 +113,11 @@ fn function_key(key: ChordKey) -> bool {
     matches!(key, ChordKey::F(_))
 }
 
-fn parse_key(text: &str) -> Result<ChordKey, String> {
+/// A key as the keybindings file names it: one ASCII character or a key name.
+///
+/// # Errors
+/// A sentence naming the unsupported or unknown key.
+pub fn parse_key(text: &str) -> Result<ChordKey, String> {
     let mut chars = text.chars();
     if let (Some(ch), None) = (chars.next(), chars.next()) {
         return if ch.is_ascii() && !ch.is_ascii_control() {
@@ -153,7 +157,8 @@ fn parse_key(text: &str) -> Result<ChordKey, String> {
 }
 
 /// Key name as stored in the file: the character, or a name `parse` reads back.
-fn key_name(key: ChordKey) -> String {
+#[must_use]
+pub fn key_name(key: ChordKey) -> String {
     match key {
         ChordKey::Char(' ') => "Space".to_owned(),
         ChordKey::Char(ch) => ch.to_ascii_uppercase().to_string(),

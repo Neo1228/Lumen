@@ -222,6 +222,7 @@ impl State {
     /// `ssh` asking for a passphrase.
     pub(crate) fn scene_remote_askpass(&mut self) {
         self.scene_remote_hosts();
+        // Unbounded: a scene, nothing is sent.
         let (reply, _) = std::sync::mpsc::channel();
         self.app.settings_ui.remote.question = Some(AskpassPrompt::seeded(
             "Enter passphrase for key '/home/dev/.ssh/id_ed25519': ",

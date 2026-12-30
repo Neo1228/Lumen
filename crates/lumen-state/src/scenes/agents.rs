@@ -176,7 +176,9 @@ impl State {
 
     /// The Skills page with a skill that changed since it was approved, its review open.
     pub(super) fn scene_skills_review(&mut self) {
-        let root = std::env::temp_dir().join("lumen-scene-review");
+        // This window's own folder: the scene rewrites the skill after approving it, so a shared
+        // one lets another process restore the text in between and no change shows.
+        let root = self.host.data_dir.join("lumen-scene-review");
         let skill = root.join(".claude/skills/release-notes");
         let write = |path: &std::path::Path, text: &str| {
             if let Some(parent) = path.parent() {
@@ -304,5 +306,19 @@ impl State {
             self.scene_subagent_approval();
         }
         self.simulate_turn(Some((index, 1)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_skill_review_scene_shows_a_change_from_a_folder_of_its_own() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-scene", "review");
+        let mut state = State::new_with_data_dir(dir.to_path_buf());
+        state.scene_skills_review();
+        assert!(state.ws.cwd.starts_with(&*dir), "{:?}", state.ws.cwd);
+        assert!(state.skills_review().is_some_and(|review| review.changed));
     }
 }

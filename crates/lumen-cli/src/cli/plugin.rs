@@ -903,22 +903,7 @@ fn catalog(parsed: &spec::Parsed, data: &Path, json_out: bool) -> Result<i32, Cl
 }
 
 fn slug_id(name: &str) -> String {
-    let mut out = String::new();
-    for ch in name.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-    }
-    while out.ends_with('-') {
-        out.pop();
-    }
-    if out.is_empty() {
-        "plugin".to_owned()
-    } else {
-        out
-    }
+    lumen_common::text::slug_or(name, "plugin")
 }
 
 /// Whether `approve` names the plugin fingerprint: all of it, or a prefix long enough that an

@@ -8,6 +8,7 @@ impl State {
         let prefs = &self.ws.nav.list.prefs;
         let query = self.chats.search.trim().to_lowercase();
         let active = self.active_worktree();
+        let context = self.row_context();
         let mut sleeping = 0usize;
         let mut archived = 0usize;
         let mut groups: Vec<WorkspaceGroupView> = Vec::new();
@@ -19,7 +20,7 @@ impl State {
             }
             let mut rows: Vec<WorkspaceRowView> = Vec::new();
             for item in &repo.items {
-                let row = self.row_view(repo, item, active);
+                let row = self.row_view(repo, item, active, &context);
                 if row.archived {
                     archived += 1;
                 } else if row.sleeping {
@@ -452,5 +453,94 @@ impl State {
             .repos
             .iter()
             .any(|repo| !repo.items.is_empty())
+    }
+}
+
+#[cfg(test)]
+mod timing {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+
+    use lumen_provider::ApprovalRequest;
+
+    use super::*;
+
+    #[test]
+    #[ignore = "timing run, not a check"]
+    fn workspace_list_view_time() {
+        let data = lumen_common::testutil::TestDir::with_prefix("lumen-list", "timing");
+        let mut state = State::new_with_data_dir(data.to_path_buf());
+        state.new_session();
+        let mut run = crate::turn_machine::Run::new(
+            None,
+            Arc::new(AtomicBool::new(false)),
+            state.ws.cwd.clone(),
+            usize::MAX,
+        );
+        run.id = state.chat.turn.next_id();
+        let session = state.active_session_id();
+        let _ = state.chat.turn.begin(&session, run);
+        let owner = state.turn_owner();
+        for _ in 0..4 {
+            let hook = state.approval_hook(owner).expect("hook");
+            std::thread::spawn(move || hook(ApprovalRequest::tool("run_command", "cargo test")));
+        }
+        lumen_common::testutil::wait_for("cards", || state.pending_approvals().len() == 4);
+
+        let repos: Vec<ScanRepo> = (0..8)
+            .map(|r| {
+                let root = data.join(format!("repo{r}"));
+                let items = (0..25)
+                    .map(|w| {
+                        let path = root.join(format!("tree{w}"));
+                        std::fs::create_dir_all(&path).expect("tree");
+                        ScanItem {
+                            entry: WorktreeEntry {
+                                path,
+                                head: String::new(),
+                                branch: Some(format!("wt/{w}")),
+                                detached: false,
+                                bare: false,
+                                locked: false,
+                                prunable: false,
+                            },
+                            evidence: Evidence::default(),
+                        }
+                    })
+                    .collect();
+                ScanRepo {
+                    root,
+                    base: "main".to_owned(),
+                    items,
+                    hidden: Vec::new(),
+                    git: true,
+                    extras: Default::default(),
+                }
+            })
+            .collect();
+        for n in 0..10 {
+            let muted = data.join(format!("muted{n}"));
+            std::fs::create_dir_all(&muted).expect("muted");
+            state.attention.mute(muted.to_string_lossy().into_owned());
+        }
+        state.ws.nav.list.repos = repos;
+
+        let row = data.join("repo0/tree0");
+        let started = Instant::now();
+        for _ in 0..200 {
+            assert!(!state.is_workspace_muted(std::hint::black_box(&row)));
+        }
+        println!(
+            "LATENCY is_workspace_muted: {:.3} us per row, 10 muted entries",
+            started.elapsed().as_secs_f64() * 5_000.0
+        );
+        let started = Instant::now();
+        for _ in 0..20 {
+            assert_eq!(state.workspace_list_view().total, 200);
+        }
+        println!(
+            "LATENCY workspace_list_view: {:.3} ms, 200 rows, 4 approvals, 10 muted",
+            started.elapsed().as_secs_f64() * 50.0
+        );
     }
 }

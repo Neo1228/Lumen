@@ -143,12 +143,4 @@ impl State {
         }
         rows
     }
-
-    /// Select a chat session by id (used by the sidebar chats tree).
-    pub fn bots_select_chat(&mut self, session_id: &str) {
-        if let Some(index) = self.chats.sessions.iter().position(|s| s.id == session_id) {
-            self.select_session(index);
-            self.home();
-        }
-    }
 }

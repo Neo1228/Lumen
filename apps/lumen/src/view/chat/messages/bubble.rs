@@ -1,6 +1,8 @@
 //! The user message bubble, its fold and attachment row.
 
 use super::*;
+use crate::theme_tokens::SPACE_LG_PLUS;
+use crate::theme_tokens::{HAIRLINE, SPACE_XL_PLUS};
 use crate::theme_tokens::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Text of a message without its reply quote header.
@@ -96,7 +98,7 @@ pub(in crate::view) fn user_item(
         .fill(bubble_fill())
         .border(over(t().chat_user_border, bubble_fill()), 1.0)
         .radius(RADIUS_XL)
-        .padding(Edges::xy(15.0, 11.0))
+        .padding(Edges::xy(SPACE_XL_PLUS + HAIRLINE, SPACE_LG_PLUS))
         .gap(0.0);
     // The bubble hugs the right edge; its text starts after the 1px border and `px-3.5`.
     let left = chat_w - bubble_w + 15.0;

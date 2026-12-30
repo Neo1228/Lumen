@@ -188,23 +188,10 @@ fn local_draft(messages: &[Msg], record: &Record) -> String {
 
 /// A folder name for the skill: lowercase ASCII words of `text` joined by dashes.
 fn slug(text: &str) -> String {
-    let mut out = String::new();
-    for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('-') {
-            out.push('-');
-        }
-        if out.len() >= NAME_CHARS {
-            break;
-        }
-    }
-    let out = out.trim_end_matches('-').to_owned();
-    if out.is_empty() {
-        "saved-skill".to_owned()
-    } else {
-        out
-    }
+    let slug = lumen_common::text::slug_or(text, "saved-skill");
+    lumen_common::text::prefix_chars(&slug, NAME_CHARS)
+        .trim_end_matches('-')
+        .to_owned()
 }
 
 /// The front matter of a skill named `name` over `text`, keeping the description `text` offers.

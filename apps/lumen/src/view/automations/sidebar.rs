@@ -1,6 +1,7 @@
 //! The settings column of the editor dialog.
 
 use super::*;
+use crate::view::theme::ICON_SM;
 use crate::view::theme::{SPACE_2XL, SPACE_MD, SPACE_XS};
 
 pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
@@ -25,7 +26,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             .size(Size::Fixed(inner), Size::Fixed(32.0))
             .gap(SPACE_XS)
             .child(
-                chip_button(
+                checkable_button(
                     state,
                     &tr("automations.editor.mode.existing"),
                     "automations.editor.mode.existing",
@@ -36,7 +37,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 .on_press(|s: &mut State| s.automation_editor_set_fresh_worktree(false)),
             )
             .child(
-                chip_button(
+                checkable_button(
                     state,
                     &tr("automations.editor.mode.new_run"),
                     "automations.editor.mode.new_run",
@@ -160,7 +161,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
         for (preset, label, chip_w) in line {
             let key = format!("automations.editor.preset.{}", preset.key());
             line_row = line_row.child(
-                chip_button(state, &label, &key, draft.preset == preset, chip_w + extra)
+                checkable_button(state, &label, &key, draft.preset == preset, chip_w + extra)
                     .role("radio")
                     .on_press(move |s: &mut State| s.automation_editor_set_preset(preset)),
             );
@@ -218,7 +219,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         AppIcon::Minus,
                         "automations.editor.time.minus",
                         &tr("automations.editor.time.minus"),
-                        12.0,
+                        ICON_SM,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.automation_editor_step_time(-step_minutes)),
@@ -237,7 +238,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         AppIcon::Plus,
                         "automations.editor.time.plus",
                         &tr("automations.editor.time.plus"),
-                        12.0,
+                        ICON_SM,
                         muted(),
                     )
                     .on_press(move |s: &mut State| s.automation_editor_step_time(step_minutes)),
@@ -264,7 +265,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         AppIcon::ChevronLeft,
                         "automations.editor.weekday.prev",
                         &tr("automations.editor.weekday.prev"),
-                        12.0,
+                        ICON_SM,
                         muted(),
                     )
                     .on_press(|s: &mut State| {
@@ -289,7 +290,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                         AppIcon::ChevronRight,
                         "automations.editor.weekday.next",
                         &tr("automations.editor.weekday.next"),
-                        12.0,
+                        ICON_SM,
                         muted(),
                     )
                     .on_press(|s: &mut State| {
@@ -342,7 +343,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
             .size(Size::Fixed(inner), Size::Fixed(30.0))
             .gap(SPACE_XS)
             .child(
-                chip_button(
+                checkable_button(
                     state,
                     &tr("automations.editor.catchup.skip"),
                     "automations.editor.catchup.skip",
@@ -355,7 +356,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 }),
             )
             .child(
-                chip_button(
+                checkable_button(
                     state,
                     &tr("automations.editor.catchup.once"),
                     "automations.editor.catchup.once",
@@ -368,7 +369,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
                 }),
             )
             .child(
-                chip_button(
+                checkable_button(
                     state,
                     &tr("automations.editor.catchup.all"),
                     "automations.editor.catchup.all",

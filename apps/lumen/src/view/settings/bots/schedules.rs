@@ -46,7 +46,7 @@ pub(super) fn schedule_rows(
                     ),
                     move |s| s.bots_set_schedule_enabled(&toggle_id, !on),
                 ),
-                danger_button(
+                destructive_action(
                     state,
                     kp,
                     &format!("bots.sched.remove.{}", item.id),

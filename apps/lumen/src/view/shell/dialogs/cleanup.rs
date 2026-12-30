@@ -1,7 +1,9 @@
 //! The workspace cleanup dialog.
 
 use super::*;
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::{SPACE_2XL, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
+use crate::view::theme::ICON_MD;
 use crate::view::widgets::inline_empty;
 
 // ---- cleanup ---------------------------------------------------------------------------------
@@ -93,7 +95,7 @@ pub(super) fn cleanup_row(
     line = line.child(
         col()
             .size(Size::Grow(1.0), Size::Fixed(36.0))
-            .gap(3.0)
+            .gap(SPACE_2XS_PLUS)
             .child(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(18.0))
@@ -151,7 +153,7 @@ pub(super) fn cleanup_dialog(state: &State, view: &CleanupView, width: f32, heig
                     .size(Size::Grow(1.0), Size::Fixed(40.0))
                     .align(Align::Center)
                     .gap(SPACE_MD)
-                    .child(crate::view::widgets::loading_spinner(14.0, cyan()))
+                    .child(crate::view::widgets::loading_spinner(ICON_MD, cyan()))
                     .child(fixed_label(
                         &fit_text(&view.progress, FS_BODY, inner - 24.0, false),
                         FS_BODY,
@@ -552,7 +554,7 @@ pub(super) fn cleanup_confirm(
         blocks.push((list, height));
     }
     if view.discarding > 0 {
-        blocks.push(error_block(
+        blocks.push(nav_error(
             &tr_args("cleanup.discarding", &[("n", Arg::Usize(view.discarding))]),
             inner,
         ));

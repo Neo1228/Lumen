@@ -266,21 +266,10 @@ fn trim_body(body: &str) -> String {
 }
 
 fn slugify(title: &str) -> String {
-    let mut slug = String::new();
-    let mut dash = false;
-    for ch in title.chars() {
-        if ch.is_ascii_alphanumeric() {
-            slug.push(ch.to_ascii_lowercase());
-            dash = false;
-        } else if !dash && !slug.is_empty() {
-            slug.push('-');
-            dash = true;
-        }
-        if slug.len() >= MAX_SLUG_CHARS {
-            break;
-        }
-    }
-    slug.trim_matches('-').to_owned()
+    let slug = lumen_common::text::slug(title);
+    lumen_common::text::prefix_chars(&slug, MAX_SLUG_CHARS)
+        .trim_end_matches('-')
+        .to_owned()
 }
 
 fn run_program(program: &str, args: &[&str], root: &Path) -> Result<Value, String> {

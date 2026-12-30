@@ -86,7 +86,7 @@ impl State {
                 submenu: status_items,
                 ..entry("Move to Status", MenuAction::OpenStatusSubmenu)
             },
-            after_separator(entry("Hand to bot…", MenuAction::OpenAgentCatalog)),
+            after_separator(self.hand_to_bot_entry(&row)),
             after_separator(disabled_unless(
                 MenuEntry {
                     submenu: open_in_items,
@@ -124,6 +124,24 @@ impl State {
             });
         }
         Some(rows)
+    }
+
+    /// "Hand to bot…": one row per bot in its submenu.
+    fn hand_to_bot_entry(&self, row: &crate::workspaces::WorkspaceRowView) -> MenuEntry {
+        let action = |bot: Option<&str>| MenuAction::HandToBot {
+            bot: bot.map(str::to_owned),
+            path: row.path.clone(),
+            name: row.name.clone(),
+        };
+        let menu = MenuEntry {
+            submenu: self
+                .bots_list()
+                .iter()
+                .map(|bot| entry(&bot.name, action(Some(&bot.id))))
+                .collect(),
+            ..entry("Hand to bot…", action(None))
+        };
+        disabled_unless(menu, self.bots_enabled() && !row.missing)
     }
 
     /// Rows of the Parent & Children submenu of the worktree at `path`.

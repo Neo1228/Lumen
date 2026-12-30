@@ -10,7 +10,6 @@ pub enum Confirm {
     ClearInbox,
     ClearRecents,
     ForgetTrust,
-    McpRemove(String),
     BotRemove(String),
     /// `<bot id>/<connector slug>`.
     BotConnectorRemove(String),
@@ -19,7 +18,6 @@ pub enum Confirm {
     BotScheduleRemove(String),
     VoiceModelRemove(u8),
     BotWebhookRemove(String),
-    AutomationRemove(String),
     AccountRemove(String),
     /// `<cli id>/<account id>`.
     CliAccountRemove(String),

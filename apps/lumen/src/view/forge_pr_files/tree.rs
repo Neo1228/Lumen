@@ -180,7 +180,12 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
     // Filter row.
     let focus = files.filter_focus;
     let filter_h = 36.0;
-    let field_w = (width - 20.0 - 6.0 - 28.0).max(60.0);
+    let clear_w = if files.query.is_empty() {
+        0.0
+    } else {
+        6.0 + 28.0
+    };
+    let field_w = (width - 20.0 - clear_w).max(60.0);
     let field = row()
         .key(format!("{key_prefix}pr.tree.filter"))
         .role("textbox")
@@ -214,34 +219,32 @@ pub(super) fn pr_tree_sidebar(state: &State, width: f32, height: f32, key_prefix
                 .height(Size::Fixed(16.0)),
         )
     };
-    let filter_hover = is_hovered(state, &format!("{key_prefix}pr.tree.filter_toggle"));
+    let filter_hover = is_hovered(state, &format!("{key_prefix}pr.tree.filter_clear"));
+    // The field itself takes focus on press; a button appears only when there is text to clear.
+    let clear = (!files.query.is_empty()).then(|| {
+        crate::view::widgets::controls::icon_button(
+            state,
+            IconButtonSpec::new(
+                &format!("{key_prefix}pr.tree.filter_clear"),
+                &tr("inspector.search.clear_search"),
+                icons::svg(AppIcon::Close),
+            )
+            .size(28.0)
+            .icon_size(ICON_MD)
+            .ink(fg_text())
+            .fill(if filter_hover { t().accent } else { canvas() })
+            .radius(RADIUS_MD),
+            |s: &mut State| s.pr_clear_file_filter(),
+        )
+        .border(divider(), 1.0)
+    });
     let filter_row = row()
         .size(Size::Fixed(width), Size::Fixed(filter_h))
         .padding(edges(SPACE_LG, 0.0, SPACE_LG, 0.0))
         .gap(SPACE_SM)
         .align(Align::Center)
         .child(field)
-        .child(
-            crate::view::widgets::controls::icon_button(
-                state,
-                IconButtonSpec::new(
-                    &format!("{key_prefix}pr.tree.filter_toggle"),
-                    &tr("inspector.files.filter"),
-                    icons::svg(AppIcon::Search),
-                )
-                .size(28.0)
-                .icon_size(ICON_MD)
-                .ink(if files.filter_focus || !files.query.is_empty() {
-                    fg_text()
-                } else {
-                    muted()
-                })
-                .fill(if filter_hover { t().accent } else { canvas() })
-                .radius(RADIUS_MD),
-                |s: &mut State| s.pr_clear_file_filter(),
-            )
-            .border(divider(), 1.0),
-        );
+        .children(clear);
     let list_h = (height - 32.0 - 1.0 - filter_h).max(0.0);
     let mut list = col().size(Size::Fixed(width), Size::Fixed(list_h)).clip();
     let mut y = 0.0_f32;

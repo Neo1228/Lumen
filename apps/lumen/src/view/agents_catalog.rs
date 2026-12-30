@@ -5,6 +5,7 @@ use crate::view::theme::RADIUS_XS;
 use crate::view::theme::{
     FS_MD, FS_XL, SPACE_2XL, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
 };
+use crate::view::theme::{HAIRLINE, ICON_LG, SPACE_2XS_PLUS, SPACE_XS_PLUS};
 use std::fmt::Write as _;
 
 use crate::state::{AgentCli, AgentCliStatus, AgentField, AgentSessionEntry, FieldBox};
@@ -28,7 +29,7 @@ use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 
 /// Side of a CLI's brand mark in its row.
-const ICON_MARK: f32 = 16.0;
+const ICON_MARK: f32 = ICON_LG;
 
 const PANEL_W: f32 = 760.0;
 const PANEL_MAX_H: f32 = 720.0;
@@ -621,7 +622,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
         .radius(RADIUS_SM)
         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
         .align(Align::Center)
-        .gap(1.0)
+        .gap(HAIRLINE)
         .clip();
     let id = cli.id.to_owned();
     input = input.on_press(move |s: &mut State| s.begin_agent_edit(&id, field));
@@ -650,7 +651,7 @@ fn field_row(state: &State, cli: &AgentCli, field: AgentField, width: f32) -> El
     }
     col()
         .size(Size::Fixed(width), Size::Fixed(FIELD_H))
-        .gap(3.0)
+        .gap(SPACE_2XS_PLUS)
         .child(
             row()
                 .size(Size::Fixed(width), Size::Fixed(16.0))
@@ -701,7 +702,7 @@ fn session_row(state: &State, entry: &AgentSessionEntry, content_w: f32, now: u6
     row()
         .key(format!("agents.session.{}.{}", entry.agent, entry.id))
         .size(Size::Fixed(content_w), Size::Fixed(SESSION_ROW_H))
-        .padding(edges(SPACE_LG, 5.0, SPACE_SM, 5.0))
+        .padding(edges(SPACE_LG, SPACE_XS_PLUS, SPACE_SM, SPACE_XS_PLUS))
         .gap(SPACE_LG)
         .align(Align::Center)
         .child(dot(t().callout_note))

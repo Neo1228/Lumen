@@ -1,14 +1,15 @@
 //! The terminal toolbar and its floating buttons.
 
 use super::*;
+use crate::theme_tokens::SPACE_XS_PLUS;
 use crate::view::theme::{SPACE_MD, SPACE_SM, SPACE_XS};
 
 /// Title (standalone terminal only), tabs, split controls, floating toggle, quick commands,
-/// history, broadcast, find, copy, restart, close/back and the overflow menu.
+/// history, broadcast, find, copy, restart and the overflow menu. A terminal in its own centre
+/// tab is left and closed from the tab strip, so the toolbar has no close button of its own.
 pub(super) fn terminal_toolbar(
     state: &State,
     embedded: bool,
-    split_mode: bool,
     key_prefix: &str,
     title: Option<&str>,
     rename: Option<&RenameView>,
@@ -32,6 +33,8 @@ pub(super) fn terminal_toolbar(
     // A pane this narrow cannot hold every icon: the floating toggle and split-right drop out
     // (both stay in the more menu) so the remaining targets keep their full 24px.
     let tight = card_w < 340.0;
+    // Its generic name would only repeat that tab; a program's own title still shows.
+    let named_by_tab = !embedded && title.is_none();
     let broadcast_available = !compact && state.terminal_broadcast_available();
     // Reserve the right-hand controls first so the title and tabs only take what is left.
     let mut right_w = 0.0;
@@ -60,9 +63,6 @@ pub(super) fn terminal_toolbar(
     if broadcast_available {
         add_button(76.0);
     }
-    if !embedded {
-        add_button(24.0);
-    }
     let left_budget = (card_w - 18.0 - right_w - 6.0 * (right_n + 2.0)).max(0.0);
     let mut toolbar = row()
         .size(Size::Grow(1.0), Size::Fixed(TERMINAL_TOOLBAR_H))
@@ -90,7 +90,7 @@ pub(super) fn terminal_toolbar(
         }
     } else if tabs.len() <= 1 {
         toolbar = toolbar.child(El::icon(icons::svg(AppIcon::Terminal), ICON_MD, muted()));
-        if title_budget >= 36.0 {
+        if title_budget >= 36.0 && !named_by_tab {
             let title_key = format!("{key_prefix}terminal.title");
             let hovered = is_hovered(state, &title_key);
             let shown = fit_text(&label, FS_TINY, title_budget - 20.0, false);
@@ -188,7 +188,7 @@ pub(super) fn terminal_toolbar(
                 row()
                     .size(Size::Fixed(w), Size::Fixed(24.0))
                     .padding(Edges::xy(SPACE_MD, 0.0))
-                    .gap(5.0)
+                    .gap(SPACE_XS_PLUS)
                     .radius(RADIUS_SM)
                     .align(Align::Center),
                 move |s: &mut State| {
@@ -223,7 +223,7 @@ pub(super) fn terminal_toolbar(
                     AppIcon::Plus,
                     &format!("{key_prefix}terminal.new_tab"),
                     &tr("terminal.new_tab"),
-                    12.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(|s: &mut State| {
@@ -239,7 +239,7 @@ pub(super) fn terminal_toolbar(
                     AppIcon::Close,
                     &format!("{key_prefix}terminal.close_tab"),
                     &tr("terminal.close_tab"),
-                    12.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(|s: &mut State| s.terminal_close_active_tab()),
@@ -258,7 +258,7 @@ pub(super) fn terminal_toolbar(
                         AppIcon::History,
                         &format!("{key_prefix}terminal.history"),
                         &tr("terminal.history.title"),
-                        13.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(|s: &mut State| {
@@ -276,7 +276,7 @@ pub(super) fn terminal_toolbar(
                 AppIcon::Search,
                 &format!("{key_prefix}terminal.find"),
                 &tr("terminal.find_in_terminal"),
-                13.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| {
@@ -292,7 +292,7 @@ pub(super) fn terminal_toolbar(
                         AppIcon::Copy,
                         &format!("{key_prefix}terminal.copy"),
                         &tr("terminal.copy_output"),
-                        13.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.terminal_copy()),
@@ -303,7 +303,7 @@ pub(super) fn terminal_toolbar(
                         AppIcon::Refresh,
                         &format!("{key_prefix}terminal.restart"),
                         &tr("terminal.restart_aria"),
-                        13.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.terminal_restart()),
@@ -321,7 +321,7 @@ pub(super) fn terminal_toolbar(
                         AppIcon::SplitRight,
                         &format!("{key_prefix}terminal.split_right"),
                         &tr("terminal.split_right"),
-                        13.0,
+                        ICON_MD,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.split_terminal_right()),
@@ -334,7 +334,7 @@ pub(super) fn terminal_toolbar(
                     AppIcon::SplitDown,
                     &format!("{key_prefix}terminal.split_down"),
                     &tr("terminal.split_down"),
-                    13.0,
+                    ICON_MD,
                     muted(),
                 )
                 .on_press(|s: &mut State| s.split_terminal_down()),
@@ -346,35 +346,11 @@ pub(super) fn terminal_toolbar(
                 AppIcon::More,
                 &format!("{key_prefix}terminal.more"),
                 &tr("terminal.more"),
-                13.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.open_terminal_more_menu()),
-        )
-        .then_if(!embedded, |row_el| {
-            let chat_label = if split_mode {
-                tr("terminal.close_split")
-            } else {
-                tr("terminal.back_to_chat")
-            };
-            row_el.child(
-                icon_button(
-                    state,
-                    AppIcon::Close,
-                    &format!("{key_prefix}terminal.chat"),
-                    &chat_label,
-                    13.0,
-                    muted(),
-                )
-                .on_press(move |s: &mut State| {
-                    if split_mode {
-                        s.toggle_split_terminal();
-                    } else {
-                        s.select_center_chat();
-                    }
-                }),
-            )
-        });
+        );
     toolbar
 }
 

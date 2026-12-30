@@ -1,8 +1,67 @@
 //! Building the workspace rows.
 
+use std::collections::HashSet;
+use std::sync::Arc;
+
+use lumen_companion::window_registry::workspace_key;
+
 use super::*;
 
+/// What every row of one list asks about, worked out once: asking per row locked and copied
+/// the approvals and walked all rows again for each.
+pub(crate) struct RowContext {
+    approvals: Vec<Arc<PendingApproval>>,
+    /// Folders of the running chat turns that a row lists.
+    turn_folders: Vec<PathBuf>,
+    /// The folder each waiting chat-turn call asks from; `None` when no row lists it.
+    asking: Vec<Option<PathBuf>>,
+    /// Workspaces other windows hold.
+    claimed: HashSet<String>,
+}
+
+impl RowContext {
+    /// Whether the chat turn's status belongs to the card at `path`: its own folder, or the
+    /// open card when no listed worktree matches (a seeded scene).
+    fn turn_shown_on(&self, path: &Path, active: bool) -> bool {
+        if self.turn_folders.is_empty() {
+            active
+        } else {
+            self.turn_folders.iter().any(|at| at == path)
+        }
+    }
+
+    /// Only the row of an asking turn's folder waits, not every row with a turn. A turn in a
+    /// folder no row lists shows on the active row.
+    fn asks_on(&self, path: &Path, active: bool) -> bool {
+        self.asking
+            .iter()
+            .any(|at| at.as_deref().map_or(active, |at| at == path))
+    }
+}
+
 impl State {
+    pub(crate) fn row_context(&self) -> RowContext {
+        let approvals = self.chat.approval.gate.pending();
+        let turn_folders = self
+            .chat
+            .turn
+            .running()
+            .map(|(_, run)| run.cwd.clone())
+            .filter(|at| self.lists_worktree(at))
+            .collect();
+        let asking = approvals
+            .iter()
+            .filter(|item| matches!(item.owner, crate::approvals::Owner::Turn(_)))
+            .map(|item| Some(self.approval_cwd(item)).filter(|cwd| self.lists_worktree(cwd)))
+            .collect();
+        RowContext {
+            turn_folders,
+            asking,
+            claimed: self.ws.windows.claimed_keys(),
+            approvals,
+        }
+    }
+
     pub(crate) fn workspace_list_pending(&self) -> bool {
         self.ws.nav.list.scanning()
     }
@@ -37,42 +96,6 @@ impl State {
             .repos
             .iter()
             .any(|repo| repo.items.iter().any(|item| item.entry.path == path))
-    }
-
-    /// Whether the chat turn's status and approvals belong to the card at `path`: its own
-    /// folder, or the open card when no listed worktree matches (a seeded scene).
-    pub(crate) fn turn_shown_on(&self, path: &Path, active: bool) -> bool {
-        let mut listed = self
-            .chat
-            .turn
-            .running()
-            .map(|(_, run)| run.cwd.as_path())
-            .filter(|at| self.lists_worktree(at))
-            .peekable();
-        if listed.peek().is_none() {
-            active
-        } else {
-            listed.any(|at| at == path)
-        }
-    }
-
-    /// Only the row of an asking turn's folder waits, not every row with a turn. A turn in a
-    /// folder no row lists shows on the active row.
-    pub(crate) fn turn_asks_on(
-        &self,
-        approvals: &[std::sync::Arc<PendingApproval>],
-        path: &Path,
-        active: bool,
-    ) -> bool {
-        approvals.iter().any(|item| {
-            let cwd = self.approval_cwd(item);
-            matches!(item.owner, crate::approvals::Owner::Turn(_))
-                && if self.lists_worktree(&cwd) {
-                    cwd == path
-                } else {
-                    active
-                }
-        })
     }
 
     pub(crate) fn running_agents_in(&self, path: &Path) -> usize {
@@ -119,6 +142,7 @@ impl State {
         repo: &ScanRepo,
         item: &ScanItem,
         active: Option<&Path>,
+        context: &RowContext,
     ) -> WorkspaceRowView {
         let path = item.entry.path.as_path();
         let key = path.to_string_lossy().into_owned();
@@ -137,9 +161,9 @@ impl State {
             .get(&key)
             .cloned()
             .unwrap_or_default();
-        let approvals = self.pending_approvals();
-        let turn_here = self.turn_shown_on(path, is_active);
-        let main_waiting = self.turn_asks_on(&approvals, path, is_active);
+        let approvals = context.approvals.as_slice();
+        let turn_here = context.turn_shown_on(path, is_active);
+        let main_waiting = context.asks_on(path, is_active);
         let external_needs_you =
             self.agent_status_workspace_dot(&key) == Some(crate::DotState::NeedsYou);
         let needs_you = main_waiting
@@ -150,11 +174,11 @@ impl State {
             || self.fleet.agents.iter().any(|run| {
                 run.status == RunState::Running
                     && self.fleet.folder_of(run.id) == Some(&item.entry.path)
-                    && self.agent_run_waiting(run.id)
+                    && self.run_waits_on(approvals, run.id)
             });
         let busy = turn_here && self.busy();
         let unread_mark = self.ws.nav.list.unread.get(&key).filter(|_| !is_active);
-        let mut marks = self.workspace_marks(path, is_active, main_waiting, unread_mark);
+        let mut marks = self.workspace_marks(path, is_active, main_waiting, unread_mark, approvals);
         if let Some(seeded) = self.ws.nav.list.scene_marks.get(&key) {
             marks.extend(seeded.iter().cloned());
             marks.sort_by_key(|mark| mark_rank(mark.state));
@@ -184,7 +208,8 @@ impl State {
             active: is_active,
             sleeping: prefs.sleeping.contains(&key),
             archived: prefs.archived.contains(&key),
-            locked: item.entry.locked || self.ws.windows.owner_of(path).is_some(),
+            locked: item.entry.locked
+                || !context.claimed.is_empty() && context.claimed.contains(&workspace_key(path)),
             missing: item.entry.prunable,
             dirty: item.evidence.dirty,
             ahead: item.evidence.ahead.unwrap_or(0),
@@ -241,6 +266,10 @@ impl State {
 
     /// CLIs still printing in the shells set aside with another workspace.
     pub(crate) fn parked_cli_marks(&self, path: &Path) -> Vec<(String, AgentMarkState)> {
+        // The key below resolves links on disk; skip that for every row when nothing is parked.
+        if self.terms.parked_terminals.workspaces.is_empty() {
+            return Vec::new();
+        }
         let parked = self
             .terms
             .parked_terminals
@@ -267,9 +296,12 @@ impl State {
 
     /// True while a built-in run waits for an approval decision.
     pub(crate) fn agent_run_waiting(&self, id: u32) -> bool {
+        self.run_waits_on(&self.chat.approval.gate.pending(), id)
+    }
+
+    fn run_waits_on(&self, approvals: &[Arc<PendingApproval>], id: u32) -> bool {
         self.ws.nav.list.scene_waiting.contains(&id)
-            || self
-                .pending_approvals()
+            || approvals
                 .iter()
                 .any(|approval| approval.owner == crate::approvals::Owner::Agent(id))
     }
@@ -282,6 +314,7 @@ impl State {
         is_active: bool,
         main_waiting: bool,
         unread: Option<&UnreadMark>,
+        approvals: &[Arc<PendingApproval>],
     ) -> Vec<AgentMark> {
         let mut found: Vec<(String, AgentMarkState)> = Vec::new();
         for run in &self.fleet.agents {
@@ -289,7 +322,9 @@ impl State {
                 continue;
             }
             let state = match run.status {
-                RunState::Running if self.agent_run_waiting(run.id) => AgentMarkState::Waiting,
+                RunState::Running if self.run_waits_on(approvals, run.id) => {
+                    AgentMarkState::Waiting
+                }
                 RunState::Running => AgentMarkState::Working,
                 RunState::Done => AgentMarkState::Done,
                 RunState::Failed => AgentMarkState::Failed,

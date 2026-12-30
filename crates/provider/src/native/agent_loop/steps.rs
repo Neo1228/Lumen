@@ -33,7 +33,8 @@ pub(super) fn run_steps(
         pipeline: gate::builtin_pipeline(gates, request, sibling.is_some(), &vault),
     };
     let mut messages: Vec<Value> = messages_json(&request.system, &request.messages);
-    let responses = crate::openai::responses::applies(&request.provider, base, &request.model);
+    let mut responses =
+        crate::openai::responses::applies(&request.provider, base, &request.model, !request.side);
     if !responses {
         crate::openai::responses::strip_items(&mut messages);
     }
@@ -181,7 +182,17 @@ pub(super) fn run_steps(
                 counted = (0, 0);
                 continue;
             }
-            Err(err) => return Err(err),
+            // The host has no `/responses`: the same turn goes to chat completions.
+            Err(err)
+                if responses
+                    && turn_text.is_empty()
+                    && crate::openai::responses::note_missing(base, &request.model, &err) =>
+            {
+                responses = false;
+                crate::openai::responses::strip_items(&mut messages);
+                continue;
+            }
+            Err(err) => return Err(crate::openai::responses::explain(base, &request.model, err)),
         };
         if streamed && !turn_text.is_empty() {
             streamed_text = true;
@@ -189,6 +200,9 @@ pub(super) fn run_steps(
         if let Some(usage) = response.get("usage").filter(|u| !u.is_null()) {
             counted = (usage_numbers(usage).input_tokens, messages.len());
             totals.add(usage, emit);
+        }
+        if let Some(status) = crate::openai::responses::early_stop(&response) {
+            emit(ChatEvent::Status(status));
         }
         let Some(message) = response.pointer("/choices/0/message") else {
             let detail = truncate_chars(&response.to_string(), 400);
@@ -311,17 +325,17 @@ pub(super) fn run_steps(
             );
             stuck |= note_repeat(&mut repeats, &mut messages, &name, &args, failed);
         }
+        if sibling.is_none()
+            && let Some(round) = crate::native::context::tool_round(&messages[before - 1..])
+        {
+            emit(ChatEvent::ToolRound(round));
+        }
         if stuck {
             return Err(ProviderError::Api(
                 "the agent repeated the same failing tool call and was stopped".to_string(),
             ));
         }
         lift_tool_images(&mut messages, before);
-        if sibling.is_none()
-            && let Some(round) = crate::native::context::tool_round(&messages[before - 1..])
-        {
-            emit(ChatEvent::ToolRound(round));
-        }
     }
 
     // Running out of turns must not pass for finishing while a check still fails.

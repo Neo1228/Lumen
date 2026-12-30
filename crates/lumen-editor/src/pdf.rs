@@ -178,27 +178,12 @@ pub fn find_tool(search_dirs: &[PathBuf]) -> Option<(PdfTool, PathBuf)> {
     for tool in [PdfTool::Pdftoppm, PdfTool::Mutool, PdfTool::QuickLook] {
         for dir in search_dirs {
             let candidate = dir.join(tool.program());
-            if is_executable(&candidate) {
+            if lumen_core::proc::is_program(&candidate) {
                 return Some((tool, candidate));
             }
         }
     }
     None
-}
-
-fn is_executable(path: &Path) -> bool {
-    let Ok(meta) = fs::metadata(path) else {
-        return false;
-    };
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        meta.is_file() && meta.permissions().mode() & 0o111 != 0
-    }
-    #[cfg(not(unix))]
-    {
-        meta.is_file()
-    }
 }
 
 /// A renderer invocation and the PNG file it produces.

@@ -1,6 +1,8 @@
 //! Find in page and the main row.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
+use crate::view::theme::ICON_MD;
 use crate::view::theme::{SPACE_MD, SPACE_XL, SPACE_XS};
 
 pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
@@ -53,7 +55,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
                 AppIcon::ChevronUp,
                 "browser.find.prev",
                 &tr("browser.prev"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_prev()),
@@ -64,7 +66,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
                 AppIcon::ChevronDown,
                 "browser.find.next",
                 &tr("browser.next"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_next()),
@@ -76,7 +78,7 @@ pub(super) fn browser_find_row(state: &State, panel_w: f32) -> El {
                 AppIcon::Close,
                 "browser.find.close",
                 &tr("browser.close_find"),
-                14.0,
+                ICON_MD,
                 muted(),
             )
             .on_press(|s: &mut State| s.browser_find_close()),
@@ -113,7 +115,7 @@ pub(super) fn browser_main_row(state: &State, width: f32, height: f32, page_labe
     let mut main = row()
         .key("browser.main")
         // The sidebar's fill stays inside the card's 1px outline.
-        .padding(edges(1.0, 0.0, 0.0, 0.0))
+        .padding(edges(HAIRLINE, 0.0, 0.0, 0.0))
         .size(Size::Grow(1.0), Size::Fixed(body_h))
         .fill(canvas())
         .gap(0.0);

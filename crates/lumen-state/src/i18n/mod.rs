@@ -4,8 +4,6 @@
 
 mod detect;
 #[cfg(test)]
-mod status_lint;
-#[cfg(test)]
 mod tests;
 
 #[cfg(test)]

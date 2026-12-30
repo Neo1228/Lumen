@@ -5,6 +5,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{DEFAULT_REMOTE_PORT, RemoteSession, RemoteStatus, RemoteTab, SettingsField};
+use crate::theme_tokens::SPACE_SM_PLUS;
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, locked_button, named_button, text_field};
 use crate::view::settings::i18n::tr;
@@ -589,7 +590,7 @@ pub(in crate::view) fn remote_dialog_overlay(state: &State, width: f32, height: 
     let body = col()
         .size(Size::Fixed(panel_w), Size::Grow(1.0))
         .padding(Edges::xy(DIALOG_PAD, 0.0))
-        .gap(7.0)
+        .gap(SPACE_SM_PLUS)
         .child(field_col(
             &tr("Label"),
             SettingsField::RemoteLabel,

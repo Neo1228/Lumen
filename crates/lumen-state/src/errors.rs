@@ -267,7 +267,7 @@ impl State {
             ErrorAction::SwitchModel => {
                 self.execute_palette_command("models");
             }
-            ErrorAction::Install => match on.provider.strip_prefix("acp-") {
+            ErrorAction::Install => match on.provider.strip_prefix(lumen_provider::ACP_PREFIX) {
                 Some(agent) => {
                     if !self.request_agent_install(agent) {
                         self.open_agent_homepage(agent);

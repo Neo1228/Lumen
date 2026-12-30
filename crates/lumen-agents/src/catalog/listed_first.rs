@@ -48,6 +48,10 @@ pub(super) const CLAUDE: AgentSpec = AgentSpec {
     add_dir_flag: Some("--add-dir"),
     has_transcripts: true,
     fork: Some(ForkStyle::Flag("--fork-session")),
+    home_env: Some("CLAUDE_CONFIG_DIR"),
+    skills_dir: Some(".claude"),
+    policy_cli: Some(&CLAUDE_CLI),
+    refuses_root_bypass: true,
     ..BASE
 };
 
@@ -99,6 +103,9 @@ pub(super) const CODEX: AgentSpec = AgentSpec {
     add_dir_flag: Some("--add-dir"),
     has_transcripts: true,
     fork: Some(ForkStyle::Subcommand("fork")),
+    home_env: Some("CODEX_HOME"),
+    skills_dir: Some(".agents"),
+    policy_cli: Some(&CODEX_CLI),
     ..BASE
 };
 
@@ -151,7 +158,7 @@ pub(super) const OPENCODE: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://opencode.ai/install | bash",
         },
-        // https://opencode.ai/v1/docs/ ("Using NPM")
+        // From the "Using NPM" install instructions.
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "npm install -g opencode-ai",
@@ -167,6 +174,7 @@ pub(super) const OPENCODE: AgentSpec = AgentSpec {
     homepage: "https://opencode.ai",
     icon: "prompt",
     headless_args: &["run"],
+    skills_dir: Some(".agents"),
     ..BASE
 };
 
@@ -190,7 +198,7 @@ pub(super) const CURSOR: AgentSpec = AgentSpec {
             platform: None,
             command: "curl https://cursor.com/install -fsS | bash",
         },
-        // https://cursor.com/install?win32=true (Cursor's PowerShell installer)
+        // Cursor's PowerShell installer.
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "irm 'https://cursor.com/install?win32=true' | iex",
@@ -234,7 +242,6 @@ pub(super) const COPILOT: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://gh.io/copilot-install | bash",
         },
-        // https://github.com/github/copilot-cli#installation
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "winget install GitHub.Copilot",
@@ -275,7 +282,6 @@ pub(super) const DROID: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://app.factory.ai/cli | sh",
         },
-        // https://github.com/Factory-AI/factory#installation
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "irm https://app.factory.ai/cli/windows | iex",
@@ -304,7 +310,6 @@ pub(super) const AIDER: AgentSpec = AgentSpec {
             platform: None,
             command: "pip install aider-chat",
         },
-        // https://aider.chat/docs/install.html
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "irm https://aider.chat/install.ps1 | iex",

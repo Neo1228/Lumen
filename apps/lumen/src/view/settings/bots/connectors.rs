@@ -159,10 +159,13 @@ pub(super) fn connector_form(
         && let Some(code) = state.bots_telegram_claim_code()
     {
         rows.push(settings_info_row(
-            "Telegram pairing code",
+            &tr_args(
+                "settings_a.bots.pairing_code_title",
+                &[("name", Arg::Str(kind.title()))],
+            ),
             tr_args(
-                "korean.bots.send_it_to_the_bot_in_a_telegram_private_chat_to",
-                &[("code", Arg::Str(&code))],
+                "settings_a.bots.pairing_code_send",
+                &[("code", Arg::Str(&code)), ("name", Arg::Str(kind.title()))],
             ),
         ));
     }
@@ -204,7 +207,7 @@ pub(super) fn connector_form(
                 bot.id,
                 kind.slug()
             )));
-        controls.push(danger_button(
+        controls.push(destructive_action(
             state,
             kp,
             "bots.connector.remove",

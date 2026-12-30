@@ -11,9 +11,9 @@
 //!   in the repeated hour, and the skipped hour simply has no runs).
 
 use super::super::zone::Zone;
-use super::super::zone::civil::{civil_from_days, weekday_of};
 use super::fields::expand_field;
 use crate::error::WorkspaceError;
+use lumen_common::civil::{civil_from_days, weekday_of};
 use std::sync::Arc;
 
 /// Parsed bit sets for the 5 cron fields, plus the zone the fields are read in.

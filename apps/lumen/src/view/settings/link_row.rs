@@ -3,6 +3,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{SettingsPane, SettingsSub};
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::prelude::*;
 use crate::view::settings::i18n::tr;
 use crate::view::settings::metrics::{DESC_FS_PX, DESC_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX};
@@ -119,7 +120,7 @@ pub(in crate::view) fn link_row(
                 row()
                     .size(Size::Grow(1.0), Size::Fixed(LINK_ROW_H))
                     .align(Align::Center)
-                    .gap(14.0)
+                    .gap(SPACE_XL_PLUS)
                     .radius(RADIUS_MD)
                     .child(
                         row()
@@ -193,7 +194,7 @@ pub(in crate::view) fn link_row(
             row()
                 .size(Size::Grow(1.0), Size::Fixed(row_h))
                 .align(Align::Center)
-                .gap(14.0)
+                .gap(SPACE_XL_PLUS)
                 .radius(RADIUS_MD)
                 .child(
                     row()

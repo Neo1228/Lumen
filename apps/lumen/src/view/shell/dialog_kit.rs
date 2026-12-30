@@ -108,7 +108,7 @@ pub(in crate::view) fn field(
 }
 
 /// The shared error banner, cut to three lines so a long message cannot outgrow its dialog.
-pub(in crate::view) fn error_block(message: &str, inner: f32) -> (El, f32) {
+pub(in crate::view) fn capped_dialog_error(message: &str, inner: f32) -> (El, f32) {
     let mut shown = wrap_to_width(message, FS_SMALL, inner - 2.0 * SPACE_XL, false);
     if shown.len() > 3 {
         let rest = shown.split_off(2).join(" ");
@@ -136,7 +136,7 @@ pub(in crate::view) fn button(
 }
 
 /// A button that destroys something: the shared destructive fill.
-pub(in crate::view) fn danger_button(
+pub(in crate::view) fn destructive_footer_button(
     state: &State,
     key: &str,
     label: &str,

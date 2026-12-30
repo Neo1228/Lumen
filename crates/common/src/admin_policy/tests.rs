@@ -403,3 +403,13 @@ fn configured_agent_commands_are_screened() {
     let only = policy(r#"{"version":1,"providers":["codex-cli"]}"#);
     assert!(only.check_agent_command("claude", &args("-p")).is_err());
 }
+
+#[test]
+fn every_cli_provider_row_is_set() {
+    for cli in CLI_PROVIDERS {
+        assert!(!cli.program.is_empty(), "{cli:?}");
+        assert_eq!(cli.id, format!("{}-cli", cli.program));
+        assert!(cli.base_url_env.ends_with("_BASE_URL"), "{cli:?}");
+        assert_eq!(cli.takes_deny_rules, cli.program == "claude", "{cli:?}");
+    }
+}

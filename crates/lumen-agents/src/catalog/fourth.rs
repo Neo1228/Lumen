@@ -81,7 +81,6 @@ pub(super) const HERMES: AgentSpec = AgentSpec {
             platform: None,
             command: "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash",
         },
-        // https://hermes-agent.nousresearch.com/docs/user-guide/windows-native
         InstallCommand {
             platform: Some(Platform::Windows),
             command: "iex (irm https://hermes-agent.nousresearch.com/install.ps1)",

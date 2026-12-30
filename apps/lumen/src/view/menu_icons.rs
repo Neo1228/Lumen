@@ -297,7 +297,9 @@ fn glyph(action: &MenuAction) -> &'static LazyLock<String> {
         MenuAction::NewSession => &PLUS,
         MenuAction::OpenBrowserPanel => &GLOBE,
         MenuAction::OpenTasks => &LIST_CHECKS,
-        MenuAction::OpenAgentCatalog => &BOT,
+        MenuAction::OpenAgentCatalog | MenuAction::HandToBot { bot: None, .. } => &BOT,
+        // One row per bot: a set of choices, like the picks above.
+        MenuAction::HandToBot { .. } => &BLANK,
         MenuAction::ToggleSidebar => &SIDEBAR,
         MenuAction::ToggleInspector => &PANEL_RIGHT,
         MenuAction::ShowInspectorTab(tab) => crate::view::panes::inspector_view(*tab).menu_icon,

@@ -36,14 +36,13 @@ pub(crate) use instructions::{
     instruction_files, pinned_memory_files,
 };
 pub(crate) use mentions::expand_mentions;
-#[cfg(test)]
 pub(crate) use replay::Context;
 #[cfg(test)]
 use replay::*;
 pub(crate) use replay::{
     ShakenRow, applies_shake, build_context_for_model_with_images, cut_prompt,
     estimate_messages_for_model, is_context_marker, is_live_summary, live_start, marker_message,
-    replay_content, replayed_images, shaken_rows, tool_activity_block,
+    reasoning_tokens, replay_content, replayed_images, shaken_rows, tool_activity_block,
 };
 
 // ---- context window ----

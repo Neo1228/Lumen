@@ -1,6 +1,7 @@
 //! Bookmarks, history and downloads.
 
 use super::*;
+use crate::view::theme::{ICON_SM, ICON_XS};
 use crate::view::theme::{SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XS};
 use crate::view::widgets::inline_empty;
 use crate::view::widgets::list_row::ListRow;
@@ -51,7 +52,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                         AppIcon::Close,
                         "browser.overlay.close",
                         &tr("browser.drawer.close"),
-                        12.0,
+                        ICON_SM,
                         muted(),
                     )
                     .on_press(|s: &mut State| s.browser_close_overlay()),
@@ -142,7 +143,7 @@ pub(super) fn browser_library_overlay(state: &State, x: f32, y: f32, w: f32, h: 
                                 AppIcon::Close,
                                 &format!("browser.bookmarks.remove.{index}"),
                                 &tr("browser.bookmark.remove"),
-                                10.0,
+                                ICON_XS,
                                 muted(),
                             )
                             .on_press(move |s: &mut State| s.browser_bookmark_remove(index)),

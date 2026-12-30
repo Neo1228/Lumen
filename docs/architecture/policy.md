@@ -8,8 +8,6 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 
 ### One decision, asked from many places
 
-These already share one decider. They stay.
-
 | Decider | Decides | Asked from |
 | --- | --- | --- |
 | `AdminPolicy::check_tool` (`common/src/admin_policy/mod.rs`, matcher `command.rs`) | administrator deny of a tool or shell command | `Pipeline::forbidden`; `native/gate.rs` (`screening`); `native/approval.rs`; `native/agent_tools.rs`; `mcp/manager.rs`; `agentproto/acp.rs`; `lumen-orchestration/src/check.rs` |
@@ -30,7 +28,7 @@ These already share one decider. They stay.
 | `native/gate.rs` (`screening`) | the one wrapper around the hook of an agent CLI: gate hooks, then administrator deny, then the hook. "Always" becomes a single approval |
 | `codex.rs` (`codex exec`), `claude.rs` (one-shot `claude -p`) | only Plan and Full run without a hook |
 
-Left as they were: `codex.rs` `mcp_approval` and the question cards always decline without a hook; `agentproto/claude.rs` answers only Full without one; `native/subagents.rs` denies a stopped subagent.
+Outside `decide`: `codex.rs` `mcp_approval` and the question cards always decline without a hook; `agentproto/claude.rs` answers only Full without one; `native/subagents.rs` denies a stopped subagent.
 
 The CLIs are kept asking when gate hooks screen calls **or** the administrator denies a tool or command (`codex.rs` `run`, `acp.rs` `keeps_asking`). In Plan they are not; a side call or a Plan turn with no hook is not screened by the administrator wrapper either (`registry/mod.rs`), and Codex older than 0.149 still runs its own known-safe commands unasked.
 
@@ -55,7 +53,7 @@ The command sandbox (`common/src/sandbox`, `native/shell.rs`), protected-file re
 
 ### Why Codex is not gated by its own hooks
 
-Codex has [`PreToolUse` hooks](https://learn.chatgpt.com/docs/hooks) (read 2026-12-30), but they cannot carry an approval: `permissionDecision: "ask"` is not supported, a hook that errors, times out or answers badly lets the tool run, and a hook the user has not trusted is skipped. So `untrusted` stays the gate. If Codex drops it, turns stop with an explanation rather than run unasked; `scripts/real-tools.sh` checks the installed Codex's app-server schema for it.
+Codex has `PreToolUse` hooks, but they cannot carry an approval: `permissionDecision: "ask"` is not supported, a hook that errors, times out or answers badly lets the tool run, and a hook the user has not trusted is skipped. So `untrusted` stays the gate. If Codex drops it, turns stop with an explanation rather than run unasked; `scripts/real-tools.sh` checks the installed Codex's app-server schema for it.
 
 A read-only command such as `ls` gets a card from Codex as it does from the built-in agent, which asks about every shell command in Build mode. "Always allow" answers repeats for the session.
 
@@ -69,4 +67,4 @@ Order: deny wins, and a gate hook's allow does not skip the approval step.
 
 ## Tests
 
-`provider/src/agentproto/policy_tests.rs` covers the two behaviour changes; `decide.rs` holds the whole decision matrix.
+`provider/src/agentproto/policy_tests.rs` covers how the agent adapters ask; `decide.rs` holds the whole decision matrix.

@@ -1,5 +1,6 @@
 //! Keyboard and pointer input routing.
 
+mod drag_preview;
 mod key;
 mod key_chat;
 mod key_picker;

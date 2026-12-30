@@ -76,6 +76,7 @@ impl AskpassServer {
         let port = listener.local_addr()?.port();
         let token = format!("{:032x}", rand::random::<u128>());
         let address = format!("127.0.0.1:{port}#{token}");
+        // Unbounded: each helper connection asks once and waits for its answer.
         let (sender, questions) = mpsc::channel();
         std::thread::Builder::new()
             .name("lumen-askpass".to_owned())
@@ -111,6 +112,7 @@ fn serve(mut stream: TcpStream, token: &str, questions: &Sender<AskpassPrompt>) 
         .and_then(Value::as_str)
         .unwrap_or_default()
         .to_owned();
+    // Unbounded: one answer.
     let (reply, answer) = mpsc::channel();
     let question = AskpassPrompt {
         secret: !prompt.contains("(yes/no"),

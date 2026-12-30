@@ -39,6 +39,7 @@ impl Asks {
             waiting: BTreeMap::new(),
             answered,
             unseen: BTreeSet::new(),
+            // Unbounded: one decision per approval card.
             decided: mpsc::channel(),
         }
     }

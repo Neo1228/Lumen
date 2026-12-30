@@ -6,7 +6,7 @@ use super::*;
 
 impl State {
     /// Two fixed bots, held in memory only, so scenes render the same on every run.
-    pub(super) fn scene_bots_seed(&mut self) {
+    pub(crate) fn scene_bots_seed(&mut self) {
         self.automation.bots.prefs.enabled = true;
         self.automation.bots.scene = true;
         let mut cos = Bot {
@@ -153,7 +153,7 @@ impl State {
             }
             let seen = if unread { 0 } else { NOW };
             self.automation.bots.prefs.seen.insert(id.clone(), seen);
-            self.automation.bots.activity.logs.insert(id, logs);
+            self.automation.bots.activity.set_bot_logs(id, logs);
         }
         self.home();
         // The made-up project has no files to list.

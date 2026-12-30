@@ -3,6 +3,8 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationRole, SettingsField};
+use crate::theme_tokens::HAIRLINE;
+use crate::theme_tokens::{SPACE_2XL, SPACE_MD_PLUS};
 use crate::view::prelude::*;
 use crate::view::settings::fields::{action_button, control_fill, text_field};
 use crate::view::settings::i18n::tr;
@@ -291,7 +293,7 @@ fn starter_card(
                 .size(Size::Fixed(width), Size::Fixed(height))
                 .border(if hovered { t().ring } else { control_border() }, 1.0)
                 .radius(RADIUS_MD)
-                .padding(Edges::xy(17.0, 9.0))
+                .padding(Edges::xy(SPACE_2XL + HAIRLINE, SPACE_MD_PLUS))
                 .gap(SPACE_XL)
                 .child(tile_col)
                 .child(
@@ -439,7 +441,7 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
         96.0,
     );
     let mut rows = vec![
-        settings_group_marker("orchestration.title"),
+        settings_group_marker(""),
         skill_row(state, kp, cols.content_w),
         anchored(
             state,

@@ -170,6 +170,36 @@ pub(crate) fn preview_for_call(
     }
 }
 
+/// The user turned off asking before each computer action.
+fn computer_auto_approved(name: &str) -> bool {
+    name.starts_with("computer_")
+        && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
+            .computer_ask_each_action
+}
+
+/// What let a call that changes something run with nobody asked and no approval hook consulted:
+/// `full_access` or `computer_setting`. `None` for a call that asks, and for one that changes
+/// nothing. `required` says a gate hook wanted a person. Calls a hook approves are recorded by
+/// the host that installed the hook.
+pub(crate) fn auto_approved_rule(
+    mode: HarnessMode,
+    name: &str,
+    args: &Value,
+    required: bool,
+) -> Option<&'static str> {
+    let explicit = required
+        || (name == "run_command"
+            && (super::command_sandbox::asks_for_network(args)
+                || !super::user_input::current().pending_names().is_empty()));
+    if explicit || !requires_approval(name, args) {
+        None
+    } else if mode == HarnessMode::Full {
+        Some("full_access")
+    } else {
+        (asks_first(mode) && computer_auto_approved(name)).then_some("computer_setting")
+    }
+}
+
 /// Ask the approval hook (when one is installed) for a decision. Returns `Ok(None)` for a full
 /// approval, `Ok(Some(ids))` for a hunk selection, and an error with the model-facing detail on
 /// denial. `preview` is the same structure the UI showed; selected ids refer to its hunk ids.
@@ -196,11 +226,7 @@ pub(crate) fn request_approval(
     let network = name == "run_command" && super::command_sandbox::asks_for_network(args);
     let explicit = required.is_some() || !secrets.is_empty() || network;
     let settled = !explicit
-        && (!asks_first(mode)
-            || !requires_approval(name, args)
-            || (name.starts_with("computer_")
-                && !lumen_computer::ToolSettings::load(&crate::config::lumen_data_dir())
-                    .computer_ask_each_action));
+        && (!asks_first(mode) || !requires_approval(name, args) || computer_auto_approved(name));
     // Fail closed: unattended callers pass `auto_approve_hook`.
     let hook = match (decide(mode, explicit, settled, hook.is_some()), hook) {
         (Decision::Run, _) => return Ok(None),
@@ -269,6 +295,27 @@ mod effect_tests {
         assert!(!requires_approval("browser_wait", &wait));
         assert!(plan_denied(HarnessMode::Plan, "browser_wait", &wait));
         assert!(requires_approval("mcp__server__tool", &wait));
+    }
+}
+
+#[cfg(test)]
+mod auto_approved_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_a_change_full_access_ran_unprompted_names_a_rule() {
+        let args = json!({"command": "ls"});
+        let rule = |mode, name, required| auto_approved_rule(mode, name, &args, required);
+        assert_eq!(
+            rule(HarnessMode::Full, "run_command", false),
+            Some("full_access")
+        );
+        assert_eq!(rule(HarnessMode::Full, "read_file", false), None);
+        // A gate hook sent it to a card, which the transcript keeps itself.
+        assert_eq!(rule(HarnessMode::Full, "run_command", true), None);
+        assert_eq!(rule(HarnessMode::Build, "run_command", false), None);
+        assert_eq!(rule(HarnessMode::Plan, "run_command", false), None);
     }
 }
 

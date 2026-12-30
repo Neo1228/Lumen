@@ -187,21 +187,10 @@ fn bundle_dirs(home: Option<&Path>) -> Vec<PathBuf> {
 /// Whether an executable called `program` is on `PATH`.
 #[must_use]
 pub fn on_path(program: &str) -> bool {
-    if program.is_empty() || program.contains(['/', '\\']) {
-        return Path::new(program).is_file();
+    if program.contains(['/', '\\']) {
+        return lumen_common::proc::is_program(Path::new(program));
     }
-    let Some(paths) = lumen_common::proc::login_env::var_os("PATH") else {
-        return false;
-    };
-    let exts: &[&str] = if cfg!(windows) {
-        &["", ".exe", ".cmd", ".bat"]
-    } else {
-        &[""]
-    };
-    std::env::split_paths(&paths).any(|dir| {
-        exts.iter()
-            .any(|ext| dir.join(format!("{program}{ext}")).is_file())
-    })
+    !program.is_empty() && lumen_common::proc::find_program(program).is_some()
 }
 
 fn mac_bundle(name: &str, home: Option<&Path>) -> bool {

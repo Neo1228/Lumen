@@ -2,6 +2,7 @@
 //! since it was allowed.
 
 use crate::state::{RegistryRow, RegistryStatus};
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::view::agents_catalog::primary_button;
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
@@ -151,7 +152,7 @@ fn registry_row(state: &State, entry: &RegistryRow, content_w: f32) -> (El, f32)
         .child(
             col()
                 .size(Size::Fixed(text_w), Size::Fixed(54.0 + extra))
-                .gap(3.0)
+                .gap(SPACE_2XS_PLUS)
                 .child(
                     row()
                         .size(Size::Fixed(text_w), Size::Fixed(18.0))

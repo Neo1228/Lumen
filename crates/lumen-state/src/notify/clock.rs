@@ -71,6 +71,7 @@ impl Clock {
             .asked
             .is_none_or(|at| now.saturating_duration_since(at) >= ZONE_REREAD);
         if old && self.answer.is_none() {
+            // Unbounded: one answer.
             let (sender, answer) = std::sync::mpsc::channel();
             std::thread::spawn(move || {
                 let _ = sender.send(read());

@@ -1,6 +1,7 @@
 //! Audio and video viewer: a card with the container metadata and a play button that hands the
 //! file to the OS default player.
 
+use crate::theme_tokens::SPACE_XL_PLUS;
 use crate::view::theme::ALPHA_GHOST;
 use lumen_editor::media_info::{MediaInfo, MediaKind};
 
@@ -123,7 +124,7 @@ pub(in crate::view) fn viewer_media_body(state: &State, width: f32, body_h: f32)
         .fill(sidebar_surface())
         .border(divider(), 1.0)
         .radius(RADIUS_XS)
-        .padding(Edges::xy(14.0, SPACE_XL))
+        .padding(Edges::xy(SPACE_XL_PLUS, SPACE_XL))
         .gap(SPACE_SM)
         .child(
             El::text(

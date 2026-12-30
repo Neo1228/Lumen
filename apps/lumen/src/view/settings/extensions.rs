@@ -2,6 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::SettingsField;
+use crate::theme_tokens::SPACE_2XS_PLUS;
 use crate::theme_tokens::fg_u8;
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -53,7 +54,7 @@ pub(in crate::view) fn plugins_rows(state: &State, content_w: f32, kp: &str) -> 
         .fill(fg_u8(ALPHA_SOFT))
         .border(t().border, 1.0)
         .radius(RADIUS_MD)
-        .padding(Edges::all(3.0))
+        .padding(Edges::all(SPACE_2XS_PLUS))
         .gap(SPACE_2XS);
     for (id, label) in [
         ("all", "All"),

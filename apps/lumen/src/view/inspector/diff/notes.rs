@@ -1,6 +1,7 @@
 //! Line selection, review note cards and the note draft of the diff rows.
 
 use super::*;
+use crate::view::theme::ICON_XS_PLUS;
 use crate::view::theme::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
 
 impl Ctx<'_> {
@@ -146,7 +147,7 @@ impl Ctx<'_> {
                         } else {
                             "git.review_note.resolve"
                         }),
-                        11.0,
+                        ICON_XS_PLUS,
                         if note.resolved { green() } else { muted() },
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
@@ -158,7 +159,7 @@ impl Ctx<'_> {
                         &format!("scm.diff.note.{id}|note-edit"),
                         glyphs::PENCIL,
                         &tr("inspector.diff.edit_note"),
-                        11.0,
+                        ICON_XS_PLUS,
                         muted(),
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))
@@ -170,7 +171,7 @@ impl Ctx<'_> {
                         &del_key,
                         glyphs::TRASH,
                         &tr("inspector.diff.delete_note"),
-                        11.0,
+                        ICON_XS_PLUS,
                         muted(),
                     )
                     .size(Size::Fixed(24.0), Size::Fixed(24.0))

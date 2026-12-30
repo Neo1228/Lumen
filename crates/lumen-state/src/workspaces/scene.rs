@@ -33,6 +33,15 @@ impl State {
         self.models.model = crate::connections::FIXTURE_MODEL.into();
         self.isolate_nav_for_scene();
         self.seed_scene_host();
+        self.leave_launch_folder();
+    }
+
+    /// An empty folder of this window's own for a scene's files, so a scene never reads the
+    /// working directory, the home folder or another process's leftovers.
+    pub(crate) fn scene_fixture_dir(&self, name: &str) -> PathBuf {
+        let root = self.host.data_dir.join(name);
+        let _ = std::fs::remove_dir_all(&root);
+        root
     }
 
     /// Scenes never scan: what they show is seeded, so a snapshot is the same on every machine.
@@ -404,6 +413,25 @@ impl State {
             .map(|(index, _)| index)
             .unwrap_or(0);
         self.handle_context(196.0, 216.0, Some(format!("ws.open.{row}")));
+    }
+
+    /// The card menu with two bots, the pointer on "Hand to bot…" and its submenu open.
+    pub(crate) fn scene_ws_menu_hand_to_bot(&mut self) {
+        self.scene_bots_seed();
+        self.scene_ws_menu();
+        let key = self
+            .frame
+            .context_menu
+            .as_ref()
+            .and_then(|menu| menu.key.clone())
+            .unwrap_or_default();
+        let row = self
+            .context_menu_entries(&key)
+            .iter()
+            .position(|row| matches!(row.action, crate::menus::MenuAction::HandToBot { .. }));
+        if let Some(row) = row {
+            self.menu_pointer_over(Some(&format!("context.item.{row}")));
+        }
     }
 
     /// The blame chip's commit opened in the viewer (`git show` output, seeded for capture).

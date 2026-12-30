@@ -1,5 +1,6 @@
 //! App-level Mobile page: intro, then the pairing QR with paired devices.
 
+use crate::theme_tokens::SPACE_5XL;
 use crate::view::theme::{CONTROL_LG, FS_2XL, ICON_MD, SPACE_LG, SPACE_MD, SPACE_XL};
 use crate::view::theme::{FS_3XL, FS_HERO, RADIUS_CARD};
 use std::cell::RefCell;
@@ -94,18 +95,6 @@ fn button(
     Button::new(spec).on_press(press).build(state)
 }
 
-fn eyebrow() -> El {
-    row()
-        .size(Size::Grow(1.0), Size::Fixed(22.0))
-        .align(Align::Center)
-        .child(fixed_label_semibold(
-            &tr("settings_a.mobile_page.eyebrow"),
-            FS_TINY,
-            muted(),
-            16.0,
-        ))
-}
-
 fn intro(state: &State, width: f32) -> (El, f32) {
     let body_w = (width - 64.0).clamp(260.0, 620.0);
     let lead = wrap_to_width(&tr("settings_a.mobile_page.lead"), FS_BODY, body_w, false);
@@ -120,7 +109,6 @@ fn intro(state: &State, width: f32) -> (El, f32) {
                 .size(Size::Fixed(body_w), Size::Fixed(300.0))
                 .gap(SPACE_XL)
                 .justify(Justify::Center)
-                .child(eyebrow())
                 .child(
                     El::text(
                         fit_text(&tr("settings_a.mobile_page.title"), 24.0, body_w, true),
@@ -213,7 +201,6 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .size(Size::Fixed(content_w - 220.0), Size::Grow(1.0))
         .justify(Justify::Center)
         .gap(SPACE_LG)
-        .child(eyebrow())
         .child(
             El::text(tr("settings_a.mobile_page.pair"), FS_3XL, fg_text())
                 .semibold()
@@ -387,7 +374,7 @@ fn pair_step(state: &State, width: f32) -> (El, f32) {
         .key("mobile.page.pair_step")
         .size(Size::Fixed(content_w), Size::Fixed(340.0))
         .align(Align::Center)
-        .gap(28.0)
+        .gap(SPACE_5XL)
         .child(copy)
         .child(qr_el);
     let footer = row()

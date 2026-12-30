@@ -1006,6 +1006,7 @@ mod cache_mark_tests {
             text: "look".into(),
             reasoning: Vec::new(),
             calls: vec![exchange("f.read:0"), exchange("f.read:0")],
+            rows: 0,
         };
         let mut request = ChatRequest::for_test();
         request.messages = vec![

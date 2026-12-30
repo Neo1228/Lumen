@@ -3,14 +3,15 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{PageKind, State};
+use crate::theme_tokens::{SPACE_4XL, SPACE_SM, SPACE_XL};
 use crate::view::i18n::{align_start, tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::shell::rail::{HistoryDir, history_button};
+use crate::view::theme::ICON_MD;
 use crate::view::theme::RADIUS_XXS;
 use crate::view::theme::{
     FS_SMALL, RADIUS_MD, canvas, divider, edges, fg_text, frame_divider, muted,
 };
-use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::{
@@ -167,8 +168,8 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
     row()
         .key(format!("page.header.{}", kind.key()))
         .size(Size::Fixed(page_w), Size::Fixed(PAGE_HEADER_H))
-        .padding(edges(24.0, 0.0, 24.0, 0.0))
-        .gap(12.0)
+        .padding(edges(SPACE_4XL, 0.0, SPACE_4XL, 0.0))
+        .gap(SPACE_XL)
         .align(Align::Center)
         .child(history_pair(state))
         .child(
@@ -209,7 +210,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                         icons::svg(AppIcon::Ellipsis),
                     )
                     .size(32.0)
-                    .icon_size(ICON_LG)
+                    .icon_size(ICON_MD)
                     .ink(fg_text())
                     .radius(RADIUS_MD),
                     |s: &mut State| {
@@ -227,7 +228,7 @@ fn page_header(state: &State, kind: PageKind, page_w: f32) -> El {
                             .size(Size::Fixed(new_w), Size::Fixed(32.0))
                             .radius(RADIUS_MD)
                             .center()
-                            .gap(6.0)
+                            .gap(SPACE_SM)
                             .child(El::icon(
                                 icons::svg(AppIcon::Plus),
                                 ICON_MD,

@@ -5,6 +5,7 @@
 
 use crate::state::PageKind;
 use crate::theme_tokens::SPACE_XS;
+use crate::theme_tokens::{HAIRLINE, SPACE_LG_PLUS};
 use crate::view::theme::RADIUS_LG;
 use crate::view::widgets::press::Pressable;
 use lumen_framework::Cx;
@@ -296,8 +297,8 @@ pub(crate) fn view(state: &State, _cx: &mut Cx<State>) -> El {
         let mut body = col()
             .size(Size::Fixed(card_w), Size::Fixed(card_h))
             .justify(Justify::Center)
-            .gap(1.0)
-            .padding(Edges::xy(11.0, SPACE_XS))
+            .gap(HAIRLINE)
+            .padding(Edges::xy(SPACE_LG_PLUS, SPACE_XS))
             .child(fixed_label_medium(
                 &fit_text(&name, FS_BODY, card_w - 48.0, true),
                 FS_BODY,

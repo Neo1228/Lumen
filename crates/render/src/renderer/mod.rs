@@ -79,6 +79,8 @@ pub struct Renderer {
     icon_globals_bind_group: BindGroup,
     icon_texture_layout: BindGroupLayout,
     icon_cache: HashMap<IconKey, IconTexture, KeyState>,
+    /// Ink bounds by document address and length.
+    icon_inks: HashMap<(usize, usize), Option<crate::svg_icon::IconInk>, KeyState>,
     /// Sources that failed to rasterise (bounded by `BAD_ICON_LIMIT`): a broken
     /// icon is not parsed again every frame.
     bad_icons: HashSet<&'static str>,

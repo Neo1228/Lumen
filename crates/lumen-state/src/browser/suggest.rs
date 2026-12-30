@@ -16,11 +16,6 @@ pub struct AddressSuggestion {
     pub bookmark: bool,
 }
 
-#[derive(Debug, Default)]
-pub(crate) struct BrowserExt {
-    pub(crate) reload_menu: bool,
-}
-
 /// Bookmarks first, then history, matching `query` in title or address, without repeats.
 #[must_use]
 pub fn suggest(
@@ -58,11 +53,11 @@ impl State {
     /// The reload menu is open.
     #[must_use]
     pub fn browser_reload_menu_open(&self) -> bool {
-        self.parts.terminal_browser.browser.reload_menu
+        self.preview.browser_reload_menu
     }
 
     pub fn browser_reload_menu_close(&mut self) {
-        self.parts.terminal_browser.browser.reload_menu = false;
+        self.preview.browser_reload_menu = false;
     }
 
     /// Reload keeping the cache (the toolbar button).
@@ -97,7 +92,7 @@ impl State {
         if self.input().hovered != Some("browser.reload_stop") {
             return false;
         }
-        self.parts.terminal_browser.browser.reload_menu = true;
+        self.preview.browser_reload_menu = true;
         true
     }
 

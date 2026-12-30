@@ -2,8 +2,7 @@
 
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    DiffDefaultView, Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsField,
-    SettingsSub, TabOrder,
+    Lang, MenuBarMode, NotifyEvent, NotifySound, ReduceMotion, SettingsField, SettingsSub, TabOrder,
 };
 use crate::view::i18n::tr_args;
 use crate::view::prelude::*;
@@ -56,13 +55,6 @@ pub(in crate::view) fn general_rows(state: &State, cols: SettingsCols, kp: &str)
             )
         })
         .collect();
-    let editor_value = if state.settings().vim_mode {
-        tr("settings.vim")
-    } else if state.settings_ui().prefs().diff_default_view == DiffDefaultView::SideBySide {
-        tr("settings_a.general.diffs_side_by_side")
-    } else {
-        tr("settings_a.general.diffs_inline")
-    };
     let (folder_path, folder_value) = state.workspace_folder_summary();
     let open_in_value = {
         let labels: Vec<String> = state
@@ -156,35 +148,6 @@ pub(in crate::view) fn general_rows(state: &State, cols: SettingsCols, kp: &str)
                 State::set_preview_tabs,
             ),
         ),
-        settings_group_marker("settings.editor"),
-        anchored(
-            state,
-            kp,
-            "auto-save",
-            settings_switch_row(
-                state,
-                cols,
-                "settings.general.auto_save",
-                "settings.general.auto_save_desc",
-                state.settings_ui().prefs().auto_save,
-                &format!("{kp}settings.auto_save"),
-                State::set_auto_save,
-            ),
-        ),
-        anchored(
-            state,
-            kp,
-            "editor-link",
-            crate::view::widgets::plain_link_row::plain_link_row(
-                state,
-                cols,
-                &format!("{kp}settings.link.editor"),
-                "settings.general.editor_link",
-                "settings.saving_editor_diff_and_markdown_options",
-                &editor_value,
-                SettingsSub::EditorDiffs,
-            ),
-        ),
         settings_group_marker("settings.general.confirmations"),
         anchored(
             state,
@@ -260,14 +223,10 @@ pub(in crate::view) fn general_rows(state: &State, cols: SettingsCols, kp: &str)
     let cli_path = std::env::current_exe()
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|_| "lumen".to_owned());
-    let status = crate::view::settings::about::status_text(state.update_status());
     let copy_cli_path = cli_path.clone();
     rows.extend(settings_file_rows(state, cols, kp));
     rows.extend([
-        settings_group_marker_desc(
-            "settings_a.general.command_line",
-            "settings_a.general.command_line_desc",
-        ),
+        settings_group_marker(""),
         anchored(
             state,
             kp,
@@ -283,29 +242,6 @@ pub(in crate::view) fn general_rows(state: &State, cols: SettingsCols, kp: &str)
                     "settings.copy",
                     move |s| {
                         s.copy_text(&copy_cli_path, &tr("settings_a.general.command_line"));
-                    },
-                )],
-            ),
-        ),
-        settings_group_marker_desc(
-            "settings.updates",
-            "settings.check_for_app_updates_and_install_a_newer_version",
-        ),
-        anchored(
-            state,
-            kp,
-            "update-check",
-            settings_action_row(
-                cols,
-                "settings.check_for_updates",
-                &status,
-                vec![action_button(
-                    state,
-                    kp,
-                    "update-check",
-                    "settings.check_now",
-                    |s| {
-                        s.check_for_updates();
                     },
                 )],
             ),

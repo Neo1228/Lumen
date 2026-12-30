@@ -6,7 +6,7 @@
 //! Reduced motion and the first frame show the settled surface.
 
 #[cfg(test)]
-use lumen_framework::{Easing, Transition};
+use lumen_framework::Easing;
 use lumen_framework::{Enter, Flash, FlashStop, transitions};
 
 /// Where a popover opens relative to its trigger; the slide starts on the trigger's side.
@@ -106,10 +106,14 @@ pub(in crate::view) fn panel(key: &str, side: Side) -> Enter {
         .with_slide(slide.0, slide.1)
 }
 
-/// A row appended to a list. Only inserts move: a removed row leaves at once, so a ghost never
-/// covers the rows that close the gap.
+/// A row joining or leaving a list: it settles in from just above and fades out fast, so its ghost
+/// is gone before it competes with the rows that closed the gap. Key it by the item, not the
+/// position.
 pub(in crate::view) fn list_insert(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), transitions::LIST_INSERT).with_slide(0.0, -LIST_INSERT_PX)
+    Enter::fade(Enter::id_of(key), transitions::LIST_INSERT)
+        .with_exit(transitions::INLINE_OUT)
+        .with_exit_slide(0.0, 0.0)
+        .with_slide(0.0, -LIST_INSERT_PX)
 }
 
 /// Distance a new list row settles down from.
@@ -213,32 +217,6 @@ pub(in crate::view) fn tab_entry_caret() -> Flash {
 }
 
 #[cfg(test)]
-/// Compact agent expansion content reveal: 180 ms `cubic-bezier(0.16, 1, 0.3, 1)`, opacity 0 and
-/// translateY(-2px) to settled. The grid row height uses the same curve (see
-/// [`transitions::COMPACT_EXPANSION`]).
-pub(in crate::view) fn compact_expansion_content(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), transitions::COMPACT_EXPANSION).with_slide(0.0, -2.0)
-}
-
-#[cfg(test)]
-/// Quiet turn leave: `native-chat-quiet-turn-leave`, 580 ms linear overall; the rows fade over
-/// the first 300 ms (ease) and only then collapse their space and the 16 px gap over the last
-/// 280 ms (`cubic-bezier(0.2, 0, 0, 1)`). Mount is instant (only the exit plays).
-pub(in crate::view) fn quiet_turn_leave(key: &str) -> Enter {
-    Enter::fade(Enter::id_of(key), Transition::new(0.0, Easing::Linear))
-        .with_alpha(1.0)
-        .with_clip_y()
-        .with_exit_slide(0.0, -QUIET_TURN_GAP_PX)
-        .with_exit(transitions::QUIET_TURN_LEAVE)
-        .with_exit_fade(transitions::QUIET_TURN_FADE)
-        .with_exit_collapse(0.300, transitions::QUIET_TURN_COLLAPSE)
-}
-
-#[cfg(test)]
-/// Gap closed while a quiet turn leaves (`-1rem` margins).
-pub(in crate::view) const QUIET_TURN_GAP_PX: f32 = 16.0;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -292,10 +270,11 @@ mod tests {
     }
 
     #[test]
-    fn inline_motion_is_shorter_than_overlay_motion_and_inserts_never_ghost() {
+    fn inline_and_list_motion_leave_faster_than_they_arrive() {
         assert_eq!(panel("b", Side::Bottom).slide, (0.0, -8.0));
         assert_eq!(panel("b", Side::Bottom).exit, Some(transitions::INLINE_OUT));
-        assert_eq!(list_insert("row").exit, None);
+        assert_eq!(list_insert("row").exit, Some(transitions::INLINE_OUT));
+        assert_eq!(list_insert("row").exit_slide, Some((0.0, 0.0)));
         assert_eq!(state_swap("s").exit, None);
         assert_eq!(state_swap("s").slide, (0.0, 0.0));
     }

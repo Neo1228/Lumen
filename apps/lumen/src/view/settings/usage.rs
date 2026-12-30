@@ -82,11 +82,8 @@ fn route(state: &mut State, work: RoutedWork, choice: u8) {
 }
 
 fn limit_row(limits: &ProviderLimits) -> El {
-    let title = match limits.provider.as_str() {
-        "claude" => "Claude",
-        "codex" => "Codex",
-        other => other,
-    };
+    let title = crate::view::brand_marks::display_name(&limits.provider)
+        .unwrap_or(limits.provider.as_str());
     let description = if limits.status == "ok" {
         let plan = limits.plan.as_deref().unwrap_or("plan");
         let windows: Vec<String> = limits

@@ -222,24 +222,34 @@ impl State {
                 let last = self.chats.sessions[index].messages.len().checked_sub(1)?;
                 Some((index, last))
             });
-            if let Some((index, message)) = slot
-                && let Some(msg) = self
-                    .chats
-                    .sessions
-                    .get_mut(index)
-                    .and_then(|session| session.messages.get_mut(message))
-                && msg.decisions.iter().filter(|d| d.by.is_some()).count() < AUTO_KEPT_MAX
-            {
-                msg.decisions.push(lumen_core::session::Decision {
-                    tool: call.tool.clone(),
-                    detail: call.detail.clone(),
-                    allowed: true,
-                    by: Some(call.by.to_owned()),
-                });
-            }
-            self.evidence_approval_by(&session, &call.tool, &call.detail, true, Some(call.by));
+            self.record_auto_approved_call(&session, slot, &call.tool, &call.detail, call.by);
         }
         found
+    }
+
+    /// Add one call that ran without a card to the per-turn list of the reply at `slot` (the
+    /// [`Msg::decisions`](lumen_core::session::Msg) rows that name what allowed them) and to the
+    /// ledger.
+    pub(crate) fn record_auto_approved_call(
+        &mut self,
+        session: &str,
+        slot: Option<(usize, usize)>,
+        tool: &str,
+        detail: &str,
+        by: &str,
+    ) {
+        let detail = first_line(detail);
+        if let Some(msg) = self.msg_at(slot)
+            && msg.decisions.iter().filter(|d| d.by.is_some()).count() < AUTO_KEPT_MAX
+        {
+            msg.decisions.push(lumen_core::session::Decision {
+                tool: tool.to_owned(),
+                detail: detail.clone(),
+                allowed: true,
+                by: Some(by.to_owned()),
+            });
+        }
+        self.evidence_approval_by(session, tool, &detail, true, Some(by));
     }
 
     /// The chat whose call was allowed without asking.

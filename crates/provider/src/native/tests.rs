@@ -266,10 +266,24 @@ mod send_native_loop {
                     ChatEvent::ResponseHeaders(_) => "headers".to_string(),
                     ChatEvent::Done { text } => format!("done:{text}"),
                     ChatEvent::Error(text) => format!("error:{text}"),
+                    ChatEvent::AutoApproved { by, .. } => format!("auto:{by}"),
                 });
             });
         let _ = fs::remove_dir_all(&root);
         Some((result, lines))
+    }
+
+    #[test]
+    fn a_turn_stopped_for_repeating_still_reports_its_round() {
+        let calls = (0..8)
+            .map(|i| tool_call(&format!("c{i}"), "list_dir", "{\"path\":\"missing\"}"))
+            .collect();
+        let Some((result, lines)) = run("repeat", HarnessMode::Plan, vec![reply("", calls, None)])
+        else {
+            return;
+        };
+        assert!(result.is_err());
+        assert!(lines.contains(&"round:8".to_string()), "{lines:?}");
     }
 
     #[test]

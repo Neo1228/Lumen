@@ -117,10 +117,11 @@ impl State {
         let active = self.active_worktree().map(Path::to_path_buf);
         let now = lumen_core::timeutil::now_secs();
         let mut rows = Vec::new();
+        let context = self.row_context();
         for repo in &self.ws.nav.list.repos {
             let repo_name = dir_name(&repo.root);
             for item in &repo.items {
-                let row = self.row_view(repo, item, active.as_deref());
+                let row = self.row_view(repo, item, active.as_deref(), &context);
                 let (agent_state, agent_busy) = agent_state(&row);
                 let pr = row.pr.clone();
                 let ci = pr.as_ref().map(WorkspacePr::ci_label).unwrap_or_default();

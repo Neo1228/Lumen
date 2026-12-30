@@ -215,22 +215,6 @@ impl State {
         }
     }
 
-    /// Step the time zone through [`Self::automation_zone_options`].
-    pub fn automation_editor_cycle_timezone(&mut self, delta: i32) {
-        let zones = self.automation_zone_options();
-        if let Some(draft) = self.pages.automations.editor.as_mut() {
-            let current = zones
-                .iter()
-                .position(|zone| *zone == draft.timezone)
-                .unwrap_or(0) as i32;
-            let next = (current + delta).rem_euclid(zones.len() as i32) as usize;
-            if let Some(zone) = zones.get(next) {
-                draft.timezone.clone_from(zone);
-            }
-            draft.error = None;
-        }
-    }
-
     pub fn automation_editor_set_catchup(&mut self, catchup: CatchUp) {
         if let Some(draft) = self.pages.automations.editor.as_mut() {
             draft.catchup = catchup;
@@ -273,23 +257,6 @@ impl State {
             .into_iter()
             .find(|(id, _)| id == agent)
             .map_or_else(|| agent.to_owned(), |(_, label)| label)
-    }
-
-    pub fn automation_editor_cycle_agent(&mut self, delta: i32) {
-        let options = self.automation_agent_options();
-        let Some(draft) = self.pages.automations.editor.as_mut() else {
-            return;
-        };
-        let at = options
-            .iter()
-            .position(|(id, _)| *id == draft.agent)
-            .unwrap_or(0);
-        let len = options.len().max(1) as i32;
-        let next = (at as i32 + delta).rem_euclid(len) as usize;
-        if let Some((id, _)) = options.get(next) {
-            draft.agent = id.clone();
-        }
-        draft.error = None;
     }
 
     pub fn automation_editor_set_fresh_worktree(&mut self, fresh: bool) {

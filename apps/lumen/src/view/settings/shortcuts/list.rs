@@ -1,6 +1,7 @@
 //! The shortcut rows and their headings.
 
 use super::*;
+use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
 
 /// Row geometry, measured on the reference's narrow row (title, chip line, chords).
@@ -148,7 +149,7 @@ pub(super) fn list_column(
             width,
             0.0,
         )
-        .padding(Edges::xy(CARD_PAD_X_PX, 1.0));
+        .padding(Edges::xy(CARD_PAD_X_PX, HAIRLINE));
         let mut card_h = 2.0;
         for (index, shortcut) in rows.iter().enumerate() {
             // Ruled like the rows of every other settings card: a tall row otherwise floats.
@@ -256,26 +257,26 @@ pub(in crate::view) fn shortcut_row(
     chips = push_chip(
         chips,
         &mut used,
-        chip(&tr(shortcut.scope.title()), scope_icon, muted()),
+        shortcut_pill(&tr(shortcut.scope.title()), scope_icon, muted()),
     );
     if shortcut.fixed {
         chips = push_chip(
             chips,
             &mut used,
-            chip(&tr("settings.shortcuts_built_in"), None, muted()),
+            shortcut_pill(&tr("settings.shortcuts_built_in"), None, muted()),
         );
     }
     if disabled {
         chips = push_chip(
             chips,
             &mut used,
-            chip(&tr("settings.disabled_2"), None, muted()),
+            shortcut_pill(&tr("settings.disabled_2"), None, muted()),
         );
     } else if shortcut.modified {
         chips = push_chip(
             chips,
             &mut used,
-            chip(&tr("settings.shortcuts_filter_modified"), None, fg_text()),
+            shortcut_pill(&tr("settings.shortcuts_filter_modified"), None, fg_text()),
         );
     }
     let desc = fit_text(

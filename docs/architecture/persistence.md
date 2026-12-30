@@ -86,20 +86,6 @@ Older versions are upgraded by `migrate`. Stores written by a newer build are le
 - Store size cap: `MAX_STORE_BYTES` = 256 MiB.
 - Log fallback reads lines backwards and does not read the whole store text into memory; a journal line over the cap is skipped like a torn one.
 
-### Benchmark
-
-`cargo test --release -p lumen-state --lib persist_journal::bench_incremental_save_at_50k_messages -- --ignored --nocapture`
-
-| Measure (50,000 × 400 B session, 27.7 MB snapshot) | Before | After |
-| --- | --- | --- |
-| One-message save, synchronous median | 107.9 ms (full `sessions.json` rewrite) | 15.1 ms median, 23.0 ms max over 8 saves |
-| Snapshot bytes written per one-message save | 27.7 MB | 0 B |
-| Journal delta bytes per one-message save | — | about 1.7 KB |
-| Full compaction (snapshot plus journal checkpoint) | — | 107.8 ms |
-| First save (snapshot plus journal checkpoint) | about 108 ms | 153.9 ms |
-
-The before figure is the previous full-rewrite measurement; the after figures are from the ignored benchmark above on the reference machine. Incremental saves still fingerprint the changed session and sync the journal; the compaction path keeps the same atomic rewrite cost as the old snapshot write.
-
 ### Typed errors
 
 Persistence helpers, file-explorer operations and git commands return small hand-written error enums (`ReadFailure`, `LoadFailure`, `SplitFailure`, `FileOpError`, `GitStatusError`, `GitError`, `WorktreeError`, `ConflictError`, `NotesSaveError`) with `Display` and `std::error::Error`. Their `Display` text is the same user-visible message the previous `String` errors carried.

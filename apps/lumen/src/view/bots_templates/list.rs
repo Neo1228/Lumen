@@ -1,6 +1,7 @@
 //! The template list: header, category chips and rows.
 
 use super::*;
+use crate::theme_tokens::{HAIRLINE, SPACE_2XS_PLUS, SPACE_SM_PLUS};
 use crate::view::theme::{SPACE_2XL, SPACE_LG, SPACE_MD};
 use crate::view::widgets::chip::Chip;
 
@@ -44,7 +45,7 @@ pub(super) fn header(state: &State, panel_w: f32) -> El {
 }
 
 /// Width of a category chip with `label`.
-pub(super) fn chip_width(label: &str) -> f32 {
+pub(super) fn category_width(label: &str) -> f32 {
     // Border 1, `px-1.5`, the 12px icon and its 4px gap around the label.
     let text = crate::view::text::text_width_px_weight(
         label,
@@ -67,7 +68,7 @@ pub(super) fn category_icon(category: Option<Category>) -> AppIcon {
     }
 }
 
-pub(super) fn chip(
+pub(super) fn category_chip(
     state: &State,
     key: String,
     label: &str,
@@ -77,7 +78,7 @@ pub(super) fn chip(
 ) -> El {
     Chip::new(label)
         .icon(icons::svg(icon))
-        .width(chip_width(label))
+        .width(category_width(label))
         .radius(RADIUS_MD)
         .filter(state, &key, active, press)
 }
@@ -93,8 +94,8 @@ pub(super) fn list_pane(
     let mut chip_list: Vec<(f32, El)> = Vec::new();
     let all_label = tr("All");
     chip_list.push((
-        chip_width(&all_label),
-        chip(
+        category_width(&all_label),
+        category_chip(
             state,
             "bots.templates.cat.all".to_owned(),
             &all_label,
@@ -107,8 +108,8 @@ pub(super) fn list_pane(
         let slug = category.slug();
         let label = category_label(category);
         chip_list.push((
-            chip_width(&label),
-            chip(
+            category_width(&label),
+            category_chip(
                 state,
                 format!("bots.templates.cat.{slug}"),
                 &label,
@@ -121,7 +122,7 @@ pub(super) fn list_pane(
     // Chips that do not fit whole are left out instead of being cut off.
     let mut chips = row()
         .size(Size::Fixed(inner_w), Size::Fixed(CHIP_H))
-        .gap(3.0)
+        .gap(SPACE_2XS_PLUS)
         .clip();
     let mut used = 0.0;
     for (width, el) in chip_list {
@@ -143,7 +144,7 @@ pub(super) fn list_pane(
             row()
                 .size(Size::Fixed(inner_w), Size::Fixed(HEAD_H))
                 .align(Align::Center)
-                .gap(7.0)
+                .gap(SPACE_SM_PLUS)
                 .child(El::icon(
                     icons::svg(category_icon(Some(category))),
                     ICON_SM,
@@ -307,7 +308,7 @@ pub(super) fn template_row(
                     let mut text = col()
                         .size(Size::Fixed(text_w), Size::Fixed(36.0 + extra))
                         .justify(Justify::Center)
-                        .gap(1.0)
+                        .gap(HAIRLINE)
                         .child(title_row);
                     for line in &lines {
                         text = text.child(fixed_label(line, FS_SMALL, muted(), 17.0));

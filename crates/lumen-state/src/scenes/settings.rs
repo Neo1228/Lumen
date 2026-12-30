@@ -94,10 +94,6 @@ pub(super) const SCENES: &[(&str, SceneBuilder)] = &[
         state.settings_open_sub(crate::SettingsSub::OpenIn);
         state.scene_detect_every_app();
     }),
-    ("settings-editor-diffs", |state| {
-        state.show_settings_pane(crate::SettingsPane::General);
-        state.settings_open_sub(crate::SettingsSub::EditorDiffs);
-    }),
     ("settings-editor", |state| {
         state.show_settings_pane(crate::SettingsPane::Editor);
     }),
@@ -643,8 +639,7 @@ impl State {
     }
 
     pub(crate) fn scene_editor_import(&mut self) {
-        self.show_settings_pane(crate::SettingsPane::General);
-        self.settings_open_sub(crate::SettingsSub::EditorDiffs);
+        self.show_settings_pane(crate::SettingsPane::Editor);
         self.status = StatusMessage::ready();
         self.app.settings_ui.transfer.editors =
             OnceCell::from(vec![EditorSource::named("VS Code")]);

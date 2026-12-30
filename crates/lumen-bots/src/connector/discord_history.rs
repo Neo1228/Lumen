@@ -1,12 +1,9 @@
 //! What was last handled in each Discord channel, so that messages sent while Lumen was away
 //! are fetched after it reconnects.
 //!
-//! A successful Resume replays the missed events
-//! (<https://discord.com/developers/docs/events/gateway#resuming>); a new session (`READY`) does
-//! not, so the channels seen before are read through REST
-//! (<https://discord.com/developers/docs/resources/message#get-channel-messages>). Message ids
-//! are snowflakes: they grow with time and hold the creation time
-//! (<https://discord.com/developers/docs/reference#snowflakes>). All accessed 2026-12-29.
+//! A successful Resume replays the missed events; a new session (`READY`) does not, so the
+//! channels seen before are read through REST. Message ids are snowflakes: they grow with time
+//! and hold the creation time.
 
 use super::resume;
 use std::collections::{BTreeMap, VecDeque};

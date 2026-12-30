@@ -8,10 +8,10 @@ use crate::theme_tokens::fg_u8;
 use crate::view::prelude::*;
 use crate::view::text::{fit_text_weight, text_width_px, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_LG, CONTROL_SM, CONTROL_XL, CONTROL_XS, FS_BODY, FS_MD, FS_SMALL, FS_TINY,
-    RADIUS_MD, control_border, dim, disabled, fg_text, muted, over, readable_ink, state_selected,
-    wash,
+    ALPHA_HOVER, CONTROL_LG, CONTROL_SM, CONTROL_XL, FS_BODY, FS_MD, FS_SMALL, RADIUS_MD,
+    control_border, dim, disabled, fg_text, muted, over, readable_ink, wash,
 };
+use crate::view::theme::{ICON_LG, ICON_MD};
 use crate::view::widgets::{ElExt, is_hovered, loading_spinner};
 
 /// Visual variants of the shared button.
@@ -32,12 +32,10 @@ pub(in crate::view) enum ButtonVariant {
     Control,
 }
 
-/// Reference button sizes (20, 24, 32 and 36 px high).
+/// Reference button sizes (24, 32 and 36 px high).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[allow(dead_code, reason = "reference variant set, adopted per call site")]
 pub(in crate::view) enum ButtonSize {
-    /// Inline actions inside a dense row.
-    Xs20,
     Sm24,
     #[default]
     Md32,
@@ -47,7 +45,6 @@ pub(in crate::view) enum ButtonSize {
 impl ButtonSize {
     pub(in crate::view) const fn height(self) -> f32 {
         match self {
-            Self::Xs20 => CONTROL_XS,
             Self::Sm24 => CONTROL_SM,
             Self::Md32 => CONTROL_LG,
             Self::Lg36 => CONTROL_XL,
@@ -56,7 +53,6 @@ impl ButtonSize {
 
     pub(in crate::view) const fn font(self) -> f32 {
         match self {
-            Self::Xs20 => FS_TINY,
             Self::Sm24 => FS_SMALL,
             Self::Md32 | Self::Lg36 => FS_MD,
         }
@@ -163,17 +159,6 @@ impl<'a> ButtonSpec<'a> {
     pub(in crate::view) fn icon_size(mut self, icon_size: f32) -> Self {
         self.icon_size = Some(icon_size);
         self
-    }
-
-    /// One of a set that is chosen now: the selected fill, announced as selected.
-    #[cfg_attr(not(test), allow(dead_code, reason = "adopted as filter rows migrate"))]
-    pub(in crate::view) fn selected(self, selected: bool) -> Self {
-        let spec = self.semantics(ButtonSemantics::Selected, selected);
-        if selected {
-            spec.fill(state_selected()).ink(fg_text())
-        } else {
-            spec
-        }
     }
 
     pub(in crate::view) fn variant(mut self, variant: ButtonVariant) -> Self {
@@ -349,7 +334,7 @@ impl<'a> Button<'a> {
             .gap(6.0)
             .center();
         if spec.busy {
-            button = button.child(loading_spinner(14.0, ink));
+            button = button.child(loading_spinner(ICON_MD, ink));
         } else if let Some(glyph) = glyph {
             button = button.child(El::icon(glyph, glyph_size, ink));
         }
@@ -738,7 +723,7 @@ pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El 
     );
     let spec = IconButtonSpec::new(key, &label, icons::svg(AppIcon::Ellipsis))
         .size(OVERFLOW_W)
-        .icon_size(16.0)
+        .icon_size(ICON_LG)
         .ink(fg_text())
         .radius(RADIUS_MD);
     let menu_key = key.to_owned();
@@ -748,7 +733,6 @@ pub(in crate::view) fn row_overflow(state: &State, key: &str, name: &str) -> El 
 
 /// A dialog footer button: shared `Button` with the reference `snap4` width and 32px height.
 pub(in crate::view) struct DialogButton<'a> {
-    busy: bool,
     key: &'a str,
     label: &'a str,
     variant: ButtonVariant,
@@ -766,7 +750,6 @@ impl<'a> DialogButton<'a> {
             variant,
             font: FS_SMALL,
             enabled: true,
-            busy: false,
             focused: false,
             press: None,
         }
@@ -779,13 +762,6 @@ impl<'a> DialogButton<'a> {
 
     pub(in crate::view) fn enabled(mut self, enabled: bool) -> Self {
         self.enabled = enabled;
-        self
-    }
-
-    /// The dialog's work is running: a spinner shows and the button cannot be pressed again.
-    #[cfg_attr(not(test), allow(dead_code, reason = "adopted as dialogs migrate"))]
-    pub(in crate::view) fn busy(mut self, busy: bool) -> Self {
-        self.busy = busy;
         self
     }
 
@@ -810,7 +786,6 @@ impl<'a> DialogButton<'a> {
             .width(width)
             .font(self.font)
             .enabled(self.enabled)
-            .busy(self.busy)
             .radius(RADIUS_MD);
         if self.variant == ButtonVariant::Ghost {
             spec = spec.ink(muted());
@@ -899,10 +874,6 @@ impl ConfirmButton<'_> {
 
     /// [`ConfirmButton::build`] with a spoken name that says more than the visible words, such
     /// as what gets removed. Pass the armed wording while `armed`.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "adopted as confirm rows migrate")
-    )]
     pub(in crate::view) fn build_named(
         &self,
         state: &State,
@@ -959,7 +930,7 @@ pub(in crate::view) fn dialog_close(
 ) -> El {
     let spec = IconButtonSpec::new(key, label, icons::svg(AppIcon::Close))
         .size(28.0)
-        .icon_size(16.0)
+        .icon_size(ICON_LG)
         .ink(muted())
         .radius(RADIUS_MD);
     icon_button(state, spec, press)
@@ -1008,36 +979,6 @@ mod tests {
     }
 
     #[test]
-    fn a_selected_button_is_filled_and_announced_as_selected() {
-        let state = state();
-        let chosen = Button::new(ButtonSpec::new("b.one", "One").selected(true)).build(&state);
-        assert_eq!(chosen.style.fill, Some(state_selected()));
-        assert_eq!(
-            chosen.access.as_deref().and_then(|access| access.selected),
-            Some(true)
-        );
-        let other = Button::new(ButtonSpec::new("b.two", "Two").selected(false)).build(&state);
-        assert_ne!(other.style.fill, Some(state_selected()));
-    }
-
-    #[test]
-    fn a_busy_dialog_button_is_disabled_and_shows_a_spinner() {
-        let state = state();
-        let button = DialogButton::new("d.ok", "Save", ButtonVariant::Primary)
-            .busy(true)
-            .on_press(|_| {})
-            .build(&state);
-        assert!(!button.focusable);
-        assert!(
-            button
-                .access
-                .as_deref()
-                .is_some_and(|access| access.disabled)
-        );
-        assert_eq!(button.children.len(), 2, "spinner and label");
-    }
-
-    #[test]
     fn a_confirm_button_speaks_its_visible_words_unless_named() {
         let state = state();
         let confirm = ConfirmButton {
@@ -1057,7 +998,6 @@ mod tests {
     #[test]
     fn button_heights_follow_the_control_scale() {
         for (size, height) in [
-            (ButtonSize::Xs20, 20.0),
             (ButtonSize::Sm24, 24.0),
             (ButtonSize::Md32, 32.0),
             (ButtonSize::Lg36, 36.0),

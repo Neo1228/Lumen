@@ -2,6 +2,8 @@
 
 use super::*;
 use crate::theme_tokens::{SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XS};
+use crate::view::text::monogram;
+use crate::view::theme::ICON_SM;
 
 pub(super) fn empty_text(section: &WorkspaceSection) -> String {
     if section.view.scanning {
@@ -116,11 +118,13 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
                 Size::Fixed(crate::state::WORKSPACE_HEADER_H + WORKSPACE_NOTE_H),
             )
             .padding(edges(SIDEBAR_INSET, SPACE_XS, SIDEBAR_INSET, 0.0))
+            // An empty list offers one way to add: the row below, not the header's button too.
             .child(section_header(
                 state,
                 view.group_by != GroupBy::None,
                 &lumen_i18n::tr_source(view.sort.label()),
                 width - SIDEBAR_INSET * 2.0,
+                scanning,
             ))
             .child(row().size(Size::Grow(1.0), Size::Fixed(1.0)))
             .child(
@@ -157,7 +161,13 @@ pub(in crate::view) fn workspaces_scanning(state: &State, width: f32) -> Vec<El>
 
 /// The workspace list header: section title and fold chevron, then the list controls and New
 /// workspace flush right.
-pub(super) fn section_header(state: &State, grouped: bool, sort_label: &str, width: f32) -> El {
+pub(super) fn section_header(
+    state: &State,
+    grouped: bool,
+    sort_label: &str,
+    width: f32,
+    offer_new: bool,
+) -> El {
     let view = state.workspace_list_view();
     let title = if view.group_by == GroupBy::Repo {
         tr("shell.workspaces.projects")
@@ -232,15 +242,17 @@ pub(super) fn section_header(state: &State, grouped: bool, sort_label: &str, wid
             |s| s.open_cleanup(),
         ));
     }
-    actions.push(section_action(
-        state,
-        icons::svg(AppIcon::Plus),
-        "workspaces.new",
-        tr("shell.workspaces.add_menu"),
-        14.0,
-        false,
-        State::open_projects_add_menu,
-    ));
+    if offer_new {
+        actions.push(section_action(
+            state,
+            icons::svg(AppIcon::Plus),
+            "workspaces.new",
+            tr("shell.workspaces.add_menu"),
+            14.0,
+            false,
+            State::open_projects_add_menu,
+        ));
+    }
     section_head(
         state,
         &title,
@@ -252,19 +264,6 @@ pub(super) fn section_header(state: &State, grouped: bool, sort_label: &str, wid
     )
 }
 
-pub(super) fn monogram(name: &str) -> String {
-    let mut letters = name
-        .chars()
-        .filter(|c| c.is_alphanumeric())
-        .take(2)
-        .flat_map(char::to_uppercase)
-        .collect::<String>();
-    if letters.is_empty() {
-        letters.push_str(&tr("forge.tasks.kind.pr"));
-    }
-    letters
-}
-
 /// The repository badge: violet at 20% over the sidebar.
 pub(super) fn monogram_fill() -> Color {
     rt::MONOGRAM_FILL.get()
@@ -274,7 +273,7 @@ pub(super) fn monogram_ink() -> Color {
     rt::MONOGRAM_INK.get()
 }
 
-/// A repository header: a 16px monogram badge and the bold project name; a fold chevron (while
+/// A repository header: a 16px badge with the project's letter and the bold project name; a fold chevron (while
 /// folded or hovered) and New workspace show at the right. Pressing the name folds the group.
 pub(super) fn group_header(
     state: &State,
@@ -344,7 +343,7 @@ pub(super) fn group_header(
                 el.child(crate::view::widgets::disclosure_chevron(
                     format!("ws.group.chevron.{}", group.name),
                     !group.collapsed,
-                    12.0,
+                    ICON_SM,
                     muted(),
                 ))
             }),
