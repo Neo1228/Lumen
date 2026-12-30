@@ -290,7 +290,7 @@ impl State {
         Some(until.saturating_sub(started))
     }
 
-    /// Minutes the agent at work on `task` has said nothing, from [`SILENT_AFTER`] on.
+    /// Minutes the agent at work on `task` has said nothing, from `SILENT_AFTER` on.
     #[must_use]
     pub fn orchestration_silent_minutes(&self, task: &Task) -> Option<u64> {
         let heard = task

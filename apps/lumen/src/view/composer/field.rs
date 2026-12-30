@@ -3,7 +3,8 @@
 use super::{selection_fill, selection_ink};
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    COMPOSER_FONT_PX, COMPOSER_LINE_H, ComposerPaint, FIELD_PAD_Y, composer_measure,
+    COMPOSER_FONT_PX, COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y,
+    composer_measure,
 };
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -341,25 +342,28 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
         }
     }
     if geometry.max_scroll() > 0.0 {
-        let track = geometry.viewport_h();
-        let thumb = (track * track / geometry.content_h)
-            .clamp(24.0, track)
-            .round();
-        let range = (track - thumb).max(0.0);
-        let at = (range * (paint.scroll / geometry.max_scroll())).round();
-        field = field.child(
-            row()
-                .size(Size::Fixed(5.0), Size::Fixed(thumb))
-                .fill(crate::theme_tokens::fg_u8(ALPHA_DIM))
-                .radius(RADIUS_CHIP)
-                .absolute(
-                    (geometry.text_w + 2.0 * FIELD_PAD_X - 5.0).max(0.0),
-                    top + at,
-                ),
-        );
+        field = field.child(field_thumb(geometry, paint.scroll));
     }
     row()
         .size(Size::Grow(1.0), Size::Fixed(geometry.field_h))
         .padding(edges(FIELD_EDGE, 0.0, FIELD_EDGE, 0.0))
         .child(field)
+}
+
+/// The scroll thumb of a draft taller than its field.
+fn field_thumb(geometry: &ComposerGeometry, scroll: f32) -> El {
+    let track = geometry.viewport_h();
+    let thumb = (track * track / geometry.content_h)
+        .clamp(24.0, track)
+        .round();
+    let range = (track - thumb).max(0.0);
+    let at = (range * (scroll / geometry.max_scroll())).round();
+    row()
+        .size(Size::Fixed(5.0), Size::Fixed(thumb))
+        .fill(crate::theme_tokens::fg_u8(ALPHA_DIM))
+        .radius(RADIUS_CHIP)
+        .absolute(
+            (geometry.text_w + 2.0 * FIELD_PAD_X - 5.0).max(0.0),
+            FIELD_PAD_Y + at,
+        )
 }

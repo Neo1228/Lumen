@@ -40,7 +40,7 @@ fn tell_unreadable(path: &Path) {
 }
 
 /// Keep an unreadable store aside before something else overwrites it. Each different content
-/// gets a copy. When none can be made, [`write_atomic`] and [`write_private`] refuse to replace
+/// gets a copy. When none can be made, [`write_atomic`](crate::fs_atomic::write_atomic) and [`write_private`] refuse to replace
 /// the file.
 pub fn preserve_corrupt(path: &Path) {
     let bytes = match std::fs::read(path) {
