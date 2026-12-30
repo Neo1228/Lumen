@@ -73,7 +73,7 @@ pub(super) const AGENT_HISTORY: JobSlot = slot(
 
 pub(super) const ORCHESTRATION_RUNS: JobSlot = slot(
     "orchestration_runs",
-    &[],
+    &["ResultsUi.preview_job"],
     &["poll_orchestration"],
     Some(orchestration_pending),
     poll_orchestration,

@@ -138,7 +138,7 @@ pub(super) const AUTOSAVE_DRAFT: JobSlot = slot(
 
 pub(super) const RECOVERY: JobSlot = slot(
     "unsaved_copies",
-    &[],
+    &["Worker.failed"],
     &[],
     Some(recovery_pending),
     recovery_tick,

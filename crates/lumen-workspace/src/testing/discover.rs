@@ -39,7 +39,7 @@ fn subdirs(dir: &Path) -> impl Iterator<Item = std::path::PathBuf> {
         .take(MAX_PROBED_DIRS)
 }
 
-/// Whether `root`, a folder in it or one below [`PROJECT_DIRS`] names a project a runner knows.
+/// Whether `root`, a folder in it or one below `PROJECT_DIRS` names a project a runner knows.
 /// Cheap: a bounded number of `stat`s.
 #[must_use]
 pub fn detected(root: &Path) -> bool {

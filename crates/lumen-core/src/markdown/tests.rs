@@ -329,3 +329,40 @@ fn alternating_list_delimiters_parse_in_linear_work() {
         ]
     );
 }
+
+#[test]
+fn an_arriving_line_leaves_the_list_and_the_link_definition_above_alone() {
+    let list = |number| ListItem {
+        depth: 0,
+        number,
+        text: "seven".to_owned(),
+    };
+    // A lone `-` underlines the lines above it until the rest of its line is there.
+    assert_eq!(
+        parse_blocks("intro\n7. seven\n-")[..2],
+        [
+            Block::Paragraph("intro".to_owned()),
+            Block::List(vec![list(Some(7))])
+        ]
+    );
+    // A definition right after a list still shows, with what follows it.
+    assert_eq!(
+        parse_blocks("- seven\n\n[a]: https://docs.invalid\nmore\n"),
+        [
+            Block::List(vec![list(None)]),
+            Block::Paragraph("[a]: https://docs.invalid".to_owned()),
+            Block::Paragraph("more".to_owned()),
+        ]
+    );
+    for text in [
+        "intro\n7. seven\n-",
+        "[a]: https://docs.invalid\n-\n",
+        "[a]: https://docs.invalid\n7. \n",
+        "-\n\n[a]: https://docs.invalid\n===\n",
+    ] {
+        let (head, tail) = text.split_at(closed_bytes(text));
+        let mut parts = parse_blocks(head);
+        parts.extend(parse_blocks(tail));
+        assert_eq!(parts, parse_blocks(text), "{text:?}");
+    }
+}

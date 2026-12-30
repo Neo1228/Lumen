@@ -269,8 +269,11 @@ impl State {
             .collect();
         self.set_confirm(crate::ConfirmState {
             kind: crate::ConfirmKind::OrchestrationSettings { config },
-            title: lumen_i18n::tr("orch.settings_ask.title"),
-            body: lumen_i18n::tr_with("orch.settings_ask.body", &[("changes", &listed.join("\n"))]),
+            title: lumen_i18n::tr("orchestration.settings_ask.title"),
+            body: lumen_i18n::tr_with(
+                "orchestration.settings_ask.body",
+                &[("changes", &listed.join("\n"))],
+            ),
             confirm_label: lumen_i18n::tr("overlay.action.save"),
             destructive: false,
             input: None,

@@ -1,4 +1,4 @@
-//! Workspace change watching: system notifications ([`native`]), with a stat-based poller where
+//! Workspace change watching: system notifications (`native`), with a stat-based poller where
 //! there are none.
 //!
 //! Every tick stats what the app shows (visible tree rows and open files) and the repository's

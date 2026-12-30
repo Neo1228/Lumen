@@ -306,14 +306,14 @@ fn an_agent_plugins_package_installs_and_keeps_paths_inside() {
         "skills/summarize/SKILL.md",
         "---\nname: summarize\ndescription: Sum up.\n---\nDo it.\n",
     );
-    write("bin/run", "#!/bin/sh\n");
+    write("bin/run", "#!/usr/bin/env sh\n");
     write(
         "mcp.json",
         r#"{"$schema":"https://agent-plugins.org/schemas/1.1.0/mcp.schema.json","mcpServers":{
             "ok":{"type":"stdio","command":"./bin/run","args":["--data","${PLUGIN_DATA}/x"]},
             "out":{"type":"stdio","command":"../escape"},
             "also-out":{"type":"stdio","command":"./bin/../../escape"},
-            "absolute":{"type":"stdio","command":"/bin/sh"},
+            "absolute":{"type":"stdio","command":"/opt/run"},
             "cleartext":{"type":"streamable-http","url":"http://deploy.invalid/mcp"}
         }}"#,
     );

@@ -35,21 +35,44 @@ pub fn closed_bytes(text: &str) -> usize {
     let (source, added) = with_list_breaks(&text[..=end]);
     let mut depth = 0usize;
     let mut last = 0;
+    let mut read = 0;
     for (event, range) in Parser::new_ext(&source, Options::ENABLE_TABLES).into_offset_iter() {
+        if depth == 0 && matches!(event, Event::Start(_) | Event::Rule) {
+            // A link definition belongs to the paragraph it starts, which is still open.
+            last = definition(&source, read..range.start).unwrap_or(range.start);
+        }
+        read = read.max(read_to(&event, &range));
         match event {
-            Event::Start(_) => {
-                if depth == 0 {
-                    last = range.start;
-                }
-                depth += 1;
-            }
+            Event::Start(_) => depth += 1,
             Event::End(_) => depth = depth.saturating_sub(1),
-            Event::Rule if depth == 0 => last = range.start,
             _ => {}
         }
     }
     let line = source[..last].rfind('\n').map_or(0, |at| at + 1);
     line - added.partition_point(|&at| at < line)
+}
+
+/// How far `event` accounts for the source. The range of a list takes in link definitions after
+/// its last item, which no event names.
+fn read_to(event: &Event<'_>, range: &Range<usize>) -> usize {
+    match event {
+        Event::Start(Tag::List(_) | Tag::Item) => range.start,
+        Event::End(TagEnd::List(_) | TagEnd::Item) => 0,
+        _ => range.end,
+    }
+}
+
+/// Where a link definition starts in `range`, a stretch of `source` that no event accounts for.
+fn definition(source: &str, range: Range<usize>) -> Option<usize> {
+    let mut at = range.start;
+    for line in source.get(range)?.split_inclusive('\n') {
+        let starts = at == 0 || source[..at].ends_with('\n');
+        if starts && line.trim_start().starts_with('[') {
+            return Some(at);
+        }
+        at += line.len();
+    }
+    None
 }
 
 fn normalize_newlines(text: &str) -> Cow<'_, str> {
@@ -179,6 +202,8 @@ struct BlockReader<'a, 'b> {
     inline: Option<Range<usize>>,
     /// Source bytes up to here belong to a block.
     covered: usize,
+    /// How far the events of the open list account for the source.
+    list_read: usize,
     /// Where to note the line starts that need a blank line before them.
     breaks: Option<&'b mut Vec<usize>>,
 }
@@ -193,6 +218,7 @@ impl<'a> BlockReader<'a, '_> {
             lists: Vec::new(),
             inline: None,
             covered: 0,
+            list_read: 0,
             breaks: None,
         }
     }
@@ -202,7 +228,9 @@ impl<'a> BlockReader<'a, '_> {
             if self.lists.is_empty() && !matches!(event, Event::End(_)) {
                 self.gap(range.start);
                 self.covered = self.covered.max(range.end);
+                self.list_read = range.start;
             }
+            self.list_read = self.list_read.max(read_to(&event, &range));
             match event {
                 Event::Start(Tag::List(start)) => {
                     self.flush_inline();
@@ -212,6 +240,8 @@ impl<'a> BlockReader<'a, '_> {
                     self.lists.pop();
                     if self.lists.is_empty() {
                         self.flush_list();
+                        let after = self.list_read..range.end;
+                        self.covered = definition(self.source, after).unwrap_or(range.end);
                     }
                 }
                 Event::Start(Tag::Item) => self.start_item(),
@@ -377,14 +407,18 @@ impl<'a> BlockReader<'a, '_> {
     }
 
     fn heading(&mut self, level: u8, range: Range<usize>, content: Option<Range<usize>>) {
-        let written = &self.source[range];
+        let written = &self.source[range.clone()];
         let block = match content {
             Some(content) if written.trim_start().starts_with('#') => Block::Heading {
                 level,
                 text: joined(&self.source[content]),
             },
-            // An underlined "heading" is a paragraph and a rule to a reply.
-            _ => Block::Paragraph(joined(written)),
+            // An underlined "heading" is a paragraph and a rule to a reply. A list in it stays
+            // one: while `- next` arrives, its `-` underlines the items above for a moment.
+            _ => {
+                self.note_breaks(range);
+                Block::Paragraph(joined(written))
+            }
         };
         self.block(block);
     }

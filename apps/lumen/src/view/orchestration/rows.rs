@@ -138,7 +138,12 @@ pub(super) fn task_row(
         .child(head);
     if lines > 1.0 {
         let line = fit_text(&facts, FS_SMALL, inner, false);
-        main = main.child(fixed_label(&line, FS_SMALL, muted(), LINE_H));
+        main = main.child(
+            row()
+                .size(Size::Fixed(inner), Size::Fixed(LINE_H))
+                .align(Align::Center)
+                .child(fixed_label(&line, FS_SMALL, muted(), 18.0)),
+        );
     }
     let id = task.id.clone();
     let main = main.on_press(move |s: &mut State| s.orchestration_toggle_task(&id));
