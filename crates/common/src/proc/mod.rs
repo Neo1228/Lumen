@@ -2,6 +2,7 @@
 //! deadline waits and tree kill.
 
 mod env_policy;
+mod git;
 #[cfg(all(test, unix))]
 mod git_env_tests;
 mod identity;
@@ -17,6 +18,7 @@ pub use env_policy::{
     APP_SECRET_VARS, INJECTED_SECRET_VARS, ORCHESTRATION_VARS, helper_environment,
     withhold_lumen_secrets,
 };
+pub use git::{LOCATION_ENV, clear_location_env, run_git_bounded};
 pub use identity::{
     GroupState, ProcessStart, TERM_GRACE, ancestry, end_child, end_group, group_state, live_groups,
     machine_id, process_start,
@@ -176,6 +178,8 @@ pub fn resolve_program(program: &str) -> PathBuf {
 pub fn git_command() -> Command {
     let mut command = command(resolve_program("git"));
     withhold_lumen_secrets(&mut command);
+    // Inside a hook, or with `GIT_DIR` set, git would otherwise act on another repository.
+    clear_location_env(&mut command);
     command
 }
 

@@ -28,6 +28,52 @@ fn assert_clean(env: &str) {
 }
 
 /// Runs itself again in a process holding planted secrets, standing in for Lumen.
+/// Started from a git hook, or with `GIT_DIR` set, Lumen must act on the folder it names.
+#[test]
+fn ambient_location_variables_do_not_move_git_to_another_repository() {
+    if login_env::var_os(PROBE).is_none() {
+        let module = module_path!();
+        let module = module.split_once("::").map_or("", |(_, module)| module);
+        let dir = TestDir::with_prefix("lumen-git-env", "location");
+        let (here, other) = (dir.join("here"), dir.join("other"));
+        for repo in [&here, &other] {
+            std::fs::create_dir_all(repo).expect("folder");
+            git(repo, &["init", "-q"]);
+        }
+        let mut outer = command(std::env::current_exe().expect("test binary"));
+        outer.args([
+            &format!("{module}::ambient_location_variables_do_not_move_git_to_another_repository"),
+            "--exact",
+        ]);
+        outer
+            .env(PROBE, "1")
+            .env("LUMEN_GIT_ENV_HERE", &here)
+            .env("GIT_DIR", other.join(".git"))
+            .env("GIT_WORK_TREE", &other)
+            .env("GIT_INDEX_FILE", other.join(".git/index"));
+        let out = outer.output().expect("run the test binary");
+        let report = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && report.contains("1 passed"),
+            "{report}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    }
+    let here = std::path::PathBuf::from(login_env::var_os("LUMEN_GIT_ENV_HERE").expect("folder"));
+    let out = git_command()
+        .arg("-C")
+        .arg(&here)
+        .args(["rev-parse", "--show-toplevel"])
+        .output()
+        .expect("git");
+    let top = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        crate::paths::canonicalize(top.trim()).expect("top"),
+        crate::paths::canonicalize(&here).expect("here"),
+    );
+}
+
 #[test]
 fn a_git_hook_sees_no_lumen_secret() {
     if login_env::var_os(PROBE).is_none() {
