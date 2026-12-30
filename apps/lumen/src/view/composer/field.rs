@@ -3,8 +3,7 @@
 use super::{selection_fill, selection_ink};
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    COMPOSER_FONT_PX, COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y,
-    composer_measure,
+    COMPOSER_FONT_PX, COMPOSER_LINE_H, ComposerPaint, FIELD_PAD_Y, composer_measure,
 };
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -154,8 +153,10 @@ pub(super) fn composer_access(paint: &ComposerPaint) -> AccessInfo {
 
 /// Key of the painted text area, which line boxes are measured from.
 const FIELD_KEY: &str = "composer.field";
-/// Editor `px-2` inside the card's 7 px edge.
-const FIELD_PAD_X: f32 = 8.0;
+/// Editor `px-2` inside the card's 7 px edge, less [`FIELD_EDGE`].
+const FIELD_PAD_X: f32 = 7.0;
+/// Brings the card's edge to the 8 px step around the field.
+const FIELD_EDGE: f32 = 1.0;
 
 /// The text area: wrapped lines, selection, IME underline and caret, clipped to the field and
 /// scrolled by `paint.scroll`. Positions come from the same `ComposerGeometry` the pointer
@@ -351,13 +352,14 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
                 .size(Size::Fixed(5.0), Size::Fixed(thumb))
                 .fill(crate::theme_tokens::fg_u8(ALPHA_DIM))
                 .radius(RADIUS_CHIP)
-                .absolute((chat_w_inner(geometry) - 6.0).max(0.0), top + at),
+                .absolute(
+                    (geometry.text_w + 2.0 * FIELD_PAD_X - 5.0).max(0.0),
+                    top + at,
+                ),
         );
     }
-    field
-}
-
-/// Inner width of the field row (card width minus its 7 + 7 edge).
-fn chat_w_inner(geometry: &ComposerGeometry) -> f32 {
-    geometry.text_w + 16.0
+    row()
+        .size(Size::Grow(1.0), Size::Fixed(geometry.field_h))
+        .padding(edges(FIELD_EDGE, 0.0, FIELD_EDGE, 0.0))
+        .child(field)
 }
