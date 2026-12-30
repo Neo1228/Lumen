@@ -292,16 +292,51 @@ pub(in crate::view) fn computer_use_rows(state: &State, cols: SettingsCols, kp: 
 }
 
 pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let mut rows = agent_use_rows(state, cols, kp);
+    rows.extend(page_rows(state, cols, kp));
+    rows.extend(link_rows(state, cols, kp));
+    rows.extend(profile_rows(state, cols, kp));
+    rows
+}
+
+/// Whether agents may drive the browser.
+fn agent_use_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let prefs = state.pane_prefs();
+    let mut rows = vec![
+        settings_group_marker(""),
+        anchored(
+            state,
+            kp,
+            "browser-agent-use",
+            settings_switch_row(
+                state,
+                cols,
+                "settings_a.browser.agent_use_title",
+                "settings_a.browser.agent_use_desc",
+                prefs.browser_agent_use,
+                &format!("{kp}settings.browser.agent_use"),
+                State::set_browser_agent_use,
+            ),
+        ),
+    ];
+    if prefs.browser_agent_use {
+        rows.push(prompt_starters(state, cols, kp));
+    }
+    rows
+}
+
+/// Home page, search, zoom, memory saver and identity.
+fn page_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let small = SettingsCols {
         small: true,
         ..cols
     };
-    let prefs = state.pane_prefs();
     let field_w = if cols.stacked {
         (cols.content_w - 8.0 - 80.0).max(80.0)
     } else {
         214.0 + 20.0
     };
+    let prefs = state.pane_prefs();
     let engine = state.browser_search_engine();
     let keys: Vec<String> = SearchEngine::ALL
         .iter()
@@ -329,59 +364,7 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
         prefs.browser_memory_minutes,
     );
     let minutes_opts = as_refs(&minutes_owned);
-    let ua_labels: Vec<&str> = USER_AGENTS.iter().map(|(label, _)| *label).collect();
-    let ua_owned = indexed(&ua_labels, "browser.ua.opt", prefs.browser_user_agent);
-    let ua_opts = as_refs(&ua_owned);
-    let route_owned = indexed(&ROUTING, "browser.routing.opt", prefs.browser_link_routing);
-    let route_opts = as_refs(&route_owned);
-    let place_owned = indexed(
-        &PLACEMENT,
-        "browser.placement.opt",
-        prefs.browser_open_placement,
-    );
-    let place_opts = as_refs(&place_owned);
-    let plain_owned = indexed(&LINK_CLICK, "browser.plain.opt", prefs.browser_plain_click);
-    let plain_opts = as_refs(&plain_owned);
-    let middle_owned = indexed(
-        &LINK_CLICK,
-        "browser.middle.opt",
-        prefs.browser_middle_click,
-    );
-    let middle_opts = as_refs(&middle_owned);
-    let profile_owned = indexed(
-        &PROFILE_NEW,
-        "browser.profile.opt",
-        prefs.browser_profile_new_tabs,
-    );
-    let profile_opts = as_refs(&profile_owned);
-    let remote_owned = indexed(
-        &REMOTE,
-        "browser.remote.opt",
-        prefs.browser_remote_workspaces,
-    );
-    let remote_opts = as_refs(&remote_owned);
-    let ssh_owned = indexed(&REMOTE, "browser.ssh.opt", prefs.browser_ssh_workspaces);
-    let ssh_opts = as_refs(&ssh_owned);
-    let mut rows = vec![
-        settings_group_marker(""),
-        anchored(
-            state,
-            kp,
-            "browser-agent-use",
-            settings_switch_row(
-                state,
-                cols,
-                "settings_a.browser.agent_use_title",
-                "settings_a.browser.agent_use_desc",
-                prefs.browser_agent_use,
-                &format!("{kp}settings.browser.agent_use"),
-                State::set_browser_agent_use,
-            ),
-        ),
-    ];
-    if prefs.browser_agent_use {
-        rows.push(prompt_starters(state, cols, kp));
-    }
+    let mut rows: Vec<El> = Vec::new();
     rows.push(settings_group_marker(""));
     rows.extend([
         anchored(
@@ -463,6 +446,26 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             State::set_browser_memory_minutes,
         ));
     }
+    rows.extend(identity_rows(state, cols, kp));
+    rows
+}
+
+/// Which browser pages are told they are running in.
+fn identity_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let prefs = state.pane_prefs();
+    let field_w = if cols.stacked {
+        (cols.content_w - 8.0 - 80.0).max(80.0)
+    } else {
+        214.0 + 20.0
+    };
+    let ua_labels: Vec<&str> = USER_AGENTS.iter().map(|(label, _)| *label).collect();
+    let ua_owned = indexed(&ua_labels, "browser.ua.opt", prefs.browser_user_agent);
+    let ua_opts = as_refs(&ua_owned);
+    let mut rows: Vec<El> = Vec::new();
     rows.extend([
         settings_select_row(
             state,
@@ -494,6 +497,33 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             ],
         ));
     }
+    rows
+}
+
+/// Where links open and what each click does.
+fn link_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let prefs = state.pane_prefs();
+    let route_owned = indexed(&ROUTING, "browser.routing.opt", prefs.browser_link_routing);
+    let route_opts = as_refs(&route_owned);
+    let place_owned = indexed(
+        &PLACEMENT,
+        "browser.placement.opt",
+        prefs.browser_open_placement,
+    );
+    let place_opts = as_refs(&place_owned);
+    let plain_owned = indexed(&LINK_CLICK, "browser.plain.opt", prefs.browser_plain_click);
+    let plain_opts = as_refs(&plain_owned);
+    let middle_owned = indexed(
+        &LINK_CLICK,
+        "browser.middle.opt",
+        prefs.browser_middle_click,
+    );
+    let middle_opts = as_refs(&middle_owned);
+    let mut rows: Vec<El> = Vec::new();
     rows.extend([
         settings_select_row(
             state,
@@ -575,6 +605,32 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             &format!("{kp}settings.browser.localhost_labels"),
             State::set_browser_localhost_labels,
         ),
+    ]);
+    rows
+}
+
+/// Profiles, remote rendering, cookies and clearing data.
+fn profile_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
+    let small = SettingsCols {
+        small: true,
+        ..cols
+    };
+    let prefs = state.pane_prefs();
+    let profile_owned = indexed(
+        &PROFILE_NEW,
+        "browser.profile.opt",
+        prefs.browser_profile_new_tabs,
+    );
+    let profile_opts = as_refs(&profile_owned);
+    let remote_owned = indexed(
+        &REMOTE,
+        "browser.remote.opt",
+        prefs.browser_remote_workspaces,
+    );
+    let remote_opts = as_refs(&remote_owned);
+    let ssh_owned = indexed(&REMOTE, "browser.ssh.opt", prefs.browser_ssh_workspaces);
+    let ssh_opts = as_refs(&ssh_owned);
+    let mut rows = vec![
         settings_select_row(
             state,
             small,
@@ -619,7 +675,7 @@ pub(in crate::view) fn browser_rows(state: &State, cols: SettingsCols, kp: &str)
             "browser-session-cookies",
             import_cookies_row(state, cols, kp),
         ),
-    ]);
+    ];
     rows.push(anchored(
         state,
         kp,

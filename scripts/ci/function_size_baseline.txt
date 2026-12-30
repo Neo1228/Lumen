@@ -2,7 +2,7 @@
 157 apps/lumen/src/view/approval/footer.rs own_approval_row
 165 apps/lumen/src/view/approval/metrics.rs approval_metrics
 197 apps/lumen/src/view/approval/metrics.rs footer_spec
-367 apps/lumen/src/view/approval/preview.rs approval_card_preview
+160 apps/lumen/src/view/approval/preview.rs approval_card_preview
 278 apps/lumen/src/view/automations/editor_dialog.rs editor_dialog
 165 apps/lumen/src/view/automations/list.rs automation_row
 249 apps/lumen/src/view/automations/list.rs automations_body
@@ -51,7 +51,6 @@
 230 apps/lumen/src/view/inspector/source_control/commit.rs commit_block
 254 apps/lumen/src/view/inspector/source_control_history.rs commit_detail
 255 apps/lumen/src/view/inspector/source_control_list.rs entry_row
-384 apps/lumen/src/view/inspector/source_control_pr.rs pr_dialog
 181 apps/lumen/src/view/inspector/source_control_scope.rs scope_menu
 267 apps/lumen/src/view/inspector/viewer/code.rs viewer_code_body
 216 apps/lumen/src/view/inspector/viewer/image.rs viewer_image_body
@@ -87,14 +86,12 @@
 168 apps/lumen/src/view/settings/bots_access.rs who_can_ask_rows
 247 apps/lumen/src/view/settings/bots_items.rs item_pane
 157 apps/lumen/src/view/settings/browser.rs browser_dialog_overlay
-364 apps/lumen/src/view/settings/browser.rs browser_rows
 333 apps/lumen/src/view/settings/extensions.rs plugins_rows
 212 apps/lumen/src/view/settings/general.rs general_rows
 209 apps/lumen/src/view/settings/general/appearance.rs interface_rows
 224 apps/lumen/src/view/settings/general_sub/open_in.rs app_row
 189 apps/lumen/src/view/settings/general_sub/open_in.rs open_in_rows
 207 apps/lumen/src/view/settings/general_sub/worktrees.rs worktree_rows
-365 apps/lumen/src/view/settings/git_behavior.rs git_workflow_rows
 155 apps/lumen/src/view/settings/integrations.rs form_rows
 169 apps/lumen/src/view/settings/link_row.rs link_row
 161 apps/lumen/src/view/settings/mcp/list.rs mcp_rows
