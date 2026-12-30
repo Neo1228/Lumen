@@ -18,7 +18,7 @@ use crate::status::StatusMessage;
 const MAX_UPLOAD_BYTES: u64 = 64 * 1024 * 1024;
 
 /// A file name that needs no quoting inside the upload script.
-fn safe_name(name: &str) -> String {
+fn upload_file_name(name: &str) -> String {
     let mut safe: String = name
         .chars()
         .map(|ch| {
@@ -56,7 +56,7 @@ pub(crate) fn upload_bytes(
     name: &str,
     bytes: &[u8],
 ) -> Result<String, String> {
-    let script = upload_script(&safe_name(name));
+    let script = upload_script(&upload_file_name(name));
     let args = connect.command_args(&script);
     let mut child = super::piped_command(&connect.program, &args, &connect.env)?
         .spawn()

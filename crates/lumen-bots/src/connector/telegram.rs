@@ -165,7 +165,7 @@ fn media_of(message: &Value) -> Vec<Media> {
                         .get("file_name")
                         .and_then(Value::as_str)
                         .unwrap_or(default_name);
-                    safe_name(name, kind, default_name)
+                    attachment_file_name(name, kind, default_name)
                 },
                 mime: item
                     .get("mime_type")
@@ -179,7 +179,7 @@ fn media_of(message: &Value) -> Vec<Media> {
     media
 }
 
-fn safe_name(name: &str, kind: &str, fallback: &str) -> String {
+fn attachment_file_name(name: &str, kind: &str, fallback: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let clean: String = base
         .chars()
@@ -376,7 +376,7 @@ fn attach_media(dir: &std::path::Path, api: &Api, message: &mut Inbound) {
         let Ok((remote, bytes)) = api.download(&item.file_id) else {
             continue;
         };
-        let name = safe_name(
+        let name = attachment_file_name(
             &item.file_name,
             &item.kind,
             remote.rsplit('/').next().unwrap_or("file.bin"),
