@@ -18,7 +18,7 @@ use crate::view::theme::{edges, fg_text, muted};
 use crate::view::widgets::fixed_label_medium;
 
 /// An outline button with a leading icon and a label (`Browse`).
-fn icon_button(
+fn icon_text_button(
     state: &State,
     key: String,
     svg: &'static str,
@@ -40,7 +40,7 @@ fn icon_button(
 pub(super) fn folder_rows(state: &State, cols: SettingsCols, kp: &str) -> Vec<El> {
     let width = cols.content_w;
     let browse_label = tr("Browse");
-    let (browse, browse_w) = icon_button(
+    let (browse, browse_w) = icon_text_button(
         state,
         format!("{kp}settings.workspace.browse"),
         icons::svg(AppIcon::FolderOpen),

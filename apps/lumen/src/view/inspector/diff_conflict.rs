@@ -9,6 +9,7 @@ use crate::state::{
 use crate::theme_tokens::mix_alpha;
 use crate::view::chat::code::code_line_el_sized;
 use crate::view::i18n::{tr, tr_args};
+use crate::view::inspector::diff::rows::message;
 use crate::view::inspector::fit_path::text_width;
 use crate::view::inspector::metrics::{
     CHIP_H_PX, CHIP_PAD_X_PX, COUNTER_PAD_X_PX, HEADER_GAP_PX, HEADER_ICON_PX, HEADER_PAD_LEFT_PX,
@@ -16,13 +17,11 @@ use crate::view::inspector::metrics::{
     SUBTITLE_LINE_H_PX, TITLE_FS_PX, TITLE_LINE_H_PX, TITLE_ROW_H_PX,
 };
 use crate::view::prelude::*;
-use crate::view::text::{file_lang, fit_text, mono_width, wrap_to_width};
+use crate::view::text::{file_lang, fit_text, mono_width};
+use crate::view::theme::{FS_3XS, ICON_SM, SPACE_2XS, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS};
 use crate::view::theme::{
-    FS_3XS, ICON_SM, SPACE_2XL, SPACE_2XS, SPACE_4XL, SPACE_MD, SPACE_SM, SPACE_XL, SPACE_XS,
-};
-use crate::view::theme::{
-    FS_MICRO, FS_SMALL, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim,
-    divider_strong, edges, fg_text, inspector_surface, muted, over,
+    FS_MICRO, FS_TINY, LINE_H_MICRO, LINE_H_SMALL, RADIUS_MD, RADIUS_SM, dim, divider_strong,
+    edges, fg_text, inspector_surface, muted, over,
 };
 use crate::view::widgets::{
     ScrollThumb, fixed_label, hairline, icon_button, is_hovered, scroll_thumb, spacer, thumb_len,
@@ -237,26 +236,6 @@ fn header_action(state: &State, key: &str, label: &str) -> El {
                     Size::Fixed(16.0),
                 ),
         )
-}
-
-fn message(width: f32, height: f32, text: &str, detail: &str) -> El {
-    let mut body = col()
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .padding(edges(SPACE_2XL, SPACE_4XL, SPACE_2XL, 0.0))
-        .gap(SPACE_XS)
-        .child(
-            El::text(text, FS_SMALL, fg_text())
-                .medium()
-                .size(Size::Grow(1.0), Size::Fixed(18.0)),
-        );
-    for line in wrap_to_width(detail, FS_TINY, (width - 32.0).max(80.0), false)
-        .into_iter()
-        .take(8)
-    {
-        body =
-            body.child(El::text(line, FS_TINY, muted()).size(Size::Grow(1.0), Size::Fixed(16.0)));
-    }
-    body
 }
 
 fn body(state: &State, view: &ConflictView, width: f32, height: f32) -> El {

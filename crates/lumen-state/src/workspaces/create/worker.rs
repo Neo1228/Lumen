@@ -19,30 +19,6 @@ pub(crate) fn worktree_status(name: &str, branch: &str) -> StatusMessage {
     ))
 }
 
-pub(crate) fn describe_outcome(outcome: &HookOutcome) -> String {
-    if outcome.cancelled {
-        return format!("`{}` cancelled", outcome.command);
-    }
-    if outcome.timed_out {
-        return format!("`{}` timed out", outcome.command);
-    }
-    let reason = outcome
-        .stderr
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .or_else(|| {
-            outcome
-                .stdout
-                .lines()
-                .map(str::trim)
-                .find(|line| !line.is_empty())
-        })
-        .unwrap_or("failed");
-    let reason: String = reason.chars().take(120).collect();
-    format!("`{}` {reason}", outcome.command)
-}
-
 /// One line of setup output into the dialog log, error output marked.
 pub(crate) fn log_output(log: &Mutex<SetupLog>, stream: HookStream, line: &str) {
     if let Ok(mut log) = log.lock() {
@@ -146,7 +122,7 @@ pub(crate) fn create_worker(
             &mut sink,
         ) {
             if !outcome.ok {
-                warnings.push(describe_outcome(&outcome));
+                warnings.push(outcome.failure_line());
             }
         }
         if cancel.load(Ordering::SeqCst) {
@@ -182,7 +158,7 @@ pub(crate) fn create_worker(
                     &mut sink,
                 );
                 if !outcome.ok {
-                    warnings.push(describe_outcome(&outcome));
+                    warnings.push(outcome.failure_line());
                 }
                 if cancel.load(Ordering::SeqCst) {
                     push(&cancelled);

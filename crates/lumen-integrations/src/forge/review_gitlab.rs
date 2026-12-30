@@ -10,7 +10,7 @@ use super::json::array;
 use super::{MergeMethod, PrFile, PrThreads, ReviewThread, ThreadComment};
 use crate::error::IntegrationsError;
 
-fn text_of(value: &Value, pointer: &str) -> String {
+fn text_at(value: &Value, pointer: &str) -> String {
     value
         .pointer(pointer)
         .and_then(Value::as_str)
@@ -36,11 +36,11 @@ pub(super) fn parse_gitlab_files(json: &str) -> Vec<PrFile> {
     array(json)
         .into_iter()
         .filter_map(|entry| {
-            let path = text_of(&entry, "/new_path");
+            let path = text_at(&entry, "/new_path");
             if path.is_empty() {
                 return None;
             }
-            let old = text_of(&entry, "/old_path");
+            let old = text_at(&entry, "/old_path");
             let flag = |key: &str| entry.get(key).and_then(Value::as_bool).unwrap_or(false);
             let status = if flag("new_file") {
                 "added"
@@ -51,7 +51,7 @@ pub(super) fn parse_gitlab_files(json: &str) -> Vec<PrFile> {
             } else {
                 "modified"
             };
-            let patch = text_of(&entry, "/diff");
+            let patch = text_at(&entry, "/diff");
             let (additions, deletions) = count_lines(&patch);
             Some(PrFile {
                 old_path: if old == path { String::new() } else { old },
@@ -90,9 +90,9 @@ pub(super) fn parse_gitlab_threads(json: &str) -> Vec<ReviewThread> {
                 .and_then(Value::as_bool)
                 .unwrap_or(false);
             let path = {
-                let new = text_of(first, "/position/new_path");
+                let new = text_at(first, "/position/new_path");
                 if new.is_empty() {
-                    text_of(first, "/position/old_path")
+                    text_at(first, "/position/old_path")
                 } else {
                     new
                 }
@@ -110,7 +110,7 @@ pub(super) fn parse_gitlab_threads(json: &str) -> Vec<ReviewThread> {
                 .filter(|note| note.get("resolvable").and_then(Value::as_bool) == Some(true))
                 .all(|note| note.get("resolved").and_then(Value::as_bool) == Some(true));
             Some(ReviewThread {
-                id: text_of(&discussion, "/id"),
+                id: text_at(&discussion, "/id"),
                 path,
                 line,
                 resolved: resolvable && resolved,
@@ -119,17 +119,17 @@ pub(super) fn parse_gitlab_threads(json: &str) -> Vec<ReviewThread> {
                 comments: notes
                     .iter()
                     .map(|note| ThreadComment {
-                        id: text_of(note, "/id"),
+                        id: text_at(note, "/id"),
                         author: {
-                            let name = text_of(note, "/author/name");
+                            let name = text_at(note, "/author/name");
                             if name.is_empty() {
-                                text_of(note, "/author/username")
+                                text_at(note, "/author/username")
                             } else {
                                 name
                             }
                         },
-                        body: text_of(note, "/body"),
-                        created_at: text_of(note, "/created_at"),
+                        body: text_at(note, "/body"),
+                        created_at: text_at(note, "/created_at"),
                         url: String::new(),
                         reactions: Vec::new(),
                     })

@@ -1,7 +1,7 @@
 //! Crash-safe file replacement: unique sibling temp file, fsync, rename, directory fsync.
 //! `lumen_core::fsutil` re-exports these for the stores.
 
-use std::io::Write;
+use std::io::{Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -175,6 +175,20 @@ fn sync_parent(target: &Path) {
     let _ = target;
 }
 
+/// Whether a line-based log ends in a partial line, so the next record needs a newline first.
+///
+/// # Errors
+/// Reading the length or the last byte failed.
+pub fn ends_mid_line(file: &mut std::fs::File) -> std::io::Result<bool> {
+    if file.metadata()?.len() == 0 {
+        return Ok(false);
+    }
+    file.seek(SeekFrom::End(-1))?;
+    let mut last = [0_u8];
+    file.read_exact(&mut last)?;
+    Ok(last != *b"\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -214,5 +228,17 @@ mod tests {
             let mode = std::fs::metadata(&target).unwrap().permissions().mode();
             assert_eq!(mode & 0o777, 0o600);
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_private_write_replaces_a_symlink_and_leaves_its_target() {
+        let dir = TestDir::new("fs-atomic-link");
+        let (victim, link) = (dir.join("victim"), dir.join("link"));
+        std::fs::write(&victim, b"keep").unwrap();
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        write_private(&link, b"new").unwrap();
+        assert_eq!(std::fs::read(&victim).unwrap(), b"keep");
+        assert!(!std::fs::symlink_metadata(&link).unwrap().is_symlink());
     }
 }

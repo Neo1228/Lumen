@@ -2,6 +2,7 @@
 //! never leaks a token, and endpoint checks.
 
 use lumen_common::percent::encode;
+use lumen_common::url_policy::{authority_host, is_loopback_host};
 use std::fmt;
 use std::time::Duration;
 
@@ -66,29 +67,14 @@ pub(crate) fn redact(text: &str, secrets: &[&str]) -> String {
     out
 }
 
-/// Whether `host` is a loopback name or address.
-pub(crate) fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .trim_matches(['[', ']'])
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-}
-
-fn host_of(url: &str) -> Option<(&str, &str)> {
+fn scheme_and_host(url: &str) -> Option<(&str, &str)> {
     let (scheme, rest) = url.split_once("://")?;
+    // A URL that carries credentials is refused, not stripped.
     let authority = rest.split(['/', '?', '#']).next()?;
     if authority.contains('@') {
         return None;
     }
-    let host = if let Some(inner) = authority.strip_prefix('[') {
-        inner.split(']').next()?
-    } else {
-        authority
-            .rsplit_once(':')
-            .map_or(authority, |(host, _)| host)
-    };
-    (!host.is_empty()).then_some((scheme, host))
+    Some((scheme, authority_host(url)?))
 }
 
 fn host_matches(host: &str, suffixes: &[&str]) -> bool {
@@ -102,7 +88,7 @@ fn host_matches(host: &str, suffixes: &[&str]) -> bool {
 /// # Errors
 /// Describes why the URL is not allowed.
 pub fn validate_endpoint(url: &str) -> Result<(), String> {
-    match host_of(url) {
+    match scheme_and_host(url) {
         Some(("https", _)) => Ok(()),
         Some(("http", host)) if is_loopback_host(host) => Ok(()),
         _ => Err("an endpoint must be https, or http on this computer".to_owned()),
@@ -115,7 +101,7 @@ pub fn validate_endpoint(url: &str) -> Result<(), String> {
 /// # Errors
 /// Describes why the URL is not allowed.
 pub fn validate_socket_url(url: &str, suffixes: &[&str]) -> Result<(), String> {
-    match host_of(url) {
+    match scheme_and_host(url) {
         Some(("wss", host)) if host_matches(host, suffixes) || is_loopback_host(host) => Ok(()),
         Some(("ws", host)) if is_loopback_host(host) => Ok(()),
         _ => Err("the service returned a websocket address outside its own domain".to_owned()),

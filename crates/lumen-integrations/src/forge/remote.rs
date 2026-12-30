@@ -1,5 +1,6 @@
 //! Remote URL parsing and forge detection.
 
+use lumen_common::url_policy::authority_host;
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
@@ -213,17 +214,13 @@ pub fn parse_remote(url: &str) -> Option<ForgeRemote> {
         .or_else(|| raw.strip_prefix("http://"))
     {
         let (authority, path) = rest.split_once('/')?;
-        let host = authority.rsplit('@').next().unwrap_or(authority);
-        let host = host.split(':').next().unwrap_or(host);
-        (host.to_owned(), path.to_owned())
+        (authority_host(authority)?.to_owned(), path.to_owned())
     } else if let Some(rest) = raw
         .strip_prefix("ssh://")
         .or_else(|| raw.strip_prefix("git+ssh://"))
     {
         let (authority, path) = rest.split_once('/')?;
-        let host = authority.rsplit('@').next().unwrap_or(authority);
-        let host = host.split(':').next().unwrap_or(host);
-        (host.to_owned(), path.to_owned())
+        (authority_host(authority)?.to_owned(), path.to_owned())
     } else {
         let (authority, path) = raw.split_once(':')?;
         if authority.contains('/') {

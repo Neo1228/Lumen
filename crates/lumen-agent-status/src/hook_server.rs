@@ -7,6 +7,7 @@
 //! stopping the server makes one.
 
 use lumen_common::secrets::constant_time_eq;
+use lumen_common::text::find_bytes;
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -388,12 +389,6 @@ fn is_valid_source(source: &str) -> bool {
         && source
             .bytes()
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_'))
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 fn respond(stream: &mut TcpStream, status: u16, body: &str) {

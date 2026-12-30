@@ -79,7 +79,7 @@ fn sh_quote(text: &str) -> String {
     }
 }
 
-fn write_private(parent: &Path, path: &Path, content: &str) -> Result<(), String> {
+fn write_private_in_private_dir(parent: &Path, path: &Path, content: &str) -> Result<(), String> {
     std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
     #[cfg(unix)]
     {
@@ -120,7 +120,7 @@ pub fn write_endpoint_file(
         word(env_label),
         word(&path.to_string_lossy()),
     );
-    write_private(&dir, &path, &content)?;
+    write_private_in_private_dir(&dir, &path, &content)?;
     Ok(path)
 }
 
@@ -249,7 +249,7 @@ pub(super) fn write_gate_script(
     } else {
         posix_gate_script(source, lumen, data_dir)
     };
-    write_private(&dir, &path, &content)?;
+    write_private_in_private_dir(&dir, &path, &content)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -270,7 +270,7 @@ pub fn write_hook_script(data_dir: &Path, source: &str) -> Result<PathBuf, Strin
     } else {
         posix_script(source)
     };
-    write_private(parent, &path, &content)?;
+    write_private_in_private_dir(parent, &path, &content)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;

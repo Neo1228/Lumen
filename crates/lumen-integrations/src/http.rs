@@ -1,6 +1,7 @@
 //! Shared HTTP plumbing: one agent builder/runner for forge clients and update checks, plus a
 //! policy-checked readable fetch helper.
 
+use lumen_common::web_policy::PinnedResolver;
 use std::io::Read;
 use std::net::SocketAddr;
 use std::time::Duration;
@@ -9,8 +10,7 @@ use lumen_common::web_policy::{
     FetchLimits, extract_readable, is_html_type, readable_content_type, resolve_redirect,
     truncate_chars, validate_url_with,
 };
-use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+use ureq::unversioned::transport::DefaultConnector;
 
 use crate::error::IntegrationsError;
 
@@ -59,31 +59,6 @@ pub(crate) fn finish(
 /// Whether a status code is in the 2xx range.
 pub(crate) fn is_success(status: u16) -> bool {
     (200..300).contains(&status)
-}
-
-/// Resolver that answers with addresses already validated by [`validate_url_with`], so the
-/// connection cannot be redirected by a second DNS answer.
-#[derive(Debug)]
-struct PinnedResolver {
-    addrs: Vec<SocketAddr>,
-}
-
-impl Resolver for PinnedResolver {
-    fn resolve(
-        &self,
-        _uri: &ureq::http::Uri,
-        _config: &ureq::config::Config,
-        _timeout: NextTimeout,
-    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let mut out = self.empty();
-        for addr in self.addrs.iter().take(16) {
-            out.push(*addr);
-        }
-        if out.is_empty() {
-            return Err(ureq::Error::HostNotFound);
-        }
-        Ok(out)
-    }
 }
 
 fn pinned_client(limits: FetchLimits, addrs: &[SocketAddr]) -> ureq::Agent {

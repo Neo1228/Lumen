@@ -33,7 +33,7 @@ pub use decompose::{decompose_with_agent, load_plan_file, parse_plan};
 pub use error::OrchestrationError;
 pub use graph::{Outcome, validate_specs};
 pub use model::{
-    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, BUDGET_REACHED, Combined, Criterion,
+    AcceptanceSpec, AgentConfig, AgentKind, AgentRole, Combined, Criterion,
     CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind, DispatchStatus, Event,
     GateSpec, Message, MessageKind, OrchestrationConfig, PermissionRequest, PermissionStatus, Plan,
     Run, RunMeta, RunState, SessionRef, SpecVerifier, Spend, Task, TaskSpec, TaskState, Usage,

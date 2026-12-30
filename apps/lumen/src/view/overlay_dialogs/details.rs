@@ -5,6 +5,7 @@ use super::*;
 use crate::state::{LinkTab, WorkspaceLink};
 use crate::theme_tokens::{SPACE_LG, SPACE_MD, SPACE_XL, SPACE_XS};
 use crate::view::dialog_scroll::fit_panel;
+use crate::view::shell::dialogs_new::wash;
 use crate::view::theme::control_border;
 use crate::view::theme::{FS_LG, FS_MD, ICON_LG, ICON_MD, ICON_SM, RADIUS_LG};
 use crate::view::theme::{RADIUS_MD, SPACE_XL_PLUS};
@@ -27,16 +28,6 @@ const NAME_H: f32 = 32.0;
 const SEARCH_H: f32 = 50.0;
 /// The notes textarea (`rows={3}`).
 const NOTES_H: f32 = 76.0;
-
-fn wash() -> Color {
-    // `dark:bg-input/30`.
-    if t().dark {
-        let input = t().input;
-        crate::view::theme::wash(input, (f32::from(input.a) * 0.3).round() as u8)
-    } else {
-        Color::TRANSPARENT
-    }
-}
 
 fn box_border(focused: bool) -> Color {
     over(

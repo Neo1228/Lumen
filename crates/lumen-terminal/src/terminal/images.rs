@@ -2,6 +2,7 @@
 //! Kitty graphics APC `G` protocol (direct base64 transmit + display, chunked transfers and
 //! stored-image placements). Payloads stay PNG/JPEG bytes; decoding happens in the UI layer.
 
+use lumen_common::text::find_bytes as find;
 use std::collections::HashMap;
 
 use super::sixel;
@@ -466,15 +467,6 @@ fn find_sixel(haystack: &[u8]) -> Option<usize> {
         }
     }
     None
-}
-
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 /// Offset of the end of an OSC body (BEL or ST, not included).

@@ -3,6 +3,7 @@
 use super::*;
 use crate::theme_tokens::HAIRLINE;
 use crate::view::theme::{SPACE_2XL, SPACE_SM, SPACE_XS};
+use crate::view::widgets::paragraph;
 
 /// Row geometry, measured on the reference's narrow row (title, chip line, chords).
 pub(super) const ROW_PAD_TOP: f32 = 14.0;
@@ -210,22 +211,8 @@ pub(super) const MIN_INLINE_TITLE_W: f32 = 180.0;
 
 /// The action's title, wrapped at `width`, and the height it takes.
 pub(super) fn title_block(text: &str, width: f32, disabled: bool) -> (El, f32) {
-    let lines = wrap_to_width(text, TITLE_FS_PX, width, false);
-    let height = lines.len() as f32 * TITLE_LINE_H_PX;
-    let mut title = col().size(Size::Fixed(width), Size::Fixed(height));
-    for line in lines {
-        // The box is the line's own width: a title that ends in an ellipsis is not a cut one.
-        let line_w = (text_width_px(&line, TITLE_FS_PX, false) + 1.0).min(width);
-        title = title.child(
-            El::text(
-                line,
-                TITLE_FS_PX,
-                if disabled { muted() } else { fg_body() },
-            )
-            .size(Size::Fixed(line_w), Size::Fixed(TITLE_LINE_H_PX)),
-        );
-    }
-    (title, height)
+    let color = if disabled { muted() } else { fg_body() };
+    paragraph(text, TITLE_FS_PX, color, width, TITLE_LINE_H_PX)
 }
 
 /// One action row, `inner_w` wide (inside its card): title, chip line, chords.

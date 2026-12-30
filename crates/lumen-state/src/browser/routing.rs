@@ -125,13 +125,13 @@ pub(crate) fn forward_error_text(error: &ForwardError) -> String {
     }
 }
 
-/// Host part of a URL for notices.
-fn host_of(url: &str) -> String {
+/// Host and port of `url` for a notice; credentials are never shown.
+fn shown_authority(url: &str) -> &str {
     let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
-    rest.split(['/', '?', '#'])
-        .next()
-        .unwrap_or(rest)
-        .to_owned()
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host)
 }
 
 impl State {
@@ -308,7 +308,7 @@ impl State {
         if !follow {
             self.preview.browser_ui.notice = Some(lumen_i18n::tr_args(
                 "terminal_browser.tab.opened_background",
-                &[("host", lumen_i18n::Arg::Str(&host_of(&url)))],
+                &[("host", lumen_i18n::Arg::Str(shown_authority(&url)))],
             ));
         }
     }
@@ -886,6 +886,14 @@ mod tests {
         assert_eq!(
             with_local_port("https://localhost", 8443),
             "https://localhost:8443"
+        );
+    }
+
+    #[test]
+    fn a_notice_never_shows_credentials() {
+        assert_eq!(
+            shown_authority("https://u:secret@host.test:8/p"),
+            "host.test:8"
         );
     }
 }

@@ -5,6 +5,7 @@
 //! [`Pipeline::watch`] right before it does, hands the finished call to [`Pipeline::settle`] and,
 //! when the agent wants to end its turn, asks [`Pipeline::finish_turn`].
 
+use lumen_common::paths::lexical_normalize;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -193,7 +194,7 @@ impl GateSet {
 pub fn shown_paths(root: &Path, path: &str) -> Vec<String> {
     let root = lumen_common::paths::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let written = root.join(path);
-    let lexical = lexical(&written);
+    let lexical = lexical_normalize(&written);
     let shown = |full: PathBuf| {
         let full = plain(&full);
         full.strip_prefix(plain(&root))
@@ -261,7 +262,7 @@ fn through_broken_links(path: &Path) -> Option<PathBuf> {
                 if rest.clone().next().is_some() {
                     target.push(rest.as_path());
                 }
-                next = Some(lexical(&target));
+                next = Some(lexical_normalize(&target));
                 break;
             }
         }
@@ -272,21 +273,6 @@ fn through_broken_links(path: &Path) -> Option<PathBuf> {
         followed = true;
     }
     followed.then_some(current)
-}
-
-/// `path` with `.` and `..` resolved as written.
-fn lexical(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for component in path.components() {
-        match component {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other.as_os_str()),
-        }
-    }
-    out
 }
 
 /// `path` with its existing part spelled as the file system spells it.

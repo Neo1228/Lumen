@@ -76,10 +76,6 @@ fn protocol_for(scheme: &str) -> Option<ProxyProtocol> {
     })
 }
 
-fn percent_decode(raw: &str) -> String {
-    String::from_utf8_lossy(&crate::percent::decode_lenient(raw)).into_owned()
-}
-
 fn parse(url: &str) -> Result<Parsed, ProxyUrlError> {
     let url = url.trim();
     if url.len() > URL_MAX_LEN {
@@ -111,8 +107,11 @@ fn parse(url: &str) -> Result<Parsed, ProxyUrlError> {
     };
     let (username, password) = match userinfo {
         Some(info) => match info.split_once(':') {
-            Some((user, pass)) => (Some(percent_decode(user)), Some(percent_decode(pass))),
-            None => (Some(percent_decode(info)), None),
+            Some((user, pass)) => (
+                Some(crate::percent::decode_lossy(user, false)),
+                Some(crate::percent::decode_lossy(pass, false)),
+            ),
+            None => (Some(crate::percent::decode_lossy(info, false)), None),
         },
         None => (None, None),
     };

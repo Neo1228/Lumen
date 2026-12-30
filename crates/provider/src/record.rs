@@ -9,8 +9,10 @@
 //! Free text is redacted by the host's redactor ([`set_ledger_redactor`]); without one it is not
 //! written at all.
 
+use lumen_common::fs_atomic::ends_mid_line;
+pub(crate) use lumen_core::timeutil::now_secs;
 use std::cell::Cell;
-use std::io::{Read as _, Seek as _, Write as _};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -178,16 +180,6 @@ pub fn append_ledger(path: &Path, lines: &str) -> std::io::Result<()> {
     file.write_all(lines.as_bytes())
 }
 
-fn ends_mid_line(file: &mut std::fs::File) -> std::io::Result<bool> {
-    if file.metadata()?.len() == 0 {
-        return Ok(false);
-    }
-    file.seek(std::io::SeekFrom::End(-1))?;
-    let mut last = [0_u8; 1];
-    file.read_exact(&mut last)?;
-    Ok(last[0] != b'\n')
-}
-
 fn trim_ledger(path: &Path) -> std::io::Result<()> {
     let bytes = std::fs::read(path)?;
     let from = bytes
@@ -224,13 +216,6 @@ fn replace_private(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         let _ = std::fs::remove_file(&next);
     }
     written
-}
-
-/// Seconds since 1970.
-pub(crate) fn now_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Append one record, stamped now. A ledger that cannot be written never fails a turn.

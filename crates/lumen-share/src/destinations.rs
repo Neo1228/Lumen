@@ -3,6 +3,7 @@
 //! presigned GET). All network destinations are built from user-supplied configuration; errors
 //! never echo credentials.
 
+use lumen_common::url_policy::is_loopback_host;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -608,11 +609,6 @@ impl Endpoint {
 
 fn default_port(scheme: &str, port: u16) -> bool {
     (scheme == "https" && port == 443) || (scheme == "http" && port == 80)
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    let trimmed = host.trim_matches(['[', ']']);
-    trimmed == "127.0.0.1" || trimmed == "::1"
 }
 
 /// Validate a base URL for API calls: HTTPS, or loopback HTTP for local testing and self-hosting.

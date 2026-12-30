@@ -3,6 +3,7 @@
 //! Each identity id maps to one blob through a stable FNV-1a hash, so an agent, bot, model or
 //! workspace keeps the same character in every surface and across runs.
 
+use lumen_core::hash::fnv1a64 as fnv1a;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -217,15 +218,6 @@ const BLOBS: [&[u8]; 50] = [
 
 thread_local! {
     static CACHE: RefCell<Vec<Option<Arc<Image>>>> = const { RefCell::new(Vec::new()) };
-}
-
-fn fnv1a(bytes: &[u8]) -> u64 {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for byte in bytes {
-        hash ^= u64::from(*byte);
-        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    hash
 }
 
 /// Blob number (1..=50) for an identity id. Known vendor aliases use the agent's own id.

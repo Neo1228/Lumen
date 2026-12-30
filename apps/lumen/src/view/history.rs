@@ -10,34 +10,24 @@ use crate::view::prelude::*;
 use crate::view::settings::select;
 use crate::view::text::{fit_text, format_tokens, short_time_ago, text_width_px_weight};
 use crate::view::theme::{
-    ALPHA_HOVER, CONTROL_MD, ICON_MD, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD,
-    SPACE_SM, SPACE_XL,
+    ALPHA_HOVER, CONTROL_MD, ICON_SM, RADIUS_SM, RADIUS_XS, SPACE_2XS, SPACE_LG, SPACE_MD, SPACE_SM,
 };
 use crate::view::theme::{
     FS_BODY, FS_SMALL, FS_TINY, RADIUS_MD, accent, dim, divider, fg_text, muted, red,
 };
+use crate::view::widgets::SEARCH_BOX_H;
 use crate::view::widgets::controls::ConfirmButton;
 use crate::view::widgets::controls::{OVERFLOW_W, row_overflow};
+use crate::view::widgets::search_box;
+use crate::view::widgets::text_line as line;
 use crate::view::widgets::{fixed_label, fixed_label_medium, hairline, is_hovered, spacer};
+use lumen_core::timeutil::now_secs;
 use lumen_i18n::Arg;
 
-const SEARCH_H: f32 = 34.0;
 const FILTER_H: f32 = 34.0;
 const BULK_H: f32 = 34.0;
 const ROW_H: f32 = 68.0;
 const GAP: f32 = 8.0;
-
-fn line(text: impl Into<String>, size: f32, color: Color, h: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(h))
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
-}
 
 pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     let rows = state.history_rows();
@@ -48,7 +38,7 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
     blocks.push(crate::view::history_cli::mode_row(state, width));
     total += crate::view::history_cli::MODE_ROW_H + GAP;
     blocks.push(search_row(state, width));
-    total += SEARCH_H + GAP;
+    total += SEARCH_BOX_H + GAP;
     if state.history_cli_mode() {
         let (mut cli, cli_h) = crate::view::history_cli::cli_blocks(state, width);
         blocks.append(&mut cli);
@@ -127,52 +117,23 @@ pub(super) fn history_body(state: &State, width: f32) -> (El, f32) {
 }
 
 fn search_row(state: &State, width: f32) -> El {
-    let query = state.history_query().to_owned();
+    let query = state.history_query();
     let placeholder = if state.history_cli_mode() {
         tr("chat_agents.history_cli.search_placeholder")
     } else {
         tr("history.search_placeholder")
     };
-    let shown = if query.is_empty() {
-        placeholder.clone()
-    } else {
-        query.clone()
-    };
-    let text_color = if query.is_empty() { dim() } else { fg_text() };
-    let mut el = row()
-        .key("history.search")
-        .role("textbox")
-        .focusable(true)
-        .label(placeholder)
-        .size(Size::Fixed(width), Size::Fixed(SEARCH_H))
-        .fill(crate::view::settings::fields::control_fill())
-        .border(crate::view::theme::control_border(), 1.0)
-        .radius(RADIUS_MD)
-        .padding(Edges::xy(SPACE_XL, 0.0))
-        .align(Align::Center)
-        .gap(SPACE_MD)
-        .on_press(|_s: &mut State| {})
-        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
-        .child(line(
-            fit_text(&shown, FS_BODY, (width - 110.0).max(60.0), false),
-            FS_BODY,
-            text_color,
-            18.0,
-        ))
-        .child(spacer());
-    if !query.is_empty() {
-        el = el.child(
-            pill_button(
-                state,
-                &tr("history.clear"),
-                "history.search.clear",
-                56.0,
-                false,
-            )
-            .on_press(|s: &mut State| s.history_clear_query()),
-        );
-    }
-    el
+    let clear = (!query.is_empty()).then(|| {
+        pill_button(
+            state,
+            &tr("history.clear"),
+            "history.search.clear",
+            56.0,
+            false,
+        )
+        .on_press(|s: &mut State| s.history_clear_query())
+    });
+    search_box("history.search", placeholder, query, width, clear)
 }
 
 /// Narrowest a flexible filter pill shrinks to before the row wraps.
@@ -364,7 +325,7 @@ fn filter_row(state: &State, width: f32) -> (El, f32) {
     )
 }
 
-fn short_workspace(path: &str) -> String {
+pub(super) fn short_workspace(path: &str) -> String {
     let trimmed = path.trim_end_matches(['/', '\\']);
     trimmed
         .rsplit(['/', '\\'])

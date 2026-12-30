@@ -636,7 +636,7 @@ fn exchange(
     let mut response = sent.map_err(|err| format!("MCP HTTP request failed: {err}"))?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
-        let body = crate::http::read_capped(response.body_mut().as_reader());
+        let body = crate::http::capped_error_text(response.body_mut().as_reader());
         let _ = tx.send(Ok(Part::Refused { status, body }));
         return Ok(());
     }

@@ -7,6 +7,7 @@
 //! during a turn; those reports live in memory until the host saves them ([`save_reported`]).
 //! The file holds no secrets.
 
+use lumen_core::timeutil::now_secs;
 use std::collections::BTreeMap;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -271,12 +272,6 @@ pub(crate) fn add_custom(data_dir: &Path, provider: &str, model: &str) -> io::Re
         ids.truncate(20);
     })
     .map(|_| ())
-}
-
-fn now_secs() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs())
 }
 
 /// Identifies one build of a CLI, so an update is asked again at once.

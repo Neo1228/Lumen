@@ -9,6 +9,7 @@
 //! Nothing runs without the confirmation, and the confirmation shows the same plan that runs:
 //! the command is rebuilt from the catalog on confirm, never read back from the dialog.
 
+use lumen_core::timeutil::now_secs;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -116,10 +117,6 @@ impl MaintainState {
     pub(crate) fn pending(&self) -> bool {
         self.release_job.is_some() || self.run.is_some()
     }
-}
-
-fn now_secs() -> u64 {
-    lumen_core::timeutil::now_secs()
 }
 
 impl State {

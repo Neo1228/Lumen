@@ -75,7 +75,7 @@ impl State {
         retry.dispatches = vec![ended_dispatch(Some(1_204_000))];
         progress.dispatches = vec![ended_dispatch(None)];
         let mut polish = task("polish", "Polish the messages", &[], TaskState::Ready);
-        polish.error = Some(lumen_orchestration::BUDGET_REACHED.to_owned());
+        polish.error = Some(lumen_orchestration::model::BUDGET_REACHED.to_owned());
         run.tasks = vec![
             retry,
             progress,
@@ -169,7 +169,7 @@ impl State {
         self.orchestration_seed_task(Task {
             id: "paid".to_owned(),
             state: TaskState::Ready,
-            blocked: held(lumen_orchestration::BUDGET_REACHED),
+            blocked: held(lumen_orchestration::model::BUDGET_REACHED),
             ..Task::default()
         })?;
         self.orchestration_seed_task(Task {

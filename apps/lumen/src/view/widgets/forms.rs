@@ -1,8 +1,16 @@
 //! Form-field chrome shared by settings and dialog inputs: the focus ring and the labelled
 //! field.
 
+use super::{spacer, text_line};
+use crate::icons::{self, AppIcon};
 use crate::view::prelude::*;
-use crate::view::theme::{FOCUS_RING_W, SPACE_2XS, TextRole, focus_ring, muted};
+use crate::view::settings::fields::control_fill;
+use crate::view::text::fit_text;
+use crate::view::theme::{
+    FOCUS_RING_W, FS_BODY, ICON_MD, RADIUS_MD, SPACE_2XS, SPACE_MD, SPACE_XL, TextRole,
+    control_border, dim, fg_text, focus_ring, muted,
+};
+use lumen_framework::AccessInfo;
 
 /// Wrap a focused text field in a 3px outer ring at half strength (opaque under High Contrast),
 /// as `focus-visible:ring-[3px]` paints outside the 1px border.
@@ -19,6 +27,57 @@ pub(in crate::view) fn input_frame(field: El, width: f32, height: f32, radius: f
         .size(Size::Fixed(width), Size::Fixed(height))
         .child(ring)
         .child(field)
+}
+
+/// Height of a page's search bar.
+pub(in crate::view) const SEARCH_BOX_H: f32 = 34.0;
+
+/// The bordered bar of a page's search: the glyph, then what the caller adds.
+pub(in crate::view) fn search_frame(width: f32) -> El {
+    row()
+        .size(Size::Fixed(width), Size::Fixed(SEARCH_BOX_H))
+        .fill(control_fill())
+        .border(control_border(), 1.0)
+        .radius(RADIUS_MD)
+        .padding(Edges::xy(SPACE_XL, 0.0))
+        .align(Align::Center)
+        .gap(SPACE_MD)
+        .child(El::icon(icons::svg(AppIcon::Search), ICON_MD, muted()))
+}
+
+/// The search bar of a page that itself receives the typed keys, showing `query` or the
+/// placeholder, with `clear` at the far end.
+pub(in crate::view) fn search_box(
+    key: &str,
+    placeholder: String,
+    query: &str,
+    width: f32,
+    clear: Option<El>,
+) -> El {
+    let (shown, color) = if query.is_empty() {
+        (placeholder.as_str(), dim())
+    } else {
+        (query, fg_text())
+    };
+    let text = text_line(
+        fit_text(shown, FS_BODY, (width - 110.0).max(60.0), false),
+        FS_BODY,
+        color,
+        18.0,
+    );
+    let mut el = search_frame(width)
+        .key(key)
+        .role("textbox")
+        .focusable(true)
+        .access(AccessInfo::default().with_value(query))
+        .label(placeholder)
+        .on_press(|_s: &mut State| {})
+        .child(text)
+        .child(spacer());
+    if let Some(clear) = clear {
+        el = el.child(clear);
+    }
+    el
 }
 
 /// A form control under its muted caption.

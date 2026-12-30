@@ -110,7 +110,7 @@ fn resume_takes_up_an_interrupted_run() {
 fn a_row_opens_into_its_card() {
     let dir = TestDir::with_prefix("lumen-view-held", "row");
     let mut runtime = runtime_for(held_run(&dir), (1568.0, 1400.0));
-    let card = crate::view::i18n::tr("orchestration.no_dependencies");
+    let card = tr("orchestration.no_dependencies");
     assert!(!runtime.tree_text().contains(&card));
     click(&mut runtime, "orchestration.task.first");
     assert!(runtime.tree_text().contains(&card));

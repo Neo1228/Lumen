@@ -1,6 +1,7 @@
 //! Audio and video metadata read natively from container headers (WAV, MP3, FLAC, Ogg, MP4/MOV,
 //! WebM/Matroska) and the command that hands the file to the OS default player.
 
+use lumen_common::text::find_bytes;
 use std::path::Path;
 
 /// What kind of media a file is.
@@ -61,15 +62,6 @@ fn le_u64(bytes: &[u8], at: usize) -> Option<u64> {
     Some(u64::from_le_bytes([
         slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
     ]))
-}
-
-fn find_bytes(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() || haystack.len() < needle.len() {
-        return None;
-    }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
 }
 
 /// Read metadata from an audio/video file's header bytes, or `None` when unrecognized.

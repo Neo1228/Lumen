@@ -18,7 +18,7 @@ use crate::scanners::codex::{CodexUsageTracker, raw_usage};
 use crate::scanners::sqlite::{column_exists, open_read_only, table_exists};
 use crate::scanners::walk_files;
 use crate::util::{
-    json_lines, millis_to_secs, parse_iso_secs, read_capped, str_of, u64_of, utc_date,
+    json_lines, millis_to_secs, parse_iso_secs, read_prefix, str_of, u64_of, utc_date,
 };
 use lumen_core::fsutil::write_private_with_parents;
 
@@ -227,7 +227,7 @@ fn scan_claude(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
 }
 
 fn claude_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
-    let Some(bytes) = read_capped(path, limits.max_file_bytes) else {
+    let Some(bytes) = read_prefix(path, limits.max_file_bytes) else {
         return Vec::new();
     };
     let fallback_id = path
@@ -335,7 +335,7 @@ fn scan_codex(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
 }
 
 fn codex_file_events(path: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
-    let Some(bytes) = read_capped(path, limits.max_file_bytes) else {
+    let Some(bytes) = read_prefix(path, limits.max_file_bytes) else {
         return Vec::new();
     };
     let mut session_id = path
@@ -569,7 +569,7 @@ fn scan_gemini(home: &Path, limits: &ScanLimits) -> Vec<UsageEvent> {
     });
     let mut out = Vec::new();
     for file in files {
-        let Some(bytes) = read_capped(&file.path, limits.max_file_bytes) else {
+        let Some(bytes) = read_prefix(&file.path, limits.max_file_bytes) else {
             continue;
         };
         let jsonl = file.path.extension().is_some_and(|ext| ext == "jsonl");

@@ -1,7 +1,6 @@
 //! What a run's agents cost, and adding to a budget that stopped it.
 
-use lumen_orchestration::BUDGET_REACHED;
-use lumen_orchestration::model::{Task, TaskState};
+use lumen_orchestration::model::{BUDGET_REACHED, Task, TaskState};
 use lumen_orchestration::store::Store;
 
 use crate::State;

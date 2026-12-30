@@ -1,5 +1,6 @@
 //! Document and workspace symbols reduced to rows of an outline or a search list.
 
+use lumen_common::text::str_field as text_of;
 use std::path::PathBuf;
 
 use serde_json::Value;
@@ -67,14 +68,6 @@ fn kind_of(value: &Value) -> u8 {
         .and_then(Value::as_u64)
         .and_then(|k| u8::try_from(k).ok())
         .unwrap_or(0)
-}
-
-fn text_of(value: &Value, key: &str) -> String {
-    value
-        .get(key)
-        .and_then(Value::as_str)
-        .unwrap_or_default()
-        .to_owned()
 }
 
 fn flatten(items: &[Value], depth: usize, parent: &str, out: &mut Vec<Symbol>) {

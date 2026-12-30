@@ -1,4 +1,5 @@
 use super::*;
+pub(super) use lumen_common::fs_atomic::ends_mid_line;
 
 /// A file name for a session id that cannot leave the ledger folder.
 pub(super) fn file_name(session: &str) -> String {
@@ -143,17 +144,6 @@ pub(super) fn purge_trash(data_dir: &Path, given_up: &HashSet<String>) {
             let _ = fs::remove_file(marker);
         }
     }
-}
-
-/// Whether the file's last line was cut off.
-pub(super) fn ends_mid_line(file: &mut fs::File) -> std::io::Result<bool> {
-    if file.metadata()?.len() == 0 {
-        return Ok(false);
-    }
-    file.seek(SeekFrom::End(-1))?;
-    let mut last = [0_u8];
-    file.read_exact(&mut last)?;
-    Ok(last != *b"\n")
 }
 
 /// A stable digest of a reply's text (FNV-1a), to find its claims again.
