@@ -275,6 +275,8 @@ fn catalog_column(
 
 fn section_header(title: &str, note: Option<&str>, content_w: f32) -> El {
     let mut line = row()
+        .heading(2)
+        .label(title)
         .size(Size::Fixed(content_w), Size::Fixed(SECTION_H))
         .padding(edges(SPACE_XS, 0.0, SPACE_XS, 0.0))
         .gap(SPACE_MD)

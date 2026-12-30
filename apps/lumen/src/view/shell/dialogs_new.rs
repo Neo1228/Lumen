@@ -131,17 +131,10 @@ fn icon_button(
     svg: &'static str,
     press: fn(&mut State),
 ) -> El {
-    let hovered = is_hovered(state, key);
     crate::view::widgets::controls::icon_button(
         state,
         IconButtonSpec::new(key, label, svg)
             .icon_size(ICON_SM)
-            .ink(if hovered { fg_text() } else { muted() })
-            .fill(if hovered {
-                fg_u8(ALPHA_HOVER)
-            } else {
-                Color::TRANSPARENT
-            })
             .radius(RADIUS_SM),
         press,
     )
