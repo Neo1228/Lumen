@@ -187,15 +187,21 @@ fn git_files(root: &Path) -> Option<Vec<String>> {
     }
     let output = run_git_bounded(
         root,
-        &["ls-files", "--cached", "--others", "--exclude-standard"],
+        &[
+            "ls-files",
+            "-z",
+            "--cached",
+            "--others",
+            "--exclude-standard",
+        ],
         MAX_GIT_OUTPUT_BYTES,
     )?;
     let truncated = output.truncated;
     let bytes = output.bytes.as_slice();
-    // Truncation may split a line or a UTF-8 character; drop the partial tail.
+    // Truncation may split a path or a UTF-8 character; drop the partial tail.
     let text = String::from_utf8_lossy(bytes);
     let valid_text = if truncated {
-        match text.rfind('\n') {
+        match text.rfind('\0') {
             Some(index) => &text[..index],
             None => "",
         }
@@ -203,7 +209,7 @@ fn git_files(root: &Path) -> Option<Vec<String>> {
         &text
     };
     let mut paths = Vec::new();
-    for line in valid_text.lines() {
+    for line in valid_text.split_terminator('\0') {
         if paths.len() >= MAX_PRIMARY_PATHS {
             break;
         }
