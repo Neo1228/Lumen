@@ -1,101 +1,70 @@
-//! Bounded full-text search over external sessions, stored as Lumen's own inverted-index file.
+//! Bounded full-text search over external sessions, kept in Lumen's own SQLite file
+//! `<data_dir>/agent-index/index.db` (mode 0600).
 //!
-//! No SQLite FTS extension is used: postings map a token to `(doc, hits)` and the JSON file lives
-//! under `<data_dir>/agent-index/index.json` with mode 0600. Size is bounded by document count,
-//! tokens per document, unique terms and postings per term.
+//! Text is looked up as substrings, so a word is found with a Korean particle attached and inside
+//! unspaced Chinese or Japanese. The FTS5 trigram table without positions (`detail=none`) stays
+//! near the size of the text; `LIKE` uses it for terms of three characters and more and reads
+//! the text for shorter ones.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
+use rusqlite::{Connection, OpenFlags, params, params_from_iter};
 use sha2::{Digest, Sha256};
 
 use crate::model::{ScanLimits, SessionMeta, Source, SourcePrefs};
 use crate::scanners::scan;
 use crate::transcript::load_transcript;
+use lumen_common::text::compose_hangul;
 use lumen_core::fsutil::write_private_with_parents;
 
-/// Index format version; a mismatch rebuilds.
-pub(crate) const INDEX_VERSION: u32 = 1;
-/// Documents kept in the index.
-pub(crate) const MAX_DOCS: usize = 4_000;
-/// Tokens indexed per document.
-pub const MAX_TOKENS_PER_DOC: usize = 2_500;
-/// Unique terms kept across the index.
-pub(crate) const MAX_TERMS: usize = 40_000;
-/// Posting list length cap per term.
-pub(crate) const MAX_POSTINGS_PER_TERM: usize = 1_500;
-/// Longest token kept, in characters.
-pub const MAX_TOKEN_CHARS: usize = 32;
-/// Minimum token length.
-pub(crate) const MIN_TOKEN_LEN: usize = 2;
+/// Index format version (`user_version`); a mismatch rebuilds.
+const INDEX_VERSION: i64 = 2;
+/// Sessions kept in the index.
+const MAX_DOCS: usize = 4_000;
+/// Text indexed of one session: its beginning and its end when it is longer.
+pub const MAX_DOC_BYTES: usize = 256 * 1024;
+/// Text indexed in full over all sessions, in the order given (newest first).
+const MAX_TOTAL_BYTES: usize = 32 * 1024 * 1024;
+/// Text kept of each session past [`MAX_TOTAL_BYTES`].
+const SMALL_DOC_BYTES: usize = 4 * 1024;
+/// Terms of one query that are looked up.
+const MAX_TERMS: usize = 16;
+/// Another window may be writing.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// One indexed session document.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct DocEntry {
-    pub source: Source,
-    pub session_id: String,
-    pub title: String,
-    pub cwd: Option<PathBuf>,
-    pub updated: u64,
-    /// First assistant/user text excerpt for result rows.
-    pub preview: String,
-    /// Content fingerprint of (path, size/mtime, updated) to skip re-reading unchanged sessions.
-    pub fingerprint: String,
-    /// Indexed tokens, kept so the postings rebuild without re-reading transcripts.
-    pub tokens: Vec<String>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Posting {
-    pub doc: usize,
-    pub hits: u32,
-}
-
-/// Persisted inverted index.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+/// Handle on the index file; the text itself stays on disk.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SearchIndex {
-    pub version: u32,
-    pub docs: Vec<DocEntry>,
-    pub postings: BTreeMap<String, Vec<Posting>>,
+    path: Option<PathBuf>,
 }
 
 /// One search result.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchHit {
     pub source: Source,
     pub session_id: String,
     pub title: String,
     pub cwd: Option<PathBuf>,
     pub updated: u64,
+    /// First message excerpt for result rows.
     pub preview: String,
-    pub score: u32,
 }
 
 /// Path of the index file for a data directory.
 pub fn index_path(data_dir: &Path) -> PathBuf {
-    data_dir.join("agent-index").join("index.json")
+    data_dir.join("agent-index").join("index.db")
 }
 
-/// Load the index from disk; missing, damaged or wrong-version files yield an empty index.
+/// The index on disk; missing, damaged or wrong-version files yield an empty index.
 pub fn load_index(data_dir: &Path) -> SearchIndex {
-    let Ok(text) = fs::read_to_string(index_path(data_dir)) else {
-        return SearchIndex::default();
-    };
-    let mut index: SearchIndex = serde_json::from_str(&text).unwrap_or_default();
-    if index.version != INDEX_VERSION {
-        return SearchIndex::default();
+    let path = index_path(data_dir);
+    let usable = open_read(&path).and_then(|db| version(&db)).ok() == Some(INDEX_VERSION);
+    SearchIndex {
+        path: usable.then_some(path),
     }
-    index.docs.truncate(MAX_DOCS);
-    index
-}
-
-/// Write the index atomically with mode 0600.
-pub fn save_index(data_dir: &Path, index: &SearchIndex) -> std::io::Result<()> {
-    let body = serde_json::to_vec(index)
-        .map_err(|err| std::io::Error::new(std::io::ErrorKind::InvalidData, err))?;
-    write_private_with_parents(&index_path(data_dir), &body)
 }
 
 /// Build or refresh the index for the opted-in sources.
@@ -105,164 +74,272 @@ pub fn build_index(
     prefs: &SourcePrefs,
     limits: &ScanLimits,
 ) -> SearchIndex {
-    let sessions = scan(home, prefs, limits);
-    refresh_index(home, data_dir, &sessions, limits)
+    refresh_index(data_dir, &scan(home, prefs, limits), limits)
 }
 
-/// Refresh an index from an existing session list, reusing unchanged documents.
+/// Bring the index in line with `sessions`: unchanged ones are kept, missing ones are erased.
 pub fn refresh_index(
-    home: &Path,
     data_dir: &Path,
     sessions: &[SessionMeta],
     limits: &ScanLimits,
 ) -> SearchIndex {
-    let _ = home;
-    let old = load_index(data_dir);
-    let mut old_docs: BTreeMap<String, DocEntry> = old
-        .docs
-        .into_iter()
-        .map(|doc| (doc_key(doc.source, &doc.session_id), doc))
-        .collect();
-    let mut docs = Vec::new();
-    for meta in sessions.iter().take(MAX_DOCS) {
-        let key = doc_key(meta.source, &meta.id);
-        let fingerprint = fingerprint(meta);
-        if let Some(mut reused) = old_docs.remove(&key)
-            && reused.fingerprint == fingerprint
-        {
-            reused.title = meta.title.clone();
-            reused.cwd = meta.cwd.clone();
-            reused.updated = meta.updated;
-            docs.push(reused);
-            continue;
+    let path = index_path(data_dir);
+    // The index of earlier versions.
+    let _ = fs::remove_file(path.with_extension("json"));
+    let write = || open_write(&path).and_then(|mut db| update(&mut db, sessions, limits));
+    let done = write().or_else(|err| {
+        if busy(&err) {
+            // Another window is refreshing the same sessions.
+            return Ok(());
         }
-        let (text, preview) = match load_transcript(meta, limits) {
-            Some(imported) => {
-                let preview = imported
-                    .messages
-                    .iter()
-                    .find(|msg| !msg.text.trim().is_empty())
-                    .map(|msg| snippet(&msg.text, 240))
-                    .unwrap_or_default();
-                let mut full = meta.title.clone();
-                full.push('\n');
-                full.push_str(&crate::transcript::transcript_text(&imported.messages));
-                (full, preview)
-            }
-            None => (meta.title.clone(), String::new()),
+        // A damaged file is a cache: start over.
+        let _ = fs::remove_file(&path);
+        write()
+    });
+    if done.is_err() {
+        return SearchIndex::default();
+    }
+    load_index(data_dir)
+}
+
+fn busy(err: &rusqlite::Error) -> bool {
+    matches!(
+        err.sqlite_error_code(),
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+    )
+}
+
+fn version(db: &Connection) -> rusqlite::Result<i64> {
+    db.query_row("PRAGMA user_version", [], |row| row.get(0))
+}
+
+fn open_read(path: &Path) -> rusqlite::Result<Connection> {
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.busy_timeout(BUSY_TIMEOUT)?;
+    Ok(db)
+}
+
+fn open_write(path: &Path) -> rusqlite::Result<Connection> {
+    if !path.exists() {
+        // SQLite takes an empty file as a new database and keeps its mode for the journal too.
+        write_private_with_parents(path, b"")
+            .map_err(|_| rusqlite::Error::InvalidPath(path.to_owned()))?;
+    }
+    let mut db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.busy_timeout(BUSY_TIMEOUT)?;
+    // Text of a source that was switched off must not linger in free pages.
+    db.pragma_update(None, "secure_delete", true)?;
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if version(&tx)? != INDEX_VERSION {
+        tx.execute_batch(
+            "DROP TABLE IF EXISTS body;
+             DROP TABLE IF EXISTS docs;
+             CREATE TABLE docs (
+                 id INTEGER PRIMARY KEY, key TEXT NOT NULL UNIQUE, source TEXT NOT NULL,
+                 session_id TEXT NOT NULL, title TEXT NOT NULL, title_text TEXT NOT NULL,
+                 cwd TEXT, updated INTEGER NOT NULL, preview TEXT NOT NULL,
+                 fingerprint TEXT NOT NULL, bytes INTEGER NOT NULL);
+             CREATE VIRTUAL TABLE body USING fts5(text, tokenize = 'trigram', detail = none);
+             INSERT INTO body(body, rank) VALUES ('secure-delete', 1);",
+        )?;
+        tx.pragma_update(None, "user_version", INDEX_VERSION)?;
+    }
+    tx.commit()?;
+    Ok(db)
+}
+
+fn update(
+    db: &mut Connection,
+    sessions: &[SessionMeta],
+    limits: &ScanLimits,
+) -> rusqlite::Result<()> {
+    let tx = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    let mut old: HashMap<String, (i64, String, usize)> = tx
+        .prepare("SELECT key, id, fingerprint, bytes FROM docs")?
+        .query_map([], |row| {
+            let bytes: u32 = row.get(3)?;
+            Ok((row.get(0)?, (row.get(1)?, row.get(2)?, bytes as usize)))
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut total = 0;
+    for meta in sessions.iter().take(MAX_DOCS) {
+        let key = format!("{}:{}", meta.source.as_str(), meta.id);
+        let fingerprint = fingerprint(meta);
+        let room = if total < MAX_TOTAL_BYTES {
+            MAX_DOC_BYTES
+        } else {
+            SMALL_DOC_BYTES
         };
-        let mut tokens = tokenize(&text);
-        tokens.truncate(MAX_TOKENS_PER_DOC);
-        docs.push(DocEntry {
-            source: meta.source,
-            session_id: meta.id.clone(),
-            title: meta.title.clone(),
-            cwd: meta.cwd.clone(),
-            updated: meta.updated,
+        if let Some((id, known, bytes)) = old.remove(&key) {
+            if known == fingerprint && bytes <= room {
+                total += bytes;
+                continue;
+            }
+            erase(&tx, id)?;
+        }
+        total += insert(&tx, &key, &fingerprint, meta, room, limits)?;
+    }
+    for (id, _, _) in old.into_values() {
+        erase(&tx, id)?;
+    }
+    tx.commit()
+}
+
+fn erase(db: &Connection, id: i64) -> rusqlite::Result<()> {
+    db.execute("DELETE FROM body WHERE rowid = ?1", [id])?;
+    db.execute("DELETE FROM docs WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// Index one session with at most `room` bytes of its text; the bytes it took.
+fn insert(
+    db: &Connection,
+    key: &str,
+    fingerprint: &str,
+    meta: &SessionMeta,
+    room: usize,
+    limits: &ScanLimits,
+) -> rusqlite::Result<usize> {
+    let (text, preview) = match load_transcript(meta, limits) {
+        Some(imported) => (
+            crate::transcript::transcript_text(&imported.messages),
+            imported
+                .messages
+                .iter()
+                .find(|msg| !msg.text.trim().is_empty())
+                .map(|msg| snippet(&msg.text, 240))
+                .unwrap_or_default(),
+        ),
+        None => Default::default(),
+    };
+    let title_text = folded(&meta.title);
+    let body = format!("{title_text}\n{}", folded(ends(&text, room).as_str()));
+    // Folding may grow the text a little; the cut decides what counts as fitting.
+    let bytes = body.len().min(room);
+    db.execute(
+        "INSERT INTO docs (key, source, session_id, title, title_text, cwd, updated, preview,
+             fingerprint, bytes)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        params![
+            key,
+            meta.source.as_str(),
+            meta.id,
+            meta.title,
+            title_text,
+            meta.cwd.as_ref().map(|cwd| cwd.to_string_lossy()),
+            i64::try_from(meta.updated).unwrap_or(i64::MAX),
             preview,
             fingerprint,
-            tokens,
-        });
+            u32::try_from(bytes).unwrap_or(u32::MAX),
+        ],
+    )?;
+    db.execute(
+        "INSERT INTO body (rowid, text) VALUES (?1, ?2)",
+        params![db.last_insert_rowid(), body],
+    )?;
+    Ok(bytes)
+}
+
+/// `text`, or its first and last halves of `room` bytes when it is longer.
+fn ends(text: &str, room: usize) -> String {
+    if text.len() <= room {
+        return text.to_owned();
     }
-    let mut index = SearchIndex {
-        version: INDEX_VERSION,
-        docs,
-        postings: BTreeMap::new(),
-    };
-    index.rebuild_postings();
-    index
+    let head = text.floor_char_boundary(room / 2);
+    let tail = text.ceil_char_boundary(text.len() - room / 2);
+    format!("{}\n{}", &text[..head], &text[tail..])
+}
+
+/// The form text and queries are compared in.
+fn folded(text: &str) -> String {
+    compose_hangul(text).to_lowercase()
 }
 
 impl SearchIndex {
-    /// Recompute postings from `docs[].tokens` with term and posting bounds.
-    fn rebuild_postings(&mut self) {
-        let mut postings: BTreeMap<String, Vec<Posting>> = BTreeMap::new();
-        for (doc_index, doc) in self.docs.iter().enumerate() {
-            let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
-            for token in &doc.tokens {
-                *counts.entry(token.as_str()).or_insert(0) += 1;
-            }
-            for (token, hits) in counts {
-                if postings.len() >= MAX_TERMS && !postings.contains_key(token) {
-                    continue;
-                }
-                let list = postings.entry(token.to_owned()).or_default();
-                if list.len() < MAX_POSTINGS_PER_TERM {
-                    list.push(Posting {
-                        doc: doc_index,
-                        hits,
-                    });
-                }
-            }
-        }
-        self.postings = postings;
-    }
-
-    /// Search sessions: all query tokens must occur. Results are ranked by summed term hits, then
-    /// newest first.
+    /// Sessions that hold every word of `query`, as part of a word too: those with all of them
+    /// in the title first, then the newest.
     pub fn search(&self, query: &str, limit: usize) -> Vec<SearchHit> {
-        let mut terms = tokenize(query);
-        let mut seen = HashSet::new();
-        terms.retain(|term| seen.insert(term.clone()));
-        if terms.is_empty() || self.docs.is_empty() {
+        let terms = terms(query);
+        let Some(path) = self.path.as_ref().filter(|_| !terms.is_empty()) else {
             return Vec::new();
-        }
-        let mut scores: Option<BTreeMap<usize, u32>> = None;
-        for term in &terms {
-            let Some(list) = self.postings.get(term) else {
-                return Vec::new();
-            };
-            let term_scores: BTreeMap<usize, u32> = list
-                .iter()
-                .map(|posting| (posting.doc, posting.hits + 1))
-                .collect();
-            scores = Some(match scores {
-                None => term_scores,
-                Some(mut current) => {
-                    current.retain(|doc, _| term_scores.contains_key(doc));
-                    for (doc, extra) in term_scores {
-                        if let Some(score) = current.get_mut(&doc) {
-                            *score += extra;
-                        }
-                    }
-                    current
-                }
-            });
-            if scores.as_ref().is_some_and(BTreeMap::is_empty) {
-                return Vec::new();
-            }
-        }
-        let mut ranked: Vec<(usize, u32)> = scores.unwrap_or_default().into_iter().collect();
-        ranked.sort_by(|a, b| {
-            b.1.cmp(&a.1)
-                .then_with(|| self.docs[b.0].updated.cmp(&self.docs[a.0].updated))
-        });
-        ranked
-            .into_iter()
-            .take(limit.min(200))
-            .filter_map(|(index, score)| {
-                let doc = self.docs.get(index)?;
-                Some(SearchHit {
-                    source: doc.source,
-                    session_id: doc.session_id.clone(),
-                    title: doc.title.clone(),
-                    cwd: doc.cwd.clone(),
-                    updated: doc.updated,
-                    preview: doc.preview.clone(),
-                    score,
-                })
-            })
-            .collect()
+        };
+        open_read(path)
+            .and_then(|db| find(&db, &terms, limit.min(200)))
+            .unwrap_or_default()
     }
 
-    /// Number of indexed documents.
+    /// Number of indexed sessions.
     pub fn doc_count(&self) -> usize {
-        self.docs.len()
+        self.path
+            .as_ref()
+            .and_then(|path| {
+                let db = open_read(path).ok()?;
+                let count: u32 = db
+                    .query_row("SELECT count(*) FROM docs", [], |row| row.get(0))
+                    .ok()?;
+                Some(count as usize)
+            })
+            .unwrap_or(0)
     }
 }
 
-fn doc_key(source: Source, id: &str) -> String {
-    format!("{}:{id}", source.as_str())
+fn find(db: &Connection, terms: &[String], limit: usize) -> rusqlite::Result<Vec<SearchHit>> {
+    let all = |column: &str| {
+        let each: Vec<String> = (1..=terms.len())
+            .map(|n| format!("{column} LIKE ?{n}"))
+            .collect();
+        each.join(" AND ")
+    };
+    let sql = format!(
+        "SELECT d.source, d.session_id, d.title, d.cwd, d.updated, d.preview
+         FROM body JOIN docs d ON d.id = body.rowid
+         WHERE {}
+         ORDER BY ({}) DESC, d.updated DESC, d.id
+         LIMIT {limit}",
+        all("body.text"),
+        all("d.title_text"),
+    );
+    // Terms are letters and digits only: nothing for LIKE to read as a pattern.
+    let patterns = terms.iter().map(|term| format!("%{term}%"));
+    db.prepare(&sql)?
+        .query_map(params_from_iter(patterns), |row| {
+            let source: String = row.get(0)?;
+            let cwd: Option<String> = row.get(3)?;
+            let updated: i64 = row.get(4)?;
+            let Some(source) = Source::parse(&source) else {
+                return Ok(None);
+            };
+            Ok(Some(SearchHit {
+                source,
+                session_id: row.get(1)?,
+                title: row.get(2)?,
+                cwd: cwd.map(PathBuf::from),
+                updated: u64::try_from(updated).unwrap_or(0),
+                preview: row.get(5)?,
+            }))
+        })?
+        .filter_map(Result::transpose)
+        .collect()
+}
+
+/// The words of a query: runs of letters and digits. A lone ASCII character finds everything and
+/// is left out; a lone Chinese character is a word.
+fn terms(query: &str) -> Vec<String> {
+    let query = folded(query);
+    let mut terms: Vec<String> = Vec::new();
+    for word in query.split(|ch: char| !ch.is_alphanumeric()) {
+        if word.len() >= 2 && !terms.iter().any(|known| known == word) {
+            terms.push(word.to_owned());
+        }
+    }
+    terms.truncate(MAX_TERMS);
+    terms
 }
 
 fn fingerprint(meta: &SessionMeta) -> String {
@@ -282,41 +359,7 @@ fn fingerprint(meta: &SessionMeta) -> String {
     lumen_common::hash::hex_encode(&digest[..12])
 }
 
-/// Lowercase alphanumeric tokens, bounded in length.
-pub fn tokenize(text: &str) -> Vec<String> {
-    let mut tokens = Vec::new();
-    let mut current = String::new();
-    for ch in text.chars() {
-        if ch.is_alphanumeric() {
-            if current.chars().count() < MAX_TOKEN_CHARS {
-                current.extend(ch.to_lowercase());
-            }
-        } else if !current.is_empty() {
-            push_token(&mut tokens, &current);
-            current.clear();
-        }
-    }
-    if !current.is_empty() {
-        push_token(&mut tokens, &current);
-    }
-    tokens
-}
-
-fn push_token(tokens: &mut Vec<String>, token: &str) {
-    if token.chars().count() >= MIN_TOKEN_LEN {
-        tokens.push(token.to_owned());
-    }
-}
-
 fn snippet(text: &str, max_chars: usize) -> String {
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    let mut out = String::new();
-    for (index, ch) in collapsed.chars().enumerate() {
-        if index >= max_chars {
-            out.push('…');
-            break;
-        }
-        out.push(ch);
-    }
-    out
+    let flat = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    lumen_common::text::ellipsize_chars(&flat, max_chars)
 }

@@ -112,8 +112,7 @@ impl State {
         let limits = lumen_agent_history::ScanLimits::default();
         let prefs = self.fleet.agent_history.prefs.clone();
         let sessions = scan(&home, &prefs, &limits);
-        let index = refresh_index(&home, &self.host.data_dir, &sessions, &limits);
-        let _ = lumen_agent_history::save_index(&self.host.data_dir, &index);
+        let index = refresh_index(&self.host.data_dir, &sessions, &limits);
         let usage = scan_usage_cached(&home, &self.host.data_dir, &prefs, &limits);
         self.fleet.agent_history.sessions = sessions;
         self.fleet.agent_history.index = index;
