@@ -31,6 +31,7 @@ pub(crate) fn send_claude_stream(
         let mut cmd = lumen_common::proc::command(executable);
         cmd.args(command_args(request, resume.as_deref()))
             .current_dir(&request.cwd);
+        request.keep_limits_reported(&mut cmd);
         // The workspace's gates are applied through the hook protocol: the CLI's own gate hook
         // for terminals refuses what they refuse, and leaves the asking to this chat.
         if !request.side {
@@ -116,6 +117,10 @@ pub(crate) fn run(
             let mut parser = ClaudeParser::new();
             parser.model.clone_from(&request.model);
             parser.budget = request.budget.subagent;
+            // A resumed session reports what all its turns cost.
+            if resumed && let Some(slot) = &request.agent_session {
+                parser.counted_cost = slot.cost().unwrap_or(0.0);
+            }
             parser
         },
         asks: HashMap::new(),
@@ -139,6 +144,11 @@ pub(crate) fn run(
         grants: Vec::new(),
     };
     let outcome = turn.drive(resumed);
+    if let Some(slot) = &request.agent_session
+        && turn.parser.counted_cost > 0.0
+    {
+        slot.set_cost(Some(turn.parser.counted_cost));
+    }
     turn.wire.kill();
     if let Some(mark) = turn.mark.take() {
         let _ = std::fs::remove_file(mark);

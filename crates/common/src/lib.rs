@@ -42,5 +42,6 @@ pub mod trust;
 pub mod url_policy;
 pub mod visible;
 pub mod web_policy;
+pub mod web_search;
 
 pub use tool_status::ToolStatus;

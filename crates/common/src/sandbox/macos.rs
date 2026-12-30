@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::process::Stdio;
 
-use super::{Policy, Support, refusal};
+use super::{Policy, Support, refusal, resolved};
 
 pub(super) const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
 
@@ -113,6 +113,62 @@ fn literal_regex(path: &Path) -> Result<String, String> {
     Ok(out)
 }
 
+/// Entries of a project folder whose content an editor, agent or shell runs by itself.
+const RUN_LATER: [&str; 10] = [
+    ".agents",
+    ".claude",
+    ".codex",
+    ".cursor",
+    ".envrc",
+    ".gemini",
+    ".husky",
+    ".lumen",
+    ".mcp.json",
+    ".vscode",
+];
+
+/// `name` in any spelling the file system takes for the same entry.
+fn any_case(name: &str) -> String {
+    name.chars()
+        .map(|c| match c {
+            '.' => "\\.".to_owned(),
+            // The long s and the Kelvin sign fold to these two letters.
+            's' => "([sS]|\u{17f})".to_owned(),
+            'k' => "([kK]|\u{212a})".to_owned(),
+            c => format!("[{c}{}]", c.to_ascii_uppercase()),
+        })
+        .collect()
+}
+
+/// Deny the [`RUN_LATER`] entries of every writable folder, present or not, and moving a
+/// folder that leads to one.
+fn deny_later_run(text: &mut String, policy: &Policy) -> Result<(), String> {
+    let names = RUN_LATER.map(any_case).join("|");
+    for root in std::iter::once(&policy.workspace).chain(&policy.writable) {
+        let base = literal_regex(root)?;
+        text.push_str(&format!(
+            "(deny file-write* (regex #\"^{base}/({names})(/|$)\"))\n"
+        ));
+        for folder in root.ancestors() {
+            text.push_str(&format!(
+                "(deny file-write-unlink (literal {}))\n",
+                quoted(folder)?
+            ));
+        }
+        // An entry that is a link is closed where it leads, too.
+        for name in RUN_LATER {
+            let entry = root.join(name);
+            if entry.is_symlink() {
+                let target = quoted(&resolved(&entry))?;
+                text.push_str(&format!(
+                    "(deny file-write* (literal {target}) (subpath {target}))\n"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// The profile for `policy`. Later rules win, so the denials come last.
 ///
 /// # Errors
@@ -122,6 +178,11 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
     let mut text = String::from(BASE);
     if policy.network {
         text.push_str(NETWORK);
+    } else if let Some(port) = policy.proxy {
+        // `remote`, not `local`: a `local` address filter admits every outbound connection.
+        text.push_str(&format!(
+            "(allow network-outbound (remote tcp \"localhost:{port}\"))\n"
+        ));
     }
     let mut writable = String::new();
     for path in std::iter::once(&policy.workspace).chain(&policy.writable) {
@@ -145,6 +206,9 @@ pub fn profile(policy: &Policy) -> Result<String, String> {
             "(deny file-write* (regex #\"^{base}/((modules|worktrees)/.+/)?\
              ([hH][oO][oO][kK][sS](/|$)|[cC][oO][nN][fF][iI][gG](\\.[wW][oO][rR][kK][tT][rR][eE][eE])?$)\"))\n"
         ));
+    }
+    if policy.guard_later_run {
+        deny_later_run(&mut text, policy)?;
     }
     for path in &policy.hidden {
         let path = quoted(path)?;

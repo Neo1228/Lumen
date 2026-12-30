@@ -62,6 +62,12 @@ pub struct Policy {
     pub git_dirs: Vec<PathBuf>,
     /// Whether it may use the network.
     pub network: bool,
+    /// Without network: the loopback port of the [`Proxy`](super::Proxy) it may still reach.
+    /// Only Seatbelt honours it.
+    pub proxy: Option<u16>,
+    /// Keep closed, in every writable folder, the files that make some program run code later
+    /// outside the sandbox. Only Seatbelt honours it.
+    pub guard_later_run: bool,
     /// A writable folder kept for temporary files and local sockets (`TMPDIR`).
     pub tmpdir: PathBuf,
 }
@@ -127,6 +133,8 @@ impl Policy {
             revealed: Vec::new(),
             git_dirs,
             network,
+            proxy: None,
+            guard_later_run: false,
             tmpdir,
         })
     }

@@ -21,11 +21,12 @@ use super::acp;
 use super::testkit::{FakeAgent, collect, connect, recording_hook, request};
 use super::{claude, codex};
 #[cfg(unix)]
-use crate::direct::ToolRuntime;
 use crate::mcp::TEST_STORE;
 use crate::native::gate::{self, Gates};
 #[cfg(unix)]
 use crate::types::ApprovalRequest;
+#[cfg(unix)]
+use crate::types::ProviderError;
 #[cfg(unix)]
 use crate::types::auto_approve_hook;
 use crate::types::{ApprovalDecision, ChatEvent, ChatRequest, FileContent, HarnessMode};
@@ -353,7 +354,7 @@ fn write_call(path: &str) -> Value {
 }
 
 #[cfg(unix)]
-fn native_turn(base: &str, req: &ChatRequest) -> Result<(), crate::types::ProviderError> {
+fn native_turn(base: &str, req: &ChatRequest) -> Result<(), ProviderError> {
     let agent = ureq::Agent::config_builder()
         .http_status_as_error(false)
         .build()
@@ -369,13 +370,50 @@ fn through_builtin(req: &ChatRequest, path: &str) -> bool {
     results.recv().expect("results")[0].contains("denied")
 }
 
-/// The loop the Anthropic and Gemini adapters share.
+/// One Messages turn that makes this one call; the tool result the model reads back.
+#[cfg(unix)]
+fn direct_turn(req: &ChatRequest, name: &str, input: Value) -> (String, Result<(), ProviderError>) {
+    let sse = |block: Value| {
+        let events = [
+            json!({"type": "content_block_start", "index": 0, "content_block": block}),
+            json!({"type": "message_stop"}),
+        ];
+        let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+        http::http_reply("200 OK", "text/event-stream", &[], &body)
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let base = http::serve_replies(
+        vec![
+            sse(json!({"type": "tool_use", "id": "t", "name": name, "input": input})),
+            sse(json!({"type": "text", "text": "done"})),
+        ],
+        move |request| {
+            let (_, body) = http::split_http_request(&request);
+            let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or(Value::Null));
+        },
+    );
+    let agent = crate::http::new_agent(|config| {
+        config.timeout_global(Some(std::time::Duration::from_secs(20)))
+    });
+    let ended = crate::anthropic::send_anthropic_at(&agent, &base, "k", req, &mut |_| {});
+    let result = rx
+        .try_iter()
+        .nth(1)
+        .and_then(|body| {
+            body["messages"].as_array()?.last()?["content"][0]["content"]
+                .as_str()
+                .map(str::to_owned)
+        })
+        .unwrap_or_default();
+    (result, ended)
+}
+
+/// The loop the Anthropic and Gemini adapters share with the built-in agent.
 #[cfg(unix)]
 fn through_direct(req: &ChatRequest, path: &str) -> bool {
-    let mut runtime = ToolRuntime::start(req, &mut |_| {}).expect("runtime");
-    let args = json!({"path": path, "content": "x"});
-    let result = runtime.execute(req, "id", "write_file", &args, &mut |_| {});
-    result.contains("denied")
+    direct_turn(req, "write_file", json!({"path": path, "content": "x"}))
+        .0
+        .contains("denied")
 }
 
 /// Claude Code: the hook first, then the permission prompt it shows when the hook decided
@@ -568,14 +606,7 @@ fn a_patch_is_judged_by_every_file_it_writes() {
         "*** Begin Patch\n*** Add File: src/b\n+x\n*** Add File: alias/b\n+x\n*** End Patch\n";
     let mut req = fixture.request("anthropic", HarnessMode::Build);
     req.approval = Some(auto_approve_hook());
-    let mut runtime = ToolRuntime::start(&req, &mut |_| {}).expect("runtime");
-    let result = runtime.execute(
-        &req,
-        "id",
-        "apply_patch",
-        &json!({"patch": patch}),
-        &mut |_| {},
-    );
+    let (result, _) = direct_turn(&req, "apply_patch", json!({"patch": patch}));
     assert!(result.contains("denied by hook"), "{result}");
     assert!(!fixture.root.join("src/b").exists());
     assert!(!fixture.root.join("secrets/b").exists());
@@ -593,16 +624,11 @@ fn stopping_a_turn_during_a_hook_asks_nobody_and_writes_nothing() {
         ("built-in loop", "lumen-native", |req| {
             let (base, _results) = model(vec![write_call("a")]);
             let ended = native_turn(&base, req);
-            assert!(
-                matches!(ended, Err(crate::types::ProviderError::Cancelled)),
-                "{ended:?}"
-            );
+            assert!(matches!(ended, Err(ProviderError::Cancelled)), "{ended:?}");
         }),
         ("direct loop", "anthropic", |req| {
-            let mut runtime = ToolRuntime::start(req, &mut |_| {}).expect("runtime");
-            let args = json!({"path": "a", "content": "x"});
-            let result = runtime.execute(req, "id", "write_file", &args, &mut |_| {});
-            assert!(result.contains("stopped while a hook"), "{result}");
+            let (_, ended) = direct_turn(req, "write_file", json!({"path": "a", "content": "x"}));
+            assert!(matches!(ended, Err(ProviderError::Cancelled)), "{ended:?}");
         }),
     ];
     for (name, provider, run) in callers {

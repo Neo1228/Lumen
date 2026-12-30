@@ -1,6 +1,9 @@
 //! The tokens a turn used, as the answer to `session/prompt` states them: `usage` (unstable in
 //! ACP) or `_meta.quota.token_count`, which adapters spell in snake or camel case.
 
+use std::collections::HashMap;
+use std::sync::{Mutex, PoisonError};
+
 use serde_json::Value;
 
 /// Measured tokens. `input` includes `cached`.
@@ -18,6 +21,31 @@ impl Tokens {
             output: self.output.saturating_add(other.output),
             cached: self.cached.saturating_add(other.cached),
         }
+    }
+}
+
+/// The last total each session stated, for agents whose `usage` is a running total. Kept for
+/// the life of the app: each turn is a new agent process.
+static TOTALS: Mutex<Option<HashMap<String, Tokens>>> = Mutex::new(None);
+const MAX_SESSIONS: usize = 1024;
+
+/// What `total`, a running total of `session`, adds to the one stated before. `None` when a
+/// resumed session has no earlier total here: how much of it is this turn's is not known.
+pub(super) fn since_last(session: &str, total: Tokens, resumed: bool) -> Option<Tokens> {
+    let mut totals = TOTALS.lock().unwrap_or_else(PoisonError::into_inner);
+    let totals = totals.get_or_insert_default();
+    if totals.len() >= MAX_SESSIONS && !totals.contains_key(session) {
+        totals.clear();
+    }
+    match totals.insert(session.to_owned(), total) {
+        // A total that went down was started over by the agent.
+        Some(last) if total.input >= last.input && total.output >= last.output => Some(Tokens {
+            input: total.input - last.input,
+            output: total.output - last.output,
+            cached: total.cached.saturating_sub(last.cached),
+        }),
+        Some(_) => Some(total),
+        None => (!resumed).then_some(total),
     }
 }
 
@@ -153,5 +181,28 @@ mod tests {
         ] {
             assert_eq!(measured(&response), None, "{response}");
         }
+    }
+
+    #[test]
+    fn running_totals_add_up_to_the_agents_own_total() {
+        let answer = |input: u64, output: u64| {
+            measured(
+                &json!({"usage": {"inputTokens": input, "outputTokens": output,
+                "totalTokens": input + output}}),
+            )
+            .expect("measured")
+        };
+        // Two prompts of one session as Copilot CLI states them, the second in a new turn.
+        let first = since_last("copilot-a", answer(16071, 5), false).expect("a new session");
+        let second = since_last("copilot-a", answer(32277, 10), true).expect("a baseline");
+        assert_eq!(first.input + second.input, 32277);
+        assert_eq!(first.output + second.output, 10);
+        // Resumed with nothing known: not measured, and the next turn counts from here.
+        assert_eq!(since_last("copilot-b", answer(500, 5), true), None);
+        let next = since_last("copilot-b", answer(700, 9), true);
+        assert_eq!(next.map(|t| (t.input, t.output)), Some((200, 4)));
+        // Started over by the agent.
+        let reset = since_last("copilot-b", answer(100, 1), true);
+        assert_eq!(reset.map(|t| t.input), Some(100));
     }
 }

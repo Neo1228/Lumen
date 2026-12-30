@@ -4,6 +4,7 @@
 //! ways a command line does not show.
 
 mod lexer;
+mod plain;
 
 use lexer::{Command, lex};
 
@@ -47,6 +48,30 @@ impl ApprovalRisk {
             Self::Unseen => "chat_agents.risk.unseen",
         }
     }
+}
+
+/// Whether a call of the tool `name`, in lowercase, runs a shell command.
+fn is_shell_tool(name: &str) -> bool {
+    matches!(
+        name,
+        "bash" | "shell" | "run_command" | "exec_command" | "execute"
+    )
+}
+
+/// Whether the request is a shell command that may be approved without reading it on its card:
+/// every word is literal and nothing in it is high-risk.
+#[must_use]
+pub fn allows_one_click(tool: &str, detail: &str) -> bool {
+    let name = tool.to_ascii_lowercase();
+    if !is_shell_tool(&name) {
+        return false;
+    }
+    let body = detail
+        .strip_prefix(tool)
+        .and_then(|rest| rest.strip_prefix([' ', ':']))
+        .unwrap_or(detail);
+    // Not unescaped: a line break or tab shown as a backslash cannot be told.
+    plain::is_plain(body) && classify(tool, detail).is_none()
 }
 
 /// Risk of a call to `tool` whose request reads `detail`.
@@ -113,10 +138,7 @@ fn shell_script(name: &str, detail: &str, body: &str) -> String {
 /// push certain secrets from `cwd`. Reads the repository: not for the UI thread.
 pub(crate) fn secret_reason_for_request(tool: &str, detail: &str, cwd: &Path) -> Option<String> {
     let name = tool.to_ascii_lowercase();
-    if !matches!(
-        name.as_str(),
-        "bash" | "shell" | "run_command" | "exec_command" | "execute"
-    ) {
+    if !is_shell_tool(&name) {
         return None;
     }
     let body = detail

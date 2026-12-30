@@ -157,6 +157,8 @@ pub(crate) struct Turn<'a> {
     pub(crate) tools: Option<&'a Value>,
     pub(crate) prompt_cache_key: Option<&'a str>,
     pub(crate) reasoning_effort: Option<&'a str>,
+    /// Offer the provider's own web search beside the functions (`api.openai.com` only).
+    pub(crate) web_search: bool,
 }
 
 impl Turn<'_> {
@@ -178,7 +180,11 @@ impl Turn<'_> {
             .and_then(Value::as_array)
             .filter(|t| !t.is_empty())
         {
-            body["tools"] = tools.iter().map(flat_tool).collect();
+            let mut offered: Vec<Value> = tools.iter().map(flat_tool).collect();
+            if self.web_search {
+                offered.push(json!({"type": "web_search"}));
+            }
+            body["tools"] = Value::Array(offered);
             body["tool_choice"] = json!("auto");
         }
         if let Some(key) = self.prompt_cache_key {
@@ -297,6 +303,9 @@ struct Collector {
     /// Why the answer was cut off (`incomplete_details.reason`).
     incomplete: Option<String>,
 }
+
+/// The field of the usage that counts the searches the provider ran.
+pub(crate) const SEARCHES_KEY: &str = "web_search_requests";
 
 /// The field of the answer that says why it is not whole.
 const INCOMPLETE_KEY: &str = "incomplete";
@@ -448,6 +457,11 @@ impl Collector {
                 })
             })
             .collect();
+        let searches = self
+            .items
+            .iter()
+            .filter(|item| item["type"] == "web_search_call")
+            .count();
         let mut message = json!({"role": "assistant", "content": content});
         if !calls.is_empty() {
             message["tool_calls"] = Value::Array(calls);
@@ -465,7 +479,7 @@ impl Collector {
                 .filter(|item| {
                     matches!(
                         item["type"].as_str(),
-                        Some("reasoning" | "message" | "function_call")
+                        Some("reasoning" | "message" | "function_call" | "web_search_call")
                     )
                 })
                 .map(|mut item| {
@@ -482,7 +496,10 @@ impl Collector {
         if let Some(reason) = self.incomplete {
             response[INCOMPLETE_KEY] = json!(reason);
         }
-        if let Some(usage) = chat_usage(&self.usage) {
+        if let Some(mut usage) = chat_usage(&self.usage) {
+            if searches > 0 {
+                usage[SEARCHES_KEY] = json!(searches);
+            }
             response["usage"] = usage;
         }
         Ok(response)

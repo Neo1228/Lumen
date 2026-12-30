@@ -128,12 +128,13 @@ fn native_tool_definitions() -> Value {
             "type": "function",
             "function": {
                 "name": "search_files",
-                "description": "Search workspace text files line by line and return path:line matches.",
+                "description": "Search workspace text files line by line and return path:line matches. With ranked=true, query is a few words (a symptom, a feature, names) and the files that best match them come first, each with its best line: use it when you do not know which exact text to look for.",
                 "parameters": {
                     "type": "object",
                     "properties": {
                         "query": {"type": "string", "description": "Regex (Rust syntax, no look-around or backreferences)."},
                         "literal": {"type": "boolean", "description": "Match query as plain text."},
+                        "ranked": {"type": "boolean", "description": "Rank files by the words of query. path is a directory; literal and ignore_case do not apply."},
                         "path": {"type": "string", "description": "Directory or file path. Defaults to '.'."},
                         "ignore_case": {"type": "boolean", "description": "Case-insensitive search. Defaults to false."},
                         "max_results": {"type": "integer", "description": "Result limit (1-200). Defaults to 50."}

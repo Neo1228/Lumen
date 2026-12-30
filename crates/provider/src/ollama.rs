@@ -1,17 +1,14 @@
+use std::path::Path;
 use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::emit::{cancelled, check_cancel, fail};
 use crate::http::{
-    Retries, cut_stream, emit_response_headers, exchange, is_success, new_agent, parse_event,
-    read_body_text,
+    cut_stream, emit_response_headers, exchange, is_success, new_agent, parse_event, read_body_text,
 };
+use crate::native::{Answer, Reply, Transport, Wire, drive};
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
-use crate::wire::{
-    CONTINUE_PROMPT, Stop, emit_stop_notice, extract_api_error, messages_json, stop_message,
-    stop_of,
-};
+use crate::wire::{CONTINUE_PROMPT, Stop, extract_api_error, messages_json, stop_of};
 
 pub(crate) const PROVIDER_ID: &str = "ollama";
 const DISCOVER_TIMEOUT: Duration = Duration::from_millis(600);
@@ -131,50 +128,94 @@ pub(crate) fn send_ollama(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    check_cancel(request, emit)?;
-    match answer(agent, base, request, emit) {
-        Ok(text) => {
-            emit(ChatEvent::Done { text });
-            Ok(())
-        }
-        Err(ProviderError::Cancelled) => cancelled(emit),
-        Err(err) => fail(emit, err),
+    let transport = Transport {
+        agent: agent.clone(),
+        base: base.to_owned(),
+        key: String::new(),
+        open: Local::open,
+    };
+    drive(&transport, request, emit)
+}
+
+/// `/api/chat`: one reply without tools, which the agent loop retries and continues.
+struct Local<'a> {
+    transport: Transport,
+    request: &'a ChatRequest,
+    messages: Vec<Value>,
+}
+
+impl Local<'_> {
+    fn open<'a>(
+        transport: Transport,
+        request: &'a ChatRequest,
+        _root: &Path,
+    ) -> Box<dyn Wire + 'a> {
+        Box::new(Local {
+            transport,
+            request,
+            messages: messages_json(&request.system, &request.messages),
+        })
     }
 }
 
-/// The whole reply, with one more round when the output limit cut it.
-fn answer(
-    agent: &ureq::Agent,
-    base: &str,
-    request: &ChatRequest,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<String, ProviderError> {
-    let url = format!("{base}/api/chat");
-    let mut messages = messages_json(&request.system, &request.messages);
-    let mut reply = String::new();
-    let mut retries = Retries::default();
-    let mut continued = false;
-    loop {
-        let (content, stop) = match ask(agent, &url, &messages, request, emit) {
-            Ok(answered) => answered,
-            Err(err) if retries.wait(&err, &request.cancel, emit)? => continue,
-            Err(err) => return Err(err),
-        };
-        reply.push_str(&content);
-        if stop == Stop::Length && !continued {
-            continued = true;
-            retries = Retries::default();
-            if !content.is_empty() {
-                messages.push(json!({"role": "assistant", "content": content}));
-            }
-            messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
-            continue;
-        }
-        if let Some(message) = stop_message(&stop) {
-            emit_stop_notice(emit, message);
-        }
-        return Ok(reply);
+impl Wire for Local<'_> {
+    fn agentic(&self) -> bool {
+        false
     }
+
+    fn limits_provider(&self) -> &'static str {
+        PROVIDER_ID
+    }
+
+    fn history(&mut self) -> &mut Vec<Value> {
+        &mut self.messages
+    }
+
+    fn prepare(&mut self, _tools: Vec<Value>) {}
+
+    fn prefix(&self) -> Option<(&Value, &[Value])> {
+        None
+    }
+
+    fn send(
+        &mut self,
+        _turn: usize,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Reply, ProviderError> {
+        let url = format!("{}/api/chat", self.transport.base);
+        let (text, stop) = ask(
+            &self.transport.agent,
+            &url,
+            &self.messages,
+            self.request,
+            emit,
+        )?;
+        Ok(Reply {
+            text,
+            calls: Vec::new(),
+            stop,
+            used: None,
+            echo: Value::Null,
+        })
+    }
+
+    fn push_cut(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.messages
+                .push(json!({"role": "assistant", "content": text}));
+        }
+        self.messages
+            .push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+    }
+
+    // A wire without tools has no stop checks and no calls.
+    fn push_feedback(&mut self, _reply: Reply, _feedback: String) {}
+
+    fn push_calls(&mut self, _reply: &Reply) {}
+
+    fn push_results(&mut self, _answers: Vec<Answer>) {}
+
+    fn after_round(&mut self, _start: usize) {}
 }
 
 /// One `/api/chat` request.

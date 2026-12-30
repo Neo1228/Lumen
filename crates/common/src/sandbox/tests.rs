@@ -48,6 +48,27 @@ fn levels_are_stored_and_damage_keeps_the_sandbox_on() {
 }
 
 #[test]
+fn choices_are_stored_together_and_a_host_list_is_checked() {
+    let fx = fixture();
+    let options = Options {
+        level: Level::Offline,
+        ask_only_to_leave: true,
+        allowed_hosts: parse_hosts("Crates.io, *.github.com 127.0.0.1,crates.io.").expect("hosts"),
+    };
+    assert_eq!(
+        options.allowed_hosts,
+        ["crates.io", "*.github.com", "127.0.0.1"]
+    );
+    save_options(&fx.data, &options).expect("save");
+    assert_eq!(load_options(&fx.data), options);
+    save_level(&fx.data, Level::Workspace).expect("save");
+    assert_eq!(load_options(&fx.data).allowed_hosts, options.allowed_hosts);
+    for bad in ["*", "*.com", "http://a.test", "a.test/x", "a..test"] {
+        assert_eq!(parse_hosts(bad), Err(bad.to_owned()));
+    }
+}
+
+#[test]
 fn a_workspace_that_holds_the_home_folder_is_refused() {
     let fx = fixture();
     for workspace in [fx.home.as_path(), fx.root.as_path()] {
@@ -167,6 +188,99 @@ mod enforced {
             String::from_utf8_lossy(&out.stderr)
         );
         (out.status.success(), text)
+    }
+
+    /// The allowlist end to end, against servers on this machine only.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_listed_host_is_reached_through_the_proxy_and_nothing_else_is() {
+        use std::io::{Read, Write};
+
+        if !available() {
+            return;
+        }
+        let server = std::net::TcpListener::bind("127.0.0.1:0").expect("listen");
+        let port = server.local_addr().expect("address").port();
+        std::thread::spawn(move || {
+            for stream in server.incoming().flatten() {
+                let mut stream = stream;
+                let _ = stream.read(&mut [0; 4096]);
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 6\r\n\r\nserved");
+            }
+        });
+        let proxy = Proxy::start(vec!["localhost".to_owned()]).expect("proxy");
+        let fx = fixture();
+        let mut policy = fx.policy(false);
+        policy.proxy = Some(proxy.port());
+        let through = proxy.variables().join(" ");
+        let curl = "/usr/bin/curl -sS -m 5 -f";
+        for tunnel in ["", "-p"] {
+            let script = format!("{through} {curl} {tunnel} http://localhost:{port}/");
+            let (ok, text) = run(&policy, &script);
+            assert!(ok && text.contains("served"), "{tunnel}: {text}");
+            // The same server under a name that is not listed.
+            let script = format!("{through} {curl} {tunnel} http://127.0.0.1:{port}/");
+            let (ok, text) = run(&policy, &script);
+            assert!(!ok && text.contains("403"), "{tunnel}: {text}");
+        }
+        let (ok, text) = run(
+            &policy,
+            &format!("{curl} --noproxy '*' http://127.0.0.1:{port}/"),
+        );
+        assert!(!ok && !text.contains("served"), "{text}");
+        policy.proxy = None;
+        let (ok, text) = run(
+            &policy,
+            &format!("{through} {curl} http://localhost:{port}/"),
+        );
+        assert!(!ok && !text.contains("served"), "{text}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn what_would_run_later_stays_closed_when_commands_run_unasked() {
+        if !available() {
+            return;
+        }
+        let fx = fixture();
+        std::fs::create_dir_all(fx.workspace.join(".claude")).expect("mkdir");
+        std::fs::write(fx.workspace.join(".claude/settings.json"), "{}").expect("write");
+        std::fs::create_dir_all(fx.workspace.join("linked")).expect("mkdir");
+        std::os::unix::fs::symlink("linked", fx.workspace.join(".husky")).expect("link");
+        let mut policy = fx.policy(false);
+        policy.guard_later_run = true;
+        for script in [
+            "echo x > .claude/settings.json",
+            "echo x > .CLAUDE/settings.local.json",
+            "echo x > .envrc",
+            "echo x > .Mcp.Json",
+            "mkdir .vscode",
+            "mkdir .VSCode",
+            "mkdir .cur\u{17f}or",
+            "echo x > linked/pre-commit",
+            "echo x > .husky/pre-commit",
+            "mv .claude moved",
+            "rm -rf .claude",
+            "ln .claude/settings.json alias && echo x > alias",
+            "mkdir d && echo x > d/f && mv d .codex",
+            "mv \"$PWD\" \"$PWD.moved\"",
+            "echo x > \"$TMPDIR/.envrc\"",
+        ] {
+            let (ok, text) = run(&policy, script);
+            assert!(!ok, "{script}: {text}");
+        }
+        let kept = std::fs::read_to_string(fx.workspace.join(".claude/settings.json"));
+        assert_eq!(kept.ok().as_deref(), Some("{}"));
+        for name in [".envrc", ".mcp.json", ".vscode", ".codex", ".cur\u{17f}or"] {
+            assert!(!fx.workspace.join(name).exists(), "{name}");
+        }
+        // Ordinary files, and names that only begin like a closed one, stay writable.
+        let (ok, text) = run(&policy, "echo x > Makefile && mkdir .vscode-test sub");
+        assert!(ok, "{text}");
+        // In the asking modes nothing changes.
+        policy.guard_later_run = false;
+        let (ok, text) = run(&policy, "echo x > .envrc");
+        assert!(ok, "{text}");
     }
 
     #[test]

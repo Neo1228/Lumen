@@ -238,13 +238,15 @@ pub(crate) fn usage_numbers(usage: &Value) -> UsageNumbers {
 }
 
 /// Why a model stopped writing, from the reason its provider gives.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
     Complete,
     /// The output limit: the text is cut and its tool calls may be too.
     Length,
     /// The provider refused to go on, with its own name for why.
     Safety(String),
+    /// A tool the provider runs itself paused the reply: it goes back as it is.
+    Pause,
 }
 
 pub(crate) fn stop_of(reason: Option<&str>) -> Stop {
@@ -260,6 +262,7 @@ pub(crate) fn stop_of(reason: Option<&str>) -> Stop {
             raw @ ("content_filter" | "refusal" | "SAFETY" | "RECITATION" | "BLOCKLIST"
             | "PROHIBITED_CONTENT" | "SPII" | "IMAGE_SAFETY"),
         ) => Stop::Safety(raw.to_string()),
+        Some("pause_turn") => Stop::Pause,
         _ => Stop::Complete,
     }
 }
@@ -274,7 +277,7 @@ pub(crate) const STOP_NOTICE_ROW: &str = "response_stopped";
 /// The words of a stop that the user has to be told about.
 pub(crate) fn stop_message(stop: &Stop) -> Option<String> {
     match stop {
-        Stop::Complete => None,
+        Stop::Complete | Stop::Pause => None,
         Stop::Length => Some("response stopped at the output token limit".to_string()),
         Stop::Safety(reason) => Some(format!(
             "response stopped by the provider's safety filter: {reason}"
@@ -293,6 +296,12 @@ pub(crate) fn emit_stop_notice(emit: &mut dyn FnMut(ChatEvent), message: String)
         status: ToolStatus::Done,
         result: String::new(),
     }));
+}
+
+/// Convert an OpenAI function definition (`{type:function, function:{name,description,parameters}}`)
+/// into its function object. Returns `None` for shapes that carry no name.
+pub(crate) fn function_object(def: &Value) -> Option<&Value> {
+    def.get("function").filter(|function| function.is_object())
 }
 
 #[cfg(test)]

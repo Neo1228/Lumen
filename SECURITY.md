@@ -72,6 +72,16 @@ Lumen runs command-line agents as your operating-system user. They are not isola
 
 Each command agent process gets a short-lived value in its environment that tells Lumen which task it is; the run log keeps only its hash. Where the operating system allows it (macOS and Linux), Lumen also recognises an agent, a provider agent included, by the processes a command descends from. This keeps a cooperating agent from acting as another task or approving its own work by mistake. It is not a secret boundary: other processes running as you can read environment variables, and a hostile program can drop or copy the value or leave its process tree.
 
+A process that drops the value and leaves its agent's process tree is taken for the coordinator, the agent that leads a run. Lumen has no secret for the coordinator, since a program running as you could read it too.
+
+| Such a process cannot | It can |
+| --- | --- |
+| Judge a gate that the plan gives to a person, or accept a held result | Judge the other gates of a task with no live agent |
+| Change who may approve, or review a folder | Start, change and drive runs |
+| Answer a permission request (default settings) | Answer one, if you let coordinators approve permissions |
+
+A gate that the plan gives to a person is therefore never judged by it.
+
 Lumen cannot prove that a command typed in a terminal came from a person. An agent with a shell can create a terminal and type into it. Approvals made that way are recorded as "from a terminal, not verified", and `terminal_approvals` turns them off. Approvals made in the app window are recorded as yours, but Lumen cannot stop a program that controls your desktop or edits Lumen's files from imitating them.
 
 Before starting an agent, Lumen shows repository files that can run programs or change agent settings, and holds the task when they change. This list covers known files only. An agent CLI may load others, may change them while it runs, or may have its own trust settings that Lumen does not control. opencode runs repository plugins without asking.
@@ -89,6 +99,7 @@ These are known limitations, not hidden:
 - Policy path checks are lexical; symlink resolution belongs to the OS sandbox.
 - A remote `authorized_keys` line with an option the server cannot enforce (`from=`, `command=`) is ignored, so that key cannot sign in.
 - On macOS, keys Lumen stores in the Keychain are written with the system's `security` tool. Any program that runs as you outside a sandbox, an agent CLI included, can read them with the same tool, and macOS does not ask. Lumen's command sandbox blocks this. Use keys with a spending limit.
+- The command sandbox is off unless you turn it on. It limits writes, hides credential folders and can cut the network; it does not protect the files of the workspace. In "Ask to leave", editor and agent settings are read-only, but build files (`Makefile`, `package.json`, `build.rs`) stay writable and can carry code that you run later. Its host list trusts the host name a program sends, so a listed host can still receive data. Details: [security model](docs/architecture/security.md#command-sandbox).
 - On a non-loopback bind the companion server serves HTTPS with its own local CA; phones verify the certificate fingerprint when pairing. `--insecure-http` turns this off and `--tls-proxy` leaves TLS to a reverse proxy. See [Companion TLS](docs/architecture/companion-tls.md).
 - Real-device PWA, real TLS proxy, VoiceOver, and Windows/Linux runtime paths are not fully verified.
 - The updater trusts exactly one signing key and has no revocation list: a leaked key cannot be withdrawn from installed copies (see below).

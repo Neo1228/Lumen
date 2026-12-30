@@ -1,18 +1,18 @@
 //! Direct Gemini generateContent provider: streaming SSE, tool/function calling and inline images.
 
-use crate::native::{images_to_drop, split_image_result};
+use std::path::Path;
+
+use crate::native::{Answer, PendingCall, Reply, Transport, Used, Wire, drive, images_to_drop};
 use crate::wire::{call_arguments, closing_text};
 
 use serde_json::{Value, json};
 
 use crate::config::{self, truncate_chars};
-use crate::direct::{LoopEnd, LoopUsage, ToolRuntime, function_object};
-use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{Retries, cut_stream, emit_response_headers, exchange, is_success, parse_event};
+use crate::http::{cut_stream, emit_response_headers, exchange, is_success, parse_event};
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
 };
-use crate::wire::{CONTINUE_PROMPT, Stop, emit_stop_notice, stop_message, stop_of};
+use crate::wire::{CONTINUE_PROMPT, function_object, stop_of};
 
 pub(crate) const PROVIDER_ID: &str = "gemini";
 /// Response body budget for a non-streamed fallback answer.
@@ -253,192 +253,140 @@ pub(crate) fn send_gemini_at(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    check_cancel(request, emit)?;
-    match run_loop(agent, base, key, request, emit) {
-        Err(ProviderError::Cancelled) => cancelled(emit),
-        Err(err) => fail(emit, err),
-        Ok(()) => Ok(()),
-    }
+    let transport = Transport {
+        agent: agent.clone(),
+        base: base.to_owned(),
+        key: key.to_owned(),
+        open: GenerateContent::open,
+    };
+    drive(&transport, request, emit)
 }
 
-fn run_loop(
-    agent: &ureq::Agent,
-    base: &str,
-    key: &str,
-    request: &ChatRequest,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<(), ProviderError> {
-    let mut used = LoopUsage::default();
-    let ended = run_turns(agent, base, key, request, &mut used, emit);
-    // Every exit reports what was billed, and before the event that ends the turn.
-    used.emit(emit);
-    ended.map(|end| end.emit(emit))
+/// `streamGenerateContent` as a wire of the agent loop.
+struct GenerateContent<'a> {
+    transport: Transport,
+    request: &'a ChatRequest,
+    contents: Vec<Value>,
+    /// The body of the next request.
+    body: Value,
 }
 
-fn run_turns(
-    agent: &ureq::Agent,
-    base: &str,
-    key: &str,
-    request: &ChatRequest,
-    used: &mut LoopUsage,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<LoopEnd, ProviderError> {
-    let mut runtime = ToolRuntime::start(request, emit)?;
-    let mut contents = history_contents(request);
-    let mut last_text = String::new();
-    let max_turns = crate::native::max_turns();
-    let limits = crate::native::Limits::for_model(PROVIDER_ID, &request.model);
-    let mut overflowed = false;
-    let prefix = crate::prefix::PrefixWatch::new(request);
-    // The input tokens of the last request and the messages it held.
-    let mut counted = (0, 0);
-    let mut retries = Retries::default();
-    // Text of this reply that a cut answer left, and whether its one continue round is used.
-    let mut carried = String::new();
-    let mut continued = false;
-    for turn in 0..max_turns {
-        if is_cancelled(request) {
-            return Err(ProviderError::Cancelled);
-        }
-        if used.over_budget(request, emit) {
-            return runtime.unmet_stop().map_or(
-                Ok(LoopEnd {
-                    status: None,
-                    text: last_text,
-                }),
-                Err,
-            );
-        }
-        let tools = if request.side {
-            Vec::new()
-        } else {
-            runtime.definitions()
-        };
-        let fixed = tools.iter().map(crate::native::chars).sum::<usize>() + request.system.len();
-        runtime.trim(&mut contents, fixed, limits.reported(counted.0, counted.1))?;
-        let body = request_body(request, &contents, &tools);
-        if let Some(prefix) = &prefix {
-            prefix.observe(request, &body["tools"], &contents, emit);
-        }
-        let mut shown = String::new();
-        let outcome = match stream_turn(agent, base, key, &body, request, emit, &mut shown) {
-            Err(err)
-                if !overflowed
-                    && crate::native::is_context_overflow(&err)
-                    && crate::native::trim_after_overflow(&mut contents) =>
-            {
-                overflowed = true;
-                counted = (0, 0);
-                continue;
-            }
-            Err(err) if retries.wait(&err, &request.cancel, emit)? => {
-                // What was shown stays: the model is asked to go on from there.
-                if !shown.is_empty() {
-                    carried.push_str(&shown);
-                    push_cut_answer(&mut contents, &shown);
-                }
-                continue;
-            }
-            other => other?,
-        };
-        retries = Retries::default();
-        counted = (outcome.input_tokens, contents.len());
-        used.add(
-            outcome.input_tokens,
-            outcome.output_tokens,
-            outcome.cached_tokens,
-        );
-        let stop = outcome.stop();
-        // The calls of a cut answer may be cut too: none of them runs.
-        if stop == Stop::Length && !continued {
-            continued = true;
-            carried.push_str(&outcome.text);
-            last_text.clone_from(&carried);
-            push_cut_answer(&mut contents, &outcome.text);
-            continue;
-        }
-        let text = std::mem::take(&mut carried) + &outcome.text;
-        if !text.is_empty() {
-            last_text = text;
-        }
-        continued = false;
-        let mut outcome = outcome;
-        // A reply that was cut or refused is told to the user, and its calls do not run.
-        if let Some(message) = stop_message(&stop) {
-            emit_stop_notice(emit, message);
-            outcome.calls.clear();
-            outcome
-                .model_parts
-                .retain(|part| part.get("functionCall").is_none());
-        }
-        // A side request offers no tools: whatever the model asks for is not run.
-        if outcome.calls.is_empty() || request.side {
-            if let Some(feedback) = runtime.stop_check(request, emit)? {
-                contents.push(json!({"role": "model", "parts": outcome.model_parts}));
-                contents.push(json!({"role": "user", "parts": [{"text": feedback}]}));
-                continue;
-            }
-            return Ok(LoopEnd {
-                status: None,
-                text: last_text,
-            });
-        }
-        contents.push(json!({"role": "model", "parts": outcome.model_parts}));
-        let mut response_parts: Vec<Value> = Vec::new();
-        let mut images: Vec<Value> = Vec::new();
-        for call in outcome.calls {
-            // The wire names calls by position; a transcript row needs an id for the whole turn.
-            let row = format!("{turn}.{}", call.id);
-            let result = runtime.execute(request, &row, &call.name, &call.args, emit);
-            let (text, image) = split_image_result(&result);
-            response_parts.push(json!({
-                "functionResponse": {
-                    "name": call.name,
-                    "response": {"result": truncate_chars(text, 200_000)},
-                }
-            }));
-            if let Some((mime, data)) = image {
-                images.push(json!({"inlineData": {"mimeType": mime, "data": data}}));
-            }
-        }
-        response_parts.extend(images);
-        contents.push(json!({"role": "user", "parts": response_parts}));
-        if let Some(round) = crate::native::tool_round(&contents[contents.len() - 2..]) {
-            emit(ChatEvent::ToolRound(round));
-        }
-        prune_tool_images(&mut contents);
-        if runtime.stuck {
-            return Err(ProviderError::Api(
-                "the agent repeated the same failing tool call and was stopped".to_string(),
-            ));
-        }
-        if turn + 1 == max_turns {
-            break;
-        }
-    }
-    if let Some(error) = runtime.unmet_stop() {
-        return Err(error);
-    }
-    if last_text.is_empty() {
-        Err(ProviderError::Api(format!(
-            "agent reached the {max_turns}-turn limit without a final answer"
-        )))
-    } else {
-        Ok(LoopEnd {
-            status: Some(format!(
-                "Paused after {max_turns} tool turns; send \"continue\" to keep going"
-            )),
-            text: last_text,
+impl GenerateContent<'_> {
+    fn open<'a>(
+        transport: Transport,
+        request: &'a ChatRequest,
+        _root: &Path,
+    ) -> Box<dyn Wire + 'a> {
+        Box::new(GenerateContent {
+            transport,
+            request,
+            contents: history_contents(request),
+            body: Value::Null,
         })
     }
 }
 
-/// Send back the text of an answer that was cut, and ask for the rest.
-fn push_cut_answer(contents: &mut Vec<Value>, text: &str) {
-    if !text.is_empty() {
-        contents.push(json!({"role": "model", "parts": [{"text": text}]}));
+impl Wire for GenerateContent<'_> {
+    fn limits_provider(&self) -> &'static str {
+        PROVIDER_ID
     }
-    contents.push(json!({"role": "user", "parts": [{"text": CONTINUE_PROMPT}]}));
+
+    fn history(&mut self) -> &mut Vec<Value> {
+        &mut self.contents
+    }
+
+    fn fixed_chars(&self) -> usize {
+        self.request.system.len()
+    }
+
+    fn prepare(&mut self, tools: Vec<Value>) {
+        self.body = request_body(self.request, &self.contents, &tools);
+    }
+
+    fn prefix(&self) -> Option<(&Value, &[Value])> {
+        Some((&self.body["tools"], &self.contents))
+    }
+
+    fn send(
+        &mut self,
+        _turn: usize,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Reply, ProviderError> {
+        let Transport {
+            agent, base, key, ..
+        } = &self.transport;
+        let turn = stream_turn(agent, base, key, &self.body, self.request, emit)?;
+        Ok(Reply {
+            stop: stop_of(turn.finish_reason.as_deref()),
+            used: Some(Used {
+                input: turn.input_tokens,
+                output: turn.output_tokens,
+                cached: turn.cached_tokens,
+                ..Used::default()
+            }),
+            calls: turn
+                .calls
+                .into_iter()
+                .map(|call| PendingCall::new(call.id, call.name, call.args))
+                .collect(),
+            text: turn.text,
+            echo: Value::Array(turn.model_parts),
+        })
+    }
+
+    fn push_cut(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.contents
+                .push(json!({"role": "model", "parts": [{"text": text}]}));
+        }
+        self.contents
+            .push(json!({"role": "user", "parts": [{"text": CONTINUE_PROMPT}]}));
+    }
+
+    fn push_feedback(&mut self, reply: Reply, feedback: String) {
+        self.push_calls(&reply);
+        self.contents
+            .push(json!({"role": "user", "parts": [{"text": feedback}]}));
+    }
+
+    fn drop_calls(&self, reply: &mut Reply) {
+        reply.calls.clear();
+        if let Some(parts) = reply.echo.as_array_mut() {
+            parts.retain(|part| part.get("functionCall").is_none());
+        }
+    }
+
+    fn push_calls(&mut self, reply: &Reply) {
+        self.contents
+            .push(json!({"role": "model", "parts": reply.echo}));
+    }
+
+    fn push_results(&mut self, answers: Vec<Answer>) {
+        let mut parts: Vec<Value> = Vec::with_capacity(answers.len());
+        let mut images: Vec<Value> = Vec::new();
+        for answer in answers {
+            parts.push(json!({
+                "functionResponse": {
+                    "name": answer.name,
+                    "response": {"result": truncate_chars(&answer.text, 200_000)},
+                }
+            }));
+            if let Some((mime, data)) = answer.image {
+                images.push(json!({"inlineData": {"mimeType": mime, "data": data}}));
+            }
+        }
+        parts.extend(images);
+        self.contents.push(json!({"role": "user", "parts": parts}));
+    }
+
+    fn after_round(&mut self, _start: usize) {
+        prune_tool_images(&mut self.contents);
+    }
+
+    /// The wire names calls by position; a transcript row needs an id for the whole turn.
+    fn row_id(&self, turn: usize, call: &PendingCall) -> String {
+        format!("{turn}.{}", call.id)
+    }
 }
 
 struct FunctionCall {
@@ -458,12 +406,6 @@ struct TurnOutcome {
     finish_reason: Option<String>,
 }
 
-impl TurnOutcome {
-    fn stop(&self) -> Stop {
-        stop_of(self.finish_reason.as_deref())
-    }
-}
-
 fn stream_turn(
     agent: &ureq::Agent,
     base: &str,
@@ -471,16 +413,7 @@ fn stream_turn(
     body: &Value,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
-    shown: &mut String,
 ) -> Result<TurnOutcome, ProviderError> {
-    // Text events are also collected: a retry must not say them again.
-    let mut emit = |event: ChatEvent| {
-        if let ChatEvent::Delta(piece) = &event {
-            shown.push_str(piece);
-        }
-        emit(event);
-    };
-    let emit: &mut dyn FnMut(ChatEvent) = &mut emit;
     let url = format!(
         "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
         base.trim_end_matches('/'),

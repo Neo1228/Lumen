@@ -9,13 +9,15 @@
 //!
 //! * write only to the workspace, temporary folders and the folders the caller names;
 //! * not read or write the credential folders and files of [`Policy::hidden`];
-//! * at [`Level::Offline`], use no network unless the caller was granted it for this command;
+//! * at [`Level::Offline`], use no network unless the caller was granted it for this command,
+//!   or on macOS only the loopback port of a [`Proxy`] that reaches named hosts;
 //! * not change the repository's `.git/config` and `.git/hooks`, which run code later outside
 //!   the sandbox.
 
 mod linux;
 mod macos;
 mod policy;
+mod proxy;
 mod settings;
 #[cfg(test)]
 mod tests;
@@ -27,9 +29,10 @@ use std::sync::LazyLock;
 pub use linux::{APPARMOR_BLOCKS_BWRAP, bwrap_args};
 pub use macos::{profile, sbpl_quote};
 pub use policy::Policy;
+pub use proxy::Proxy;
+pub use settings::{Options, load_level, load_options, parse_hosts, save_level, save_options};
 #[cfg(any(test, feature = "test-support"))]
-pub use settings::{ScopedLevel, scoped_level};
-pub use settings::{load_level, save_level};
+pub use settings::{ScopedLevel, scoped_level, scoped_options};
 
 /// How far an agent's shell commands are confined.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -80,6 +83,20 @@ pub enum Support {
 pub fn support() -> Support {
     static SUPPORT: LazyLock<Support> = LazyLock::new(probe);
     *SUPPORT
+}
+
+/// Whether commands can run unasked here: no network is enforced and the files that would run
+/// code later can be kept closed. Bubblewrap cannot keep a missing file or another spelling
+/// of its name closed, so only Seatbelt does.
+#[must_use]
+pub fn enforces_ask_to_leave() -> bool {
+    support() == Support::Seatbelt
+}
+
+/// Whether a command without network can still be let through to named hosts.
+#[must_use]
+pub fn enforces_host_list() -> bool {
+    support() == Support::Seatbelt
 }
 
 fn probe() -> Support {

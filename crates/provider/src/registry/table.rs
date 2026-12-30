@@ -42,8 +42,6 @@ pub(crate) enum Endpoint {
 pub(crate) enum BuiltinTools {
     /// Lumen's agent loop.
     Native,
-    /// Lumen's tools without that loop, plus the question tools.
-    Direct,
     /// None of Lumen's.
     None,
 }
@@ -373,7 +371,7 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         key_label: Some("Anthropic API"),
         profile: Some((anthropic::PROVIDER_ID, "Anthropic")),
         cache_ttl_secs: 300,
-        tools: BuiltinTools::Direct,
+        tools: BuiltinTools::Native,
         endpoint: Endpoint::Configured(|registry| &registry.anthropic_base),
         transcription: Transcription::Unsupported,
         count_tokens: Some(remote::count_anthropic_at),
@@ -400,7 +398,7 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         label: "Gemini",
         key_label: Some("Gemini API"),
         profile: Some((gemini::PROVIDER_ID, "Gemini")),
-        tools: BuiltinTools::Direct,
+        tools: BuiltinTools::Native,
         endpoint: Endpoint::Configured(|registry| &registry.gemini_base),
         transcription: Transcription::Unsupported,
         count_tokens: Some(remote::count_gemini_at),
@@ -603,7 +601,7 @@ mod tests {
             assert_eq!(traits.external_agent, cli || id.starts_with("acp-"), "{id}");
             assert_eq!(
                 traits.native_loop,
-                matches!(id, "lumen-native" | "openai"),
+                matches!(id, "lumen-native" | "openai" | "anthropic" | "gemini"),
                 "{id}"
             );
             assert_eq!(

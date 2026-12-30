@@ -116,6 +116,7 @@ fn a_chat_transcript_is_sent_as_stateless_input_items() {
         tools: Some(&tools),
         prompt_cache_key: Some("k"),
         reasoning_effort: Some("high"),
+        web_search: false,
     }
     .body("here", true);
     assert_eq!(body["store"], false);
@@ -329,6 +330,7 @@ fn reasoning_another_key_cannot_read_is_left_out_and_sent_again() {
             tools: None,
             prompt_cache_key: None,
             reasoning_effort: None,
+            web_search: false,
         },
         &mut None,
         &mut |_| {},

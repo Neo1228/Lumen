@@ -32,7 +32,6 @@ mod claude;
 mod codex;
 mod config;
 mod decide;
-mod direct;
 mod discovery;
 mod emit;
 #[cfg(any(test, feature = "test-support"))]
@@ -68,6 +67,7 @@ pub use approval_mode::ApprovalMode;
 pub use audio::{
     DEFAULT_TRANSCRIPTION_MODEL, MAX_AUDIO_BYTES, TranscriptionTarget, transcribe_audio_with_prompt,
 };
+pub use claude::BUDGET_STOP;
 #[cfg(any(test, feature = "test-support"))]
 pub use config::use_data_dir_for_tests;
 pub use config::{DataDirEnv, lumen_data_dir, lumen_data_dir_for};

@@ -10,43 +10,34 @@ pub(super) struct Totals {
     /// Report every response as it arrives (a subagent, which may be stopped before it ends)
     /// instead of one sum at the end.
     pub(super) live: bool,
-    /// Table price of the model, used when a response wrote the prompt cache and the server
-    /// reported no cost of its own.
-    pub(super) pricing: ModelPricing,
+    pub(super) own_price: bool,
+    pub(super) registry_priced: bool,
 }
 
 impl Totals {
-    pub(super) fn add(&mut self, usage: &Value, emit: &mut dyn FnMut(ChatEvent)) {
-        let numbers = usage_numbers(usage);
-        let written = usage
-            .pointer("/prompt_tokens_details/cache_write_tokens")
-            .and_then(Value::as_u64)
-            .unwrap_or(0);
-        if written > 0 {
-            emit(ChatEvent::CacheWrite { tokens: written });
+    pub(super) fn add(&mut self, used: Used, emit: &mut dyn FnMut(ChatEvent)) {
+        if used.cache_write > 0 {
+            emit(ChatEvent::CacheWrite {
+                tokens: used.cache_write,
+            });
         }
-        // Every step is priced the same way: the server's own cost, else the table price with
-        // the write rate. Pricing only the steps that wrote the cache would leave the others at
-        // zero while the nonzero total stops the registry from pricing them.
-        let cost = if numbers.cost_usd > 0.0 || written > 0 || !self.pricing.is_priced() {
-            cost_with_cache_write(self.pricing, &numbers, usage)
-        } else {
-            self.pricing.cost_usd(
-                numbers.input_tokens,
-                numbers.cached_input_tokens,
-                numbers.output_tokens,
-            )
-        };
-        self.input += numbers.input_tokens;
-        self.output += numbers.output_tokens;
-        self.cached += numbers.cached_input_tokens;
+        self.input = self.input.saturating_add(used.input);
+        self.output = self.output.saturating_add(used.output);
+        self.cached = self.cached.saturating_add(used.cached);
+        let cost = used.cost + used.search_fees();
         self.cost += cost;
+        self.own_price |= used.own_price();
+        self.registry_priced |= used.registry_priced;
         if self.live {
             emit(ChatEvent::Usage {
-                input_tokens: numbers.input_tokens,
-                output_tokens: numbers.output_tokens,
-                cached_input_tokens: numbers.cached_input_tokens,
-                cost_usd: cost,
+                input_tokens: used.input,
+                output_tokens: used.output,
+                cached_input_tokens: used.cached,
+                cost_usd: if used.registry_priced && !used.own_price() {
+                    0.0
+                } else {
+                    cost
+                },
             });
         }
     }
@@ -58,25 +49,12 @@ impl Totals {
                 input_tokens: self.input,
                 output_tokens: self.output,
                 cached_input_tokens: self.cached,
-                cost_usd: self.cost,
+                cost_usd: if self.registry_priced && !self.own_price {
+                    0.0
+                } else {
+                    self.cost
+                },
             });
         }
     }
-}
-
-/// A chat completions request that borrows the transcript: screenshots make it large.
-#[derive(Serialize)]
-pub(super) struct ChatBody<'a> {
-    pub(super) model: &'a str,
-    pub(super) messages: &'a [Value],
-    pub(super) stream: bool,
-    pub(super) stream_options: StreamOptions,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) tools: Option<Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) tool_choice: Option<&'static str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) prompt_cache_key: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) reasoning_effort: Option<&'static str>,
 }

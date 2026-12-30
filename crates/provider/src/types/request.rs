@@ -137,6 +137,9 @@ pub struct ApprovalContext {
     pub explicit: bool,
     /// The command asks for the network, which the command sandbox closes.
     pub network: bool,
+    /// The command runs inside the sandbox and the user chose to be asked only to leave it:
+    /// a host that would ask may approve it itself.
+    pub contained: bool,
 }
 
 /// Shared mark that the provider no longer waits for an answer.
@@ -289,6 +292,36 @@ pub struct TokenBudget {
     pub subagent: u64,
     /// Most subagents the built-in agent runs at once; zero means the default.
     pub parallel: usize,
+    /// Most this turn may cost, in millionths of a dollar at API list price; zero means no
+    /// cap. Only Claude Code takes one; see [`ChatRequest::takes_cost_cap`].
+    pub cost_microusd: u64,
+}
+
+impl ChatRequest {
+    /// Whether the backend of `provider` stops a turn at its cost cap by itself.
+    #[must_use]
+    pub fn takes_cost_cap(provider: &str) -> bool {
+        provider == crate::claude::PROVIDER_ID
+    }
+
+    /// Unattended (a turn of an orchestration dispatch), Claude Code must not wait out a usage
+    /// limit by itself: the limit has to come back, so that the task waits and holds nothing.
+    pub(crate) fn keep_limits_reported(&self, command: &mut std::process::Command) {
+        if !self.env.is_empty() {
+            command.env_remove("CLAUDE_CODE_RETRY_WATCHDOG");
+        }
+    }
+
+    /// The arguments that hand Claude Code the cap, rounded down to a cent.
+    pub(crate) fn cost_cap_args(&self) -> Vec<String> {
+        match self.budget.cost_microusd / 10_000 {
+            0 => Vec::new(),
+            cents => vec![
+                "--max-budget-usd".to_owned(),
+                format!("{}.{:02}", cents / 100, cents % 100),
+            ],
+        }
+    }
 }
 
 /// One language-server error in a file the agent edited.
@@ -348,5 +381,36 @@ impl std::fmt::Debug for ChatRequest {
             .field("agent_session", &self.agent_session.is_some())
             .field("mcp_servers", &self.mcp_servers.len())
             .finish_non_exhaustive()
+    }
+}
+
+#[cfg(test)]
+mod cost_cap_tests {
+    use super::*;
+
+    #[test]
+    fn a_cap_is_handed_over_in_whole_cents_and_none_as_nothing() {
+        let mut request = ChatRequest::for_test();
+        assert!(request.cost_cap_args().is_empty());
+        request.budget.cost_microusd = 1_239_999;
+        assert_eq!(request.cost_cap_args(), ["--max-budget-usd", "1.23"]);
+        request.budget.cost_microusd = 9_999;
+        assert!(request.cost_cap_args().is_empty());
+    }
+
+    #[test]
+    fn a_dispatch_turn_does_not_let_claude_wait_out_a_limit() {
+        let removed = |request: &ChatRequest| {
+            let mut command = lumen_common::proc::command("claude");
+            command.env("CLAUDE_CODE_RETRY_WATCHDOG", "1");
+            request.keep_limits_reported(&mut command);
+            command
+                .get_envs()
+                .any(|(name, value)| name == "CLAUDE_CODE_RETRY_WATCHDOG" && value.is_none())
+        };
+        let mut request = ChatRequest::for_test();
+        assert!(!removed(&request), "a chat keeps the user's choice");
+        request.env = TurnEnv::new(vec![("A".to_owned(), "1".to_owned())], &[]);
+        assert!(removed(&request));
     }
 }

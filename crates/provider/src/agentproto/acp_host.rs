@@ -257,7 +257,7 @@ impl Terminals {
                 program.as_os_str(),
                 &args,
                 level,
-                false,
+                command_sandbox::Network::Closed,
                 &[],
                 None,
             )?;

@@ -1,50 +1,9 @@
 use super::*;
 
-/// The calls of one model message: the sanitized `tool_calls` to echo back in the transcript, and
-/// the calls to run. A missing call id becomes `call_<turn>_<index>`.
-pub(super) fn collect_calls(tool_calls: &[Value], turn: usize) -> (Vec<Value>, Vec<PendingCall>) {
-    let mut sanitized_calls: Vec<Value> = Vec::with_capacity(tool_calls.len());
-    let mut pending: Vec<PendingCall> = Vec::new();
-    for (index, call) in tool_calls.iter().enumerate() {
-        let mut id = call
-            .get("id")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        if id.is_empty() {
-            id = format!("call_{turn}_{index}");
-        }
-        let name = call
-            .pointer("/function/name")
-            .and_then(Value::as_str)
-            .unwrap_or("")
-            .to_string();
-        let args_value = call
-            .pointer("/function/arguments")
-            .cloned()
-            .unwrap_or_else(|| Value::String("{}".to_string()));
-        let args_string = match &args_value {
-            Value::String(s) => s.clone(),
-            other => other.to_string(),
-        };
-        sanitized_calls.push(json!({
-            "id": id,
-            "type": "function",
-            "function": {"name": name, "arguments": args_string}
-        }));
-        pending.push(PendingCall {
-            id,
-            name,
-            args_string,
-            args_value,
-        });
-    }
-    (sanitized_calls, pending)
-}
-
 /// The arguments as a JSON object, or the message to hand back to the model.
 pub(super) fn parse_args(call: &PendingCall) -> Result<Value, ToolError> {
     match &call.args_value {
+        Value::String(s) if s.trim().is_empty() => Ok(json!({})),
         Value::String(s) => parse_tool_arguments(s),
         Value::Object(_) => Ok(call.args_value.clone()),
         _ => Err(ToolError::Message(
@@ -113,7 +72,7 @@ pub(super) fn reads_one_file(name: &str) -> bool {
 pub(super) fn run_reads_together(
     pending: &[PendingCall],
     ctx: &StepContext<'_>,
-    turn: usize,
+    ids: &[String],
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Vec<Option<Traced>> {
     // Gate hooks see each call before it runs, so screened turns take them one by one.
@@ -135,7 +94,7 @@ pub(super) fn run_reads_together(
     }
     if let (Some(first), Some(Some(args))) = (pending.first(), parsed.first()) {
         emit(ChatEvent::Tool(ToolActivity {
-            id: row_id(ctx, turn, 0, &first.name),
+            id: ids.first().cloned().unwrap_or_default(),
             parent: String::new(),
             name: first.name.clone(),
             detail: tool_summary(&first.name, args),
@@ -196,34 +155,45 @@ pub(super) fn labelled(
 
 /// The id of a call's row. A subagent's rows need one, to stay apart from its siblings' and from
 /// its own repeats; so does a `task` row, which they are listed under. Other rows are matched by
-/// name and arguments.
-pub(super) fn row_id(ctx: &StepContext<'_>, turn: usize, index: usize, name: &str) -> String {
+/// name and arguments, unless the wire names them.
+pub(super) fn row_id(
+    ctx: &StepContext<'_>,
+    wire: &dyn Wire,
+    turn: usize,
+    index: usize,
+    call: &PendingCall,
+) -> String {
     if ctx.sibling.is_some() {
         format!("{turn}.{index}")
-    } else if name == "task" {
+    } else if call.name == "task" {
         format!("task-{turn}.{index}")
     } else {
-        String::new()
+        wire.row_id(turn, call)
     }
 }
 
-/// Run one call (or refuse it) and append the tool message the model reads next.
+/// Run one call (or refuse it). Returns what the model reads next and whether the call failed.
 #[allow(
     clippy::too_many_arguments,
-    reason = "the call, its context, the loop's transcript and sink are all explicit"
+    reason = "the call, its context and the sink are all explicit"
 )]
 pub(super) fn run_call(
     call: PendingCall,
     ctx: &StepContext<'_>,
     row_id: &str,
     mcp: &mut crate::mcp::McpManager,
-    messages: &mut Vec<Value>,
     emit: &mut dyn FnMut(ChatEvent),
     prefetched: Option<Traced>,
     announced: bool,
-) -> bool {
+) -> (Answer, bool) {
     let PendingCall { id, name, .. } = &call;
     let request = ctx.request;
+    let answer = |text: String| Answer {
+        id: id.clone(),
+        name: name.clone(),
+        text,
+        image: None,
+    };
     let args = match parse_args(&call) {
         Ok(args) => args,
         Err(detail) => {
@@ -236,8 +206,7 @@ pub(super) fn run_call(
                 status: ToolStatus::Error,
                 result: bounded_tool_result(&detail),
             }));
-            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return true;
+            return (answer(detail), true);
         }
     };
     let summary = tool_summary(name, &args);
@@ -251,8 +220,7 @@ pub(super) fn run_call(
             status: ToolStatus::Denied,
             result: bounded_tool_result(&detail),
         }));
-        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-        return true;
+        return (answer(detail), true);
     }
     if let Some(detail) = Pipeline::forbidden(name, &args) {
         emit(ChatEvent::Tool(ToolActivity {
@@ -263,14 +231,13 @@ pub(super) fn run_call(
             status: ToolStatus::Denied,
             result: bounded_tool_result(&detail),
         }));
-        messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-        return true;
+        return (answer(detail), true);
     }
     // The folder this call works in: the working directory or another chosen repository.
     let root = match root_for_call(ctx.root, &request.extra_roots, name, &args) {
         Ok(root) => root,
         Err(detail) => {
-            let detail = detail.to_string();
+            let detail = super::super::user_input::current().scrub(detail.to_string());
             emit(ChatEvent::Tool(ToolActivity {
                 id: row_id.to_owned(),
                 parent: String::new(),
@@ -279,8 +246,7 @@ pub(super) fn run_call(
                 status: ToolStatus::Error,
                 result: bounded_tool_result(&detail),
             }));
-            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return true;
+            return (answer(detail), true);
         }
     };
     let patched = gate::patched_files(ctx.gates, root, name, &args);
@@ -296,8 +262,7 @@ pub(super) fn run_call(
                 status: ToolStatus::Denied,
                 result: bounded_tool_result(&detail),
             }));
-            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return true;
+            return (answer(detail), true);
         }
     };
     // What changes the workspace, the desktop or the browser; siblings take turns at these.
@@ -313,8 +278,7 @@ pub(super) fn run_call(
             status: ToolStatus::Error,
             result: bounded_tool_result(&message),
         }));
-        messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
-        return true;
+        return (answer(message), true);
     }
     let preview =
         if asks_first(request.mode) && requires_approval(name, &args) && request.approval.is_some()
@@ -334,8 +298,7 @@ pub(super) fn run_call(
                         status: ToolStatus::Error,
                         result: bounded_tool_result(&message),
                     }));
-                    messages.push(json!({"role": "tool", "tool_call_id": id, "content": message}));
-                    return true;
+                    return (answer(message), true);
                 }
             }
         } else {
@@ -369,8 +332,7 @@ pub(super) fn run_call(
                 status: ToolStatus::Denied,
                 result: bounded_tool_result(&detail),
             }));
-            messages.push(json!({"role": "tool", "tool_call_id": id, "content": detail}));
-            return true;
+            return (answer(detail), true);
         }
     };
     if !announced {
@@ -382,6 +344,18 @@ pub(super) fn run_call(
             status: ToolStatus::Running,
             result: String::new(),
         }));
+    }
+    if is_cancelled(request) {
+        let detail = "Request cancelled".to_string();
+        emit(ChatEvent::Tool(ToolActivity {
+            id: row_id.to_owned(),
+            parent: String::new(),
+            name: name.clone(),
+            detail: summary,
+            status: ToolStatus::Denied,
+            result: detail.clone(),
+        }));
+        return (answer(detail), true);
     }
     let mut auto_approved = crate::native::auto_approved_rule(request.mode, name, &args, gated)
         .map(|by| ChatEvent::AutoApproved {
@@ -496,13 +470,11 @@ pub(super) fn run_call(
         status,
         result: bounded_tool_result(&shown_result),
     }));
-    let tool_content = match image {
-        Some((mime, data)) => json!([
-            {"type": "text", "text": shown_result},
-            {"type": "image_url", "image_url": {"url": format!("data:{mime};base64,{data}")}}
-        ]),
-        None => json!(shown_result),
+    let answer = Answer {
+        id: id.clone(),
+        name: name.clone(),
+        text: shown_result,
+        image: image.map(|(mime, data)| (mime.to_owned(), data.to_owned())),
     };
-    messages.push(json!({"role": "tool", "tool_call_id": id, "content": tool_content}));
-    status == ToolStatus::Error
+    (answer, status == ToolStatus::Error)
 }

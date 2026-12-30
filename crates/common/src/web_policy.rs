@@ -132,8 +132,29 @@ pub fn split_url(raw: &str) -> Result<(String, String, Option<u16>, String), Str
         Some(at) => (&rest[..at], rest[at..].to_string()),
         None => (rest, "/".to_string()),
     };
+    let (host, port) = split_authority(raw, authority)?;
+    if host == "localhost" || host.ends_with(".localhost") {
+        return Err(refuse(raw, "loopback host names are not allowed"));
+    }
+    let target = if target.starts_with('/') {
+        target
+    } else {
+        format!("/{target}")
+    };
+    Ok((scheme, host, port, target))
+}
+
+/// The host, lowercase without brackets or trailing dot, and port of `host[:port]` as it stands
+/// in `raw`. Credentials, odd spellings and non-numeric ports are refused.
+pub(crate) fn split_authority(raw: &str, authority: &str) -> Result<(String, Option<u16>), String> {
     if authority.is_empty() {
         return Err(refuse(raw, "URL has no host"));
+    }
+    if authority
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace())
+    {
+        return Err(refuse(raw, "URL contains whitespace or control characters"));
     }
     if authority.contains('@') {
         return Err(refuse(raw, "URL must not carry credentials"));
@@ -151,14 +172,14 @@ pub fn split_url(raw: &str) -> Result<(String, String, Option<u16>, String), Str
                 Some(parse_port(raw, port)?)
             }
         };
-        (host.to_string(), port)
+        (host, port)
     } else if let Some((host, port)) = authority.rsplit_once(':') {
         if host.contains(':') {
             return Err(refuse(raw, "IPv6 hosts must be bracketed"));
         }
-        (host.to_string(), Some(parse_port(raw, port)?))
+        (host, Some(parse_port(raw, port)?))
     } else {
-        (authority.to_string(), None)
+        (authority, None)
     };
     let host = host.trim_end_matches('.').to_ascii_lowercase();
     if host.is_empty() {
@@ -167,18 +188,10 @@ pub fn split_url(raw: &str) -> Result<(String, String, Option<u16>, String), Str
     if host.starts_with('.') || host.contains("..") {
         return Err(refuse(raw, "invalid host name"));
     }
-    if host.eq_ignore_ascii_case("localhost") || host.ends_with(".localhost") {
-        return Err(refuse(raw, "loopback host names are not allowed"));
-    }
     if is_ambiguous_numeric_host(&host) {
         return Err(refuse(raw, "ambiguous numeric host is not allowed"));
     }
-    let target = if target.starts_with('/') {
-        target
-    } else {
-        format!("/{target}")
-    };
-    Ok((scheme, host, port, target))
+    Ok((host, port))
 }
 
 /// Reject decimal, octal and hexadecimal IPv4 spellings other than a canonical dotted quad.

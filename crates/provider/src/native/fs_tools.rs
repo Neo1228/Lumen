@@ -26,7 +26,7 @@ use crate::native::paths::{is_secret_path, protected_write_target, resolve_tool_
 use lumen_common::text_encoding::{self, Encoding};
 
 use lumen_workspace::search::{
-    LinePattern, SearchBackend, SearchEvent, SearchOptions, repo_map, run_search,
+    LinePattern, SearchBackend, SearchEvent, SearchOptions, rank_files, repo_map, run_search,
 };
 
 use serde_json::Value;
@@ -62,6 +62,9 @@ const MAX_SEARCH_LINE_CHARS: usize = 200;
 
 /// Most search_files matches returned before truncation.
 const MAX_SEARCH_RESULTS: usize = 200;
+
+/// Files a ranked search names unless the call asks for more.
+const RANKED_RESULTS: u64 = 10;
 
 /// Longest path shown in a tool refusal message, in characters.
 const PATH_DISPLAY_CHARS: usize = 120;

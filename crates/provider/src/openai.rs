@@ -2,15 +2,17 @@
 
 pub(crate) mod responses;
 
+use std::path::Path;
+
 use serde_json::{Value, json};
 
-use crate::emit::{cancelled, check_cancel, fail};
-use crate::http::{Retries, cut_stream, emit_response_headers, exchange, is_success, parse_event};
+use crate::http::{cut_stream, emit_response_headers, exchange, is_success, parse_event};
 use crate::model_table::{ModelPricing, model_info};
+use crate::native::{Answer, Reply, Transport, Wire, drive};
 use crate::openai_compat::cost_with_cache_write;
 use crate::sse::parse_sse_payload;
 use crate::types::{ChatEvent, ChatRequest, ProviderError};
-use crate::wire::{CONTINUE_PROMPT, Stop, emit_stop_notice, messages_json, stop_message, stop_of};
+use crate::wire::{CONTINUE_PROMPT, Stop, messages_json, stop_of};
 
 pub(crate) const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 
@@ -80,75 +82,145 @@ pub(crate) fn send_opengateway(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    check_cancel(request, emit)?;
-    match stream_completion(agent, base, key, request, emit) {
-        Err(ProviderError::Cancelled) => cancelled(emit),
-        Err(err) => fail(emit, err),
-        Ok(()) => Ok(()),
+    let transport = Transport {
+        agent: agent.clone(),
+        base: base.to_owned(),
+        key: key.to_owned(),
+        open: Plain::open,
+    };
+    drive(&transport, request, emit)
+}
+
+/// Chat completions without tools: one reply, which the agent loop retries and continues.
+struct Plain<'a> {
+    transport: Transport,
+    request: &'a ChatRequest,
+    messages: Vec<Value>,
+    responses: bool,
+}
+
+impl Plain<'_> {
+    fn open<'a>(
+        transport: Transport,
+        request: &'a ChatRequest,
+        _root: &Path,
+    ) -> Box<dyn Wire + 'a> {
+        let mut messages = messages_json(&request.system, &request.messages);
+        let responses =
+            responses::applies(&request.provider, &transport.base, &request.model, false);
+        if !responses {
+            responses::strip_items(&mut messages);
+        }
+        Box::new(Plain {
+            transport,
+            request,
+            messages,
+            responses,
+        })
     }
 }
 
-fn stream_completion(
-    agent: &ureq::Agent,
-    base: &str,
-    key: &str,
-    request: &ChatRequest,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<(), ProviderError> {
-    let mut messages = messages_json(&request.system, &request.messages);
-    let mut responses = responses::applies(&request.provider, base, &request.model, false);
-    if !responses {
-        responses::strip_items(&mut messages);
+impl Wire for Plain<'_> {
+    fn agentic(&self) -> bool {
+        false
     }
-    if let Some(prefix) = crate::prefix::PrefixWatch::new(request) {
-        prefix.observe(request, &Value::Null, &messages, emit);
+
+    fn limits_provider(&self) -> &'static str {
+        crate::NATIVE_ID
     }
-    let mut text = String::new();
-    let mut retries = Retries::default();
-    let mut continued = false;
-    loop {
-        let mut piece = String::new();
-        let outcome = if responses {
-            respond(agent, base, key, request, &messages, &mut piece, emit)
+
+    fn history(&mut self) -> &mut Vec<Value> {
+        &mut self.messages
+    }
+
+    fn prepare(&mut self, _tools: Vec<Value>) {}
+
+    fn prefix(&self) -> Option<(&Value, &[Value])> {
+        Some((&Value::Null, &self.messages))
+    }
+
+    fn send(
+        &mut self,
+        _turn: usize,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Reply, ProviderError> {
+        let Transport {
+            agent, base, key, ..
+        } = &self.transport;
+        let mut text = String::new();
+        let mut outcome = if self.responses {
+            respond(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            )
         } else {
-            chat_round(agent, base, key, request, &messages, &mut piece, emit)
+            chat_round(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            )
         };
-        text.push_str(&piece);
-        let stop = match outcome {
-            Ok(stop) => stop,
-            Err(error) if responses && responses::note_missing(base, &request.model, &error) => {
-                responses = false;
-                responses::strip_items(&mut messages);
-                continue;
-            }
-            // With nothing shown, the caller's key and base rotation asks again.
-            Err(error) if !text.is_empty() && retries.wait(&error, &request.cancel, emit)? => {
-                if !piece.is_empty() {
-                    push_cut_answer(&mut messages, &piece);
-                }
-                continue;
-            }
-            Err(error) => return Err(responses::explain(base, &request.model, error)),
-        };
-        if stop == Stop::Length && !continued {
-            continued = true;
-            retries = Retries::default();
-            push_cut_answer(&mut messages, &piece);
-            continue;
+        if let Err(error) = &outcome
+            && self.responses
+            && text.is_empty()
+            && responses::note_missing(base, &self.request.model, error)
+        {
+            self.responses = false;
+            responses::strip_items(&mut self.messages);
+            outcome = chat_round(
+                agent,
+                base,
+                key,
+                self.request,
+                &self.messages,
+                &mut text,
+                emit,
+            );
         }
-        if let Some(message) = stop_message(&stop) {
-            emit_stop_notice(emit, message);
-        }
-        emit(ChatEvent::Done { text });
-        return Ok(());
+        Ok(Reply {
+            stop: outcome?,
+            text,
+            calls: Vec::new(),
+            used: None,
+            echo: Value::Null,
+        })
     }
-}
 
-fn push_cut_answer(messages: &mut Vec<Value>, piece: &str) {
-    if !piece.is_empty() {
-        messages.push(json!({"role": "assistant", "content": piece}));
+    fn explain(&self, error: ProviderError) -> ProviderError {
+        responses::explain(&self.transport.base, &self.request.model, error)
     }
-    messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+
+    /// With nothing shown, the caller's key and base rotation asks again.
+    fn rotates(&self) -> bool {
+        true
+    }
+
+    fn push_cut(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.messages
+                .push(json!({"role": "assistant", "content": text}));
+        }
+        self.messages
+            .push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+    }
+
+    // A wire without tools has no stop checks and no calls.
+    fn push_feedback(&mut self, _reply: Reply, _feedback: String) {}
+
+    fn push_calls(&mut self, _reply: &Reply) {}
+
+    fn push_results(&mut self, _answers: Vec<Answer>) {}
+
+    fn after_round(&mut self, _start: usize) {}
 }
 
 /// One chat completions request; what it shows is also collected in `text`.
@@ -256,6 +328,7 @@ fn respond(
             tools: None,
             prompt_cache_key: None,
             reasoning_effort: crate::openai_compat::reasoning_effort(request),
+            web_search: false,
         },
         &mut headers,
         &mut |piece| {

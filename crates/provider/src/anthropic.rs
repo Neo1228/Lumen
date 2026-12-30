@@ -6,25 +6,25 @@ mod request;
 pub(crate) use request::request_body;
 use request::{history_messages, mark_cache};
 
+use std::path::Path;
+
 use crate::native::{
-    Limits, chars, images_to_drop, is_context_overflow, split_image_result, trim_after_overflow,
+    Answer, PendingCall, Reply, Transport, Used, Wire, drive, images_to_drop, web_search_enabled,
 };
-use crate::wire::{
-    CONTINUE_PROMPT, CallIds, Stop, call_arguments, closing_text, emit_stop_notice, stop_message,
-    stop_of,
-};
+use crate::wire::{CONTINUE_PROMPT, CallIds, Stop, call_arguments, closing_text, stop_of};
+use lumen_common::ToolStatus;
 use lumen_core::session::ToolRound;
 
 use serde_json::{Value, json};
 
 use crate::config::{self, truncate_chars};
-use crate::direct::{LoopEnd, LoopUsage, ToolRuntime, function_object};
-use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{Retries, cut_stream, emit_response_headers, exchange, is_success, parse_event};
+use crate::http::{cut_stream, emit_response_headers, exchange, is_success, parse_event};
 use crate::model_table::{ClaudeThinking, claude_model, model_error};
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
+    ToolActivity,
 };
+use crate::wire::function_object;
 
 pub(crate) const PROVIDER_ID: &str = "anthropic";
 /// Protocol revision sent with every Messages request.
@@ -74,209 +74,181 @@ pub(crate) fn send_anthropic_at(
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
-    check_cancel(request, emit)?;
-    match run_loop(agent, base, key, request, emit) {
-        Err(ProviderError::Cancelled) => cancelled(emit),
-        Err(err) => fail(emit, err),
-        Ok(()) => Ok(()),
-    }
-}
-
-fn run_loop(
-    agent: &ureq::Agent,
-    base: &str,
-    key: &str,
-    request: &ChatRequest,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<(), ProviderError> {
-    let mut used = LoopUsage {
-        pricing: Some(crate::model_table::model_info(PROVIDER_ID, &request.model).pricing),
-        ..LoopUsage::default()
+    let transport = Transport {
+        agent: agent.clone(),
+        base: base.to_owned(),
+        key: key.to_owned(),
+        open: Messages::open,
     };
-    let ended = run_turns(agent, base, key, request, &mut used, emit);
-    // Every exit reports what was billed, and before the event that ends the turn.
-    used.emit(emit);
-    ended.map(|end| end.emit(emit))
+    drive(&transport, request, emit)
 }
 
-fn run_turns(
-    agent: &ureq::Agent,
-    base: &str,
-    key: &str,
-    request: &ChatRequest,
-    used: &mut LoopUsage,
-    emit: &mut dyn FnMut(ChatEvent),
-) -> Result<LoopEnd, ProviderError> {
-    let mut runtime = ToolRuntime::start(request, emit)?;
-    let mut messages = history_messages(request);
-    let mut last_text = String::new();
-    let max_turns = crate::native::max_turns();
-    let limits = Limits::for_model(PROVIDER_ID, &request.model);
-    let mut overflowed = false;
-    let prefix = crate::prefix::PrefixWatch::new(request);
-    // The input tokens of the last request and the messages it held.
-    let mut counted = (0, 0);
-    let mut retries = Retries::default();
-    // Text of this reply that a cut answer left, and whether its one continue round is used.
-    let mut carried = String::new();
-    let mut continued = false;
-    // The tool definitions of the last request.
-    let mut sent_tools: Option<Vec<Value>> = None;
-    for turn in 0..max_turns {
-        if is_cancelled(request) {
-            return Err(ProviderError::Cancelled);
-        }
-        if used.over_budget(request, emit) {
-            return runtime.unmet_stop().map_or(
-                Ok(LoopEnd {
-                    status: None,
-                    text: last_text,
-                }),
-                Err,
-            );
-        }
-        let tools = if request.side {
-            Vec::new()
-        } else {
-            runtime.definitions()
-        };
-        let fixed = tools.iter().map(chars).sum::<usize>() + request.system.len();
-        if runtime.trim(&mut messages, fixed, limits.reported(counted.0, counted.1))? > 0 {
-            forget_stale_thinking(&mut messages, &request.model);
-            mark_cache(&mut messages);
-        }
-        // Signed thinking is bound to the tool list it was written under.
-        if sent_tools.as_ref().is_some_and(|sent| *sent != tools) {
-            forget_stale_thinking(&mut messages, &request.model);
-        }
-        let body = request_body(request, &messages, &tools);
-        sent_tools = Some(tools);
-        if let Some(prefix) = &prefix {
-            prefix.observe(request, &body["tools"], &messages, emit);
-        }
-        let mut shown = String::new();
-        let turn_result = match stream_turn(agent, base, key, &body, request, emit, &mut shown) {
-            Err(err)
-                if !overflowed
-                    && is_context_overflow(&err)
-                    && trim_after_overflow(&mut messages) =>
-            {
-                overflowed = true;
-                counted = (0, 0);
-                forget_stale_thinking(&mut messages, &request.model);
-                mark_cache(&mut messages);
-                continue;
-            }
-            Err(err) if retries.wait(&err, &request.cancel, emit)? => {
-                // What was shown stays: the model is asked to go on from there.
-                if !shown.is_empty() {
-                    carried.push_str(&shown);
-                    push_cut_answer(&mut messages, &shown);
-                }
-                continue;
-            }
-            other => other?,
-        };
-        retries = Retries::default();
-        let TurnResult {
-            text,
-            tool_calls,
-            stop_reason,
-            input_tokens,
-            output_tokens,
-            cached_tokens,
-            cache_write_tokens,
-            assistant_content,
-        } = turn_result;
-        counted = (input_tokens, messages.len());
-        used.add(input_tokens, output_tokens, cached_tokens);
-        used.cache_write = used.cache_write.saturating_add(cache_write_tokens);
-        let stop = stop_of(stop_reason.as_deref());
-        // The calls of a cut answer may be cut too: none of them runs.
-        if stop == Stop::Length && !continued {
-            continued = true;
-            carried.push_str(&text);
-            last_text.clone_from(&carried);
-            push_cut_answer(&mut messages, &text);
-            continue;
-        }
-        let text = std::mem::take(&mut carried) + &text;
-        if !text.is_empty() {
-            last_text = text;
-        }
-        continued = false;
-        let mut assistant_content = assistant_content;
-        let mut tool_calls = tool_calls;
-        // A reply that was cut or refused is told to the user, and its calls do not run.
-        if let Some(message) = stop_message(&stop) {
-            emit_stop_notice(emit, message);
-            tool_calls.clear();
-            assistant_content.retain(|block| block["type"] != "tool_use");
-        }
-        // A side request offers no tools: whatever the model asks for is not run.
-        if tool_calls.is_empty() || request.side {
-            if let Some(feedback) = runtime.stop_check(request, emit)? {
-                messages.push(json!({"role": "assistant", "content": assistant_content}));
-                messages.push(json!({"role": "user", "content": feedback}));
-                mark_cache(&mut messages);
-                continue;
-            }
-            return Ok(LoopEnd {
-                status: None,
-                text: last_text,
-            });
-        }
-        messages.push(json!({"role": "assistant", "content": assistant_content}));
-        let mut results: Vec<Value> = Vec::new();
-        for call in tool_calls {
-            let result = runtime.execute(request, &call.id, &call.name, &call.input, emit);
-            results.push(json!({
-                "type": "tool_result",
-                "tool_use_id": call.id,
-                "content": tool_result_content(&result),
-            }));
-        }
-        messages.push(json!({"role": "user", "content": results}));
-        if let Some(round) = crate::native::tool_round(&messages[messages.len() - 2..]) {
-            emit(ChatEvent::ToolRound(round));
-        }
-        if prune_tool_images(&mut messages) {
-            forget_stale_thinking(&mut messages, &request.model);
-        }
-        mark_cache(&mut messages);
-        if runtime.stuck {
-            return Err(ProviderError::Api(
-                "the agent repeated the same failing tool call and was stopped".to_string(),
-            ));
-        }
-        if turn + 1 == max_turns {
-            break;
-        }
-    }
-    if let Some(error) = runtime.unmet_stop() {
-        return Err(error);
-    }
-    if last_text.is_empty() {
-        Err(ProviderError::Api(format!(
-            "agent reached the {max_turns}-turn limit without a final answer"
-        )))
-    } else {
-        Ok(LoopEnd {
-            status: Some(format!(
-                "Paused after {max_turns} tool turns; send \"continue\" to keep going"
-            )),
-            text: last_text,
+/// The search tool Anthropic runs on its side; the version every current model takes.
+fn web_search_tool() -> Value {
+    json!({"type": "web_search_20250305", "name": "web_search", "max_uses": 5})
+}
+
+/// The Messages API as a wire of the agent loop.
+struct Messages<'a> {
+    transport: Transport,
+    request: &'a ChatRequest,
+    messages: Vec<Value>,
+    /// The body of the next request.
+    body: Value,
+    /// The tool definitions of the last request.
+    sent_tools: Option<Vec<Value>>,
+    web_search: bool,
+}
+
+impl Messages<'_> {
+    fn open<'a>(
+        transport: Transport,
+        request: &'a ChatRequest,
+        _root: &Path,
+    ) -> Box<dyn Wire + 'a> {
+        Box::new(Messages {
+            transport,
+            request,
+            messages: history_messages(request),
+            body: Value::Null,
+            sent_tools: None,
+            web_search: web_search_enabled(),
         })
     }
 }
 
-/// Send back the text of an answer that was cut, and ask for the rest.
-fn push_cut_answer(messages: &mut Vec<Value>, text: &str) {
-    if !text.is_empty() {
-        messages.push(json!({"role": "assistant", "content": [{"type": "text", "text": text}]}));
+impl Wire for Messages<'_> {
+    fn limits_provider(&self) -> &'static str {
+        PROVIDER_ID
     }
-    messages.push(json!({"role": "user", "content": [{"type": "text", "text": CONTINUE_PROMPT}]}));
-    mark_cache(messages);
+
+    fn history(&mut self) -> &mut Vec<Value> {
+        &mut self.messages
+    }
+
+    fn fixed_chars(&self) -> usize {
+        self.request.system.len()
+    }
+
+    fn rewritten(&mut self) {
+        forget_stale_thinking(&mut self.messages, &self.request.model);
+        mark_cache(&mut self.messages);
+    }
+
+    fn prepare(&mut self, tools: Vec<Value>) {
+        // Signed thinking is bound to the tool list it was written under.
+        if self.sent_tools.as_ref().is_some_and(|sent| *sent != tools) {
+            forget_stale_thinking(&mut self.messages, &self.request.model);
+        }
+        self.body = request_body(self.request, &self.messages, &tools);
+        // A request without tools (a side request) searches nothing either.
+        if self.web_search
+            && let Some(offered) = self.body["tools"].as_array_mut()
+        {
+            offered.push(web_search_tool());
+        }
+        self.sent_tools = Some(tools);
+    }
+
+    fn prefix(&self) -> Option<(&Value, &[Value])> {
+        Some((&self.body["tools"], &self.messages))
+    }
+
+    fn send(
+        &mut self,
+        _turn: usize,
+        emit: &mut dyn FnMut(ChatEvent),
+    ) -> Result<Reply, ProviderError> {
+        let Transport {
+            agent, base, key, ..
+        } = &self.transport;
+        let turn = stream_turn(agent, base, key, &self.body, self.request, emit)?;
+        let pricing = crate::model_table::model_info(PROVIDER_ID, &self.request.model).pricing;
+        let cost = if pricing.is_priced() {
+            pricing.cost_usd_with_cache_write(
+                turn.input_tokens,
+                turn.cached_tokens,
+                turn.cache_write_tokens,
+                turn.output_tokens,
+            )
+        } else {
+            0.0
+        };
+        Ok(Reply {
+            stop: stop_of(turn.stop_reason.as_deref()),
+            used: Some(Used {
+                input: turn.input_tokens,
+                output: turn.output_tokens,
+                cached: turn.cached_tokens,
+                cache_write: turn.cache_write_tokens,
+                cost,
+                searches: turn.web_searches,
+                registry_priced: true,
+            }),
+            calls: turn
+                .tool_calls
+                .into_iter()
+                .map(|call| PendingCall::new(call.id, call.name, call.input))
+                .collect(),
+            text: turn.text,
+            echo: Value::Array(turn.assistant_content),
+        })
+    }
+
+    fn push_cut(&mut self, text: &str) {
+        if !text.is_empty() {
+            self.messages
+                .push(json!({"role": "assistant", "content": [{"type": "text", "text": text}]}));
+        }
+        self.messages
+            .push(json!({"role": "user", "content": [{"type": "text", "text": CONTINUE_PROMPT}]}));
+        mark_cache(&mut self.messages);
+    }
+
+    fn push_feedback(&mut self, reply: Reply, feedback: String) {
+        self.push_calls(&reply);
+        self.messages
+            .push(json!({"role": "user", "content": feedback}));
+        mark_cache(&mut self.messages);
+    }
+
+    fn drop_calls(&self, reply: &mut Reply) {
+        reply.calls.clear();
+        if let Some(blocks) = reply.echo.as_array_mut() {
+            blocks.retain(|block| block["type"] != "tool_use");
+        }
+    }
+
+    fn push_calls(&mut self, reply: &Reply) {
+        self.messages
+            .push(json!({"role": "assistant", "content": reply.echo}));
+    }
+
+    fn push_results(&mut self, answers: Vec<Answer>) {
+        let results: Vec<Value> = answers
+            .into_iter()
+            .map(|answer| {
+                json!({
+                    "type": "tool_result",
+                    "tool_use_id": answer.id,
+                    "content": tool_result_content(&answer),
+                })
+            })
+            .collect();
+        self.messages
+            .push(json!({"role": "user", "content": results}));
+    }
+
+    fn after_round(&mut self, _start: usize) {
+        if prune_tool_images(&mut self.messages) {
+            forget_stale_thinking(&mut self.messages, &self.request.model);
+        }
+        mark_cache(&mut self.messages);
+    }
+
+    fn row_id(&self, _turn: usize, call: &PendingCall) -> String {
+        call.id.clone()
+    }
 }
 
 struct ToolCall {
@@ -293,6 +265,7 @@ struct TurnResult {
     output_tokens: u64,
     cached_tokens: u64,
     cache_write_tokens: u64,
+    web_searches: u64,
     assistant_content: Vec<Value>,
 }
 
@@ -308,6 +281,8 @@ struct Block {
     name: String,
     input_json: String,
     input_start: Option<Value>,
+    /// A server tool block, kept whole: it goes back as it came.
+    raw: Value,
 }
 
 fn stream_turn(
@@ -317,7 +292,6 @@ fn stream_turn(
     body: &Value,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
-    shown: &mut String,
 ) -> Result<TurnResult, ProviderError> {
     let url = format!("{}/v1/messages", base.trim_end_matches('/'));
     let builder = agent
@@ -337,7 +311,7 @@ fn stream_turn(
         if let Some(error) = value.get("error").filter(|error| !error.is_null()) {
             return Err(stream_fault(error));
         }
-        return turn_from_message(&value, emit, shown);
+        return turn_from_message(&value, emit);
     }
     let mut blocks: Vec<Block> = Vec::new();
     let mut text = String::new();
@@ -345,6 +319,7 @@ fn stream_turn(
     let mut output_tokens = 0u64;
     let mut cached_tokens = 0u64;
     let mut cache_write_tokens = 0u64;
+    let mut web_searches = 0u64;
     let mut stop_reason: Option<String> = None;
     let mut saw_message_stop = false;
     while let Some(payload) = resp.next()? {
@@ -387,7 +362,7 @@ fn stream_turn(
                         {
                             append_text(&mut text, initial)?;
                             slot.text.push_str(initial);
-                            emit_piece(emit, initial, shown);
+                            emit_piece(emit, initial);
                         }
                     }
                     "thinking" => {
@@ -418,6 +393,7 @@ fn stream_turn(
                             .to_string();
                         slot.input_start = block.get("input").cloned();
                     }
+                    "server_tool_use" | "web_search_tool_result" => slot.raw = block.clone(),
                     other => {
                         slot.kind = if other.is_empty() {
                             "text".to_string()
@@ -445,7 +421,7 @@ fn stream_turn(
                         {
                             append_text(&mut text, piece)?;
                             blocks[index].text.push_str(piece);
-                            emit_piece(emit, piece, shown);
+                            emit_piece(emit, piece);
                         }
                     }
                     "thinking_delta" => {
@@ -490,6 +466,7 @@ fn stream_turn(
                     stop_reason = Some(reason.to_string());
                 }
                 if let Some(usage) = value.get("usage") {
+                    web_searches = web_searches.max(searches(usage));
                     if let Some(output) = usage.get("output_tokens").and_then(Value::as_u64) {
                         output_tokens = output_tokens.max(output);
                     }
@@ -530,6 +507,17 @@ fn stream_turn(
             "redacted_thinking" => {
                 assistant_content.push(json!({"type": "redacted_thinking", "data": block.data}));
             }
+            "server_tool_use" => {
+                let mut entry = block.raw;
+                if !block.input_json.trim().is_empty() {
+                    entry["input"] = serde_json::from_str(&block.input_json).map_err(|err| {
+                        ProviderError::Parse(format!("invalid tool input JSON: {err}"))
+                    })?;
+                }
+                emit(searched(&entry));
+                assistant_content.push(entry);
+            }
+            "web_search_tool_result" => assistant_content.push(block.raw),
             // A call of a cut answer is dropped, whatever is left of its input.
             "tool_use" if stop_of(stop_reason.as_deref()) != Stop::Length => {
                 let input = if block.input_json.trim().is_empty() {
@@ -562,6 +550,7 @@ fn stream_turn(
         output_tokens,
         cached_tokens,
         cache_write_tokens,
+        web_searches,
         assistant_content,
     })
 }
@@ -569,7 +558,6 @@ fn stream_turn(
 fn turn_from_message(
     value: &Value,
     emit: &mut dyn FnMut(ChatEvent),
-    shown: &mut String,
 ) -> Result<TurnResult, ProviderError> {
     let mut text = String::new();
     let mut tool_calls = Vec::new();
@@ -587,7 +575,7 @@ fn turn_from_message(
                     && !piece.is_empty()
                 {
                     append_text(&mut text, piece)?;
-                    emit_piece(emit, piece, shown);
+                    emit_piece(emit, piece);
                 }
                 assistant_content.push(block.clone());
             }
@@ -603,7 +591,13 @@ fn turn_from_message(
                 }
                 assistant_content.push(block.clone());
             }
-            "redacted_thinking" => assistant_content.push(block.clone()),
+            "redacted_thinking" | "web_search_tool_result" => {
+                assistant_content.push(block.clone());
+            }
+            "server_tool_use" => {
+                emit(searched(block));
+                assistant_content.push(block.clone());
+            }
             "tool_use" => {
                 let id = block
                     .get("id")
@@ -635,8 +629,28 @@ fn turn_from_message(
         output_tokens,
         cached_tokens,
         cache_write_tokens,
+        web_searches: searches(&usage),
         assistant_content,
     })
+}
+
+/// The transcript row of a search the provider ran.
+fn searched(block: &Value) -> ChatEvent {
+    ChatEvent::Tool(ToolActivity {
+        id: block["id"].as_str().unwrap_or_default().to_owned(),
+        parent: String::new(),
+        name: block["name"].as_str().unwrap_or_default().to_owned(),
+        detail: truncate_chars(block["input"]["query"].as_str().unwrap_or_default(), 160),
+        status: ToolStatus::Done,
+        result: String::new(),
+    })
+}
+
+/// The searches a response's `usage` says the provider ran.
+fn searches(usage: &Value) -> u64 {
+    usage["server_tool_use"]["web_search_requests"]
+        .as_u64()
+        .unwrap_or(0)
 }
 
 /// `(input_tokens including cache traffic, cache_read tokens, output_tokens, cache_write
@@ -676,8 +690,7 @@ fn append_text(text: &mut String, piece: &str) -> Result<(), ProviderError> {
     Ok(())
 }
 
-fn emit_piece(emit: &mut dyn FnMut(ChatEvent), piece: &str, shown: &mut String) {
-    shown.push_str(piece);
+fn emit_piece(emit: &mut dyn FnMut(ChatEvent), piece: &str) {
     emit(ChatEvent::Delta(piece.to_string()));
 }
 
@@ -695,10 +708,9 @@ fn stream_fault(error: &Value) -> ProviderError {
 }
 
 /// A tool result as content blocks, with its screenshot as an image block.
-fn tool_result_content(result: &str) -> Value {
-    let (text, image) = split_image_result(result);
-    let text = truncate_chars(text, 200_000);
-    match image {
+fn tool_result_content(answer: &Answer) -> Value {
+    let text = truncate_chars(&answer.text, 200_000);
+    match &answer.image {
         Some((mime, data)) => json!([
             {"type": "text", "text": text},
             {"type": "image", "source": {"type": "base64", "media_type": mime, "data": data}}
@@ -831,7 +843,7 @@ mod reply_tests {
             "usage": {"input_tokens": 10, "cache_creation_input_tokens": 200,
                 "cache_read_input_tokens": 30, "output_tokens": 4},
         });
-        let turn = turn_from_message(&reply, &mut |_| {}, &mut String::new()).unwrap();
+        let turn = turn_from_message(&reply, &mut |_| {}).unwrap();
         assert_eq!(turn.assistant_content, [redacted(), call()]);
         assert_eq!(
             (
@@ -903,7 +915,7 @@ mod reply_tests {
             std::fs::read_to_string(other.join("made.txt")).unwrap(),
             "x"
         );
-        let rows: Vec<&crate::ToolActivity> = seen
+        let rows: Vec<&ToolActivity> = seen
             .iter()
             .filter_map(|event| match event {
                 ChatEvent::Tool(tool) => Some(tool),
@@ -913,7 +925,7 @@ mod reply_tests {
         assert!(
             seen.iter()
                 .any(|event| matches!(event, ChatEvent::FileChange(change)
-                if std::path::Path::new(&change.path) == other.join("made.txt"))),
+                if Path::new(&change.path) == other.join("made.txt"))),
             "{seen:?}"
         );
         let read = rows
@@ -1136,6 +1148,75 @@ mod reply_tests {
             .unwrap();
         // 1M written at 3.75 and one output token.
         assert!((cost - 3.75).abs() < 1e-3, "{cost}");
+    }
+}
+
+#[cfg(test)]
+mod web_search_tests {
+    use super::*;
+    use lumen_common::testutil::{TestDir, http};
+
+    /// A paused search goes back as it came, with its query assembled from the stream.
+    #[test]
+    fn a_paused_search_is_sent_back_unchanged_and_shown() {
+        let sse = |events: &[Value]| {
+            let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+            http::http_reply("200 OK", "text/event-stream", &[], &body)
+        };
+        let block = |index: u64, block: Value| json!({"type": "content_block_start", "index": index, "content_block": block});
+        let result = json!({"type": "web_search_tool_result", "tool_use_id": "s1",
+            "content": [{"type": "web_search_result", "url": "u", "encrypted_content": "e"}]});
+        let paused = sse(&[
+            block(
+                0,
+                json!({"type": "server_tool_use", "id": "s1", "name": "web_search", "input": {}}),
+            ),
+            json!({"type": "content_block_delta", "index": 0, "delta":
+                {"type": "input_json_delta", "partial_json": "{\"query\":\"rust\"}"}}),
+            block(1, result.clone()),
+            json!({"type": "message_delta", "delta": {"stop_reason": "pause_turn"},
+                "usage": {"server_tool_use": {"web_search_requests": 2}}}),
+        ]);
+        let done = sse(&[
+            block(0, json!({"type": "text", "text": "found"})),
+            json!({"type": "message_stop"}),
+        ]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let base = http::serve_replies(vec![paused, done], move |request| {
+            let (_, body) = http::split_http_request(&request);
+            let _ = tx.send(serde_json::from_slice::<Value>(body).unwrap_or(Value::Null));
+        });
+        let dir = TestDir::with_prefix("lumen-anthropic", "search");
+        let request = ChatRequest {
+            provider: PROVIDER_ID.into(),
+            cwd: dir.to_path_buf(),
+            ..ChatRequest::for_test()
+        };
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(10)))
+        });
+        let routing = crate::routing::Routing {
+            isolated: true,
+            ..Default::default()
+        };
+        let mut events = Vec::new();
+        let sent = crate::routing::scope(routing, || {
+            send_anthropic_at(&agent, &base, "k", &request, &mut |e| events.push(e))
+        });
+        assert!(sent.is_ok(), "{sent:?}");
+        let second = rx.try_iter().nth(1).unwrap_or_default();
+        let echoed = &second["messages"][0]["content"];
+        assert_eq!(echoed[0]["input"]["query"], "rust");
+        assert_eq!(echoed[1], result);
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ChatEvent::Tool(tool) if tool.name == "web_search" && tool.detail == "rust"
+        )));
+        // Two searches at USD 10 per thousand.
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ChatEvent::Usage { cost_usd, .. } if (cost_usd - 0.02).abs() < 1e-9
+        )));
     }
 }
 

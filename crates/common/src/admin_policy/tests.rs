@@ -413,3 +413,16 @@ fn every_cli_provider_row_is_set() {
         assert_eq!(cli.takes_deny_rules, cli.program == "claude", "{cli:?}");
     }
 }
+
+#[test]
+fn web_search_is_forbidden_by_its_switch_and_by_the_tool_list() {
+    let policy = |text: &str| AdminPolicy::parse(Path::new("/policy.json"), text);
+    assert!(policy(r#"{"version":1}"#).check_web_search().is_ok());
+    for text in [
+        r#"{"version":1,"webSearch":false}"#,
+        r#"{"version":1,"deniedTools":["web_search"]}"#,
+        "{",
+    ] {
+        assert!(policy(text).check_web_search().is_err(), "{text}");
+    }
+}

@@ -1,0 +1,301 @@
+//! The one way out of a confined command that may reach named hosts only: a proxy on loopback
+//! that opens tunnels (`CONNECT`) and forwards plain HTTP to the hosts on the list. It reads the
+//! host a client names, not what travels inside the tunnel.
+
+use std::io::{self, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Shutdown, TcpListener, TcpStream, ToSocketAddrs};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread::JoinHandle;
+use std::time::Duration;
+
+use crate::admin_policy::host_matches;
+use crate::url_policy::is_loopback_host;
+use crate::web_policy::{is_blocked_ip, split_authority};
+
+/// Longest request head that is read.
+const MAX_HEAD: usize = 16 * 1024;
+/// Connections served at once.
+const MAX_OPEN: usize = 64;
+const HEAD_TIMEOUT: Duration = Duration::from_secs(30);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// A running proxy. It accepts nothing more once dropped.
+#[derive(Debug)]
+pub struct Proxy {
+    port: u16,
+    stop: Arc<AtomicBool>,
+    accept: Option<JoinHandle<()>>,
+}
+
+impl Proxy {
+    /// Listen on a free loopback port for connections to `hosts`, entries as
+    /// [`parse_hosts`](super::parse_hosts) returns them.
+    ///
+    /// # Errors
+    ///
+    /// No port or thread can be had.
+    pub fn start(hosts: Vec<String>) -> io::Result<Self> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+        let port = listener.local_addr()?.port();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
+        let accept = std::thread::Builder::new()
+            .name("sandbox-proxy".into())
+            .spawn(move || serve(&listener, &Arc::from(hosts), &stopped))?;
+        Ok(Self {
+            port,
+            stop,
+            accept: Some(accept),
+        })
+    }
+
+    #[must_use]
+    pub fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// The variables that send a program's HTTP traffic here, as `NAME=value`.
+    #[must_use]
+    pub fn variables(&self) -> Vec<String> {
+        let url = format!("http://127.0.0.1:{}", self.port);
+        [
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+        ]
+        .iter()
+        .map(|name| format!("{name}={url}"))
+        // An exception list would send a client past the only address it can reach.
+        .chain(["NO_PROXY=".to_owned(), "no_proxy=".to_owned()])
+        .collect()
+    }
+}
+
+impl Drop for Proxy {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        // Wakes the blocked accept.
+        let woken = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).is_ok();
+        if let Some(thread) = self.accept.take()
+            && woken
+        {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn serve(listener: &TcpListener, hosts: &Arc<[String]>, stop: &AtomicBool) {
+    let open = Arc::new(AtomicUsize::new(0));
+    for client in listener.incoming() {
+        if stop.load(Ordering::SeqCst) {
+            return;
+        }
+        let Ok(client) = client else { continue };
+        if open.fetch_add(1, Ordering::SeqCst) >= MAX_OPEN {
+            open.fetch_sub(1, Ordering::SeqCst);
+            continue;
+        }
+        let (hosts, served) = (Arc::clone(hosts), Arc::clone(&open));
+        let spawned = std::thread::Builder::new()
+            .name("sandbox-proxy-client".into())
+            .spawn(move || {
+                // A broken connection is the client's to report.
+                let _ = handle(client, &hosts);
+                served.fetch_sub(1, Ordering::SeqCst);
+            });
+        if spawned.is_err() {
+            open.fetch_sub(1, Ordering::SeqCst);
+        }
+    }
+}
+
+/// Where a request head wants to go, and what to send there first.
+struct Request {
+    host: String,
+    port: u16,
+    /// `None` for a tunnel.
+    forward: Option<String>,
+}
+
+fn handle(mut client: TcpStream, hosts: &[String]) -> io::Result<()> {
+    client.set_read_timeout(Some(HEAD_TIMEOUT))?;
+    let (head, early) = read_head(&mut client)?;
+    let Some(request) = parse_request(&head) else {
+        return answer(&mut client, "400 Bad Request", "unreadable request");
+    };
+    if !permitted(&request.host, hosts) {
+        let why = format!(
+            "{} is not on the sandbox's list of allowed hosts",
+            request.host
+        );
+        return answer(&mut client, "403 Forbidden", &why);
+    }
+    let Ok(mut upstream) = dial(&request.host, request.port) else {
+        let why = format!("cannot connect to {}", request.host);
+        return answer(&mut client, "502 Bad Gateway", &why);
+    };
+    match &request.forward {
+        Some(head) => upstream.write_all(head.as_bytes())?,
+        None => client.write_all(b"HTTP/1.1 200 Connection Established\r\n\r\n")?,
+    }
+    upstream.write_all(&early)?;
+    client.set_read_timeout(None)?;
+    relay(client, upstream)
+}
+
+fn read_head(client: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
+    let mut read = Vec::new();
+    let mut chunk = [0; 2048];
+    loop {
+        if let Some(end) = read.windows(4).position(|bytes| bytes == b"\r\n\r\n") {
+            let rest = read.split_off(end + 4);
+            let head = String::from_utf8(read).map_err(|_utf8| io::ErrorKind::InvalidData)?;
+            return Ok((head, rest));
+        }
+        let count = client.read(&mut chunk)?;
+        if count == 0 || read.len() + count > MAX_HEAD {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
+        read.extend_from_slice(&chunk[..count]);
+    }
+}
+
+fn parse_request(head: &str) -> Option<Request> {
+    let mut lines = head.split("\r\n");
+    let mut first = lines.next()?.split(' ');
+    let (method, target, version) = (first.next()?, first.next()?, first.next()?);
+    if method == "CONNECT" {
+        let (host, port) = authority(target, None)?;
+        return Some(Request {
+            host,
+            port,
+            forward: None,
+        });
+    }
+    let rest = target.strip_prefix("http://")?;
+    let (named, path) = rest.split_at(rest.find(['/', '?']).unwrap_or(rest.len()));
+    let (host, port) = authority(named, Some(80))?;
+    let slash = if path.starts_with('/') { "" } else { "/" };
+    // One request for each connection, so a second one cannot ride to another host unchecked,
+    // and the `Host` the server sees is the one that was checked.
+    let mut forward =
+        format!("{method} {slash}{path} {version}\r\nHost: {named}\r\nConnection: close\r\n");
+    for line in lines.filter(|line| !line.is_empty()) {
+        let name = line.split(':').next()?.to_ascii_lowercase();
+        if !matches!(name.as_str(), "host" | "connection" | "keep-alive")
+            && !name.starts_with("proxy-")
+        {
+            forward.push_str(line);
+            forward.push_str("\r\n");
+        }
+    }
+    forward.push_str("\r\n");
+    Some(Request {
+        host,
+        port,
+        forward: Some(forward),
+    })
+}
+
+/// The host and port of `host[:port]`, read by the rules every URL of Lumen is read by.
+fn authority(text: &str, default_port: Option<u16>) -> Option<(String, u16)> {
+    let (host, port) = split_authority(text, text).ok()?;
+    Some((host, port.or(default_port)?))
+}
+
+fn permitted(host: &str, hosts: &[String]) -> bool {
+    hosts.iter().any(|entry| host_matches(entry, host))
+}
+
+fn dial(host: &str, port: u16) -> io::Result<TcpStream> {
+    // A name must not lead to this machine or its network; an address or `localhost` on the
+    // list is asked for by the user.
+    let named = !is_loopback_host(host) && host.parse::<IpAddr>().is_err();
+    let mut last = io::Error::from(io::ErrorKind::PermissionDenied);
+    for address in (host, port).to_socket_addrs()? {
+        if named && is_blocked_ip(address.ip()) {
+            continue;
+        }
+        match TcpStream::connect_timeout(&address, CONNECT_TIMEOUT) {
+            Ok(stream) => return Ok(stream),
+            Err(err) => last = err,
+        }
+    }
+    Err(last)
+}
+
+fn answer(client: &mut TcpStream, status: &str, why: &str) -> io::Result<()> {
+    write!(
+        client,
+        "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{why}\n",
+        why.len() + 1
+    )
+}
+
+/// Copy both ways until each side has finished sending.
+fn relay(mut client: TcpStream, mut upstream: TcpStream) -> io::Result<()> {
+    let mut to_upstream = (client.try_clone()?, upstream.try_clone()?);
+    let sending = std::thread::Builder::new()
+        .name("sandbox-proxy-send".into())
+        .spawn(move || {
+            let _ = io::copy(&mut to_upstream.0, &mut to_upstream.1);
+            let _ = to_upstream.1.shutdown(Shutdown::Write);
+        })?;
+    let copied = io::copy(&mut upstream, &mut client);
+    // The reply is over, so nothing more the client sends can matter.
+    let _ = client.shutdown(Shutdown::Both);
+    let _ = sending.join();
+    copied.map(drop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_is_matched_by_the_host_it_names() {
+        let request = |head: &str| parse_request(head).map(|r| (r.host, r.port));
+        let at = |host: &str, port| Some((host.to_owned(), port));
+        assert_eq!(
+            request("CONNECT Crates.IO.:443 HTTP/1.1"),
+            at("crates.io", 443)
+        );
+        assert_eq!(request("CONNECT [::1]:80 HTTP/1.1"), at("::1", 80));
+        assert_eq!(request("GET http://a.test/x?y HTTP/1.1"), at("a.test", 80));
+        assert_eq!(request("CONNECT crates.io HTTP/1.1"), None);
+        assert_eq!(request("GET http://a.test@b.test/ HTTP/1.1"), None);
+        assert_eq!(request("GET /x HTTP/1.1"), None);
+        let forwarded = parse_request(
+            "GET http://a.test:81 HTTP/1.1\r\nHost: b.test\r\nProxy-Authorization: x\r\nAccept: */*",
+        )
+        .and_then(|r| r.forward);
+        assert_eq!(
+            forwarded.as_deref(),
+            Some("GET / HTTP/1.1\r\nHost: a.test:81\r\nConnection: close\r\nAccept: */*\r\n\r\n")
+        );
+        let hosts = ["a.test".to_owned(), "*.b.test".to_owned()];
+        for (host, allowed) in [
+            ("a.test", true),
+            ("x.a.test", false),
+            ("x.b.test", true),
+            ("b.test", false),
+            ("evilb.test", false),
+        ] {
+            assert_eq!(permitted(host, &hosts), allowed, "{host}");
+        }
+    }
+
+    #[test]
+    fn this_machine_is_dialled_only_by_its_address_or_name() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("listen");
+        let port = listener.local_addr().expect("address").port();
+        assert!(dial("127.0.0.1", port).is_ok());
+        // Any other name that resolves here is filtered by the address check.
+        assert!(dial("localhost", port).is_ok());
+    }
+}

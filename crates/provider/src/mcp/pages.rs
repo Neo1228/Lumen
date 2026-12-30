@@ -29,6 +29,11 @@ impl Listing {
         field: "resources",
         max: MAX_RESOURCES,
     };
+    pub(super) const SKILLS: Self = Self {
+        method: "skills/list",
+        field: "skills",
+        max: MAX_PROMPTS,
+    };
     pub(super) const PROMPTS: Self = Self {
         method: "prompts/list",
         field: "prompts",

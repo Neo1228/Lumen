@@ -43,6 +43,7 @@ mod pins;
 mod proxy;
 mod redact;
 mod session;
+mod skills;
 mod summary;
 
 #[cfg(test)]

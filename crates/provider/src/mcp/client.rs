@@ -17,6 +17,7 @@ use crate::mcp::manager::{McpTool, parse_tool};
 use crate::mcp::modern::{self, Era, Freshness, Interaction, MODERN_VERSION, Session};
 use crate::mcp::pages::{self, Listing};
 use crate::mcp::redact::redact;
+use crate::mcp::skills;
 use serde_json::{Value, json};
 use std::io::{BufReader, Read, Write};
 use std::path::Path;
@@ -193,6 +194,10 @@ pub(super) struct McpClient {
     pub(super) offers_tools: bool,
     pub(super) offers_resources: bool,
     pub(super) offers_prompts: bool,
+    /// Prompts proper and the skills extension; either makes `offers_prompts`.
+    has_prompts: bool,
+    has_skills: bool,
+    skills: Vec<skills::Skill>,
     tools_dirty: bool,
     resources_dirty: bool,
     prompts_dirty: bool,
@@ -293,6 +298,9 @@ impl McpClient {
             offers_tools: false,
             offers_resources: false,
             offers_prompts: false,
+            has_prompts: false,
+            has_skills: false,
+            skills: Vec::new(),
             tools_dirty: false,
             resources_dirty: false,
             prompts_dirty: false,
@@ -350,9 +358,12 @@ impl McpClient {
         self.offers_resources = result
             .pointer("/capabilities/resources")
             .is_some_and(Value::is_object);
-        self.offers_prompts = result
+        self.has_prompts = result
             .pointer("/capabilities/prompts")
             .is_some_and(Value::is_object);
+        // Skill files are read as resources, so a server without them cannot serve skills.
+        self.has_skills = self.offers_resources && skills::declared(result);
+        self.offers_prompts = self.has_prompts || self.has_skills;
     }
 
     /// A list request: the answer is final.
@@ -594,18 +605,34 @@ impl McpClient {
             .map_err(|err| McpError::Message(redact(&err.to_string(), &self.secrets)))
     }
 
+    /// The server's prompts, then its skills.
     pub(super) fn list_prompts(&mut self) -> Result<Vec<McpPrompt>, McpError> {
-        let listed = pages::collect(
-            self,
-            Listing::PROMPTS,
-            Self::list,
-            |_, item| parse_prompt(item),
-            |prompt| &prompt.name,
-        )?;
-        if self.is_modern() {
-            self.prompts_fresh.record(listed.ttl_ms);
+        let mut prompts = Vec::new();
+        if self.has_prompts {
+            let listed = pages::collect(
+                self,
+                Listing::PROMPTS,
+                Self::list,
+                |_, item| parse_prompt(item),
+                |prompt| &prompt.name,
+            )?;
+            if self.is_modern() {
+                self.prompts_fresh.record(listed.ttl_ms);
+            }
+            prompts = listed.items;
         }
-        Ok(listed.items)
+        if self.has_skills {
+            self.skills = pages::collect(
+                self,
+                Listing::SKILLS,
+                Self::list,
+                |_, item| skills::parse(item),
+                |skill| &skill.uri,
+            )?
+            .items;
+            prompts.extend(self.skills.iter().map(skills::Skill::prompt));
+        }
+        Ok(prompts)
     }
 
     pub(super) fn get_prompt(
@@ -614,6 +641,11 @@ impl McpClient {
         arguments: &std::collections::BTreeMap<String, String>,
         interaction: &mut Interaction<'_>,
     ) -> Result<String, McpError> {
+        if let Some(skill) = self.skills.iter().find(|skill| skill.name == name).cloned() {
+            let params = skills::read_params(&skill);
+            let result = modern::drive(self, "resources/read", params, interaction)?;
+            return skills::verified(&skill, &result);
+        }
         let params = crate::mcp::content::prompts_get_params(name, arguments);
         let result = modern::drive(self, "prompts/get", params, interaction)?;
         extract_prompt_messages(&result)

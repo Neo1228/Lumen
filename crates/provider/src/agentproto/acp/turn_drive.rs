@@ -163,7 +163,12 @@ impl Turn<'_> {
                 }
                 Err(CallErr::Fatal(err)) => return Err(err),
             };
-            if let Some(tokens) = usage::measured(&answer) {
+            if let Some(tokens) = usage::measured(&answer).and_then(|tokens| {
+                match (self.quirks.cumulative_usage, self.session_id.as_deref()) {
+                    (true, Some(session)) => usage::since_last(session, tokens, self.resumed),
+                    _ => Some(tokens),
+                }
+            }) {
                 self.spent = Some(self.spent.unwrap_or_default().add(tokens));
             }
             let stop = answer

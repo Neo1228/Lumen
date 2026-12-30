@@ -5,7 +5,8 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use serde_json::json;
+use lumen_common::proc::turn_env::TurnEnv;
+use serde_json::{Value, json};
 
 use super::ProviderRegistry;
 use crate::native::{WorkspaceSnapshot, capture_workspace, diff_workspace};
@@ -49,7 +50,7 @@ struct Turn<'a> {
     model: &'a str,
     /// The request is a side request: its own usage is an auxiliary call.
     side: bool,
-    env: &'a lumen_common::proc::turn_env::TurnEnv,
+    env: &'a TurnEnv,
     root: &'a Path,
     record: TurnRecord,
     /// Changes by resolved path, first `before` and last `after`.
@@ -64,20 +65,10 @@ struct Turn<'a> {
 }
 
 impl Turn<'_> {
-    fn write(&self, record: serde_json::Value) {
+    fn write(&self, record: Value) {
         if let Some(path) = &self.ledger {
-            record::append_record(path, self.without_secrets(record));
+            record::append_record(path, without_secrets(self.env, record));
         }
-    }
-
-    /// The record without the values the turn was handed in secret.
-    fn without_secrets(&self, record: serde_json::Value) -> serde_json::Value {
-        let text = record.to_string();
-        let clean = self.env.redact(&text);
-        if clean == text {
-            return record;
-        }
-        serde_json::from_str(&clean).unwrap_or_default()
     }
 
     fn file(&mut self, path: PathBuf, change: FileChange, during_turn: bool) {
@@ -176,6 +167,17 @@ impl Turn<'_> {
             ChatEvent::CacheWrite { tokens } => {
                 self.cache_write = self.cache_write.saturating_add(*tokens);
             }
+            ChatEvent::ResponseHeaders(headers)
+                if headers.rate_limit_remaining.is_some() || headers.rate_limit_reset.is_some() =>
+            {
+                self.write(json!({
+                    "kind": "rate_limit",
+                    "model": self.model,
+                    "remaining": headers.rate_limit_remaining,
+                    "limit": headers.rate_limit_limit,
+                    "reset": headers.rate_limit_reset,
+                }));
+            }
             ChatEvent::CacheBreak { cause, prefix } => self.write(json!({
                 "kind": "cache_break",
                 "cause": cause.as_str(),
@@ -224,6 +226,23 @@ impl Turn<'_> {
             _ => {}
         }
     }
+}
+
+/// The record without the values the turn was handed in secret. Each string is redacted on its
+/// own, so a value that JSON escapes is found and the record keeps its shape.
+fn without_secrets(env: &TurnEnv, mut record: Value) -> Value {
+    fn redact(env: &TurnEnv, value: &mut Value) {
+        match value {
+            Value::String(text) => *text = env.redact(text),
+            Value::Array(items) => items.iter_mut().for_each(|item| redact(env, item)),
+            Value::Object(fields) => fields.values_mut().for_each(|item| redact(env, item)),
+            _ => {}
+        }
+    }
+    if !env.is_empty() {
+        redact(env, &mut record);
+    }
+    record
 }
 
 /// The approval hook of `request`, noting each answer in the ledger.
@@ -340,5 +359,20 @@ impl ProviderRegistry {
         }
         done.files = turn.files.into_iter().map(|(_, file)| file).collect();
         (result, done)
+    }
+}
+
+#[cfg(test)]
+mod secret_tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_that_json_escapes_is_redacted_and_the_record_kept() {
+        let env = TurnEnv::new(vec![("KEY".into(), "a\"b\\c".into())], &["KEY"]);
+        let record = json!({"kind": "tool", "n": 1, "output": ["x a\"b\\c y"]});
+        assert_eq!(
+            without_secrets(&env, record),
+            json!({"kind": "tool", "n": 1, "output": ["x [KEY] y"]})
+        );
     }
 }

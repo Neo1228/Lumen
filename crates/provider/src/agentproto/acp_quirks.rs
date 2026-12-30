@@ -70,6 +70,8 @@ pub(crate) struct Quirks {
     pub full_access_at: usize,
     pub auth: AuthChoice,
     pub permission: Option<PermissionConfig>,
+    /// `usage` on a prompt's answer is the session's running total, not the turn's.
+    pub cumulative_usage: bool,
 }
 
 impl Quirks {
@@ -79,6 +81,7 @@ impl Quirks {
         full_access_at: 0,
         auth: AuthChoice::First,
         permission: None,
+        cumulative_usage: false,
     };
 
     /// `base` with the full-access arguments inserted when the turn runs in full access.
@@ -134,6 +137,11 @@ pub(crate) fn for_agent(id: &str) -> Quirks {
             env: &[("AGY_CLI_DISABLE_AUTO_UPDATE", "true")],
             full_access_args: &["--dangerously-skip-permissions"],
             full_access_at: 1,
+            ..Quirks::NONE
+        },
+        // Its ACP server adds up `usage` over the session (ACP issue 1860).
+        "copilot" => Quirks {
+            cumulative_usage: true,
             ..Quirks::NONE
         },
         _ => Quirks::NONE,
