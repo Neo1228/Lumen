@@ -96,7 +96,7 @@
 207 apps/lumen/src/view/settings/plugin_detail.rs detail_rows
 171 apps/lumen/src/view/settings/remote.rs session_rows
 166 apps/lumen/src/view/settings/remote_panel.rs controls
-160 apps/lumen/src/view/settings/repo.rs project_rows
+160 apps/lumen/src/view/settings/repo/projects.rs project_rows
 167 apps/lumen/src/view/settings/sharing.rs sharing_rows
 244 apps/lumen/src/view/settings/shortcuts/list.rs shortcut_row
 166 apps/lumen/src/view/settings/surface_tiles.rs chat_preview
@@ -163,7 +163,7 @@
 176 crates/lumen-state/src/menus/mod.rs run_menu_action
 195 crates/lumen-state/src/orchestration/state.rs scene_orchestration_fixture
 219 crates/lumen-state/src/palette_sources.rs build_jump_entries
-556 crates/lumen-state/src/platform/ipc_calls.rs ipc_dispatch
+201 crates/lumen-state/src/platform/ipc_calls.rs ipc_dispatch
 151 crates/lumen-state/src/settings/nav/state.rs settings_field_enter
 205 crates/lumen-state/src/terminal/actions.rs terminal_context_entries
 207 crates/lumen-state/src/terminal/search.rs refresh_terminal_search_select
