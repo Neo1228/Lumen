@@ -22,6 +22,10 @@ pub fn set_safety_root(dir: PathBuf) {
 
 /// Which buffer a save belongs to.
 #[derive(Debug, Clone)]
+#[cfg_attr(
+    not(unix),
+    allow(dead_code, reason = "Windows saves by rename and needs no safety copy")
+)]
 pub(super) struct Kept {
     /// The workspace the path is relative to.
     pub(super) root: PathBuf,
