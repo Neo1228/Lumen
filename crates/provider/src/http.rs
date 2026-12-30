@@ -1,5 +1,6 @@
 //! HTTP plumbing shared by the OpenAI-compatible, native and Ollama adapters.
 
+use lumen_common::web_policy::PinnedResolver;
 use std::io::{BufReader, Read};
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,8 +9,7 @@ use std::time::Duration;
 
 use ureq::config::ConfigBuilder;
 use ureq::typestate::{AgentScope, WithBody};
-use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
-use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+use ureq::unversioned::transport::DefaultConnector;
 
 use crate::registry::{
     FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter, sleep_with_cancel,
@@ -56,31 +56,6 @@ pub(crate) fn new_agent(
         )
         .http_status_as_error(false);
     ureq::Agent::new_with_config(configure(lumen_common::net_proxy::apply(builder)).build())
-}
-
-/// Resolver that answers every name with a pre-validated address list. Built from the addresses
-/// returned by DNS validation, so a request cannot be redirected by a second lookup.
-#[derive(Debug)]
-struct PinnedResolver {
-    addrs: Vec<SocketAddr>,
-}
-
-impl Resolver for PinnedResolver {
-    fn resolve(
-        &self,
-        _uri: &ureq::http::Uri,
-        _config: &ureq::config::Config,
-        _timeout: NextTimeout,
-    ) -> Result<ResolvedSocketAddrs, ureq::Error> {
-        let mut out = self.empty();
-        for addr in self.addrs.iter().take(16) {
-            out.push(*addr);
-        }
-        if out.is_empty() {
-            return Err(ureq::Error::HostNotFound);
-        }
-        Ok(out)
-    }
 }
 
 /// A ureq agent that connects only to `addrs` instead of resolving names again.
@@ -309,11 +284,11 @@ pub(crate) const MAX_ERROR_BODY_BYTES: u64 = 64 * 1024;
 
 /// At most [`MAX_ERROR_BODY_BYTES`] of the body as lossy UTF-8; read failures end the text.
 fn read_error_body(resp: &mut ureq::http::Response<ureq::Body>) -> String {
-    read_capped(resp.body_mut().as_reader())
+    capped_error_text(resp.body_mut().as_reader())
 }
 
 /// `reader` up to [`MAX_ERROR_BODY_BYTES`] as lossy UTF-8; an I/O error ends the text there.
-pub(crate) fn read_capped(reader: impl Read) -> String {
+pub(crate) fn capped_error_text(reader: impl Read) -> String {
     let mut bytes = Vec::new();
     let _ = reader.take(MAX_ERROR_BODY_BYTES).read_to_end(&mut bytes);
     String::from_utf8_lossy(&bytes).into_owned()

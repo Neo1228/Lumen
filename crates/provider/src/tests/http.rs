@@ -4,7 +4,7 @@ use std::io::Write;
 use std::net::TcpListener;
 use std::time::Duration;
 
-use crate::http::{MAX_ERROR_BODY_BYTES, new_agent, read_capped};
+use crate::http::{MAX_ERROR_BODY_BYTES, capped_error_text, new_agent};
 use crate::openai::send_opengateway;
 use crate::{ChatEvent, ChatMessage, ChatRequest, ProviderError, Role};
 
@@ -116,9 +116,9 @@ fn stream_with_crlf_and_utf8_split_across_tcp_writes() {
 #[test]
 fn error_body_reads_stop_at_the_cap() {
     // An endless body: an uncapped read would never return.
-    let text = read_capped(std::io::repeat(b'x'));
+    let text = capped_error_text(std::io::repeat(b'x'));
     assert_eq!(text.len() as u64, MAX_ERROR_BODY_BYTES);
-    assert_eq!(read_capped(&b"short"[..]), "short");
+    assert_eq!(capped_error_text(&b"short"[..]), "short");
 }
 
 #[test]

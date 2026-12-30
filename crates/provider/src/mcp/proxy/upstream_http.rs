@@ -206,7 +206,7 @@ impl Http {
             .map_err(|err| failed(format!("MCP HTTP request failed: {err}")))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            let body = crate::http::read_capped(response.body_mut().as_reader());
+            let body = crate::http::capped_error_text(response.body_mut().as_reader());
             return Err(failed(format!(
                 "MCP HTTP {status}: {}",
                 crate::wire::extract_api_error(&body)
