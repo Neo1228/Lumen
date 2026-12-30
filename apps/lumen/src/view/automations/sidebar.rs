@@ -13,12 +13,7 @@ pub(super) fn editor_sidebar(state: &State, width: f32, height: f32) -> El {
     rows.extend(workspace_mode_rows(state, draft.fresh_worktree, inner));
     rows.push(hairline(divider(), 1.0));
     rows.extend(preset_rows(state, draft.preset, inner));
-    rows.extend(time_rows(
-        state,
-        draft.preset,
-        (&draft.custom, &draft.time, draft.field),
-        inner,
-    ));
+    rows.extend(time_rows(state, draft.preset, draft.field, inner));
     if draft.preset == AutomationPreset::Weekly {
         rows.extend(weekday_rows(state, draft.weekday, inner));
     }
@@ -205,11 +200,7 @@ fn preset_rows(state: &State, chosen: AutomationPreset, inner: f32) -> Vec<El> {
 fn time_rows(
     state: &State,
     preset: AutomationPreset,
-    (custom, time, focused): (
-        &lumen_core::textfield::TextField,
-        &lumen_core::textfield::TextField,
-        AutomationField,
-    ),
+    focused: AutomationField,
     inner: f32,
 ) -> Vec<El> {
     let mut rows: Vec<El> = Vec::new();
@@ -225,7 +216,6 @@ fn time_rows(
             state,
             "automation.field.custom",
             &tr("automations.editor.cron_placeholder"),
-            custom,
             focused == AutomationField::Custom,
             inner,
         ));
@@ -271,7 +261,6 @@ fn time_rows(
                     state,
                     "automation.field.time",
                     &placeholder,
-                    time,
                     focused == AutomationField::Time,
                     field_w,
                 ))
@@ -453,7 +442,6 @@ pub(super) fn field_row(
     state: &State,
     field_key: &str,
     placeholder: &str,
-    field: &lumen_core::textfield::TextField,
     focused: bool,
     width: f32,
 ) -> El {
@@ -475,7 +463,6 @@ pub(super) fn field_row(
         },
         None,
     );
-    let _ = field;
     crate::view::widgets::press::Pressable::new(field_key, placeholder.to_owned())
         .rest(t().background)
         .build(
