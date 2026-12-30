@@ -1,7 +1,9 @@
 //! A checkout that is cancelled leaves nothing behind, a slow one succeeds, and the person's
 //! ignore rules are only ever added to.
 
+#[cfg(unix)]
 use std::sync::Arc;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use lumen_common::testutil::{TestDir, git, init_repo};

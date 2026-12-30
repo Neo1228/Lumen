@@ -67,6 +67,10 @@ pub(super) fn write_read_only(
         writable.set_mode(writable.mode() | 0o200);
     }
     #[cfg(not(unix))]
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "Windows has one read-only attribute; the lint is about Unix mode bits"
+    )]
     writable.set_readonly(false);
     std::fs::set_permissions(target, writable)
         .map_err(|err| format!("could not make the file writable: {err}"))?;
