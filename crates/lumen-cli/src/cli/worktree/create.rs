@@ -146,32 +146,7 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
     if let Some(base) = &base {
         validate_base(base)?;
     }
-    let sparse: Vec<String> = match parsed.value("--sparse") {
-        Some(raw) => {
-            let raw = raw.trim();
-            if raw.is_empty() {
-                return Err(invalid_argument("--sparse must not be empty"));
-            }
-            if let Some(preset) = settings
-                .sparse_presets
-                .iter()
-                .find(|preset| preset.name.eq_ignore_ascii_case(raw))
-            {
-                preset.paths.clone()
-            } else {
-                raw.split(',')
-                    .map(str::trim)
-                    .filter(|path| !path.is_empty())
-                    .map(str::to_owned)
-                    .collect()
-            }
-        }
-        None => Vec::new(),
-    };
-    for path in &sparse {
-        lumen_workspace::repo_config::validates_sparse_path(path)
-            .map_err(|reason| invalid_argument(format!("--sparse: {reason}")))?;
-    }
+    let sparse = sparse_paths(parsed.value("--sparse"), &settings)?;
     // Same place as the app's `/worktree new`: next to the repository, never inside it (a
     // nested checkout would show up as untracked content of the main working tree).
     // `Settings > General > Workspace folder` moves it (`general.json` of the data directory).
@@ -294,6 +269,40 @@ pub(crate) fn worktree_create(args: &[String], data_dir: Option<&Path>) -> Resul
         }
     }
     Ok(0)
+}
+
+/// The paths a sparse checkout keeps: a named preset or a comma separated list.
+fn sparse_paths(
+    wanted: Option<&str>,
+    settings: &lumen_workspace::repo_config::RepoSettings,
+) -> Result<Vec<String>, CliError> {
+    let sparse: Vec<String> = match wanted {
+        Some(raw) => {
+            let raw = raw.trim();
+            if raw.is_empty() {
+                return Err(invalid_argument("--sparse must not be empty"));
+            }
+            if let Some(preset) = settings
+                .sparse_presets
+                .iter()
+                .find(|preset| preset.name.eq_ignore_ascii_case(raw))
+            {
+                preset.paths.clone()
+            } else {
+                raw.split(',')
+                    .map(str::trim)
+                    .filter(|path| !path.is_empty())
+                    .map(str::to_owned)
+                    .collect()
+            }
+        }
+        None => Vec::new(),
+    };
+    for path in &sparse {
+        lumen_workspace::repo_config::validates_sparse_path(path)
+            .map_err(|reason| invalid_argument(format!("--sparse: {reason}")))?;
+    }
+    Ok(sparse)
 }
 
 /// Run the trusted setup hooks and setup script of `repo` inside its new worktree `dest`,

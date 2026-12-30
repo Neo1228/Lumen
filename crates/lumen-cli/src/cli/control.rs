@@ -58,161 +58,11 @@ pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
     let sub = args.first().map(String::as_str).unwrap_or("");
     let dir = data_dir(dir);
     match sub {
-        "status" => {
-            let parsed = spec::parse(find(&["ipc", "status"])?, &args[1..])?;
-            let endpoint = lumen_platform::ipc::Endpoint::read(&dir);
-            let running = Client::is_running(&dir);
-            let doc = json!({
-                "running": running,
-                "pid": endpoint.as_ref().map(|e| e.pid),
-                "version": endpoint.as_ref().map(|e| e.version.clone()),
-                "channel": endpoint.as_ref().map(|e| e.channel.clone()),
-                "commit": endpoint.as_ref().map(|e| e.commit.clone()),
-                "token_file": lumen_platform::ipc::endpoint::runtime_dir(&dir).join("token").display().to_string(),
-            });
-            if parsed.has("--json") {
-                print_json(&doc)?;
-            } else if running {
-                println!(
-                    "Lumen is running (pid {}); master token: {}",
-                    doc["pid"],
-                    doc["token_file"].as_str().unwrap_or("")
-                );
-            } else {
-                println!("Lumen is not running for this data directory");
-            }
-            Ok(i32::from(!running))
-        }
-        "watch" => {
-            let parsed = spec::parse(find(&["ipc", "watch"])?, &args[1..])?;
-            let json_out = parsed.has("--json");
-            let once = parsed.has("--once");
-            let topics: Vec<&str> = parsed
-                .value("--topics")
-                .map(|list| {
-                    list.split(',')
-                        .map(str::trim)
-                        .filter(|topic| !topic.is_empty())
-                        .collect()
-                })
-                .unwrap_or_default();
-            let mut client = Client::connect(&dir)
-                .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
-            let subscribed = client
-                .subscribe(&topics)
-                .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
-            if !json_out {
-                println!(
-                    "watching {}",
-                    subscribed["available"]
-                        .as_array()
-                        .map(|topics| topics
-                            .iter()
-                            .filter_map(Value::as_str)
-                            .collect::<Vec<_>>()
-                            .join(", "))
-                        .unwrap_or_default()
-                );
-            }
-            for event in client.take_events() {
-                if json_out {
-                    print_json(&event)?;
-                } else {
-                    println!(
-                        "{} {}",
-                        event["event"].as_str().unwrap_or(""),
-                        event["data"]
-                    );
-                }
-                if once {
-                    return Ok(0);
-                }
-            }
-            loop {
-                match client.recv_event(std::time::Duration::from_millis(250)) {
-                    Ok(Some(event)) => {
-                        if json_out {
-                            print_json(&event)?;
-                        } else {
-                            println!(
-                                "{} {}",
-                                event["event"].as_str().unwrap_or(""),
-                                event["data"]
-                            );
-                        }
-                        if once {
-                            return Ok(0);
-                        }
-                    }
-                    Ok(None) => continue,
-                    Err(err) => {
-                        return Err(CliError::coded("unavailable", err.to_string()));
-                    }
-                }
-            }
-        }
-        "issue" => {
-            let parsed = spec::parse(find(&["ipc", "issue"])?, &args[1..])?;
-            let caps = parsed.value("--caps").unwrap_or("read");
-            let caps = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}; valid: read, open, prompt, approve, workspaces, notes, browser, orchestrate, admin")))?;
-            let mut params =
-                json!({ "label": parsed.value("--label").unwrap_or("cli"), "caps": caps });
-            if let Some(ttl) = parsed.value("--ttl") {
-                params["ttl_secs"] = json!(
-                    ttl.parse::<u64>()
-                        .map_err(|_| invalid_argument("--ttl expects seconds"))?
-                );
-            }
-            let issued = live(&dir, "tokens.issue", params)?;
-            if parsed.has("--json") {
-                print_json(&issued)?;
-            } else {
-                println!(
-                    "token id: {}\ntoken:    {}\n(shown once; export it as LUMEN_IPC_TOKEN)",
-                    issued["id"].as_str().unwrap_or(""),
-                    issued["token"].as_str().unwrap_or("")
-                );
-            }
-            Ok(0)
-        }
-        "tokens" => {
-            let parsed = spec::parse(find(&["ipc", "tokens"])?, &args[1..])?;
-            let listed = live(&dir, "tokens.list", json!({}))?;
-            if parsed.has("--json") {
-                print_json(&listed)?;
-            } else {
-                for token in listed["tokens"].as_array().into_iter().flatten() {
-                    println!(
-                        "{}  {}  caps={}  expires={}",
-                        token["id"].as_str().unwrap_or(""),
-                        token["label"].as_str().unwrap_or(""),
-                        token["caps"],
-                        token["expires"]
-                    );
-                }
-            }
-            Ok(0)
-        }
-        "revoke" => {
-            let parsed = spec::parse(find(&["ipc", "revoke"])?, &args[1..])?;
-            let [id] = parsed.positionals.as_slice() else {
-                return Err(invalid_argument("usage: lumen ipc revoke <token-id>"));
-            };
-            let result = live(&dir, "tokens.revoke", json!({ "id": id }))?;
-            if parsed.has("--json") {
-                print_json(&result)?;
-            } else {
-                println!(
-                    "{}",
-                    if result["revoked"] == json!(true) {
-                        "revoked"
-                    } else {
-                        "no such token"
-                    }
-                );
-            }
-            Ok(i32::from(result["revoked"] != json!(true)))
-        }
+        "status" => ipc_status(args, &dir),
+        "watch" => ipc_watch(args, &dir),
+        "issue" => ipc_issue(args, &dir),
+        "tokens" => ipc_tokens(args, &dir),
+        "revoke" => ipc_revoke(args, &dir),
         "rotate" => {
             let _ = spec::parse(find(&["ipc", "rotate"])?, &args[1..])?;
             lumen_platform::ipc::client::master_token(&dir)
@@ -230,6 +80,170 @@ pub(super) fn run_ipc(args: &[String], dir: Option<&Path>) -> Result<i32, CliErr
             "unknown ipc subcommand '{other}'. Try: lumen help"
         ))),
     }
+}
+
+/// Whether an app is running on this data directory.
+fn ipc_status(args: &[String], dir: &Path) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["ipc", "status"])?, &args[1..])?;
+    let endpoint = lumen_platform::ipc::Endpoint::read(dir);
+    let running = Client::is_running(dir);
+    let doc = json!({
+        "running": running,
+        "pid": endpoint.as_ref().map(|e| e.pid),
+        "version": endpoint.as_ref().map(|e| e.version.clone()),
+        "channel": endpoint.as_ref().map(|e| e.channel.clone()),
+        "commit": endpoint.as_ref().map(|e| e.commit.clone()),
+        "token_file": lumen_platform::ipc::endpoint::runtime_dir(dir).join("token").display().to_string(),
+    });
+    if parsed.has("--json") {
+        print_json(&doc)?;
+    } else if running {
+        println!(
+            "Lumen is running (pid {}); master token: {}",
+            doc["pid"],
+            doc["token_file"].as_str().unwrap_or("")
+        );
+    } else {
+        println!("Lumen is not running for this data directory");
+    }
+    Ok(i32::from(!running))
+}
+
+/// Print events as the app publishes them.
+fn ipc_watch(args: &[String], dir: &Path) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["ipc", "watch"])?, &args[1..])?;
+    let json_out = parsed.has("--json");
+    let once = parsed.has("--once");
+    let topics: Vec<&str> = parsed
+        .value("--topics")
+        .map(|list| {
+            list.split(',')
+                .map(str::trim)
+                .filter(|topic| !topic.is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut client =
+        Client::connect(dir).map_err(|err| CliError::coded("unavailable", err.to_string()))?;
+    let subscribed = client
+        .subscribe(&topics)
+        .map_err(|err| CliError::coded("unavailable", err.to_string()))?;
+    if !json_out {
+        println!(
+            "watching {}",
+            subscribed["available"]
+                .as_array()
+                .map(|topics| topics
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", "))
+                .unwrap_or_default()
+        );
+    }
+    for event in client.take_events() {
+        if json_out {
+            print_json(&event)?;
+        } else {
+            println!(
+                "{} {}",
+                event["event"].as_str().unwrap_or(""),
+                event["data"]
+            );
+        }
+        if once {
+            return Ok(0);
+        }
+    }
+    loop {
+        match client.recv_event(std::time::Duration::from_millis(250)) {
+            Ok(Some(event)) => {
+                if json_out {
+                    print_json(&event)?;
+                } else {
+                    println!(
+                        "{} {}",
+                        event["event"].as_str().unwrap_or(""),
+                        event["data"]
+                    );
+                }
+                if once {
+                    return Ok(0);
+                }
+            }
+            Ok(None) => continue,
+            Err(err) => {
+                return Err(CliError::coded("unavailable", err.to_string()));
+            }
+        }
+    }
+}
+
+/// Issue a token with chosen capabilities.
+fn ipc_issue(args: &[String], dir: &Path) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["ipc", "issue"])?, &args[1..])?;
+    let caps = parsed.value("--caps").unwrap_or("read");
+    let caps = Cap::parse_list(caps).ok_or_else(|| invalid_argument(format!("unknown capability in --caps {caps}; valid: read, open, prompt, approve, workspaces, notes, browser, orchestrate, admin")))?;
+    let mut params = json!({ "label": parsed.value("--label").unwrap_or("cli"), "caps": caps });
+    if let Some(ttl) = parsed.value("--ttl") {
+        params["ttl_secs"] = json!(
+            ttl.parse::<u64>()
+                .map_err(|_| invalid_argument("--ttl expects seconds"))?
+        );
+    }
+    let issued = live(dir, "tokens.issue", params)?;
+    if parsed.has("--json") {
+        print_json(&issued)?;
+    } else {
+        println!(
+            "token id: {}\ntoken:    {}\n(shown once; export it as LUMEN_IPC_TOKEN)",
+            issued["id"].as_str().unwrap_or(""),
+            issued["token"].as_str().unwrap_or("")
+        );
+    }
+    Ok(0)
+}
+
+/// List the issued tokens.
+fn ipc_tokens(args: &[String], dir: &Path) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["ipc", "tokens"])?, &args[1..])?;
+    let listed = live(dir, "tokens.list", json!({}))?;
+    if parsed.has("--json") {
+        print_json(&listed)?;
+    } else {
+        for token in listed["tokens"].as_array().into_iter().flatten() {
+            println!(
+                "{}  {}  caps={}  expires={}",
+                token["id"].as_str().unwrap_or(""),
+                token["label"].as_str().unwrap_or(""),
+                token["caps"],
+                token["expires"]
+            );
+        }
+    }
+    Ok(0)
+}
+
+/// Take a token back.
+fn ipc_revoke(args: &[String], dir: &Path) -> Result<i32, CliError> {
+    let parsed = spec::parse(find(&["ipc", "revoke"])?, &args[1..])?;
+    let [id] = parsed.positionals.as_slice() else {
+        return Err(invalid_argument("usage: lumen ipc revoke <token-id>"));
+    };
+    let result = live(dir, "tokens.revoke", json!({ "id": id }))?;
+    if parsed.has("--json") {
+        print_json(&result)?;
+    } else {
+        println!(
+            "{}",
+            if result["revoked"] == json!(true) {
+                "revoked"
+            } else {
+                "no such token"
+            }
+        );
+    }
+    Ok(i32::from(result["revoked"] != json!(true)))
 }
 
 /// `lumen workspaces`

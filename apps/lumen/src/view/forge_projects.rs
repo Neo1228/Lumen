@@ -21,6 +21,7 @@ use crate::view::theme::{
 use crate::view::widgets::chip::{Chip, ChipTone};
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::surfaces::Banner;
+use crate::view::widgets::text_line;
 use crate::view::widgets::{
     ghost_hover_fill, hairline, is_hovered, loading_pane, popover_surface, spacer,
 };
@@ -69,12 +70,6 @@ const PULL_REQUEST: &str = lucide!(
     r#"<circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>"#
 );
 const ARROW_RIGHT: &str = lucide!(r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#);
-
-fn line(text: impl Into<String>, size: f32, color: Color, height: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(height))
-}
 
 fn label_w(text: &str, size: f32, bold: bool) -> f32 {
     text_width_px(text, size, bold).ceil() + 1.0
@@ -512,17 +507,27 @@ fn projects_body(state: &State, (main_w, body_h): (f32, f32), key_prefix: &str) 
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
             .gap(SPACE_SM)
-            .child(line(
+            .child(text_line(
                 tr("forge.projects.choose_hint"),
                 FS_BODY,
                 muted(),
                 20.0,
             ))
-            .child(line(tr("forge.projects.choose_sub"), FS_SMALL, dim(), 18.0))
+            .child(text_line(
+                tr("forge.projects.choose_sub"),
+                FS_SMALL,
+                dim(),
+                18.0,
+            ))
     } else {
         col()
             .size(Size::Fixed(main_w), Size::Fixed(body_h))
             .center()
-            .child(line(tr("forge.projects.loading"), FS_SMALL, muted(), 18.0))
+            .child(text_line(
+                tr("forge.projects.loading"),
+                FS_SMALL,
+                muted(),
+                18.0,
+            ))
     }
 }

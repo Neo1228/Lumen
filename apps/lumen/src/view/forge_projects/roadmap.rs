@@ -115,7 +115,7 @@ pub(super) fn roadmap_view(
         return row()
             .size(Size::Fixed(main_w), Size::Fixed(height))
             .center()
-            .child(line(
+            .child(text_line(
                 tr("forge.projects.roadmap_no_dates"),
                 FS_SMALL,
                 muted(),
@@ -149,11 +149,11 @@ pub(super) fn roadmap_view(
                 .size(Size::Fixed(track_w), Size::Fixed(20.0))
                 .gap(0.0)
                 .align(Align::Center)
-                .child(line(day_label(min_day), FS_TINY, muted(), 14.0))
+                .child(text_line(day_label(min_day), FS_TINY, muted(), 14.0))
                 .child(spacer())
-                .child(line(day_label(mid), FS_TINY, muted(), 14.0))
+                .child(text_line(day_label(mid), FS_TINY, muted(), 14.0))
                 .child(spacer())
-                .child(line(day_label(max_day), FS_TINY, muted(), 14.0)),
+                .child(text_line(day_label(max_day), FS_TINY, muted(), 14.0)),
         );
     content = content.child(axis);
     content_h += 30.0;

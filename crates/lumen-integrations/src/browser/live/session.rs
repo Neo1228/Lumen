@@ -2,6 +2,8 @@
 
 use super::*;
 
+mod input;
+
 pub(super) enum PendingCall {
     Navigate,
     BackHistory,
@@ -355,27 +357,7 @@ impl Session {
                 down,
                 click_count,
                 modifiers,
-            } => {
-                if down {
-                    self.buttons_held |= button.mask();
-                    self.press_clicks = click_count.max(1);
-                } else {
-                    self.buttons_held &= !button.mask();
-                }
-                let (x, y) = self.page_point(x, y);
-                self.fire(
-                    "Input.dispatchMouseEvent",
-                    json!({
-                        "type": if down { "mousePressed" } else { "mouseReleased" },
-                        "x": x,
-                        "y": y,
-                        "button": button.cdp(),
-                        "buttons": self.buttons_held,
-                        "clickCount": self.press_clicks,
-                        "modifiers": css_modifiers(modifiers),
-                    }),
-                )?;
-            }
+            } => self.mouse_button((x, y), button, down, click_count, modifiers)?,
             LiveCommand::MouseWheel {
                 x,
                 y,
@@ -396,29 +378,7 @@ impl Session {
                     }),
                 )?;
             }
-            LiveCommand::Key(key) => {
-                let base = json!({
-                    "key": key.key,
-                    "code": key.code,
-                    "windowsVirtualKeyCode": key.key_code,
-                    "nativeVirtualKeyCode": key.key_code,
-                    "modifiers": css_modifiers(key.modifiers),
-                });
-                let mut down = base.clone();
-                down["type"] = json!("keyDown");
-                // The page only runs Cmd/Ctrl+A/C/X/V/Z as editing when the event names the command.
-                if let Some(command) = editing_command(&key) {
-                    down["commands"] = json!([command]);
-                }
-                if let Some(text) = &key.text {
-                    down["text"] = json!(text);
-                    down["unmodifiedText"] = json!(text);
-                }
-                self.fire("Input.dispatchKeyEvent", down)?;
-                let mut up = base;
-                up["type"] = json!("keyUp");
-                self.fire("Input.dispatchKeyEvent", up)?;
-            }
+            LiveCommand::Key(key) => self.key_press(key)?,
             LiveCommand::InsertText(text) => {
                 let had_preedit = self.shared.update(|snapshot| {
                     let had = !snapshot.preedit.is_empty();
@@ -451,28 +411,7 @@ impl Session {
                 query,
                 direction,
                 case_sensitive,
-            } => {
-                if query.is_empty() {
-                    self.shared.update(|snapshot| {
-                        snapshot.find = Some(FindResult {
-                            matches: 0,
-                            index: None,
-                        });
-                    });
-                    return Ok(());
-                }
-                let options = json!({
-                    "query": query,
-                    "direction": direction.as_str(),
-                    "caseSensitive": case_sensitive,
-                });
-                let expression = format!("({FIND_JS})({options})");
-                self.send_pending(
-                    "Runtime.evaluate",
-                    json!({"expression": expression, "returnByValue": true, "awaitPromise": true}),
-                    PendingCall::Find,
-                )?;
-            }
+            } => self.find_in_page(query, direction, case_sensitive)?,
             LiveCommand::Probe { x, y } => {
                 let (x, y) = self.page_point(x, y);
                 let expression = format!("({PROBE_JS})({x}, {y})");

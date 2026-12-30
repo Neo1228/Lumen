@@ -55,88 +55,9 @@ impl Session {
                 }
             }
             PendingCall::StateQuery | PendingCall::BackHistory | PendingCall::ForwardHistory => {
-                if error_text.is_some() {
-                    return Ok(());
+                if error_text.is_none() {
+                    self.history_answered(call, result)?;
                 }
-                let Ok(history) = serde_json::from_value::<NavigationHistory>(result) else {
-                    return Ok(());
-                };
-                let current = usize::try_from(history.current_index)
-                    .ok()
-                    .and_then(|index| history.entries.get(index))
-                    .cloned();
-                let can_back = history.current_index > 0
-                    && !history.entries.is_empty()
-                    && usize::try_from(history.current_index - 1)
-                        .is_ok_and(|i| i < history.entries.len());
-                let can_forward = usize::try_from(history.current_index)
-                    .ok()
-                    .is_some_and(|index| index + 1 < history.entries.len());
-                match call {
-                    PendingCall::BackHistory => {
-                        let target: Option<&HistoryEntry> = history
-                            .current_index
-                            .checked_sub(1)
-                            .and_then(|index| usize::try_from(index).ok())
-                            .and_then(|index| history.entries.get(index));
-                        match target {
-                            Some(entry) => {
-                                let id = entry.id;
-                                self.fire("Page.navigateToHistoryEntry", json!({"entryId": id}))?;
-                                self.shared.update(|snapshot| {
-                                    snapshot.loading = true;
-                                    snapshot.progress = PROGRESS_STARTED;
-                                    snapshot.notice = Some("Went back".to_owned());
-                                });
-                            }
-                            None => {
-                                self.shared.update(|snapshot| {
-                                    snapshot.notice =
-                                        Some("Already at first history entry".to_owned());
-                                });
-                            }
-                        }
-                    }
-                    PendingCall::ForwardHistory => {
-                        let next_index = history.current_index.saturating_add(1);
-                        let target = usize::try_from(next_index)
-                            .ok()
-                            .and_then(|index| history.entries.get(index));
-                        match target {
-                            Some(entry) => {
-                                let id = entry.id;
-                                self.fire("Page.navigateToHistoryEntry", json!({"entryId": id}))?;
-                                self.shared.update(|snapshot| {
-                                    snapshot.loading = true;
-                                    snapshot.progress = PROGRESS_STARTED;
-                                    snapshot.notice = Some("Went forward".to_owned());
-                                });
-                            }
-                            None => {
-                                self.shared.update(|snapshot| {
-                                    snapshot.notice =
-                                        Some("Already at latest history entry".to_owned());
-                                });
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-                self.shared.update(|snapshot| {
-                    snapshot.can_back = can_back;
-                    snapshot.can_forward = can_forward;
-                    if let Some(entry) = current {
-                        if !entry.url.is_empty()
-                            && !(snapshot.load_failure.is_some()
-                                && entry.url.starts_with("chrome-error://"))
-                        {
-                            snapshot.url = entry.url;
-                        }
-                        if !entry.title.trim().is_empty() && snapshot.title.trim().is_empty() {
-                            snapshot.title = cap_title(&entry.title);
-                        }
-                    }
-                });
             }
             PendingCall::Find => {
                 if let Some(detail) = error_text {
@@ -158,39 +79,7 @@ impl Session {
                     });
                 }
             }
-            PendingCall::Probe => {
-                #[derive(Deserialize)]
-                struct Raw {
-                    link: Option<String>,
-                    image: Option<String>,
-                    #[serde(default)]
-                    selection: String,
-                    #[serde(default)]
-                    editable: bool,
-                }
-                let raw = result
-                    .get("result")
-                    .and_then(|remote| remote.get("value"))
-                    .and_then(Value::as_str)
-                    .and_then(|text| serde_json::from_str::<Raw>(text).ok());
-                self.probe_seq += 1;
-                let seq = self.probe_seq;
-                self.shared.update(|snapshot| {
-                    snapshot.probe = Some(raw.map_or_else(
-                        || PageProbe {
-                            seq,
-                            ..PageProbe::default()
-                        },
-                        |raw| PageProbe {
-                            seq,
-                            link: raw.link.filter(|link| !link.is_empty()),
-                            image: raw.image.filter(|image| !image.is_empty()),
-                            selection: raw.selection,
-                            editable: raw.editable,
-                        },
-                    ));
-                });
-            }
+            PendingCall::Probe => self.probe_answered(&result),
             PendingCall::Title => {
                 if let Some(value) = result
                     .get("result")
@@ -217,6 +106,126 @@ impl Session {
             }
         }
         Ok(())
+    }
+
+    /// The navigation history: buttons, title, and the step back or forward.
+    fn history_answered(
+        &mut self,
+        call: PendingCall,
+        result: Value,
+    ) -> Result<(), IntegrationsError> {
+        let Ok(history) = serde_json::from_value::<NavigationHistory>(result) else {
+            return Ok(());
+        };
+        let current = usize::try_from(history.current_index)
+            .ok()
+            .and_then(|index| history.entries.get(index))
+            .cloned();
+        let can_back = history.current_index > 0
+            && !history.entries.is_empty()
+            && usize::try_from(history.current_index - 1).is_ok_and(|i| i < history.entries.len());
+        let can_forward = usize::try_from(history.current_index)
+            .ok()
+            .is_some_and(|index| index + 1 < history.entries.len());
+        match call {
+            PendingCall::BackHistory => {
+                let target: Option<&HistoryEntry> = history
+                    .current_index
+                    .checked_sub(1)
+                    .and_then(|index| usize::try_from(index).ok())
+                    .and_then(|index| history.entries.get(index));
+                match target {
+                    Some(entry) => {
+                        let id = entry.id;
+                        self.fire("Page.navigateToHistoryEntry", json!({"entryId": id}))?;
+                        self.shared.update(|snapshot| {
+                            snapshot.loading = true;
+                            snapshot.progress = PROGRESS_STARTED;
+                            snapshot.notice = Some("Went back".to_owned());
+                        });
+                    }
+                    None => {
+                        self.shared.update(|snapshot| {
+                            snapshot.notice = Some("Already at first history entry".to_owned());
+                        });
+                    }
+                }
+            }
+            PendingCall::ForwardHistory => {
+                let next_index = history.current_index.saturating_add(1);
+                let target = usize::try_from(next_index)
+                    .ok()
+                    .and_then(|index| history.entries.get(index));
+                match target {
+                    Some(entry) => {
+                        let id = entry.id;
+                        self.fire("Page.navigateToHistoryEntry", json!({"entryId": id}))?;
+                        self.shared.update(|snapshot| {
+                            snapshot.loading = true;
+                            snapshot.progress = PROGRESS_STARTED;
+                            snapshot.notice = Some("Went forward".to_owned());
+                        });
+                    }
+                    None => {
+                        self.shared.update(|snapshot| {
+                            snapshot.notice = Some("Already at latest history entry".to_owned());
+                        });
+                    }
+                }
+            }
+            _ => {}
+        }
+        self.shared.update(|snapshot| {
+            snapshot.can_back = can_back;
+            snapshot.can_forward = can_forward;
+            if let Some(entry) = current {
+                if !entry.url.is_empty()
+                    && !(snapshot.load_failure.is_some()
+                        && entry.url.starts_with("chrome-error://"))
+                {
+                    snapshot.url = entry.url;
+                }
+                if !entry.title.trim().is_empty() && snapshot.title.trim().is_empty() {
+                    snapshot.title = cap_title(&entry.title);
+                }
+            }
+        });
+        Ok(())
+    }
+
+    /// What lies under the pointer, for the context menu.
+    fn probe_answered(&mut self, result: &Value) {
+        #[derive(Deserialize)]
+        struct Raw {
+            link: Option<String>,
+            image: Option<String>,
+            #[serde(default)]
+            selection: String,
+            #[serde(default)]
+            editable: bool,
+        }
+        let raw = result
+            .get("result")
+            .and_then(|remote| remote.get("value"))
+            .and_then(Value::as_str)
+            .and_then(|text| serde_json::from_str::<Raw>(text).ok());
+        self.probe_seq += 1;
+        let seq = self.probe_seq;
+        self.shared.update(|snapshot| {
+            snapshot.probe = Some(raw.map_or_else(
+                || PageProbe {
+                    seq,
+                    ..PageProbe::default()
+                },
+                |raw| PageProbe {
+                    seq,
+                    link: raw.link.filter(|link| !link.is_empty()),
+                    image: raw.image.filter(|image| !image.is_empty()),
+                    selection: raw.selection,
+                    editable: raw.editable,
+                },
+            ));
+        });
     }
 
     pub(super) fn apply_logs(&mut self) {
@@ -327,42 +336,7 @@ impl Session {
                     });
                 }
             }
-            "Page.frameNavigated" => {
-                if let Some(frame) = params.get("frame")
-                    && frame.get("parentId").is_none()
-                {
-                    let unreachable = frame
-                        .get("unreachableUrl")
-                        .and_then(Value::as_str)
-                        .filter(|url| !url.is_empty())
-                        .map(str::to_owned);
-                    let failure = unreachable.as_ref().map(|url| {
-                        let error = self
-                            .document_error
-                            .take()
-                            .unwrap_or_else(|| "net::ERR_FAILED".to_owned());
-                        LoadFailure {
-                            url: url.clone(),
-                            kind: LoadFailureKind::from_error(&error),
-                            error,
-                        }
-                    });
-                    let url = unreachable
-                        .or_else(|| frame.get("url").and_then(Value::as_str).map(str::to_owned));
-                    self.main_frame = frame.get("id").and_then(Value::as_str).map(str::to_owned);
-                    self.shared.update(|snapshot| {
-                        if let Some(url) = url
-                            && !url.is_empty()
-                        {
-                            snapshot.url = url;
-                        }
-                        snapshot.load_failure = failure;
-                        snapshot.loading = true;
-                        snapshot.progress = snapshot.progress.max(PROGRESS_NAVIGATED);
-                        snapshot.downloads.clear();
-                    });
-                }
-            }
+            "Page.frameNavigated" => self.frame_navigated(&params),
             "Page.navigatedWithinDocument" => {
                 if let Some(url) = params.get("url").and_then(Value::as_str) {
                     let url = url.to_owned();
@@ -421,92 +395,139 @@ impl Session {
                 });
             }
             "Page.downloadWillBegin" | "Browser.downloadWillBegin" => {
-                let guid = params
-                    .get("guid")
-                    .and_then(Value::as_str)
-                    .unwrap_or("download")
-                    .to_owned();
-                let filename = params
-                    .get("suggestedFilename")
-                    .and_then(Value::as_str)
-                    .filter(|name| !name.is_empty())
-                    .unwrap_or("download")
-                    .to_owned();
-                let notice = DownloadNotice {
-                    guid,
-                    filename: filename.clone(),
-                    state: DownloadState::InProgress,
-                    received_bytes: 0,
-                    total_bytes: params.get("totalBytes").and_then(Value::as_u64),
-                    path: None,
-                };
-                self.shared.update(|snapshot| {
-                    snapshot.downloads.retain(|entry| entry.guid != notice.guid);
-                    snapshot.downloads.push(notice);
-                    let overflow = snapshot
-                        .downloads
-                        .len()
-                        .saturating_sub(MAX_DOWNLOAD_NOTICES);
-                    if overflow > 0 {
-                        snapshot.downloads.drain(..overflow);
-                    }
-                    snapshot.notice = Some(format!("Download started: {filename}"));
-                });
+                self.download_started(&params)
             }
             "Page.downloadProgress" | "Browser.downloadProgress" => {
-                let guid = params
-                    .get("guid")
-                    .and_then(Value::as_str)
-                    .unwrap_or("download");
-                let state = DownloadState::from_cdp(
-                    params
-                        .get("state")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default(),
-                );
-                let received = params.get("receivedBytes").and_then(Value::as_u64);
-                let total = params
-                    .get("totalBytes")
-                    .and_then(Value::as_u64)
-                    .filter(|total| *total > 0);
-                let saved = params
-                    .get("filePath")
-                    .and_then(Value::as_str)
-                    .filter(|path| !path.is_empty())
-                    .map(PathBuf::from);
-                self.shared.update(|snapshot| {
-                    let label = if let Some(entry) =
-                        snapshot.downloads.iter_mut().find(|e| e.guid == guid)
-                    {
-                        entry.state = state;
-                        if let Some(received) = received {
-                            entry.received_bytes = received;
-                        }
-                        if total.is_some() {
-                            entry.total_bytes = total;
-                        }
-                        if saved.is_some() {
-                            entry.path.clone_from(&saved);
-                        }
-                        entry.label()
-                    } else {
-                        let entry = DownloadNotice {
-                            guid: guid.to_owned(),
-                            filename: "download".to_owned(),
-                            state,
-                            received_bytes: received.unwrap_or(0),
-                            total_bytes: total,
-                            path: saved,
-                        };
-                        let label = entry.label();
-                        snapshot.downloads.push(entry);
-                        label
-                    };
-                    snapshot.notice = Some(label);
-                });
+                self.download_progressed(&params)
             }
             _ => {}
         }
         Ok(())
+    }
+
+    /// The main frame committed a page, or failed to load one.
+    fn frame_navigated(&mut self, params: &Value) {
+        if let Some(frame) = params.get("frame")
+            && frame.get("parentId").is_none()
+        {
+            let unreachable = frame
+                .get("unreachableUrl")
+                .and_then(Value::as_str)
+                .filter(|url| !url.is_empty())
+                .map(str::to_owned);
+            let failure = unreachable.as_ref().map(|url| {
+                let error = self
+                    .document_error
+                    .take()
+                    .unwrap_or_else(|| "net::ERR_FAILED".to_owned());
+                LoadFailure {
+                    url: url.clone(),
+                    kind: LoadFailureKind::from_error(&error),
+                    error,
+                }
+            });
+            let url =
+                unreachable.or_else(|| frame.get("url").and_then(Value::as_str).map(str::to_owned));
+            self.main_frame = frame.get("id").and_then(Value::as_str).map(str::to_owned);
+            self.shared.update(|snapshot| {
+                if let Some(url) = url
+                    && !url.is_empty()
+                {
+                    snapshot.url = url;
+                }
+                snapshot.load_failure = failure;
+                snapshot.loading = true;
+                snapshot.progress = snapshot.progress.max(PROGRESS_NAVIGATED);
+                snapshot.downloads.clear();
+            });
+        }
+    }
+
+    /// Add a notice for a new download.
+    fn download_started(&mut self, params: &Value) {
+        let guid = params
+            .get("guid")
+            .and_then(Value::as_str)
+            .unwrap_or("download")
+            .to_owned();
+        let filename = params
+            .get("suggestedFilename")
+            .and_then(Value::as_str)
+            .filter(|name| !name.is_empty())
+            .unwrap_or("download")
+            .to_owned();
+        let notice = DownloadNotice {
+            guid,
+            filename: filename.clone(),
+            state: DownloadState::InProgress,
+            received_bytes: 0,
+            total_bytes: params.get("totalBytes").and_then(Value::as_u64),
+            path: None,
+        };
+        self.shared.update(|snapshot| {
+            snapshot.downloads.retain(|entry| entry.guid != notice.guid);
+            snapshot.downloads.push(notice);
+            let overflow = snapshot
+                .downloads
+                .len()
+                .saturating_sub(MAX_DOWNLOAD_NOTICES);
+            if overflow > 0 {
+                snapshot.downloads.drain(..overflow);
+            }
+            snapshot.notice = Some(format!("Download started: {filename}"));
+        });
+    }
+
+    /// Update the notice of a running download.
+    fn download_progressed(&mut self, params: &Value) {
+        let guid = params
+            .get("guid")
+            .and_then(Value::as_str)
+            .unwrap_or("download");
+        let state = DownloadState::from_cdp(
+            params
+                .get("state")
+                .and_then(Value::as_str)
+                .unwrap_or_default(),
+        );
+        let received = params.get("receivedBytes").and_then(Value::as_u64);
+        let total = params
+            .get("totalBytes")
+            .and_then(Value::as_u64)
+            .filter(|total| *total > 0);
+        let saved = params
+            .get("filePath")
+            .and_then(Value::as_str)
+            .filter(|path| !path.is_empty())
+            .map(PathBuf::from);
+        self.shared.update(|snapshot| {
+            let label = if let Some(entry) = snapshot.downloads.iter_mut().find(|e| e.guid == guid)
+            {
+                entry.state = state;
+                if let Some(received) = received {
+                    entry.received_bytes = received;
+                }
+                if total.is_some() {
+                    entry.total_bytes = total;
+                }
+                if saved.is_some() {
+                    entry.path.clone_from(&saved);
+                }
+                entry.label()
+            } else {
+                let entry = DownloadNotice {
+                    guid: guid.to_owned(),
+                    filename: "download".to_owned(),
+                    state,
+                    received_bytes: received.unwrap_or(0),
+                    total_bytes: total,
+                    path: saved,
+                };
+                let label = entry.label();
+                snapshot.downloads.push(entry);
+                label
+            };
+            snapshot.notice = Some(label);
+        });
     }
 }

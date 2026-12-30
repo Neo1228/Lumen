@@ -19,12 +19,6 @@ pub(super) fn provider_key(source: TaskSourceFilter) -> &'static str {
     }
 }
 
-pub(super) fn line(text: impl Into<String>, size: f32, color: Color, height: f32) -> El {
-    El::text(text, size, color)
-        .fit_content()
-        .height(Size::Fixed(height))
-}
-
 /// A semantic tone: foreground colour, tinted fill and border over the page.
 #[derive(Clone, Copy)]
 pub(super) struct Tone {
@@ -105,7 +99,7 @@ pub(super) fn avatar(login: &str) -> El {
 /// Overlapping avatars (up to three) and a `+n` for the rest.
 pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
     if people.is_empty() {
-        return line(empty, FS_SMALL, dim(), 16.0);
+        return text_line(empty, FS_SMALL, dim(), 16.0);
     }
     let shown = people.iter().take(3);
     let count = people.len().min(3) as f32;
@@ -125,7 +119,7 @@ pub(super) fn avatar_stack(people: &[String], empty: &str, width: f32) -> El {
         .align(Align::Center)
         .child(stack);
     if people.len() > 3 {
-        out = out.child(line(
+        out = out.child(text_line(
             format!("+{}", people.len() - 3),
             FS_TINY,
             muted(),

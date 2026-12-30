@@ -54,7 +54,7 @@ pub(super) fn row_menu(
                         .radius(RADIUS_MD)
                         .padding(edges(SPACE_MD, 0.0, SPACE_MD, 0.0))
                         .align(Align::Center)
-                        .child(line(label, FS_SMALL, fg_text(), 16.0)),
+                        .child(text_line(label, FS_SMALL, fg_text(), 16.0)),
                     move |s: &mut State| press(s, index),
                 ),
         );

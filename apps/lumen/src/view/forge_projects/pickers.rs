@@ -9,7 +9,6 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
     let projects = &state.forge_tasks().projects;
     let k = |name: &str| format!("{key_prefix}{name}");
     let width = 360.0_f32.min(main_w - 2.0 * 16.0);
-    let inner = width - 16.0;
     let filtered = picker_filter_projects(&projects.list, &projects.picker_query);
     let rows = filtered.iter().take(8).collect::<Vec<_>>();
     let list_h = if projects.loading_list && rows.is_empty() {
@@ -32,6 +31,34 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
         .label(tr("forge.projects.choose"))
         .padding(Edges::all(0.0))
         .gap(0.0);
+
+    panel = panel.child(picker_search(state, width, key_prefix));
+    panel = picker_results(state, panel, width, key_prefix);
+    panel = picker_paste(state, panel, width, key_prefix);
+    let scrim = row()
+        .key(k("projects.picker.scrim"))
+        .role("button")
+        .label(tr("forge.projects.picker_close"))
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .on_press(|s: &mut State| s.close_projects_picker());
+    row()
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .absolute(0.0, 0.0)
+        .layer(1)
+        .child(scrim)
+        .child(
+            panel
+                .size(Size::Fixed(width), Size::Fixed(panel_h))
+                .clip()
+                .absolute(GUTTER.max(8.0), TOOLBAR_H - 4.0),
+        )
+}
+
+fn picker_search(state: &State, width: f32, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let inner = width - 16.0;
 
     // Search row.
     let searching = projects.input_focus == ProjectInputFocus::PickerSearch;
@@ -87,14 +114,21 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .blink(),
         );
     }
-    panel = panel.child(
-        row()
-            .size(Size::Fixed(width), Size::Fixed(44.0))
-            .padding(Edges::xy(SPACE_MD, 0.0))
-            .align(Align::Center)
-            .child(search)
-            .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, 43.0)),
-    );
+
+    row()
+        .size(Size::Fixed(width), Size::Fixed(44.0))
+        .padding(Edges::xy(SPACE_MD, 0.0))
+        .align(Align::Center)
+        .child(search)
+        .child(hairline(over(divider(), t().background), 1.0).absolute(0.0, 43.0))
+}
+
+/// The projects that match, or why there are none.
+fn picker_results(state: &State, mut panel: El, width: f32, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let filtered = picker_filter_projects(&projects.list, &projects.picker_query);
+    let rows = filtered.iter().take(8).collect::<Vec<_>>();
 
     if projects.loading_list && rows.is_empty() {
         panel = panel.child(
@@ -102,7 +136,12 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .size(Size::Fixed(width), Size::Fixed(34.0))
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .child(line(tr("forge.projects.loading"), FS_SMALL, muted(), 16.0)),
+                .child(text_line(
+                    tr("forge.projects.loading"),
+                    FS_SMALL,
+                    muted(),
+                    16.0,
+                )),
         );
     } else if let Some(error) = &projects.list_error
         && rows.is_empty()
@@ -114,7 +153,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .fill(mix(yellow(), t().background, 10.0))
                 .align(Align::Center)
-                .child(line(shown, FS_SMALL, yellow(), 16.0)),
+                .child(text_line(shown, FS_SMALL, yellow(), 16.0)),
         );
     } else if rows.is_empty() {
         panel = panel.child(
@@ -122,7 +161,7 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .size(Size::Fixed(width), Size::Fixed(34.0))
                 .padding(Edges::xy(SPACE_XL, 0.0))
                 .align(Align::Center)
-                .child(line(
+                .child(text_line(
                     tr("forge.projects.picker_none"),
                     FS_SMALL,
                     dim(),
@@ -181,6 +220,15 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
             );
         }
     }
+
+    panel
+}
+
+/// The field for a pasted project link, and what was wrong with it.
+fn picker_paste(state: &State, mut panel: El, width: f32, key_prefix: &str) -> El {
+    let projects = &state.forge_tasks().projects;
+    let k = |name: &str| format!("{key_prefix}{name}");
+    let inner = width - 16.0;
 
     // Paste row.
     let pasting = projects.input_focus == ProjectInputFocus::Paste;
@@ -275,28 +323,11 @@ pub(super) fn picker_overlay(state: &State, main_w: f32, height: f32, key_prefix
                 .role("status")
                 .size(Size::Fixed(width), Size::Fixed(18.0))
                 .padding(Edges::xy(SPACE_MD, 0.0))
-                .child(line(shown, FS_TINY, red(), 14.0)),
+                .child(text_line(shown, FS_TINY, red(), 14.0)),
         );
     }
 
-    let scrim = row()
-        .key(k("projects.picker.scrim"))
-        .role("button")
-        .label(tr("forge.projects.picker_close"))
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .absolute(0.0, 0.0)
-        .on_press(|s: &mut State| s.close_projects_picker());
-    row()
-        .size(Size::Fixed(main_w), Size::Fixed(height))
-        .absolute(0.0, 0.0)
-        .layer(1)
-        .child(scrim)
-        .child(
-            panel
-                .size(Size::Fixed(width), Size::Fixed(panel_h))
-                .clip()
-                .absolute(GUTTER.max(8.0), TOOLBAR_H - 4.0),
-        )
+    panel
 }
 
 /// Option / iteration chooser for an open select cell.
@@ -391,7 +422,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), 16.0)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -434,7 +465,7 @@ pub(super) fn option_overlay(
                             )
                             .child(spacer())
                             .child(if active {
-                                line("✓", FS_SMALL, fg_text(), 16.0)
+                                text_line("✓", FS_SMALL, fg_text(), 16.0)
                             } else {
                                 row().size(Size::Fixed(1.0), Size::Fixed(1.0))
                             }),
@@ -459,7 +490,7 @@ pub(super) fn option_overlay(
                     .radius(RADIUS_SM)
                     .padding(Edges::xy(SPACE_MD, 0.0))
                     .align(Align::Center)
-                    .child(line(
+                    .child(text_line(
                         tr("forge.projects.clear_field"),
                         FS_SMALL,
                         muted(),

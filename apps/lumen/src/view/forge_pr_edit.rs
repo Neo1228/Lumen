@@ -97,14 +97,8 @@ fn action_button(
     enabled: bool,
     on_press: impl Fn(&mut State) + 'static,
 ) -> El {
-    let button = header_button(state, label, &key, None);
-    if enabled {
-        button.on_press(on_press)
-    } else {
-        button
-            .focusable(false)
-            .access(lumen_framework::AccessInfo::default().with_disabled(true))
-    }
+    let button = header_button(state, label, &key, None, enabled);
+    crate::view::widgets::press::gate(button, enabled, on_press)
 }
 
 /// The title and description editor, drawn in place of the description card. Returns the card
