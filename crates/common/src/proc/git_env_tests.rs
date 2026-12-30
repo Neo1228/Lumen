@@ -56,11 +56,14 @@ fn ambient_location_variables_do_not_move_git_to_another_repository() {
         .args(["rev-parse", "--show-toplevel"])
         .output()
         .expect("git");
-    let top = String::from_utf8_lossy(&out.stdout);
-    assert_eq!(
-        crate::paths::canonicalize(top.trim()).expect("top"),
-        crate::paths::canonicalize(&here).expect("here"),
-    );
+    let script = "git rev-parse --show-toplevel";
+    let (_, shell, _) = run_posix_bounded(&here, script, Duration::from_secs(60)).expect("shell");
+    for top in [String::from_utf8_lossy(&out.stdout).into_owned(), shell] {
+        assert_eq!(
+            crate::paths::canonicalize(top.trim()).expect("top"),
+            crate::paths::canonicalize(&here).expect("here"),
+        );
+    }
 }
 
 /// Runs itself again in a process holding planted secrets, standing in for Lumen.
