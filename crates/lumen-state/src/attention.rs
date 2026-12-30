@@ -2,14 +2,7 @@
 
 use crate::State;
 use crate::status::StatusMessage;
-
-/// Last component of a workspace path, for text that must not show the whole path.
-pub(crate) fn folder_name(path: &std::path::Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
-}
+pub(crate) use lumen_common::paths::folder_name;
 
 /// One place a decision waits.
 #[derive(Clone, PartialEq, Eq)]

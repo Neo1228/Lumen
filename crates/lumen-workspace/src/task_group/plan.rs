@@ -1,5 +1,6 @@
 //! Checking every repository before anything is created.
 
+use lumen_common::paths::folder_name;
 use std::path::{Path, PathBuf};
 
 use super::git::rev;
@@ -99,13 +100,6 @@ fn valid_name(name: &str) -> bool {
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
-}
-
-fn folder_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.display().to_string(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 /// The branch prefix of `repo`: its own setting, else `fallback`.

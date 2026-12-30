@@ -2,6 +2,7 @@
 //! session's own folder without switching workspace or selecting the session, and what became
 //! of each request is published back to the phone.
 
+use lumen_common::paths::folder_name;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -53,13 +54,6 @@ fn load_homes(data_dir: &Path) -> BTreeMap<String, String> {
             Some((id.to_owned(), folder.to_owned()))
         })
         .collect()
-}
-
-fn folder_name(path: &Path) -> String {
-    path.file_name().map_or_else(
-        || path.to_string_lossy().into_owned(),
-        |name| name.to_string_lossy().into_owned(),
-    )
 }
 
 impl State {
