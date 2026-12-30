@@ -13,7 +13,6 @@
 259 apps/lumen/src/view/browser/menu.rs browser_menu
 256 apps/lumen/src/view/browser/prompt.rs browser_prompt_layer
 157 apps/lumen/src/view/browser/toolbar.rs browser_address_row
-315 apps/lumen/src/view/browser/viewport.rs browser_viewport
 245 apps/lumen/src/view/chat/code/highlight.rs highlight_code_line
 161 apps/lumen/src/view/chat/estimate/builder.rs markdown
 164 apps/lumen/src/view/chat/find_bar.rs chat_find_bar
@@ -82,7 +81,6 @@
 168 apps/lumen/src/view/settings/bots_access.rs who_can_ask_rows
 247 apps/lumen/src/view/settings/bots_items.rs item_pane
 157 apps/lumen/src/view/settings/browser.rs browser_dialog_overlay
-333 apps/lumen/src/view/settings/extensions.rs plugins_rows
 212 apps/lumen/src/view/settings/general.rs general_rows
 209 apps/lumen/src/view/settings/general/appearance.rs interface_rows
 224 apps/lumen/src/view/settings/general_sub/open_in.rs app_row
@@ -114,10 +112,8 @@
 227 apps/lumen/src/view/shell/quick_menu.rs menu
 229 apps/lumen/src/view/shell/rail.rs rail
 254 apps/lumen/src/view/shell/status.rs status_row
-316 apps/lumen/src/view/shell/workspaces/card.rs workspace_card
 215 apps/lumen/src/view/skills/dialogs.rs import_preview_dialog
 283 apps/lumen/src/view/skills/list.rs skill_row
-309 apps/lumen/src/view/slash_popup.rs slash_popup
 174 apps/lumen/src/view/stats/external.rs external_usage_card
 155 apps/lumen/src/view/tasks_page/filters.rs filters_popover
 194 apps/lumen/src/view/tasks_page/table.rs task_row
