@@ -84,18 +84,14 @@ impl Spend {
     /// The cost in words that claim no more than is known.
     #[must_use]
     pub fn words(&self) -> String {
-        let dollars = |microusd: u64| {
-            let cents = microusd.saturating_add(5_000) / 10_000;
-            format!("${}.{:02}", cents / 100, cents % 100)
-        };
         let assumed = match self.assumed_microusd {
             0 => String::new(),
-            amount => format!("; {} more is assumed against the budget", dollars(amount)),
+            amount => format!("; {} more is assumed against the budget", usd(amount)),
         };
         if self.measured == 0 {
             return format!("not measured{assumed}");
         }
-        let amount = dollars(self.cost_microusd);
+        let amount = usd(self.cost_microusd);
         let measured = match (self.not_measured, self.incomplete) {
             (0, 0) => format!("\u{2248} {amount} at API list price"),
             (0, _) => format!("\u{2265} {amount} at API list price (an agent was stopped)"),
@@ -117,4 +113,11 @@ impl Run {
         }
         spend
     }
+}
+
+/// `microusd` as dollars and cents, rounded half up.
+#[must_use]
+pub fn usd(microusd: u64) -> String {
+    let cents = microusd.saturating_add(5_000) / 10_000;
+    format!("${}.{:02}", cents / 100, cents % 100)
 }

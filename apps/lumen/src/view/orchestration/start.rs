@@ -1,5 +1,6 @@
 //! The form that starts a run in the open project, and the plan it is read back as.
 
+use super::results::dollars;
 use super::{button_width, decision_button, section_title};
 use crate::state::{ORCHESTRATION_GOAL_KEY, OrchestrationStart};
 use crate::view::i18n::{tr, tr_args};
@@ -76,9 +77,9 @@ fn settings_rows(state: &State, form: &OrchestrationStart<'_>, width: f32, block
         |s: &mut State, gated| s.orchestration_set_start_gated(gated),
     );
     blocks.push(kind, kind_h);
-    let budget = match form.budget_dollars {
+    let budget = match form.budget_microusd {
         0 => tr("orchestration.settings.budget_off"),
-        dollars => format!("${dollars}"),
+        amount => dollars(amount),
     };
     blocks.push(
         stepper(

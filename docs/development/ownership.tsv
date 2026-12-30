@@ -197,6 +197,7 @@ Agents	apps/lumen/src/view/inspector/agent_sessions.rs
 Agents	apps/lumen/src/view/shell/agent_glyphs.rs
 Agents	apps/lumen/src/view/shell/agents.rs
 Agents	apps/lumen/src/view/tests/agents_catalog.rs
+Agents	apps/lumen/src/view/agents_catalog/failure.rs
 Agents	crates/lumen-agent-history/*
 Agents	crates/lumen-agent-status/*
 Agents	crates/lumen-agents/*

@@ -37,110 +37,11 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
             extra = 24.0 - 18.0;
         }
     } else {
-        push(
-            &mut lines,
-            tr_args(
-                "stats.agent_total",
-                &[
-                    (
-                        "tokens",
-                        Arg::Str(format_tokens(usage.totals.total()).as_str()),
-                    ),
-                    (
-                        "cost",
-                        Arg::Str(format!("${}", format_cost(usage.cost_usd)).as_str()),
-                    ),
-                ],
-            ),
-            fg_text(),
-        );
-        push(
-            &mut lines,
-            tr_args(
-                "a11y_i18n.plural.stats.agent_active_days",
-                &[("n", Arg::Usize(usage.active_days))],
-            ),
-            muted(),
-        );
-        push(
-            &mut lines,
-            tr_args(
-                "stats.agent_cache_share",
-                &[(
-                    "pct",
-                    Arg::Str(&format!("{}", (usage.cache_share * 100.0).round() as i64)),
-                )],
-            ),
-            muted(),
-        );
-        if let Some(best) = &usage.best_day {
-            push(
-                &mut lines,
-                tr_args("stats.agent_best_day", &[("day", Arg::Str(best.as_str()))]),
-                muted(),
-            );
+        for (text, color) in usage_lines(usage) {
+            push(&mut lines, text, color);
         }
-        for provider in &usage.providers {
-            push(
-                &mut lines,
-                format!(
-                    "{}: {}",
-                    provider.source.label(),
-                    tr_args(
-                        "stats.agent_provider_row",
-                        &[
-                            (
-                                "tokens",
-                                Arg::Str(format_tokens(provider.tokens.total()).as_str()),
-                            ),
-                            (
-                                "cost",
-                                Arg::Str(format!("${}", format_cost(provider.cost_usd)).as_str())
-                            ),
-                            ("events", Arg::Str(&provider.events.to_string())),
-                        ],
-                    )
-                ),
-                fg_text(),
-            );
-        }
-        if !usage.unpriced_models.is_empty() {
-            push(
-                &mut lines,
-                tr_args(
-                    "stats.agent_unpriced",
-                    &[("models", Arg::Str(&usage.unpriced_models.join(", ")))],
-                ),
-                muted(),
-            );
-        }
-        for limits in state.agent_history_limits() {
-            let plan = limits.plan.as_deref().unwrap_or("plan");
-            let text = if limits.status == "ok" {
-                limits
-                    .windows
-                    .iter()
-                    .map(|window| {
-                        tr_args(
-                            "shell.popovers.agent_rate",
-                            &[
-                                ("provider", Arg::Str(limits.provider.as_str())),
-                                ("plan", Arg::Str(plan)),
-                                (
-                                    "percent",
-                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
-                                ),
-                            ],
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ")
-            } else {
-                limits.error.clone().unwrap_or_default()
-            };
-            if !text.is_empty() {
-                push(&mut lines, text, muted());
-            }
+        for text in limit_lines(state) {
+            push(&mut lines, text, muted());
         }
     }
     let count = lines.len().max(1);
@@ -175,4 +76,115 @@ pub(super) fn external_usage_card(state: &State, width: f32) -> (El, f32) {
         card("stats.external".to_owned(), width, height, rows),
         height,
     )
+}
+
+/// The totals, the best day, one line per source and the models without a price.
+fn usage_lines(usage: &lumen_agent_history::UsageReport) -> Vec<(String, Color)> {
+    let mut out = Vec::new();
+    out.push((
+        tr_args(
+            "stats.agent_total",
+            &[
+                (
+                    "tokens",
+                    Arg::Str(format_tokens(usage.totals.total()).as_str()),
+                ),
+                (
+                    "cost",
+                    Arg::Str(format!("${}", format_cost(usage.cost_usd)).as_str()),
+                ),
+            ],
+        ),
+        fg_text(),
+    ));
+    out.push((
+        tr_args(
+            "a11y_i18n.plural.stats.agent_active_days",
+            &[("n", Arg::Usize(usage.active_days))],
+        ),
+        muted(),
+    ));
+    out.push((
+        tr_args(
+            "stats.agent_cache_share",
+            &[(
+                "pct",
+                Arg::Str(&format!("{}", (usage.cache_share * 100.0).round() as i64)),
+            )],
+        ),
+        muted(),
+    ));
+    if let Some(best) = &usage.best_day {
+        out.push((
+            tr_args("stats.agent_best_day", &[("day", Arg::Str(best.as_str()))]),
+            muted(),
+        ));
+    }
+    for provider in &usage.providers {
+        out.push((
+            format!(
+                "{}: {}",
+                provider.source.label(),
+                tr_args(
+                    "stats.agent_provider_row",
+                    &[
+                        (
+                            "tokens",
+                            Arg::Str(format_tokens(provider.tokens.total()).as_str()),
+                        ),
+                        (
+                            "cost",
+                            Arg::Str(format!("${}", format_cost(provider.cost_usd)).as_str())
+                        ),
+                        ("events", Arg::Str(&provider.events.to_string())),
+                    ],
+                )
+            ),
+            fg_text(),
+        ));
+    }
+    if !usage.unpriced_models.is_empty() {
+        out.push((
+            tr_args(
+                "stats.agent_unpriced",
+                &[("models", Arg::Str(&usage.unpriced_models.join(", ")))],
+            ),
+            muted(),
+        ));
+    }
+    out
+}
+
+/// What is left of each plan, or why it could not be read.
+fn limit_lines(state: &State) -> Vec<String> {
+    state
+        .agent_history_limits()
+        .iter()
+        .map(|limits| {
+            let plan = limits.plan.as_deref().unwrap_or("plan");
+            if limits.status == "ok" {
+                limits
+                    .windows
+                    .iter()
+                    .map(|window| {
+                        tr_args(
+                            "shell.popovers.agent_rate",
+                            &[
+                                ("provider", Arg::Str(limits.provider.as_str())),
+                                ("plan", Arg::Str(plan)),
+                                (
+                                    "percent",
+                                    Arg::Str(&format!("{}", window.used_percent.round() as i64)),
+                                ),
+                            ],
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ")
+            } else {
+                limits.error.clone().unwrap_or_default()
+            }
+        })
+        .filter(|text| !text.is_empty())
+        .collect()
 }

@@ -173,7 +173,19 @@ impl Watch {
             }
             Command::Focused(focused) => self.poller.set_focused(focused),
             Command::Notified(notified) => {
-                native::translate(&self.root, notified, &mut self.pending, &mut self.lost);
+                let mut events = Vec::new();
+                native::translate(&self.root, notified, &mut events, &mut self.lost);
+                if self
+                    .native
+                    .as_mut()
+                    .is_some_and(|native| !native.follow(&mut events))
+                {
+                    // Out of watches: walk the tree from here on.
+                    self.native = None;
+                    self.poller.walk_tree(true);
+                    self.lost = true;
+                }
+                self.pending.append(&mut events);
                 if self.pending.len() > MAX_PENDING {
                     self.pending.clear();
                     self.lost = true;

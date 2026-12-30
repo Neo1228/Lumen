@@ -51,7 +51,7 @@ pub(crate) struct StartForm {
     base: String,
     /// Workers and reviewers run behind Lumen's checks.
     gated: bool,
-    budget_dollars: u64,
+    budget_microusd: u64,
     agents: u32,
     error: Option<String>,
     phase: Phase,
@@ -63,7 +63,7 @@ pub struct OrchestrationStart<'a> {
     pub goal: &'a str,
     pub base: &'a str,
     pub gated: bool,
-    pub budget_dollars: u64,
+    pub budget_microusd: u64,
     pub agents: u32,
     pub error: Option<&'a str>,
     /// The tasks to read and edit before Go; `None` before there is a plan.
@@ -81,7 +81,7 @@ impl StartForm {
         };
         config.worker_kind = kind;
         config.reviewer_kind = kind;
-        config.budget_microusd = self.budget_dollars.saturating_mul(1_000_000);
+        config.budget_microusd = self.budget_microusd;
         config.max_concurrent = self.agents;
         config
     }
@@ -100,7 +100,7 @@ impl State {
             goal: &form.goal,
             base: &form.base,
             gated: form.gated,
-            budget_dollars: form.budget_dollars,
+            budget_microusd: form.budget_microusd,
             agents: form.agents,
             error: form.error.as_deref(),
             plan: match &form.phase {
@@ -120,7 +120,7 @@ impl State {
         if !form.open {
             form.open = true;
             form.gated = config.worker_kind == AgentKind::Provider;
-            form.budget_dollars = config.budget_microusd / 1_000_000;
+            form.budget_microusd = config.budget_microusd;
             form.agents = config.max_concurrent;
         }
         self.request_focus_key(ORCHESTRATION_GOAL_KEY);
@@ -147,10 +147,10 @@ impl State {
     /// Step the run's limit of money, in whole dollars; 0 is none.
     pub fn orchestration_step_start_budget(&mut self, delta: i32) {
         let form = &mut self.fleet.orchestration.start;
-        form.budget_dollars = form
-            .budget_dollars
-            .saturating_add_signed(i64::from(delta))
-            .min(1_000);
+        form.budget_microusd = form
+            .budget_microusd
+            .saturating_add_signed(i64::from(delta) * 1_000_000)
+            .min(1_000_000_000);
     }
 
     /// Step the run's limit of agents at once.
@@ -177,7 +177,7 @@ impl State {
         let goal = form.goal.clone();
         let form_config = StartForm {
             gated: form.gated,
-            budget_dollars: form.budget_dollars,
+            budget_microusd: form.budget_microusd,
             agents: form.agents,
             ..StartForm::default()
         };
@@ -239,7 +239,7 @@ impl State {
         let base = form.base.trim().to_owned();
         let form_config = StartForm {
             gated: form.gated,
-            budget_dollars: form.budget_dollars,
+            budget_microusd: form.budget_microusd,
             agents: form.agents,
             ..StartForm::default()
         };
@@ -296,7 +296,7 @@ impl State {
             open: true,
             goal: "Make uploads survive a dropped connection".to_owned(),
             gated: true,
-            budget_dollars: 5,
+            budget_microusd: 5_000_000,
             agents: 3,
             phase: Phase::Review((tasks, None)),
             ..StartForm::default()

@@ -83,7 +83,10 @@ fn run_live(
 struct NoReviewer;
 
 impl lumen_orchestration::ProviderHost for NoReviewer {
-    fn run(&self, _task: &lumen_orchestration::ProviderTask) -> lumen_orchestration::agent::AgentOutput {
+    fn run(
+        &self,
+        _task: &lumen_orchestration::ProviderTask,
+    ) -> lumen_orchestration::agent::AgentOutput {
         lumen_orchestration::agent::AgentOutput {
             code: Some(1),
             stdout: String::new(),
