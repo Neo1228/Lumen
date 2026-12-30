@@ -198,9 +198,11 @@ mod tests {
     fn clones_read_and_write_at_once_and_close_ends_a_blocked_read() {
         let (_runtime, mut here, mut there) = pair();
         let mut reading = here.try_clone().expect("clone");
+        let (arrived, has_arrived) = std::sync::mpsc::channel();
         let reader = std::thread::spawn(move || {
             let mut first = [0u8; 2];
             reading.read_exact(&mut first).expect("read");
+            arrived.send(()).expect("the test waits for this");
             let mut rest = [0u8; 8];
             (first, reading.read(&mut rest).expect("end after close"))
         });
@@ -210,7 +212,10 @@ mod tests {
         there.read_exact(&mut got).expect("read");
         assert_eq!(&got, b"out");
         there.write_all(b"in").expect("write");
-        std::thread::sleep(Duration::from_millis(20));
+        // A close drops what the clone has not read yet, so it waits until both bytes are in.
+        has_arrived
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the clone reads both bytes");
         here.close();
         assert_eq!(reader.join().expect("reader"), (*b"in", 0));
         assert!(here.write_all(b"late").is_err());
