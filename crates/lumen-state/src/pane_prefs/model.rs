@@ -206,11 +206,15 @@ pub struct PanePrefs {
     /// The file as this window last saw it; other windows write it too.
     #[serde(skip)]
     pub(crate) file: lumen_core::fsutil::SharedFile,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 impl Default for PanePrefs {
     fn default() -> Self {
         Self {
+            extra: Default::default(),
             default_agent: String::new(),
             permission: AgentPermission::Ask,
             permission_overrides: BTreeMap::new(),

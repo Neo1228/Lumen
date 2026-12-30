@@ -4,7 +4,8 @@ use super::gates::{gate_line, gate_row};
 use super::list::{needs_you, task_groups};
 use super::permission::{newest_answers, permission_card};
 use super::results::{apply_card, cost_text, interrupted_card};
-use super::{button_width, section_title};
+use super::start::start_card;
+use super::{button_width, decision_button, section_title};
 use crate::icons::AppIcon;
 use crate::state::i18n::format_datetime;
 use crate::state::{
@@ -164,6 +165,18 @@ pub(super) struct Stack {
 
 /// No run yet: how to start one.
 fn empty_page(state: &State, width: f32) -> (El, f32) {
+    if state.orchestration_start_form().is_some() {
+        let mut stack = Stack::default();
+        start_blocks(state, width, &mut stack);
+        let body = col()
+            .key("orchestration.body")
+            .size(Size::Fixed(width), Size::Fixed(stack.total))
+            .gap(SPACE_MD)
+            .children(stack.blocks);
+        return (body, stack.total);
+    }
+    let mut start = Stack::default();
+    start_blocks(state, width, &mut start);
     let mut actions = row()
         .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
         .gap(SPACE_MD)
@@ -208,6 +221,31 @@ fn empty_page(state: &State, width: f32) -> (El, f32) {
         .child(body)
         .child(kinds);
     (body, height)
+}
+
+/// The start form, or the button that opens it.
+fn start_blocks(state: &State, width: f32, stack: &mut Stack) {
+    if let Some((card, h)) = start_card(state, width) {
+        stack.blocks.push(card);
+        stack.total += h + 8.0;
+        return;
+    }
+    let label = tr("orchestration.start.open");
+    let button_w = button_width(&label, 96.0, width / 2.0);
+    stack.blocks.push(
+        row()
+            .size(Size::Fixed(width), Size::Fixed(28.0))
+            .align(Align::Center)
+            .child(decision_button(
+                state,
+                "orchestration.start.open",
+                &label,
+                true,
+                button_w,
+                State::orchestration_open_start,
+            )),
+    );
+    stack.total += 28.0 + 8.0;
 }
 
 /// Run totals, cost, goal, the run picker and what the last recovery requeued.
@@ -407,6 +445,7 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
     };
     let mut stack = Stack::default();
     header(state, run, width, &mut stack);
+    start_blocks(state, width, &mut stack);
     if let Some((block, h)) = needs_you(state, run, width) {
         stack.blocks.push(block);
         stack.total += h + 8.0;

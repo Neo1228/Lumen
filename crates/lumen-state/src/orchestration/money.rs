@@ -1,6 +1,6 @@
 //! What a run's agents cost, and adding to a budget that stopped it.
 
-use lumen_orchestration::model::{BUDGET_REACHED, Task, TaskState};
+use lumen_orchestration::model::{Task, TaskState};
 use lumen_orchestration::store::Store;
 
 use crate::State;
@@ -12,12 +12,7 @@ pub const ORCHESTRATION_BUDGET_STEP: u64 = 5_000_000;
 /// Whether `task` does not start because the run's budget is used up.
 #[must_use]
 pub fn orchestration_out_of_budget(task: &Task) -> bool {
-    matches!(task.state, TaskState::Pending | TaskState::Ready)
-        && (task.error.as_deref() == Some(BUDGET_REACHED)
-            || task
-                .blocked
-                .as_ref()
-                .is_some_and(|blocked| blocked.reason == BUDGET_REACHED))
+    matches!(task.state, TaskState::Pending | TaskState::Ready) && task.waits_for_budget()
 }
 
 impl State {

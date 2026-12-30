@@ -173,11 +173,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     let editing = state.inspector().edit_mode && state.inspector().editor.is_some();
     let folds: std::collections::HashMap<usize, usize> = state.editor_folds().into_iter().collect();
     // Lines that open an indentation block: a chevron in the gutter folds or unfolds them.
-    let foldable: Vec<usize> = state
-        .editor_fold_ranges()
-        .into_iter()
-        .map(|(first, _)| first)
-        .collect();
+    let foldable = state.editor_fold_ranges_shared();
     let marks = state.editor_marks();
     let (show_numbers, relative_numbers) = if editing {
         state.editor_number_mode()
@@ -272,8 +268,8 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
             scroll_top,
         };
         // Comments and strings opened above the window: scanned once, forward only.
-        let mut carry = crate::state::Carry::default();
-        let mut scanned = 0usize;
+        let mut scanned = visible.first().map_or(0, |first| first.0);
+        let mut carry = state.viewer_carry(syntax, &viewer.lines, scanned);
         for (line_index, _count, row_index) in visible {
             let line = line_at(line_index);
             while scanned < line_index {
@@ -377,12 +373,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     }
     let code_rows = text.code_field(state, &viewer.path, font_size);
     if !wrap {
-        let widest = viewer
-            .lines
-            .iter()
-            .map(|line| line.chars().count())
-            .max()
-            .unwrap_or(0);
+        let widest = state.viewer_widest_line(&viewer.lines);
         let content_w = 50.0 + widest as f32 * mono_width("M", font_size);
         if content_w > width - 16.0 {
             let inner = code_rows(col())
@@ -443,7 +434,8 @@ struct EditorLayer {
     show_numbers: bool,
     relative_numbers: bool,
     folds: std::collections::HashMap<usize, usize>,
-    foldable: Vec<usize>,
+    /// Fold ranges sorted by first line.
+    foldable: Arc<[(usize, usize)]>,
     marks: Option<crate::state::EditorMarks>,
     decor: crate::state::EditorDecor,
     breakpoints: Vec<(usize, crate::state::BpMark)>,
@@ -481,7 +473,7 @@ fn fold_row(
         String::new()
     };
     let flags = LineFlags {
-        has_match: page.hits.contains(&line_index),
+        has_match: page.hits.binary_search(&line_index).is_ok(),
         current_match: false,
         selected_line: page.selected_line == Some(line_index),
         diff_line: page.path.starts_with("git diff") || page.path.starts_with("diff "),
@@ -527,7 +519,7 @@ fn code_row(
     } = layer;
     let (editing, stopped_line, guide_unit) = (*editing, *stopped_line, *guide_unit);
     let flags = LineFlags {
-        has_match: page.hits.contains(&line_index),
+        has_match: page.hits.binary_search(&line_index).is_ok(),
         current_match: page.hits.get(page.search_index) == Some(&line_index),
         selected_line: page.selected_line == Some(line_index),
         diff_line: page.path.starts_with("git diff") || page.path.starts_with("diff "),
@@ -600,7 +592,9 @@ fn code_row(
     ));
     // Last, so its target wins over the gutter it overlaps.
     if chunk_index == 0
-        && foldable.contains(&line_index)
+        && foldable
+            .binary_search_by_key(&line_index, |(first, _)| *first)
+            .is_ok()
         && !folds.iter().any(|(f, _)| *f == line_index)
     {
         let label = tr_args(

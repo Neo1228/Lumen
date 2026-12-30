@@ -26,23 +26,40 @@ pub(super) struct Queue {
     refused: BTreeSet<String>,
 }
 
-/// The budget of a tree of runs: the smallest limit set, plus what a person added.
-fn budget_of(own: u64, now: u64, added: u64) -> u64 {
-    [own, now]
-        .into_iter()
-        .filter(|&limit| limit > 0)
-        .min()
-        .map_or(0, |limit| limit.saturating_add(added))
+/// The budget of a tree of runs: what it was started with, plus what a person added. The
+/// saved settings were only its default.
+fn budget_of(own: u64, added: u64) -> u64 {
+    if own == 0 {
+        added
+    } else {
+        own.saturating_add(added)
+    }
 }
 
-/// The share of `left` for one of `slots` dispatches still to be started. A backend that
-/// takes a cap gets the share; another, with a history in the run, sets aside what it cost on
-/// average.
-fn share_of(left: u64, slots: u64, mean: Option<u64>) -> Share {
+/// What a dispatch sets aside is reckoned from.
+#[derive(Clone, Copy, Debug)]
+enum Basis {
+    /// Its backend takes a cap, and its real cost replaces what is set aside: one of the
+    /// `slots` the run can still fill.
+    Capped { slots: u64 },
+    /// What such an agent cost on average in the run.
+    Mean(u64),
+    /// Nothing is known of the agent, and what is set aside may be all that is ever counted:
+    /// one of the run's `unfinished` tasks, this one among them.
+    Unknown { unfinished: u64 },
+}
+
+/// The share of `left` for one more dispatch.
+fn share_of(left: u64, basis: Basis) -> Share {
     if left < MIN_SHARE {
         return Share::Exhausted;
     }
-    Share::Reserve(mean.unwrap_or(left / slots.max(1)).min(left))
+    let share = match basis {
+        Basis::Capped { slots } => left / slots.max(1),
+        Basis::Mean(mean) => mean,
+        Basis::Unknown { unfinished } => (left / unfinished.max(1)).max(MIN_SHARE),
+    };
+    Share::Reserve(share.min(left))
 }
 
 impl Orchestrator {
@@ -83,11 +100,7 @@ impl Orchestrator {
         capped: bool,
     ) -> Result<Share, OrchestrationError> {
         let (root_id, root_budget) = self.root_of(&run.meta);
-        let budget = budget_of(
-            root_budget,
-            self.config.budget_microusd,
-            self.store.added_budget(&root_id)?,
-        );
+        let budget = budget_of(root_budget, self.store.added_budget(&root_id)?);
         if budget == 0 {
             return Ok(Share::Reserve(0));
         }
@@ -110,19 +123,33 @@ impl Orchestrator {
                 }
             })?;
         }
-        let mean = (!capped && !costs.is_empty())
-            .then(|| costs.iter().sum::<u64>() / u64::try_from(costs.len()).unwrap_or(1));
-        let ready = run
-            .tasks
-            .iter()
-            .filter(|task| task.state == TaskState::Ready)
-            .count();
-        let free = graph::free_slots(run, self.concurrency(run));
-        let slots = u64::try_from(free.min(ready)).unwrap_or(u64::MAX);
+        let basis = if capped {
+            let ready = run
+                .tasks
+                .iter()
+                .filter(|task| task.state == TaskState::Ready)
+                .count();
+            let free = graph::free_slots(run, self.concurrency(run));
+            Basis::Capped {
+                slots: u64::try_from(free.min(ready)).unwrap_or(u64::MAX),
+            }
+        } else if costs.is_empty() {
+            let unfinished = run
+                .tasks
+                .iter()
+                .filter(|task| !task.state.is_terminal())
+                .count();
+            Basis::Unknown {
+                unfinished: u64::try_from(unfinished).unwrap_or(u64::MAX),
+            }
+        } else {
+            let count = u64::try_from(costs.len()).unwrap_or(u64::MAX);
+            Basis::Mean(costs.iter().sum::<u64>() / count.max(1))
+        };
         let left = budget
             .saturating_sub(spend.charged_microusd())
             .saturating_sub(reserved);
-        Ok(share_of(left, slots, mean))
+        Ok(share_of(left, basis))
     }
 
     /// Say on a ready task that the budget holds it.
@@ -155,7 +182,7 @@ impl Orchestrator {
         let class = u8::from(!reviewer);
         let slot = self
             .store
-            .take_slot(self.config.max_agents, class, waiter)?;
+            .take_slot(run.meta.config.max_agents, class, waiter)?;
         if slot.is_none() {
             queue.refused.insert(run.meta.id.clone());
         }
@@ -168,7 +195,8 @@ impl Orchestrator {
         run_id: &str,
         task_id: &str,
     ) -> Result<(), OrchestrationError> {
-        let why = format!("no free agent slot (at most {})", self.config.max_agents);
+        let max = self.store.load_run(run_id)?.meta.config.max_agents;
+        let why = format!("no free agent slot (at most {max})");
         self.note_waiting(run_id, task_id, &why)
     }
 
@@ -309,20 +337,29 @@ mod tests {
     fn shares_never_add_up_to_more_than_what_is_left() {
         let (mut left, mut slots) = (3_000_000_u64, 6_u64);
         let mut shared = 0;
-        while let Share::Reserve(share) = share_of(left, slots, None) {
+        while let Share::Reserve(share) = share_of(left, Basis::Capped { slots }) {
             shared += share;
             left -= share;
             slots = slots.saturating_sub(1).max(1);
         }
         assert!(shared <= 3_000_000, "{shared}");
         assert_eq!(
-            share_of(2_000_000, 1, Some(9_000_000)),
+            share_of(2_000_000, Basis::Mean(9_000_000)),
             Share::Reserve(2_000_000)
         );
-        assert_eq!(share_of(499_999, 1, None), Share::Exhausted);
-        assert_eq!(budget_of(0, 5, 2), 7);
-        assert_eq!(budget_of(3, 5, 0), 3);
-        assert_eq!(budget_of(0, 0, 9), 0);
+        assert_eq!(
+            share_of(499_999, Basis::Capped { slots: 1 }),
+            Share::Exhausted
+        );
+        // Silent agents: ten dollars over five tasks, never less than the smallest share.
+        let unknown = |left, unfinished| share_of(left, Basis::Unknown { unfinished });
+        assert_eq!(unknown(10_000_000, 5), Share::Reserve(2_000_000));
+        assert_eq!(unknown(1_000_000, 5), Share::Reserve(MIN_SHARE));
+        assert_eq!(unknown(600_000, 0), Share::Reserve(600_000));
+        assert_eq!(budget_of(3, 0), 3);
+        assert_eq!(budget_of(3, 2), 5);
+        // Started without one: only what a person adds since.
+        assert_eq!(budget_of(0, 9), 9);
     }
 
     #[test]
@@ -339,6 +376,9 @@ mod tests {
             max_retries: None,
             timeout_secs: None,
         };
+        let mut settings = orch.config().clone();
+        settings.budget_microusd = 5_000_000;
+        orch.save_config(settings).expect("config");
         let mut start = || {
             orch.start_with_specs("goal", None, None, vec![spec.clone()], dir.to_path_buf())
                 .expect("run")
@@ -347,9 +387,6 @@ mod tests {
         for _ in 0..30 {
             start();
         }
-        let mut settings = orch.config().clone();
-        settings.budget_microusd = 5_000_000;
-        orch.save_config(settings).expect("config");
         crate::store::LOOKS.with(|looks| looks.set(0));
         orch.share(&first, "claude", false).expect("share");
         let looks = crate::store::LOOKS.with(std::cell::Cell::get);

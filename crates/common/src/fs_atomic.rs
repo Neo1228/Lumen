@@ -1,9 +1,11 @@
 //! Crash-safe file replacement: unique sibling temp file, fsync, rename, directory fsync.
 //! `lumen_core::fsutil` re-exports these for the stores.
 
+use std::collections::BTreeSet;
 use std::io::{Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
 
 /// Unique sibling temp path so concurrent writers never share a temp file.
 fn unique_tmp_path(target: &Path) -> PathBuf {
@@ -110,6 +112,29 @@ pub fn write_private_steps(target: &Path, contents: &[u8]) -> Result<(), StepErr
     write_steps(target, true, |file| file.write_all(contents))
 }
 
+/// Files whose content could neither be read nor copied aside, so nothing may replace them.
+static HELD: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Refuse every replacement of `path` by this module until [`release`].
+pub fn hold(path: &Path) {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(path.to_path_buf());
+}
+
+/// `path` was read or copied aside after all.
+pub fn release(path: &Path) {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .remove(path);
+}
+
+fn is_held(path: &Path) -> bool {
+    HELD.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .contains(path)
+}
+
 fn write_steps(
     target: &Path,
     private: bool,
@@ -120,6 +145,16 @@ fn write_steps(
         let temp = tmp.clone();
         move |error| StepError { step, temp, error }
     };
+    if is_held(target) {
+        let why = format!(
+            "{} was not saved: what it holds could not be read or copied aside",
+            target.display()
+        );
+        return Err(at(Step::Create)(std::io::Error::new(
+            std::io::ErrorKind::PermissionDenied,
+            why,
+        )));
+    }
     let result = (|| {
         let mut file = create_tmp(&tmp, private).map_err(at(Step::Create))?;
         fill(&mut file).map_err(at(Step::Write))?;

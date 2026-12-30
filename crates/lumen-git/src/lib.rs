@@ -12,5 +12,6 @@ mod error;
 pub mod notes;
 pub mod scm;
 pub mod status;
+pub mod uncommitted;
 
 pub use error::{Blocked, GitError, git_command, run_shell_in};

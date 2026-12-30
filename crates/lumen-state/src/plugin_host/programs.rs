@@ -92,7 +92,11 @@ fn program(
         format!("  ({})", concerns.join(", "))
     };
     out.push(format!("{mark} {}: {}{note}", word(name), line.join(" ")));
-    for (key, value) in env {
+    // Set by Lumen when it imports a package: they only name the plugin's own folders.
+    for (key, value) in env
+        .iter()
+        .filter(|(key, _)| !matches!(key.as_str(), "PLUGIN_ROOT" | "PLUGIN_DATA"))
+    {
         let (mark, note) = if loads_code(key) {
             ("!", format!("  ({})", tr("plugins.consent.flag_loader")))
         } else {

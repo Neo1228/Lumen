@@ -550,7 +550,7 @@ impl State {
             ));
             return;
         }
-        self.forge.pr.action = Some("Posting comment…".to_owned());
+        self.forge.pr.action = Some(lumen_i18n::tr("forge.msg.posting_comment"));
         self.forge.pr.action_error = None;
         let body = body.to_owned();
         let cwd = self.ws.cwd.clone();

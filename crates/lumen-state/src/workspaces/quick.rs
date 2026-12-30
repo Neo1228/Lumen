@@ -4,6 +4,7 @@
 
 use std::path::{Path, PathBuf};
 
+use lumen_core::fsutil::SharedFile;
 use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
 use serde::{Deserialize, Serialize};
@@ -168,6 +169,7 @@ pub struct QuickManageView {
 pub(crate) struct QuickState {
     pub(crate) commands: Vec<QuickCommand>,
     pub(crate) path: PathBuf,
+    file: SharedFile,
     pub(crate) label: TextField,
     pub(crate) command: TextField,
     pub(crate) enter: bool,
@@ -181,29 +183,20 @@ pub(crate) struct QuickState {
     error: Option<String>,
 }
 
-/// The saved commands. A file that cannot be used is copied to `.corrupt` first, because the next
-/// save replaces it.
-fn load_commands(path: &Path) -> Vec<QuickCommand> {
-    let Ok(meta) = std::fs::metadata(path) else {
-        return Vec::new();
-    };
-    let parsed = (meta.len() <= MAX_BYTES)
-        .then(|| std::fs::read_to_string(path).ok())
-        .flatten()
-        .and_then(|text| serde_json::from_str(&text).ok());
-    parsed.unwrap_or_else(|| {
-        lumen_core::fsutil::preserve_corrupt(path);
-        Vec::new()
-    })
+fn parse_commands(text: &str) -> Option<Vec<QuickCommand>> {
+    serde_json::from_str(text).ok()
 }
 
 impl QuickState {
     pub(crate) fn load(dir: &Path) -> Self {
         let path = dir.join(FILE);
-        let commands = load_commands(&path);
+        let commands: Vec<QuickCommand> =
+            lumen_common::store_file::load_json_capped(&path, MAX_BYTES);
+        let file = SharedFile::read(&path, &commands);
         Self {
             commands: commands.into_iter().take(MAX_QUICK_COMMANDS).collect(),
             path,
+            file,
             label: field(""),
             command: field(""),
             enter: true,
@@ -217,12 +210,11 @@ impl QuickState {
         }
     }
 
-    fn save(&self) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(&self.commands).map_err(|err| err.to_string())?;
-        if let Some(parent) = self.path.parent() {
-            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
-        }
-        lumen_core::fsutil::write_atomic(&self.path, text).map_err(|err| err.to_string())
+    /// Write the list, keeping what other windows added or removed meanwhile.
+    pub(crate) fn save(&mut self) -> Result<(), String> {
+        self.file
+            .save(&self.path, MAX_BYTES, &mut self.commands, parse_commands)
+            .map_err(|err| err.to_string())
     }
 }
 

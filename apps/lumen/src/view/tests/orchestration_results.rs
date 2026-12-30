@@ -120,7 +120,10 @@ fn a_row_opens_into_its_card() {
 fn the_settings_step_the_agents_of_this_computer() {
     let dir = TestDir::with_prefix("lumen-view-held", "agents");
     let mut state = State::new_with_data_dir(dir.join("data"));
-    state.show_settings_anchor(crate::state::SettingsPane::Orchestration, "orchestration-parallel");
+    state.show_settings_anchor(
+        crate::state::SettingsPane::Orchestration,
+        "orchestration-parallel",
+    );
     let before = state.orchestration_config().max_agents;
     let mut runtime = runtime_for(state, (1568.0, 2400.0));
     click(&mut runtime, "settings.orch.agents.up");
@@ -153,15 +156,66 @@ fn apply_and_undo_change_the_files_of_a_real_repository() {
     let result = commit("two\n");
     git(&repo, &["reset", "-q", "--hard", &base]);
     let mut state = State::new_with_data_dir(dir.join("data"));
+    state.set_workspace(&repo);
     state
         .orchestration_seed_ended_run(&repo, &base, &result)
         .expect("a stored run");
     finish_background_work(&mut state);
     let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    // The change can be read before it is applied.
+    click(&mut runtime, "orchestration.apply.review");
+    finish_background_work(runtime.state_mut());
+    runtime.frame(0.0);
+    let diff = runtime.state().diff().expect("the diff viewer");
+    assert!(
+        diff.files.iter().any(|file| file.path == "a.txt"),
+        "{diff:?}"
+    );
+    runtime.state_mut().open_orchestration_page();
+    finish_background_work(runtime.state_mut());
+    runtime.frame(0.0);
     for expected in ["two\n", "one\n"] {
         click(&mut runtime, "orchestration.apply.button");
         finish_background_work(runtime.state_mut());
         runtime.frame(0.0);
         assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
     }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_run_starts_from_a_typed_goal_after_its_plan_was_edited() {
+    use lumen_framework::{ImeEvent, KeyInput};
+    let dir = TestDir::with_prefix("lumen-view-held", "start");
+    let folder = dir.join("work");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    let plan = r#"echo '{"tasks":[{"id":"a","title":"First","prompt":"do a","deps":[]},{"id":"b","title":"Second","prompt":"do b","deps":["a"]}]}'"#;
+    state.orchestration_seed_planner(&folder, plan).unwrap();
+    let mut runtime = runtime_for(state, (1568.0, 1400.0));
+    assert!(runtime.focus_key_by_key(crate::state::ORCHESTRATION_GOAL_KEY));
+    runtime.input_ime(&ImeEvent::Commit("업로드를 고친다".into()));
+    runtime.input_key(&KeyInput::Enter);
+    lumen_common::testutil::wait_for("the plan", || {
+        runtime.state_mut().tick();
+        runtime
+            .state()
+            .orchestration_start_form()
+            .is_some_and(|form| form.plan.is_some())
+    });
+    runtime.frame(0.0);
+    assert!(
+        runtime.state().orchestration_view_run().is_none(),
+        "no worker yet"
+    );
+    click(&mut runtime, "orchestration.start.remove.0");
+    click(&mut runtime, "orchestration.start.go");
+    lumen_common::testutil::wait_for("the run", || {
+        runtime.state_mut().tick();
+        runtime.state().orchestration_view_run().is_some()
+    });
+    let run = runtime.state().orchestration_view_run().unwrap();
+    assert_eq!(run.meta.goal, "업로드를 고친다");
+    assert_eq!(run.tasks.len(), 1);
+    assert!(run.tasks[0].id == "b" && run.tasks[0].deps.is_empty());
 }

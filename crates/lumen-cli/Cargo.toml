@@ -16,7 +16,6 @@ workspace = true
 
 [dependencies]
 lumen-common.workspace = true
-lumen-computer.workspace = true
 lumen-core.workspace = true
 lumen-state.workspace = true
 lumen-companion.workspace = true

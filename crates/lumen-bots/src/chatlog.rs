@@ -25,7 +25,7 @@ fn clip(text: &str) -> String {
 /// The last [`HISTORY_TURNS`] turns of the log at `path` (empty when it is missing).
 #[must_use]
 pub(crate) fn load(path: &Path) -> Vec<Turn> {
-    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let text = lumen_common::store_file::read_text(path);
     let mut turns: Vec<Turn> = text
         .lines()
         .filter_map(|line| serde_json::from_str::<Line>(line).ok())

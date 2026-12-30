@@ -136,6 +136,7 @@ impl CompanionShare {
             else {
                 continue;
             };
+            // lossy-read: parts other windows publish; rewritten by their owner.
             let value = std::fs::read(&path)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());

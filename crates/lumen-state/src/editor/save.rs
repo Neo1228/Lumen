@@ -5,6 +5,7 @@ use crate::State;
 use crate::files::path_label;
 use crate::status::StatusMessage;
 use crate::types::FocusArea;
+use lumen_editor::editor::{DISK_CHANGED, READ_ONLY};
 
 impl State {
     // ---- mode, save, reload -------------------------------------------------------------------
@@ -266,7 +267,8 @@ impl State {
                 self.save();
                 self.run_after_save();
             }
-            Err(err) if err == "disk changed" => {
+            Err(err) if err == READ_ONLY => self.ask_about_read_only(&editor_path),
+            Err(err) if err == DISK_CHANGED => {
                 self.status = StatusMessage::info(lumen_i18n::tr_args(
                     "state.msg.arg0_changed_on_disk_save_to_overwrite_reload_to_reload",
                     &[(
@@ -283,6 +285,18 @@ impl State {
                 ))
             }
         }
+    }
+
+    /// Say that the file may not be written, and offer to overwrite it.
+    pub(super) fn ask_about_read_only(&mut self, path: &str) {
+        self.status = StatusMessage::info(lumen_i18n::tr_args(
+            "state.msg.arg0_is_read_only",
+            &[(
+                "arg0",
+                lumen_i18n::Arg::Str(&lumen_i18n::display_arg(&path)),
+            )],
+        ));
+        self.code.tools.prompt = Some(EditPrompt::ReadOnly);
     }
 
     /// Reload from disk after the user chose to drop their edits: the discarded text stays one
@@ -422,7 +436,7 @@ impl State {
             (EditPrompt::Conflict, PromptChoice::Compare) => {
                 self.compare_editor_with_disk();
             }
-            (EditPrompt::Conflict, PromptChoice::Overwrite) => {
+            (EditPrompt::Conflict | EditPrompt::ReadOnly, PromptChoice::Overwrite) => {
                 self.code.tools.prompt = None;
                 self.save_editor(true);
             }

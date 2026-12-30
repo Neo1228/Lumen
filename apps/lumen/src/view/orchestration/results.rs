@@ -4,16 +4,15 @@
 use super::{button_width, decision_button};
 use crate::state::{
     ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
-    OrchestrationTask as Task, OrchestrationTaskState as TaskState, orchestration_holds,
+    OrchestrationTask as Task, orchestration_holds,
     orchestration_out_of_budget,
 };
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::text::wrap_to_width;
 use crate::view::theme::{
     FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_text, muted, over, red, yellow,
 };
-use crate::view::widgets::{fixed_label, spacer};
+use crate::view::widgets::{paragraph, spacer};
 use lumen_i18n::Arg;
 
 /// Paths named on one line.
@@ -110,18 +109,18 @@ fn result_lines(task: &Task, held: bool) -> Vec<(String, Color)> {
     lines
 }
 
-/// `lines` wrapped to `width`, one label per row, and their height.
+/// Each of `lines` as a paragraph of `width`, and their height together.
 fn wrapped(lines: &[(String, Color)], width: f32) -> (Vec<El>, f32) {
-    let rows: Vec<El> = lines
+    let mut height = 0.0;
+    let blocks = lines
         .iter()
-        .flat_map(|(text, color)| {
-            wrap_to_width(text, FS_SMALL, width, false)
-                .into_iter()
-                .map(|line| fixed_label(&line, FS_SMALL, *color, LINE_H))
+        .map(|(text, color)| {
+            let (block, h) = paragraph(text, FS_SMALL, *color, width, LINE_H);
+            height += h;
+            block
         })
         .collect();
-    let height = rows.len() as f32 * LINE_H;
-    (rows, height)
+    (blocks, height)
 }
 
 fn card(key: String, rows: Vec<El>, height: f32, width: f32, border: Color) -> (El, f32) {
@@ -137,16 +136,55 @@ fn card(key: String, rows: Vec<El>, height: f32, width: f32, border: Color) -> (
     (card, height)
 }
 
-/// The files and doubts of one finished task, below its card. `None` when there is nothing.
-pub(super) fn result_card(run: &Run, task: &Task, width: f32) -> Option<(El, f32)> {
-    if task.state != TaskState::Passed {
-        return None;
-    }
+/// The commits to compare for `task`, when it changed something.
+fn task_range(task: &Task) -> Option<(String, String)> {
+    let result = task.result.as_ref()?;
+    (!result.commit.is_empty() && result.commit != result.start)
+        .then(|| (result.start.clone(), result.commit.clone()))
+}
+
+/// A button that opens the diff of `range`.
+fn review_button(
+    state: &State,
+    key: &str,
+    label_key: &str,
+    (from, to): (String, String),
+    max: f32,
+) -> (El, f32) {
+    let label = tr(label_key);
+    let width = button_width(&label, 72.0, max);
+    let button = decision_button(state, key, &label, false, width, move |s: &mut State| {
+        s.orchestration_review(&from, &to)
+    });
+    (button, width)
+}
+
+/// Buttons at the end of a card.
+fn button_row(inner: f32, buttons: Vec<El>) -> El {
+    row()
+        .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(spacer())
+        .children(buttons)
+}
+
+/// The files and doubts of one task's result, below its card, with its diff. `None` without
+/// a result worth a line.
+pub(super) fn result_card(state: &State, run: &Run, task: &Task, width: f32) -> Option<(El, f32)> {
+    let inner = width - 2.0 * SPACE_XL;
     let lines = result_lines(task, orchestration_holds(run, task));
-    if lines.is_empty() {
+    let range = task_range(task);
+    if lines.is_empty() && range.is_none() {
         return None;
     }
-    let (rows, height) = wrapped(&lines, width - 2.0 * SPACE_XL);
+    let (mut rows, mut height) = wrapped(&lines, inner);
+    if let Some(range) = range {
+        let key = format!("orchestration.result.{}.review", task.id);
+        let (button, _) = review_button(state, &key, "orchestration.review.task", range, inner);
+        rows.push(button_row(inner, vec![button]));
+        height += BUTTON_ROW_H;
+    }
     let key = format!("orchestration.result.{}", task.id);
     Some(card(key, rows, height, width, t().border))
 }
@@ -176,6 +214,12 @@ pub(super) fn held_card(state: &State, run: &Run, task: &Task, width: f32) -> (E
     let accept_w = button_width(&accept, 72.0, inner / 2.0);
     let cancel_w = button_width(&cancel, 72.0, inner - accept_w - SPACE_MD);
     let (yes, no) = (task.id.clone(), task.id.clone());
+    if let Some(range) = task_range(task) {
+        let key = format!("orchestration.held.{}.review", task.id);
+        let (button, _) = review_button(state, &key, "orchestration.review.task", range, inner);
+        rows.push(button_row(inner, vec![button]));
+        height += BUTTON_ROW_H;
+    }
     rows.push(
         row()
             .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
@@ -300,15 +344,32 @@ pub(super) fn apply_card(state: &State, width: f32) -> Option<(El, f32)> {
     } else {
         "orchestration.apply.apply"
     });
-    Some(action_card(
+    let inner = width - 2.0 * SPACE_XL;
+    let (mut rows, mut height) = wrapped(&lines, inner);
+    let mut buttons = Vec::new();
+    if let Some(range) = state.orchestration_preview_range() {
+        let key = "orchestration.apply.review";
+        let (button, _) = review_button(
+            state,
+            key,
+            "orchestration.review.combined",
+            range,
+            inner / 2.0,
+        );
+        buttons.push(button);
+    }
+    buttons.push(decision_button(
         state,
-        "orchestration.apply",
-        &lines,
-        &label,
         "orchestration.apply.button",
-        width,
+        &label,
+        true,
+        button_width(&label, 72.0, inner / 2.0),
         move |s: &mut State| s.orchestration_apply(applied),
-    ))
+    ));
+    rows.push(button_row(inner, buttons));
+    height += BUTTON_ROW_H;
+    let key = "orchestration.apply".to_owned();
+    Some(card(key, rows, height, width, t().border))
 }
 
 /// The run stopped for money: how much waits, and the one way to add to it.

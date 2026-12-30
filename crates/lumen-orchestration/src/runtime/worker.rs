@@ -67,14 +67,15 @@ impl Orchestrator {
         };
         let gate = task.gates.get(index).cloned();
         let agent = self.config.reviewer_agent.program.clone();
-        let in_process = self.config.reviewer_kind == AgentKind::Provider;
+        let kind = run.meta.config.reviewer_kind;
+        let in_process = kind == AgentKind::Provider;
         let dispatch_id = fresh_id("d");
         let recorded = self.store.with_lock(|store| {
             let mut run = store.load_run(run_id)?;
             if !waiting(&run) {
                 return Ok(false);
             }
-            let capped = self.takes_cost_cap(self.config.reviewer_kind, &agent);
+            let capped = self.takes_cost_cap(kind, &agent);
             let Share::Reserve(reserved) = self.share(&run, &agent, capped)? else {
                 return Ok(false);
             };
@@ -151,7 +152,7 @@ impl Orchestrator {
             timeout_secs: task.timeout_secs,
             role: "reviewer",
             depth: run.meta.depth.saturating_add(1),
-            kind: self.config.reviewer_kind,
+            kind: run.meta.config.reviewer_kind,
         })
     }
 
@@ -258,7 +259,7 @@ impl Orchestrator {
             dispatch_id,
             task_id: task.id.clone(),
             prompt,
-            kind: self.config.worker_kind,
+            kind: run.meta.config.worker_kind,
             config: self.worker_agent(task),
             worktree: self.task_cwd(run, task),
             timeout_secs: task.timeout_secs,

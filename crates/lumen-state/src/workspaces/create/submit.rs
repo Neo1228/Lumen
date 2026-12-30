@@ -76,6 +76,7 @@ impl State {
                 })
             })),
             progress,
+            started: Instant::now(),
             name,
             branch,
             prompt,
@@ -192,6 +193,7 @@ impl State {
                 task_result(&data_dir, report)
             })),
             progress,
+            started: Instant::now(),
             name,
             branch,
             prompt,

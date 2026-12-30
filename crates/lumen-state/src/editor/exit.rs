@@ -1,20 +1,14 @@
 //! Unsaved editor text at quit: ask before closing, and keep a copy of anything that would be
 //! lost when the close cannot be asked about (a termination signal, a system quit).
 
-use std::path::{Path, PathBuf};
-
-use lumen_core::fsutil::{ensure_private_dir, write_private};
+use std::path::Path;
 
 use crate::State;
 use crate::overlay_dialogs::{ConfirmFocus, ConfirmKind, ConfirmState};
+use crate::persist::SaveStatus;
 use crate::status::StatusMessage;
 use lumen_editor::editor::EditorState;
 use lumen_i18n::{Arg, display_arg, tr, tr_args};
-
-/// Folder in the data directory that receives copies of unsaved buffers.
-const BACKUP_DIR: &str = "unsaved";
-/// Marker listing backups the user has not been told about yet.
-const NOTICE_FILE: &str = "pending-notice";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct ExitGuard {
@@ -43,11 +37,24 @@ impl State {
         let lost = self.terminals_lost_on_quit();
         // The chat turn, its queued follow-ups and subagent runs all die with the process.
         let working = self.busy() || self.active_agents() > 0 || !self.chat.turn.queue.is_empty();
+        let unkept = self.unkept_reason().map(|reason| {
+            tr_args(
+                "editor_files.quit.not_saved",
+                &[("reason", Arg::Str(&display_arg(&reason)))],
+            )
+        });
         if dirty.is_empty() {
-            if lost == 0 && !working {
+            if lost == 0 && !working && unkept.is_none() {
                 return true;
             }
-            let mut body = Vec::new();
+            let title = if working {
+                "review_loop.quit.turn_title"
+            } else if lost > 0 {
+                "editor_files.quit.busy_title"
+            } else {
+                "editor_files.quit.not_saved_title"
+            };
+            let mut body = Vec::from_iter(unkept);
             if working {
                 body.push(tr("review_loop.quit.turn_body"));
                 let queued = self.chat.turn.queue.len();
@@ -63,11 +70,7 @@ impl State {
             }
             self.set_confirm(ConfirmState {
                 kind: ConfirmKind::QuitBusy,
-                title: tr(if working {
-                    "review_loop.quit.turn_title"
-                } else {
-                    "editor_files.quit.busy_title"
-                }),
+                title: tr(title),
                 body: body.join(" "),
                 confirm_label: tr("editor_files.quit.busy_confirm"),
                 destructive: true,
@@ -84,6 +87,10 @@ impl State {
         }
         let names = display_arg(&dirty.join(", "));
         let mut body = tr_args("editor_files.quit.body", &[("files", Arg::Str(&names))]);
+        if let Some(unkept) = unkept {
+            body.push(' ');
+            body.push_str(&unkept);
+        }
         if lost > 0 {
             body.push(' ');
             body.push_str(&tr("editor_files.quit.busy_body"));
@@ -253,59 +260,23 @@ impl State {
         self.request_window_command(lumen_input::WindowCommand::Close);
     }
 
-    /// On drop: copy every buffer that is still dirty, unless the user discarded it.
-    pub(crate) fn backup_unsaved_buffers(&self) {
-        if self.code.tools.exit.discarded {
-            return;
-        }
-        let resting = self
-            .code
-            .tools
-            .tabs
-            .slots
-            .iter()
-            .filter_map(|slot| slot.payload.as_ref())
-            .filter_map(|payload| payload.editor.as_ref());
-        let dirty: Vec<_> = self
-            .code
-            .editor
-            .iter()
-            .chain(resting)
-            .filter(|editor| editor.dirty)
-            .collect();
-        if dirty.is_empty() {
-            return;
-        }
-        let dir = self.host.data_dir.join(BACKUP_DIR);
-        if ensure_private_dir(&dir).is_err() {
-            return;
-        }
-        let stamp = lumen_core::timeutil::now_secs();
-        let mut written = 0_usize;
-        for (index, editor) in dirty.into_iter().enumerate() {
-            let name = Path::new(&editor.path)
-                .file_name()
-                .map(|name| name.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let target = dir.join(format!("{stamp}-{}-{index}-{name}", std::process::id()));
-            if write_private(&target, editor.text.as_bytes()).is_ok() {
-                written += 1;
-            }
-        }
-        if written > 0 {
-            let _ = write_private(&dir.join(NOTICE_FILE), b"");
-        }
+    /// On drop: keep copies of what is still unsaved, unless the user discarded it.
+    pub(crate) fn backup_unsaved_buffers(&mut self) {
+        self.close_recovery(self.code.tools.exit.discarded);
     }
 
-    /// At launch: say once where the copies of unsaved text went.
-    pub(crate) fn notice_unsaved_backups(&mut self) {
-        let dir: PathBuf = self.host.data_dir.join(BACKUP_DIR);
-        if std::fs::remove_file(dir.join(NOTICE_FILE)).is_ok() {
-            let shown = display_arg(&dir.display());
-            self.status = StatusMessage::info(tr_args(
-                "editor_files.quit.recovered",
-                &[("path", Arg::Str(&shown))],
-            ));
+    /// Why quitting now could lose something that was supposed to be kept: the chats could not
+    /// be saved, or the unsaved text could not be copied.
+    fn unkept_reason(&mut self) -> Option<String> {
+        self.flush_saves();
+        let store = match self.save_status() {
+            SaveStatus::Failed(reason) => Some(reason.clone()),
+            _ => None,
+        };
+        let copies = self.write_copies_now();
+        match (store, copies) {
+            (Some(store), Some(copies)) if store != copies => Some(format!("{store}; {copies}")),
+            (store, copies) => store.or(copies),
         }
     }
 }

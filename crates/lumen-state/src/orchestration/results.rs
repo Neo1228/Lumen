@@ -1,23 +1,19 @@
 //! What a person does with a run's results: release a held result's dependents or cancel them,
 //! apply the combined work to their files and undo it, and see that a run was interrupted.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::thread::JoinHandle;
 
-use lumen_common::hash::sha256_hex;
-use lumen_common::proc::engine_git;
-use lumen_orchestration::model::{Run, RunState, Task, TaskState};
+use lumen_orchestration::model::{DispatchStatus, Run, RunState, Task, TaskState};
 use lumen_orchestration::store::Store;
 use lumen_orchestration::{Combined, combined_preview};
-use lumen_workspace::worktree_scan::snapshot;
-use serde::{Deserialize, Serialize};
+use lumen_workspace::worktree_scan::apply::{self as checkout, Refused};
 
-use crate::State;
 use crate::status::StatusMessage;
+use crate::{DiffSource, State};
 
-/// The patch and the record of an apply that can still be undone, in the run's folder.
-const PATCH: &str = "applied.patch";
-const RECORD: &str = "applied.json";
+/// Seconds without output before a running task says it is silent.
+const SILENT_AFTER: u64 = 300;
 /// Paths named in one refusal.
 const NAMED: usize = 5;
 
@@ -26,20 +22,14 @@ const NAMED: usize = 5;
 enum Refusal {
     /// The run records no repository or no commit it started from.
     NoBase,
-    /// The finished tasks changed no file.
-    Nothing,
     /// Two results do not combine.
     Conflict(Vec<String>),
-    /// `git apply --check` refused: the files no longer match what the patch expects.
-    Differs(String),
-    /// Files changed after the apply.
-    Edited(Vec<String>),
-    Failed(String),
+    Git(Refused),
 }
 
 impl Refusal {
-    fn from_error(error: impl std::fmt::Display) -> Self {
-        Self::Failed(error.to_string())
+    fn failed(error: impl std::fmt::Display) -> Self {
+        Self::Git(Refused::Failed(error.to_string()))
     }
 
     fn message(&self) -> String {
@@ -56,21 +46,15 @@ impl Refusal {
         };
         match self {
             Self::NoBase => lumen_i18n::tr("orchestration.apply.no_base"),
-            Self::Nothing => lumen_i18n::tr("orchestration.apply.nothing"),
+            Self::Git(Refused::Nothing) => lumen_i18n::tr("orchestration.apply.nothing"),
             Self::Conflict(files) => with("orchestration.apply.conflict", "files", &listed(files)),
-            Self::Differs(why) => with("orchestration.apply.differs", "why", why),
-            Self::Edited(files) => with("orchestration.apply.edited", "files", &listed(files)),
-            Self::Failed(why) => with("orchestration.apply.failed", "why", why),
+            Self::Git(Refused::Differs(why)) => with("orchestration.apply.differs", "why", why),
+            Self::Git(Refused::Edited(files)) => {
+                with("orchestration.apply.edited", "files", &listed(files))
+            }
+            Self::Git(Refused::Failed(why)) => with("orchestration.apply.failed", "why", why),
         }
     }
-}
-
-/// What the applied files looked like right after, so an undo can tell a later edit.
-#[derive(Debug, Serialize, Deserialize)]
-struct Applied {
-    root: PathBuf,
-    /// Path from the root and the hash of its content; `None` for a removed file.
-    files: Vec<(String, Option<String>)>,
 }
 
 /// A combined preview being merged.
@@ -87,36 +71,12 @@ pub(crate) struct ResultsUi {
     pub(super) preview: Option<(String, Result<Combined, String>)>,
     /// The preview being merged off the UI thread.
     preview_job: Option<(String, PreviewThread)>,
+    /// The runs that wait for a person, as their inbox target and repository.
+    pub(super) waiting: Vec<(String, String)>,
     /// The task whose row is opened into its card.
     open: Option<String>,
     /// The shown run is unfinished and no process drives it.
     pub(super) interrupted: bool,
-}
-
-fn git(dir: &Path, args: &[&str]) -> Result<(bool, String), Refusal> {
-    let out = engine_git()
-        .arg("-C")
-        .arg(dir)
-        .args(args)
-        .stdin(std::process::Stdio::null())
-        .output()
-        .map_err(Refusal::from_error)?;
-    let text = if out.status.success() {
-        out.stdout
-    } else {
-        out.stderr
-    };
-    Ok((
-        out.status.success(),
-        String::from_utf8_lossy(&text).trim().to_owned(),
-    ))
-}
-
-fn git_ok(dir: &Path, args: &[&str]) -> Result<String, Refusal> {
-    match git(dir, args)? {
-        (true, out) => Ok(out),
-        (false, why) => Err(Refusal::Failed(why)),
-    }
 }
 
 /// What names the results of an ended run; `None` while it runs or changed nothing.
@@ -135,111 +95,30 @@ fn preview_key(run: &Run) -> Option<String> {
     (!commits.is_empty()).then(|| format!("{} {}", run.meta.id, commits.join(" ")))
 }
 
-fn content_hash(path: &Path) -> Option<String> {
-    let meta = std::fs::symlink_metadata(path).ok()?;
-    let bytes = if meta.is_symlink() {
-        std::fs::read_link(path)
-            .ok()?
-            .into_os_string()
-            .into_encoded_bytes()
-    } else if meta.is_file() {
-        std::fs::read(path).ok()?
-    } else {
-        return None;
-    };
-    Some(sha256_hex(&bytes))
-}
-
-/// `git apply` of `patch` at `root`, forwards or backwards, only after its own check passed.
-/// Plain: never `--3way`, which writes into the user's index.
-fn apply_patch(root: &Path, patch: &Path, reverse: bool) -> Result<(), Refusal> {
-    let patch = patch.to_string_lossy();
-    let mut args = vec!["apply", "--whitespace=nowarn"];
-    if reverse {
-        args.push("--reverse");
-    }
-    let mut check = args.clone();
-    check.extend(["--check", &patch]);
-    if let (false, why) = git(root, &check)? {
-        return Err(Refusal::Differs(why));
-    }
-    args.push(&patch);
-    git_ok(root, &args).map(drop)
-}
-
 /// Put the run's combined work into the files of its repository. The count of changed files.
 fn apply(data_dir: &Path, run_id: &str) -> Result<usize, Refusal> {
     let store = Store::new(data_dir);
-    let run = store.load_run(run_id).map_err(Refusal::from_error)?;
+    let run = store.load_run(run_id).map_err(Refusal::failed)?;
     let (Some(repo), Some(base)) = (&run.meta.repo, &run.meta.base_commit) else {
         return Err(Refusal::NoBase);
     };
-    let root = PathBuf::from(git_ok(Path::new(repo), &["rev-parse", "--show-toplevel"])?);
     let combined = combined_preview(&run)
-        .map_err(Refusal::from_error)?
-        .ok_or(Refusal::Nothing)?;
+        .map_err(Refusal::failed)?
+        .ok_or(Refusal::Git(Refused::Nothing))?;
     if let Some((_, files)) = combined.conflict {
         return Err(Refusal::Conflict(files));
     }
-    let tip = combined.commit.ok_or(Refusal::Nothing)?;
-    let dir = store.run_dir(run_id).map_err(Refusal::from_error)?;
-    let patch = dir.join(PATCH);
-    let output = format!("--output={}", patch.display());
-    git_ok(
-        &root,
-        &[
-            "diff-tree",
-            "-r",
-            "-p",
-            "--binary",
-            "--full-index",
-            "--no-renames",
-            "--no-ext-diff",
-            "--no-textconv",
-            &output,
-            base,
-            &tip,
-        ],
-    )?;
-    let files = snapshot::changes(&root, base, &tip).map_err(Refusal::from_error)?;
-    if files.is_empty() {
-        return Err(Refusal::Nothing);
-    }
-    apply_patch(&root, &patch, false)?;
-    let applied = Applied {
-        files: files
-            .into_iter()
-            .map(|file| {
-                let hash = content_hash(&root.join(&file.path));
-                (file.path, hash)
-            })
-            .collect(),
-        root,
-    };
-    let record = serde_json::to_vec(&applied).map_err(Refusal::from_error)?;
-    std::fs::write(dir.join(RECORD), record).map_err(Refusal::from_error)?;
-    Ok(applied.files.len())
+    let tip = combined.commit.ok_or(Refusal::Git(Refused::Nothing))?;
+    let keep = store.run_dir(run_id).map_err(Refusal::failed)?;
+    checkout::apply(Path::new(repo), base, &tip, &keep).map_err(Refusal::Git)
 }
 
 /// Take an apply back, unless a file it changed was edited since.
 fn undo(data_dir: &Path, run_id: &str) -> Result<usize, Refusal> {
-    let dir = Store::new(data_dir)
+    let keep = Store::new(data_dir)
         .run_dir(run_id)
-        .map_err(Refusal::from_error)?;
-    let record = std::fs::read(dir.join(RECORD)).map_err(Refusal::from_error)?;
-    let applied: Applied = serde_json::from_slice(&record).map_err(Refusal::from_error)?;
-    let edited: Vec<String> = applied
-        .files
-        .iter()
-        .filter(|(path, hash)| content_hash(&applied.root.join(path)) != *hash)
-        .map(|(path, _)| path.clone())
-        .collect();
-    if !edited.is_empty() {
-        return Err(Refusal::Edited(edited));
-    }
-    apply_patch(&applied.root, &dir.join(PATCH), true)?;
-    std::fs::remove_file(dir.join(RECORD)).map_err(Refusal::from_error)?;
-    Ok(applied.files.len())
+        .map_err(Refusal::failed)?;
+    checkout::undo(&keep).map_err(Refusal::Git)
 }
 
 /// Unfinished tasks of `run` that wait for `task`, directly or through one another.
@@ -292,9 +171,7 @@ impl State {
             Some(run) => {
                 let id = &run.meta.id;
                 (
-                    store
-                        .run_dir(id)
-                        .is_ok_and(|dir| dir.join(RECORD).is_file()),
+                    store.run_dir(id).is_ok_and(|dir| checkout::can_undo(&dir)),
                     run.state == RunState::Running
                         && !run.read_only
                         && !self.orchestration_driving(id)
@@ -337,7 +214,51 @@ impl State {
     /// Whether a preview, an apply or an undo is under way.
     pub(super) fn orchestration_results_busy(&self) -> bool {
         let results = &self.fleet.orchestration.results;
-        results.job.is_some() || results.preview_job.is_some()
+        results.job.is_some()
+            || results.preview_job.is_some()
+            || self.fleet.orchestration.start.busy()
+    }
+
+    /// Show what changed between two commits of the run in the app's diff viewer, every file.
+    pub fn orchestration_review(&mut self, from: &str, to: &str) {
+        let range = DiffSource::Range {
+            from: from.to_owned(),
+            to: to.to_owned(),
+        };
+        // The viewer reads the open project.
+        let here = self.orchestration_view_run().is_some_and(|run| {
+            let canonical = |path: &Path| lumen_common::paths::canonicalize(path).ok();
+            let repo = run
+                .meta
+                .repo
+                .as_deref()
+                .and_then(|repo| canonical(Path::new(repo)));
+            repo.zip(canonical(&self.ws.cwd))
+                .is_some_and(|(repo, cwd)| cwd.starts_with(repo))
+        });
+        if !here {
+            self.status = StatusMessage::info(lumen_i18n::tr("orchestration.review.other_project"));
+            return;
+        }
+        self.drop_page();
+        // A panel last read for another workspace resets on its next read, which would drop
+        // the diff opened here.
+        self.scm_refresh();
+        self.open_diff_for("", None, DiffSource::All(Box::new(range)), None);
+    }
+
+    /// What to compare to read the combined preview: the run's base and the joined commit.
+    #[must_use]
+    pub fn orchestration_preview_range(&self) -> Option<(String, String)> {
+        let base = self.orchestration_view_run()?.meta.base_commit.clone()?;
+        let tip = self.orchestration_preview()?.ok()?.commit.clone()?;
+        Some((base, tip))
+    }
+
+    /// Show the run `id` on the page.
+    pub(crate) fn open_orchestration_run(&mut self, id: &str) {
+        self.fleet.orchestration.selected = Some(id.to_owned());
+        self.open_orchestration_page();
     }
 
     /// Open the row of `task` into its card, or close it.
@@ -369,6 +290,19 @@ impl State {
         Some(crate::goal_check::elapsed_text(
             until.saturating_sub(started),
         ))
+    }
+
+    /// Minutes the agent at work on `task` has said nothing, from [`SILENT_AFTER`] on.
+    #[must_use]
+    pub fn orchestration_silent_minutes(&self, task: &Task) -> Option<u64> {
+        let heard = task
+            .dispatches
+            .iter()
+            .filter(|dispatch| dispatch.status == DispatchStatus::Running)
+            .filter_map(|dispatch| dispatch.heard_at)
+            .max()?;
+        let quiet = lumen_orchestration::now_secs().saturating_sub(heard);
+        (quiet >= SILENT_AFTER).then_some(quiet / 60)
     }
 
     /// Whether the shown run stopped with work left and nothing is carrying it on.
@@ -411,6 +345,7 @@ impl State {
 
     /// Say what a finished apply or undo did.
     pub(super) fn orchestration_finish_results(&mut self) {
+        self.orchestration_finish_start();
         self.orchestration_finish_preview();
         self.orchestration_finish_apply();
     }

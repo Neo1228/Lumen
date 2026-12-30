@@ -158,6 +158,8 @@ Chat	crates/lumen-state/src/draft.rs
 Chat	crates/lumen-state/src/evidence/*
 Chat	crates/lumen-state/src/goal_check.rs
 Chat	crates/lumen-state/src/goal_loop.rs
+Settings	crates/lumen-state/src/cli_install.rs
+Core	crates/common/src/cli_tool.rs
 Chat	crates/lumen-state/src/goal_loop/*
 Chat	crates/lumen-state/src/history_cli.rs
 Chat	crates/lumen-state/src/image_lightbox.rs

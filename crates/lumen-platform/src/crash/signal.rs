@@ -365,6 +365,7 @@ mod macos {
     }
 
     fn plain_crash(path: &Path) -> OsCrash {
+        // lossy-read: a crash report that is only read.
         let text = std::fs::read_to_string(path).unwrap_or_default();
         let exception_line = text
             .lines()
@@ -450,6 +451,7 @@ mod windows {
         }
         candidates.sort_by_key(|path| file_modified_secs(path));
         let path = candidates.pop()?;
+        // lossy-read: a crash report that is only read.
         let text = std::fs::read_to_string(&path).unwrap_or_default();
         let mut event_type = String::new();
         let mut sigs: Vec<String> = Vec::new();

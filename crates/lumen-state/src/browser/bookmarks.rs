@@ -18,13 +18,7 @@ impl State {
     /// copied to `browser-bookmarks.json.corrupt` before the next save replaces it.
     pub fn browser_load_bookmarks(&mut self) {
         let path = self.host.data_dir.join(BOOKMARKS_FILE);
-        let parsed = fs::read_to_string(&path)
-            .ok()
-            .and_then(|text| serde_json::from_str::<Vec<BrowserBookmark>>(&text).ok());
-        if parsed.is_none() && path.exists() {
-            lumen_core::fsutil::preserve_corrupt(&path);
-        }
-        self.preview.browser_ui.bookmarks = parsed.unwrap_or_default();
+        self.preview.browser_ui.bookmarks = lumen_common::store_file::load_json(&path);
     }
 
     fn browser_save_bookmarks(&mut self) -> Result<(), String> {

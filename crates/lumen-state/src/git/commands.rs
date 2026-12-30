@@ -269,15 +269,29 @@ impl State {
         let words: Vec<&str> = args.iter().map(String::as_str).collect();
         let command = git_command(&words);
         let (cwd, timeout) = (self.ws.cwd.clone(), self.ws.shell_timeout);
+        let cancel = std::sync::Arc::<std::sync::atomic::AtomicBool>::default();
+        if lumen_git::scm::rewrites_work(&words) {
+            self.scm.ops.cancel = Some(std::sync::Arc::clone(&cancel));
+        }
         self.spawn_task(
             command.clone(),
             move || {
                 let mut warnings = Warnings::default();
-                let result = secrets::git_gate(&cwd, &args, &accepted, &mut warnings)
-                    .and_then(|()| run_shell_in(&cwd, &command, timeout));
+                let result =
+                    secrets::git_gate(&cwd, &args, &accepted, &mut warnings).and_then(|()| {
+                        let words: Vec<&str> = args.iter().map(String::as_str).collect();
+                        if lumen_git::scm::rewrites_work(&words) {
+                            lumen_git::scm::git_text_cancellable(&cwd, &words, &cancel)
+                        } else {
+                            run_shell_in(&cwd, &command, timeout)
+                        }
+                    });
                 (args, result, warnings)
             },
             move |s, (args, result, warnings)| {
+                if !s.scm.ops.running {
+                    s.scm.ops.cancel = None;
+                }
                 if let Some(warning) = warnings.text() {
                     s.push_system(warning);
                 }

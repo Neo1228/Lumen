@@ -89,7 +89,7 @@ cross_clippy() {
 
 step_fmt() { cargo fmt --all --check; }
 # ui_guards.sh runs scripts/check_docs.sh.
-step_guards() { scripts/ci/ui_guards.sh --static && scripts/ci/file_size_ratchet.sh && scripts/ci/function_size_ratchet.sh && scripts/retro_guards.sh && scripts/ci/arch_check.sh; }
+step_guards() { scripts/ci/ui_guards.sh --static && scripts/ci/file_size_ratchet.sh && python3 scripts/ci/store_read_guard.py && scripts/ci/function_size_ratchet.sh && scripts/retro_guards.sh && scripts/ci/arch_check.sh; }
 step_portability() { scripts/ci/test_portability.py; }
 step_clippy() { cargo clippy ${FLAGS[@]+"${FLAGS[@]}"} --workspace --all-targets -- -D warnings; }
 step_rustdoc() { RUSTDOCFLAGS="-D warnings" cargo doc ${FLAGS[@]+"${FLAGS[@]}"} --workspace --no-deps; }

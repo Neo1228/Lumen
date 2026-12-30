@@ -2,34 +2,36 @@
 
 use super::*;
 
+/// The settings `config` can change.
+const OPTIONS: [&str; 24] = [
+    "--concurrency",
+    "--retries",
+    "--timeout",
+    "--coordinator-agent",
+    "--coordinator-args",
+    "--worker-agent",
+    "--worker-args",
+    "--reviewer-agent",
+    "--reviewer-args",
+    "--worker-kind",
+    "--reviewer-kind",
+    "--coordinator-prompt",
+    "--worker-prompt",
+    "--reviewer-prompt",
+    "--prompt-file",
+    "--tests-gate",
+    "--review-gate",
+    "--test-command",
+    "--max-depth",
+    "--max-agents",
+    "--budget",
+    "--auto-release",
+    "--coordinator-approvals",
+    "--terminal-approvals",
+];
+
 pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
-    let valued = [
-        "--concurrency",
-        "--retries",
-        "--timeout",
-        "--coordinator-agent",
-        "--coordinator-args",
-        "--worker-agent",
-        "--worker-args",
-        "--reviewer-agent",
-        "--reviewer-args",
-        "--worker-kind",
-        "--reviewer-kind",
-        "--coordinator-prompt",
-        "--worker-prompt",
-        "--reviewer-prompt",
-        "--prompt-file",
-        "--tests-gate",
-        "--review-gate",
-        "--test-command",
-        "--max-depth",
-        "--max-agents",
-        "--budget",
-        "--auto-release",
-        "--coordinator-approvals",
-        "--terminal-approvals",
-    ];
-    let args = Args::parse(rest, &valued, &["--json", "--reset"])?;
+    let args = Args::parse(rest, &OPTIONS, &["--json", "--reset"])?;
     let store = Store::new(dir);
     let live_config = live(dir, "orchestration.config", json!({}))?;
     let app_live = live_config.is_some();
@@ -41,6 +43,44 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if args.switch("--reset") {
         config = OrchestrationConfig::default();
     }
+    set_limits(&mut config, &args)?;
+    set_gates(&mut config, &args)?;
+    set_agents(&mut config, &args)?;
+    let changed = !args.values.is_empty() || args.switch("--reset");
+    if changed {
+        // Turning an approval on, or back to its default, lets someone new approve.
+        let grants = args.switch("--reset")
+            || [config.coordinator_approvals, config.terminal_approvals]
+                .iter()
+                .zip(["--coordinator-approvals", "--terminal-approvals"])
+                .any(|(on, flag)| *on && args.value(flag).is_some());
+        if grants {
+            permit_approval(dir, None, Action::Configure { grants }, true)?;
+        } else {
+            permit(dir, None, Action::Configure { grants })?;
+        }
+        if app_live {
+            if let Some(value) = live(dir, "orchestration.configure", json!({ "config": config }))?
+            {
+                config = serde_json::from_value::<OrchestrationConfig>(value)
+                    .map_err(|err| runtime(err.to_string()))?;
+            } else {
+                store.save_config(&config).map_err(runtime)?;
+            }
+        } else {
+            store.save_config(&config).map_err(runtime)?;
+        }
+    }
+    if args.json() {
+        print_json(&json!(config))?;
+    } else {
+        print_config(&config);
+    }
+    Ok(0)
+}
+
+/// How much may run, how long and at what cost.
+fn set_limits(config: &mut OrchestrationConfig, args: &Args) -> Result<(), CliError> {
     if let Some(raw) = args.value("--concurrency") {
         config.max_concurrent = raw
             .parse::<u32>()
@@ -69,6 +109,11 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(raw) = args.value("--budget") {
         config.budget_microusd = dollars(raw)?;
     }
+    Ok(())
+}
+
+/// Which checks apply and who may approve.
+fn set_gates(config: &mut OrchestrationConfig, args: &Args) -> Result<(), CliError> {
     if let Some(raw) = args.value("--tests-gate") {
         config.default_tests_gate = parse_on_off(raw, "--tests-gate")?;
     }
@@ -91,6 +136,11 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
         }
         config.test_command = command;
     }
+    Ok(())
+}
+
+/// Which agents do the work, and what they are told.
+fn set_agents(config: &mut OrchestrationConfig, args: &Args) -> Result<(), CliError> {
     if let Some(program) = args.value("--coordinator-agent") {
         config.coordinator_agent = agent_config(program, args.value("--coordinator-args"));
     }
@@ -121,99 +171,73 @@ pub(crate) fn cmd_config(rest: &[String], dir: &Path) -> Result<i32, CliError> {
     if let Some(prompt) = args.value("--reviewer-prompt") {
         config.reviewer_prompt = prompt.to_owned();
     }
-    let changed = !args.values.is_empty() || args.switch("--reset");
-    if changed {
-        // Turning an approval on, or back to its default, lets someone new approve.
-        let grants = args.switch("--reset")
-            || [config.coordinator_approvals, config.terminal_approvals]
-                .iter()
-                .zip(["--coordinator-approvals", "--terminal-approvals"])
-                .any(|(on, flag)| *on && args.value(flag).is_some());
-        if grants {
-            permit_approval(dir, None, Action::Configure { grants }, true)?;
-        } else {
-            permit(dir, None, Action::Configure { grants })?;
+    Ok(())
+}
+
+fn print_config(config: &OrchestrationConfig) {
+    println!("concurrency: {}", config.max_concurrent);
+    println!("retries: {}", config.max_retries);
+    println!("timeout: {}s", config.timeout_secs);
+    println!("worker depth: {}", config.max_worker_depth);
+    println!("agents at once on this computer: {}", config.max_agents);
+    println!(
+        "budget per run: {}",
+        match config.budget_microusd {
+            0 => "off".to_owned(),
+            amount => format!(
+                "${:.2} (running agents can pass it)",
+                amount as f64 / 1_000_000.0
+            ),
         }
-        if app_live {
-            if let Some(value) = live(dir, "orchestration.configure", json!({ "config": config }))?
-            {
-                config = serde_json::from_value::<OrchestrationConfig>(value)
-                    .map_err(|err| runtime(err.to_string()))?;
-            } else {
-                store.save_config(&config).map_err(runtime)?;
-            }
+    );
+    println!(
+        "tests gate: {} ({})",
+        if config.default_tests_gate {
+            "on"
         } else {
-            store.save_config(&config).map_err(runtime)?;
+            "off"
+        },
+        config.test_command.join(" ")
+    );
+    println!(
+        "review gate: {}",
+        if config.default_review_gate {
+            "on"
+        } else {
+            "off"
         }
-    }
-    if args.json() {
-        print_json(&json!(config))?;
-    } else {
-        println!("concurrency: {}", config.max_concurrent);
-        println!("retries: {}", config.max_retries);
-        println!("timeout: {}s", config.timeout_secs);
-        println!("worker depth: {}", config.max_worker_depth);
-        println!("agents at once on this computer: {}", config.max_agents);
-        println!(
-            "budget per run: {}",
-            match config.budget_microusd {
-                0 => "off".to_owned(),
-                amount => format!(
-                    "${:.2} (running agents can pass it)",
-                    amount as f64 / 1_000_000.0
-                ),
-            }
-        );
-        println!(
-            "tests gate: {} ({})",
-            if config.default_tests_gate {
-                "on"
-            } else {
-                "off"
-            },
-            config.test_command.join(" ")
-        );
-        println!(
-            "review gate: {}",
-            if config.default_review_gate {
-                "on"
-            } else {
-                "off"
-            }
-        );
-        println!(
-            "auto release: {}",
-            if config.worker_auto_release {
-                "on"
-            } else {
-                "off"
-            }
-        );
-        println!(
-            "coordinator approvals: {}",
-            if config.coordinator_approvals {
-                "on"
-            } else {
-                "off"
-            }
-        );
-        println!(
-            "coordinator agent: {}",
-            agent_line(&config.coordinator_agent)
-        );
-        println!(
-            "worker agent: {} ({})",
-            agent_line(&config.worker_agent),
-            config.worker_kind.label()
-        );
-        println!(
-            "reviewer agent: {} ({})",
-            agent_line(&config.reviewer_agent),
-            config.reviewer_kind.label()
-        );
-        println!("coordinator prompt: {}", config.coordinator_prompt);
-    }
-    Ok(0)
+    );
+    println!(
+        "auto release: {}",
+        if config.worker_auto_release {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    println!(
+        "coordinator approvals: {}",
+        if config.coordinator_approvals {
+            "on"
+        } else {
+            "off"
+        }
+    );
+    println!(
+        "coordinator agent: {}",
+        agent_line(&config.coordinator_agent)
+    );
+    println!(
+        "worker agent: {} ({})",
+        agent_line(&config.worker_agent),
+        config.worker_kind.label()
+    );
+    println!(
+        "reviewer agent: {} ({})",
+        agent_line(&config.reviewer_agent),
+        config.reviewer_kind.label()
+    );
+    println!("coordinator prompt: {}", config.coordinator_prompt);
 }
 
 pub(crate) fn parse_on_off(raw: &str, flag: &str) -> Result<bool, CliError> {

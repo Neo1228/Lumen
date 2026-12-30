@@ -363,6 +363,7 @@ pub fn finish_pending(data_dir: &Path, running_version: &str) -> Option<Outcome>
     let dir = updates_dir(data_dir);
     let pending: Pending =
         serde_json::from_slice(&std::fs::read(dir.join(PENDING_FILE)).ok()?).ok()?;
+    // lossy-read: the result of an update, only reported.
     let result = std::fs::read_to_string(dir.join(RESULT_FILE)).unwrap_or_default();
     let outcome = if running_version == pending.to_version {
         Outcome::Applied {

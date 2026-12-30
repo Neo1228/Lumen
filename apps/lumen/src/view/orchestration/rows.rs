@@ -3,11 +3,12 @@
 use super::results::cost_text;
 use super::{button_width, pill, state_color, state_label};
 use crate::state::{OrchestrationSpend as Spend, OrchestrationTask as Task};
-use crate::view::i18n::tr;
+use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
 use crate::view::text::{fit_text, text_width_px};
 use crate::view::theme::{FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, edges, fg_text, muted, over};
 use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
+use lumen_i18n::Arg;
 
 /// Below this width a row takes two lines.
 const ONE_LINE_W: f32 = 720.0;
@@ -19,11 +20,35 @@ fn facts(state: &State, task: &Task, reason: Option<String>) -> String {
     for dispatch in &task.dispatches {
         spend.add(dispatch);
     }
-    [reason, state.orchestration_age(task), cost_text(spend)]
-        .into_iter()
-        .flatten()
-        .collect::<Vec<_>>()
-        .join(" · ")
+    let lines = task
+        .result
+        .as_ref()
+        .filter(|result| result.lines_added + result.lines_removed > 0)
+        .map(|result| format!("+{} \u{2212}{}", result.lines_added, result.lines_removed));
+    let silent = state.orchestration_silent_minutes(task).map(|minutes| {
+        let n = usize::try_from(minutes).unwrap_or(usize::MAX);
+        tr_args("orchestration.row.silent", &[("n", Arg::Usize(n))])
+    });
+    // The words behind these are on the card the row opens into.
+    let result = task.result.as_ref();
+    let conflicts = result
+        .is_some_and(|r| !r.conflicts_with.is_empty() || !r.conflicts_with_base.is_empty())
+        .then(|| tr("orchestration.row.conflicts"));
+    let warnings = (task.flaky || result.is_some_and(|r| r.tests_prove_nothing))
+        .then(|| tr("orchestration.row.warnings"));
+    [
+        reason,
+        conflicts,
+        warnings,
+        silent,
+        lines,
+        state.orchestration_age(task),
+        cost_text(spend),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>()
+    .join(" · ")
 }
 
 pub(super) fn task_row(
@@ -50,7 +75,7 @@ pub(super) fn task_row(
     let facts_w = if narrow {
         0.0
     } else {
-        (text_width_px(&facts, FS_SMALL, false) + 4.0).min(rest * 0.6)
+        (text_width_px(&facts, FS_SMALL, false) + 16.0).min(rest * 0.6)
     };
     let title_w = (rest - facts_w - SPACE_MD).max(40.0);
     let mut head = row()

@@ -94,14 +94,7 @@ pub(crate) struct PetState {
 impl PetState {
     pub(crate) fn new(data_dir: &Path) -> Self {
         let path = data_dir.join(FILE);
-        let prefs = if std::fs::metadata(&path).is_ok_and(|meta| meta.len() <= MAX_BYTES) {
-            std::fs::read_to_string(&path)
-                .ok()
-                .and_then(|text| serde_json::from_str(&text).ok())
-                .unwrap_or_default()
-        } else {
-            PetPrefs::default()
-        };
+        let prefs: PetPrefs = lumen_common::store_file::load_json_capped(&path, MAX_BYTES);
         Self {
             prefs,
             dir: data_dir.to_path_buf(),

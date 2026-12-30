@@ -124,6 +124,7 @@ pub(super) fn run_plugin(args: &[String], data_dir: Option<&Path>) -> Result<i32
         "audit" => show_audit(&parsed, &data, json_out),
         "logs" => {
             let id = one(&parsed, sub, "<id>")?;
+            // lossy-read: a log that is only printed.
             let text = std::fs::read_to_string(log_path(&data, &id)).unwrap_or_default();
             let lines: Vec<&str> = text.lines().collect();
             let skip = lines.len().saturating_sub(200);

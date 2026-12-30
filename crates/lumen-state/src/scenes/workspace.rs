@@ -335,6 +335,7 @@ impl State {
                 result: String::new(),
             });
             sessions.push(Session {
+                extra: Default::default(),
                 id: id.to_owned(),
                 parent_id: None,
                 title: title.to_owned(),

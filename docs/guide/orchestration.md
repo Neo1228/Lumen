@@ -2,6 +2,10 @@
 
 Orchestration coordinates several agent CLI sessions on one goal: a coordinator turns the goal into a task graph with dependencies, each task runs in its own git worktree, and tests/review gates decide whether it passes.
 
+## Start in the app
+
+Open the Orchestration page and press **New run** (or run **Start an orchestration run** from the command palette). Type the goal, adjust the base branch, agent kind, budget and agents at once, then **Plan**. No worker starts until you have read the plan, edited or removed tasks and pressed **Go**.
+
 ## Quick start
 
 ```sh
@@ -117,19 +121,21 @@ Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md)
 
 When a worker reports success, what it left in its worktree becomes one commit on the task's branch (also kept at `refs/lumen/orchestrate/<run>/<task>`), so the worktree is clean and your own checkout is not touched. New key and `.env` files and files over 20 MB stay out of the commit. A task starts from its dependency's commit, or from a merge of several; a conflict blocks it.
 
-Its dependents wait for you when a task changed or removed existing tests or a file that decides what a check runs, left files out, or the commit may be incomplete. Accept with **Accept** on its card under **Needs you**, or `lumen orchestrate gate --task ID --approve`; **Cancel waiting tasks** keeps the work out of the rest of the run. `status` also says when added tests pass without the change, and which results conflict. Nothing is merged for you: take a result with `git merge --squash <branch>`. Once a run has ended, **Apply to my files** puts the finished tasks' changes into your checkout with a plain `git apply` after `git apply --check`, so nothing is staged or committed and a mismatch changes nothing. **Undo apply** takes them back, and refuses when one of those files was edited since.
+Its dependents wait for you when a task changed or removed existing tests or a file that decides what a check runs, left files out, or the commit may be incomplete. Accept with **Accept** on its card under **Needs you**, or `lumen orchestrate gate --task ID --approve`; **Cancel waiting tasks** keeps the work out of the rest of the run. `status` also says when added tests pass without the change, and which results conflict. Nothing is merged for you: take a result with `git merge --squash <branch>`. Once a run has ended, **Apply to my files** puts the finished tasks' changes into your checkout with a plain `git apply` after `git apply --check`, so nothing is staged or committed and a mismatch changes nothing. **View changes** on a result or held card, and **View all changes** on the results card, open the diff first. **Undo apply** takes them back, and refuses when one of those files was edited since.
 
 Only one task works in a folder at a time, across runs; without a repository that makes tasks take turns. A run started by an agent in its task's folder works under that task's hold.
 
 ## Cost and capacity
 
-Each dispatch records what its agent reported. For an agent that reports no cost, or was stopped before it could, the money set aside for it counts against the budget and is shown as assumed. `status` shows the run's total as an estimate at API list price; agents that report nothing (command agents) are "not measured", never zero.
+Each dispatch records what its agent reported. For an agent that reports no cost, or was stopped before it could, the money set aside for it counts against the budget and is shown as assumed. With nothing yet known of such an agent, that is what is left divided by the tasks not finished, at least $0.50. `status` shows the run's total as an estimate at API list price; agents that report nothing (command agents) are "not measured", never zero.
 
 A retry or an answered question goes on in the earlier session where the backend keeps one. Claude Code is handed its share as a cap (`--max-budget-usd`); for other backends Lumen stops only after the turn's usage arrives.
 
 `lumen orchestrate config --budget 5` limits what a run, with the runs nested under it, may cost (0: no limit). Each dispatch sets part of what is left aside; below $0.50 nothing more starts and ready tasks say so. `lumen orchestrate budget --add 2` raises one run's budget, typed at a terminal. An agent stopped at its share is started once more, then the task waits for you.
 
 A usage limit or a sign-in problem holds every task of that agent until the time the provider names, or until you retry; Claude Code is not left waiting out a limit by itself.
+
+A run keeps the budget, the number of tasks at once, the number of agents and the agent kinds it was started with; the saved settings are only their defaults. A run started by an agent can only be tighter than the run above it. To let a run cost more, add to its budget.
 
 At most `max_agents` agents run at once on this computer, over all runs (4, or 2 with 8 GB of memory or less). Runs queue for a free slot in order of arrival, reviewers first. A nested run borrows its parent's slot for one agent.
 

@@ -7,6 +7,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use lumen_core::jobs::{Job, JobPoll};
 use lumen_core::textfield::TextField;
@@ -245,6 +246,7 @@ impl Created {
 struct CreateRun {
     job: Job<Result<Created, String>>,
     progress: Arc<Mutex<String>>,
+    started: Instant,
     name: String,
     branch: String,
     prompt: String,

@@ -161,6 +161,9 @@ pub struct WorkflowPrefs {
     /// The file as this window last saw it; other windows write it too.
     #[serde(skip)]
     pub(crate) file: lumen_core::fsutil::SharedFile,
+    /// What a newer build stored and this one does not know.
+    #[serde(flatten)]
+    pub(crate) extra: lumen_core::lenient::Extra,
 }
 
 /// Background fetch intervals offered in Settings, in minutes (0 is off).
@@ -171,6 +174,7 @@ const COMMIT_HINT_MAX: usize = 300;
 impl Default for WorkflowPrefs {
     fn default() -> Self {
         Self {
+            extra: Default::default(),
             tasks_source: "all".to_owned(),
             tasks_kind: "all".to_owned(),
             tasks_state: "open".to_owned(),

@@ -250,3 +250,60 @@ fn a_detached_save_refuses_a_file_that_changed_since_the_read() -> Result<(), St
     assert_eq!(read_file(&dir.path().join("a.txt"))?, "xone");
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_read_only_file_is_replaced_only_when_the_user_insists() -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt as _;
+    let dir = TestDir::new("editor-readonly");
+    let path = dir.path().join("a.txt");
+    write_file(&path, b"old")?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).map_err(|e| e.to_string())?;
+    let mut editor = load(dir.path(), "a.txt", 1024)?;
+    editor.insert_str("new ");
+    assert_eq!(editor.save(dir.path()), Err(READ_ONLY.to_owned()));
+    assert_eq!(read_file(&path)?, "old");
+    editor.force_save(dir.path())?;
+    assert_eq!(read_file(&path)?, "new old");
+    let mode = fs::metadata(&path)
+        .map_err(|e| e.to_string())?
+        .permissions();
+    assert_eq!(mode.mode() & 0o777, 0o444);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_save_keeps_hard_links_and_extended_attributes() -> Result<(), String> {
+    use std::os::unix::fs::MetadataExt as _;
+    let dir = TestDir::new("editor-metadata");
+    let (path, link) = (dir.path().join("a.txt"), dir.path().join("b.txt"));
+    write_file(&path, b"a longer old text")?;
+    fs::hard_link(&path, &link).map_err(|e| e.to_string())?;
+    let tagged = cfg!(target_os = "macos")
+        && lumen_common::proc::command("/usr/bin/xattr")
+            .args(["-w", "user.lumen", "kept"])
+            .arg(&path)
+            .status()
+            .is_ok_and(|status| status.success());
+    let inode = fs::metadata(&path).map_err(|e| e.to_string())?.ino();
+    let mut editor = load(dir.path(), "a.txt", 1024)?;
+    editor.text = "new".to_owned();
+    editor.save(dir.path())?;
+    assert_eq!(read_file(&link)?, "new");
+    assert_eq!(fs::metadata(&path).map_err(|e| e.to_string())?.ino(), inode);
+    if tagged {
+        let out = lumen_common::proc::command("/usr/bin/xattr")
+            .args(["-p", "user.lumen"])
+            .arg(&path)
+            .output()
+            .map_err(|e| e.to_string())?;
+        assert_eq!(out.stdout, b"kept\n");
+    }
+    // Only the file and its link: the safety copy is gone.
+    assert_eq!(
+        fs::read_dir(dir.path()).map_err(|e| e.to_string())?.count(),
+        2
+    );
+    Ok(())
+}

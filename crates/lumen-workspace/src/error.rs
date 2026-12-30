@@ -17,6 +17,9 @@ pub enum WorkspaceError {
     /// A named workspace object (project, member, plugin, automation) was not found.
     #[error("{0}")]
     NotFound(String),
+    /// A worktree could not be made, and what is named could not be removed again.
+    #[error("{reason}; not removed: {}", left.join(", "))]
+    NotRemoved { reason: String, left: Vec<String> },
     /// A filesystem or serialization failure.
     #[error("{0}")]
     Io(String),
@@ -29,7 +32,8 @@ impl WorkspaceError {
             | Self::Invalid(s)
             | Self::Git(s)
             | Self::NotFound(s)
-            | Self::Io(s) => s,
+            | Self::Io(s)
+            | Self::NotRemoved { reason: s, .. } => s,
         }
     }
 }

@@ -1012,7 +1012,7 @@ fn the_editor_is_one_text_field_with_the_caret_on_its_row() {
 fn the_panes_the_wheel_scrolls_offer_scrolling_to_assistive_technology() {
     let dir = temp_dir("a11y-pane-scroll");
     let mut state = State::new_with_data_dir(dir.to_path_buf());
-    state.apply_scene("home");
+    state.apply_scene("workspaces");
     let runtime = runtime_for(state, (1568.0, 1005.0));
     let update =
         lumen_framework::accessibility::tree_update(runtime.scene(), None, (1568, 1005), 1.0, None);

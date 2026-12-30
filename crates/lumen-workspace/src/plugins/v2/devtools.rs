@@ -182,6 +182,7 @@ fn check_files(dir: &Path, m: &ManifestV2, report: &mut Report) {
     }
     if let Some(icon) = &m.icon
         && let Some(path) = file_size(dir, icon, MAX_ICON_BYTES, "icon", errors)
+        // lossy-read: only checked, never rewritten.
         && fs::read(&path)
             .map(|bytes| !bytes.starts_with(&PNG_MAGIC))
             .unwrap_or(true)

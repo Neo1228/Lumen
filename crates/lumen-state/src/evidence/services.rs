@@ -182,11 +182,10 @@ impl ProviderHost for RegistryHost {
         let mut failure = None;
         let mut cause = FailureCause::Other;
         let mut reset = None;
-        let (result, record) =
-            registry.send_recorded(&request, &recording, &mut |event| {
-                task.heard
-                    .store(lumen_orchestration::now_secs(), Ordering::Relaxed);
-                match event {
+        let (result, record) = registry.send_recorded(&request, &recording, &mut |event| {
+            task.heard
+                .store(lumen_orchestration::now_secs(), Ordering::Relaxed);
+            match event {
                 ChatEvent::Delta(delta) => text.push_str(&delta),
                 ChatEvent::Done { text } => done = text,
                 ChatEvent::Error(error) => {
@@ -197,8 +196,8 @@ impl ProviderHost for RegistryHost {
                     reset = headers.rate_limit_reset.or(reset);
                 }
                 _ => {}
-                }
-            });
+            }
+        });
         // Kept for a failed turn too: a stopped agent keeps the usage it reported.
         let mut usage = usage_of(&record, task.cancel.load(Ordering::Relaxed));
         let mut output = match (result, failure) {

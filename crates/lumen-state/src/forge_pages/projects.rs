@@ -367,7 +367,8 @@ impl State {
             "NUMBER" => match draft.trim().parse::<f64>() {
                 Ok(number) if number.is_finite() => ProjectMutationValue::Number(number),
                 _ => {
-                    self.forge.tasks.projects.mutation_error = Some("Enter a number".to_owned());
+                    self.forge.tasks.projects.mutation_error =
+                        Some(lumen_i18n::tr("forge.msg.number_required"));
                     return;
                 }
             },
@@ -375,7 +376,7 @@ impl State {
                 let date = draft.trim();
                 if !valid_date(date) {
                     self.forge.tasks.projects.mutation_error =
-                        Some("Enter a date as YYYY-MM-DD".to_owned());
+                        Some(lumen_i18n::tr("forge.msg.date_format"));
                     return;
                 }
                 ProjectMutationValue::Date(date.to_owned())

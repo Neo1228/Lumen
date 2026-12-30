@@ -5,7 +5,12 @@
 //! instead of walking the file every frame. Editing updates the index from the line splice the
 //! viewer already computes, so a keystroke never re-scans the buffer.
 
+use std::sync::Arc;
+
 use lumen_core::textfield::code;
+
+use crate::code_scan::{Carry, Syntax};
+use crate::lsp::{LineSpan, line_spans};
 
 /// Logical lines `[head, old_end)` of the old text were replaced by `[head, new_end)` of the new.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -228,6 +233,55 @@ impl WrapIndex {
     }
 }
 
+/// Lines between two remembered comment and string states.
+const CARRY_STRIDE: usize = 256;
+
+/// Whole-text facts the view asks for on every frame, kept per revision.
+#[derive(Clone, Debug, Default)]
+struct ViewCache {
+    /// Characters of each line, and the most of them.
+    widths: Vec<u32>,
+    widest: u32,
+    /// Syntax state before line `n * CARRY_STRIDE`, as far as it was needed.
+    carries: Vec<Carry>,
+    spans: Option<(u64, Arc<[LineSpan]>)>,
+    lines_read: usize,
+}
+
+impl ViewCache {
+    fn clear(&mut self) {
+        self.widths.clear();
+        self.widest = 0;
+        self.carries.clear();
+        self.spans = None;
+    }
+
+    fn splice(&mut self, lines: &[String], splice: LineSplice) {
+        self.spans = None;
+        self.carries.truncate(splice.head / CARRY_STRIDE + 1);
+        if self.widths.len() + splice.new_end != lines.len() + splice.old_end {
+            self.widths.clear();
+            return;
+        }
+        let added: Vec<u32> = lines[splice.head..splice.new_end]
+            .iter()
+            .map(|line| line.chars().count() as u32)
+            .collect();
+        self.lines_read += added.len();
+        let longest = added.iter().copied().max().unwrap_or(0);
+        let lost = self
+            .widths
+            .splice(splice.head..splice.old_end, added)
+            .max()
+            .unwrap_or(0);
+        self.widest = if lost >= self.widest && longest < lost {
+            self.widths.iter().copied().max().unwrap_or(0)
+        } else {
+            self.widest.max(longest)
+        };
+    }
+}
+
 /// Whether the index describes the editable buffer yet.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Source {
@@ -254,6 +308,7 @@ pub struct EditorMetrics {
     lines: LineIndex,
     wrap: WrapIndex,
     wrap_origin: Option<WrapOrigin>,
+    view: ViewCache,
 }
 
 impl EditorMetrics {
@@ -277,6 +332,7 @@ impl EditorMetrics {
     }
 
     pub fn rebuild_from_text(&mut self, rev: u64, text: &str, max_chars: usize) {
+        self.view.clear();
         self.source = Source::Editor;
         self.rev = rev;
         self.max_chars = max_chars;
@@ -303,9 +359,11 @@ impl EditorMetrics {
             }
         }
         if self.wrap_origin == Some(WrapOrigin::Editor(before)) {
+            self.view.splice(lines, splice);
             self.wrap.apply(lines, splice, self.max_chars);
             self.wrap_origin = Some(WrapOrigin::Editor(rev));
         } else {
+            self.view.clear();
             self.wrap_origin = None;
         }
     }
@@ -329,6 +387,7 @@ impl EditorMetrics {
         if fresh {
             return false;
         }
+        self.view.clear();
         self.max_chars = max_chars;
         self.wrap
             .rebuild(lines.iter().map(String::as_str), max_chars);
@@ -337,6 +396,58 @@ impl EditorMetrics {
             None => WrapOrigin::Viewer(fingerprint),
         });
         true
+    }
+
+    /// Characters of the longest of `lines`, counted once per revision.
+    pub fn widest_line(&mut self, lines: &[String]) -> usize {
+        let view = &mut self.view;
+        if view.widths.len() != lines.len() {
+            view.widths = lines
+                .iter()
+                .map(|line| line.chars().count() as u32)
+                .collect();
+            view.widest = view.widths.iter().copied().max().unwrap_or(0);
+            view.lines_read += lines.len();
+        }
+        view.widest as usize
+    }
+
+    /// The syntax state before line `line`: resumed from the nearest remembered
+    /// one, so a frame reads less than a stride of lines off screen.
+    pub fn carry_before(&mut self, syntax: Syntax, lines: &[String], line: usize) -> Carry {
+        let view = &mut self.view;
+        let line = line.min(lines.len());
+        let block = line / CARRY_STRIDE;
+        if view.carries.is_empty() {
+            view.carries.push(Carry::default());
+        }
+        while view.carries.len() <= block {
+            let from = (view.carries.len() - 1) * CARRY_STRIDE;
+            let mut carry = view.carries[view.carries.len() - 1];
+            for text in &lines[from..from + CARRY_STRIDE] {
+                carry = syntax.advance(carry, text);
+            }
+            view.lines_read += CARRY_STRIDE;
+            view.carries.push(carry);
+        }
+        view.lines_read += line - block * CARRY_STRIDE;
+        lines[block * CARRY_STRIDE..line]
+            .iter()
+            .fold(view.carries[block], |carry, text| {
+                syntax.advance(carry, text)
+            })
+    }
+
+    /// The server's view of where the lines of `text`, at revision `rev`, lie.
+    pub fn line_spans(&mut self, rev: u64, text: &str) -> Arc<[LineSpan]> {
+        match &self.view.spans {
+            Some((known, spans)) if *known == rev => Arc::clone(spans),
+            _ => {
+                let spans = Arc::<[LineSpan]>::from(line_spans(text));
+                self.view.spans = Some((rev, Arc::clone(&spans)));
+                spans
+            }
+        }
     }
 
     /// Wrapped rows in the synced lines.
@@ -540,5 +651,37 @@ mod tests {
             let want = editor_plain_lines(text);
             assert_eq!(got, want, "{text:?}");
         }
+    }
+
+    #[test]
+    fn a_frame_reads_a_hundred_thousand_lines_once() {
+        let mut lines: Vec<String> = (0..100_000).map(|n| format!("let x{n} = 1;")).collect();
+        lines[99_000] = "/* open".to_owned();
+        let syntax = Syntax::of("a.rs");
+        let mut metrics = EditorMetrics::default();
+        metrics.sync_viewer(1, Some(1), &lines, 80);
+        let widest = metrics.widest_line(&lines);
+        assert_eq!(metrics.carry_before(syntax, &lines, 99_500), Carry::Block);
+        let built = metrics.view.lines_read;
+        for _frame in 0..10 {
+            metrics.sync_viewer(1, Some(1), &lines, 80);
+            assert_eq!(metrics.widest_line(&lines), widest);
+            assert_eq!(metrics.carry_before(syntax, &lines, 99_500), Carry::Block);
+        }
+        assert!(metrics.view.lines_read - built < 10 * CARRY_STRIDE);
+
+        // An edit reads the lines it changed and nothing else.
+        let text = lines.join("\n");
+        let mut edited = lines.clone();
+        edited[5] = "x".repeat(200);
+        let splice = LineSplice {
+            head: 5,
+            old_end: 6,
+            new_end: 6,
+        };
+        let before = metrics.view.lines_read;
+        metrics.apply_editor(2, &text, &edited, splice);
+        assert_eq!(metrics.widest_line(&edited), 200);
+        assert_eq!(metrics.view.lines_read - before, 1);
     }
 }

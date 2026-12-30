@@ -87,10 +87,7 @@ pub(crate) struct MaintainState {
 
 impl MaintainState {
     pub(crate) fn new(data_dir: &Path) -> Self {
-        let store = std::fs::read_to_string(data_dir.join(STORE_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str(&text).ok())
-            .unwrap_or_default();
+        let store = lumen_common::store_file::load_json(&data_dir.join(STORE_FILE));
         Self {
             dir: data_dir.to_path_buf(),
             store,

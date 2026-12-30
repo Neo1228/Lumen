@@ -687,6 +687,7 @@ fn cached_file_events(
     source: Source,
     limits: &ScanLimits,
 ) -> Vec<UsageEvent> {
+    // lossy-read: a cache, rebuilt from the histories.
     let mut cache = fs::read_to_string(cache_path(data_dir))
         .ok()
         .and_then(|text| serde_json::from_str::<UsageCache>(&text).ok())

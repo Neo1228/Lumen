@@ -308,6 +308,7 @@ mod tests {
 
     fn session(id: &str, text: &str, updated: u64) -> Session {
         Session {
+            extra: Default::default(),
             id: id.into(),
             parent_id: None,
             title: id.into(),
