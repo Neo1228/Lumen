@@ -161,58 +161,7 @@ impl State {
             .filter(|cli| cli.status.installed())
             .collect();
         if query.is_empty() {
-            if agents.is_empty() && self.fleet.agent_launch.detecting {
-                rows.push(NewTabRow {
-                    key: "newtab.checking".to_owned(),
-                    label: lumen_i18n::tr("shell.newtab.checking_agents"),
-                    detail: String::new(),
-                    kind: NewTabRowKind::Header,
-                    action: None,
-                    submenu: false,
-                });
-            } else if agents.is_empty() {
-                rows.push(NewTabRow {
-                    key: "newtab.empty".to_owned(),
-                    label: lumen_i18n::tr("shell.newtab.no_agents"),
-                    detail: String::new(),
-                    kind: NewTabRowKind::Header,
-                    action: None,
-                    submenu: false,
-                });
-            }
-            for cli in &agents {
-                rows.push(NewTabRow {
-                    key: format!("newtab.agent.{}", cli.id),
-                    label: cli.name.to_owned(),
-                    detail: String::new(),
-                    kind: NewTabRowKind::Agent,
-                    action: Some(NewTabAction::LaunchAgent(cli.id.to_owned(), None)),
-                    submenu: true,
-                });
-            }
-            rows.push(NewTabRow {
-                key: "newtab.agent_settings".to_owned(),
-                label: lumen_i18n::tr("shell.newtab.agent_settings"),
-                detail: String::new(),
-                kind: NewTabRowKind::Action,
-                action: Some(NewTabAction::AgentSettings),
-                submenu: false,
-            });
-            let recents = self.new_tab_recent_items();
-            if !recents.is_empty() {
-                rows.push(NewTabRow {
-                    key: "newtab.recent".to_owned(),
-                    label: lumen_i18n::tr("shell.newtab.recent"),
-                    detail: String::new(),
-                    kind: NewTabRowKind::Header,
-                    action: None,
-                    submenu: false,
-                });
-                for row in recents {
-                    rows.push(row);
-                }
-            }
-            return rows;
+            return self.idle_new_tab_rows(&agents);
         }
         // Typed query: agents first, then create actions, then matching workspaces and sessions.
         for cli in &agents {
@@ -265,62 +214,7 @@ impl State {
                 });
             }
         }
-        // Unified omnibox: open tabs first (an existing tab wins over a duplicate file row).
-        let mut seen_paths: Vec<String> = Vec::new();
-        for (index, tab) in self.editor_tabs().iter().enumerate() {
-            let hay = format!("{} {}", tab.title, tab.path).to_ascii_lowercase();
-            if hay.contains(&query) || matches(&tab.title, &query) {
-                seen_paths.push(tab.path.clone());
-                rows.push(NewTabRow {
-                    key: format!("newtab.tab.{index}"),
-                    label: tab.title.clone(),
-                    detail: parent_dir(&tab.path),
-                    kind: NewTabRowKind::Session,
-                    action: Some(NewTabAction::OpenFile(tab.path.clone())),
-                    submenu: false,
-                });
-            }
-        }
-        for (index, path) in self.omnibox_files(&query).into_iter().enumerate() {
-            if seen_paths.iter().any(|known| known == &path) {
-                continue;
-            }
-            let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
-            rows.push(NewTabRow {
-                key: format!("newtab.file.{index}"),
-                label: name,
-                detail: parent_dir(&path),
-                kind: NewTabRowKind::File,
-                action: Some(NewTabAction::OpenFile(path)),
-                submenu: false,
-            });
-        }
-        for (index, entry) in self
-            .preview
-            .browser_ui
-            .history
-            .iter()
-            .filter(|entry| {
-                entry.url.to_ascii_lowercase().contains(&query)
-                    || entry.title.to_ascii_lowercase().contains(&query)
-            })
-            .take(4)
-            .enumerate()
-        {
-            let label = if entry.title.is_empty() {
-                entry.url.clone()
-            } else {
-                entry.title.clone()
-            };
-            rows.push(NewTabRow {
-                key: format!("newtab.link.{index}"),
-                label,
-                detail: entry.url.clone(),
-                kind: NewTabRowKind::Url,
-                action: Some(NewTabAction::OpenUrl(entry.url.clone())),
-                submenu: false,
-            });
-        }
+        self.push_omnibox_rows(&query, &mut rows);
         if let Some(url) = self.browser_search_url(self.ws.nav.new_tab.query.text()) {
             rows.push(NewTabRow {
                 key: "newtab.websearch".to_owned(),
@@ -344,6 +238,123 @@ impl State {
             }
         }
         rows
+    }
+
+    /// What the menu offers before anything is typed.
+    fn idle_new_tab_rows(&self, agents: &[&crate::agent_launch::AgentCli]) -> Vec<NewTabRow> {
+        let mut rows: Vec<NewTabRow> = Vec::new();
+        if agents.is_empty() && self.fleet.agent_launch.detecting {
+            rows.push(NewTabRow {
+                key: "newtab.checking".to_owned(),
+                label: lumen_i18n::tr("shell.newtab.checking_agents"),
+                detail: String::new(),
+                kind: NewTabRowKind::Header,
+                action: None,
+                submenu: false,
+            });
+        } else if agents.is_empty() {
+            rows.push(NewTabRow {
+                key: "newtab.empty".to_owned(),
+                label: lumen_i18n::tr("shell.newtab.no_agents"),
+                detail: String::new(),
+                kind: NewTabRowKind::Header,
+                action: None,
+                submenu: false,
+            });
+        }
+        for cli in agents {
+            rows.push(NewTabRow {
+                key: format!("newtab.agent.{}", cli.id),
+                label: cli.name.to_owned(),
+                detail: String::new(),
+                kind: NewTabRowKind::Agent,
+                action: Some(NewTabAction::LaunchAgent(cli.id.to_owned(), None)),
+                submenu: true,
+            });
+        }
+        rows.push(NewTabRow {
+            key: "newtab.agent_settings".to_owned(),
+            label: lumen_i18n::tr("shell.newtab.agent_settings"),
+            detail: String::new(),
+            kind: NewTabRowKind::Action,
+            action: Some(NewTabAction::AgentSettings),
+            submenu: false,
+        });
+        let recents = self.new_tab_recent_items();
+        if !recents.is_empty() {
+            rows.push(NewTabRow {
+                key: "newtab.recent".to_owned(),
+                label: lumen_i18n::tr("shell.newtab.recent"),
+                detail: String::new(),
+                kind: NewTabRowKind::Header,
+                action: None,
+                submenu: false,
+            });
+            for row in recents {
+                rows.push(row);
+            }
+        }
+        rows
+    }
+
+    /// Open tabs, files and visited pages that match the query.
+    fn push_omnibox_rows(&self, query: &str, rows: &mut Vec<NewTabRow>) {
+        // Unified omnibox: open tabs first (an existing tab wins over a duplicate file row).
+        let mut seen_paths: Vec<String> = Vec::new();
+        for (index, tab) in self.editor_tabs().iter().enumerate() {
+            let hay = format!("{} {}", tab.title, tab.path).to_ascii_lowercase();
+            if hay.contains(query) || matches(&tab.title, query) {
+                seen_paths.push(tab.path.clone());
+                rows.push(NewTabRow {
+                    key: format!("newtab.tab.{index}"),
+                    label: tab.title.clone(),
+                    detail: parent_dir(&tab.path),
+                    kind: NewTabRowKind::Session,
+                    action: Some(NewTabAction::OpenFile(tab.path.clone())),
+                    submenu: false,
+                });
+            }
+        }
+        for (index, path) in self.omnibox_files(query).into_iter().enumerate() {
+            if seen_paths.iter().any(|known| known == &path) {
+                continue;
+            }
+            let name = path.rsplit('/').next().unwrap_or(&path).to_owned();
+            rows.push(NewTabRow {
+                key: format!("newtab.file.{index}"),
+                label: name,
+                detail: parent_dir(&path),
+                kind: NewTabRowKind::File,
+                action: Some(NewTabAction::OpenFile(path)),
+                submenu: false,
+            });
+        }
+        for (index, entry) in self
+            .preview
+            .browser_ui
+            .history
+            .iter()
+            .filter(|entry| {
+                entry.url.to_ascii_lowercase().contains(query)
+                    || entry.title.to_ascii_lowercase().contains(query)
+            })
+            .take(4)
+            .enumerate()
+        {
+            let label = if entry.title.is_empty() {
+                entry.url.clone()
+            } else {
+                entry.title.clone()
+            };
+            rows.push(NewTabRow {
+                key: format!("newtab.link.{index}"),
+                label,
+                detail: entry.url.clone(),
+                kind: NewTabRowKind::Url,
+                action: Some(NewTabAction::OpenUrl(entry.url.clone())),
+                submenu: false,
+            });
+        }
     }
 
     /// Files matching an omnibox query: from the quick index, else the recently opened ones
