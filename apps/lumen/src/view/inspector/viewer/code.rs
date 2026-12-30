@@ -305,11 +305,8 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                     continue;
                 }
                 if layer.editing {
-                    let key = format!("edit.{line_index}.{}.{}", chunk_range.0, chunk_range.1);
                     let last = chunk_index + 1 == chunk_count;
-                    // The code starts after the row's padding and the 40 px gutter.
-                    let x = SPACE_LG + 40.0;
-                    text.push(&key, line_index, chunk_range, &chunk, last, x);
+                    text.push_code(line_index, chunk_range, &chunk, last);
                 }
                 let row = (chunk_index, chunk_count, chunk, chunk_range);
                 if let Some(marks) = layer.marks.as_ref()
@@ -378,15 +375,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     if let Some(at) = caret_anchor {
         overlays.extend(caret_popup(state, width, at));
     }
-    // The rows together are one text field while editing; reading, they scroll.
-    let face = TextLines {
-        font_size,
-        mono: true,
-        family: prefs.editor_font_family().map(Into::into),
-        holds_caret: !state.terminal_has_focus(),
-        ..TextLines::default()
-    };
-    let code_rows = text.field(viewer.path.as_str(), layer.marks.as_ref(), face);
+    let code_rows = text.code_field(state, &viewer.path, font_size);
     if !wrap {
         let widest = viewer
             .lines
