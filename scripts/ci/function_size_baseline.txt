@@ -1,4 +1,3 @@
-360 apps/lumen/src/view/agent_cards.rs question_card
 157 apps/lumen/src/view/approval/footer.rs own_approval_row
 165 apps/lumen/src/view/approval/metrics.rs approval_metrics
 197 apps/lumen/src/view/approval/metrics.rs footer_spec
@@ -30,12 +29,10 @@
 204 apps/lumen/src/view/dashboard.rs dashboard_card
 166 apps/lumen/src/view/evidence.rs lines_of
 209 apps/lumen/src/view/forge_pages/conversation.rs conversation_left
-349 apps/lumen/src/view/forge_pages/details.rs conversation_right
 291 apps/lumen/src/view/forge_pr_files/header.rs file_header
 164 apps/lumen/src/view/forge_pr_files/header.rs files_toolbar
 180 apps/lumen/src/view/forge_pr_files/threads.rs thread_card
 269 apps/lumen/src/view/forge_pr_files/tree.rs pr_tree_sidebar
-360 apps/lumen/src/view/forge_projects.rs projects_pane
 177 apps/lumen/src/view/forge_projects/board.rs board_view
 190 apps/lumen/src/view/forge_projects/pickers.rs option_overlay
 293 apps/lumen/src/view/forge_projects/pickers.rs picker_overlay
@@ -126,7 +123,6 @@
 155 apps/lumen/src/view/tasks_page/filters.rs filters_popover
 194 apps/lumen/src/view/tasks_page/table.rs task_row
 223 apps/lumen/src/view/terminal/content.rs terminal_content
-346 apps/lumen/src/view/terminal/toolbar.rs terminal_toolbar
 195 apps/lumen/src/view/toasts.rs toast_card
 171 apps/lumen/src/view/todo_panel.rs todo_panel
 198 crates/lumen-agent-status/src/store.rs apply_hook
