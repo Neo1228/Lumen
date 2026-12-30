@@ -1,6 +1,6 @@
 # Slash command reference
 
-Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 89 entries and 108 routed names (plus dynamic MCP prompt commands).
+Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary names come first; aliases follow on the same row. `/help` prints the same usage strings at runtime. Prefix suggestions appear after three characters when the prefix matches exactly one name across the table. There are 90 entries and 109 routed names (plus dynamic MCP prompt commands).
 
 | Command | Usage | What it does |
 | --- | --- | --- |
@@ -18,7 +18,8 @@ Every routed slash command in `crates/lumen-state/src/slash/table.rs`. Primary n
 | `/fork` | /fork [title] | Copy the session into a new one |
 | `/side, /btw` | /side <question> | Ask a question in a forked session |
 | `/compact` | /compact [focus] | Summarise older turns |
-| `/goal` | /goal [objective\|clear] | Set or clear the session goal |
+| `/goal` | /goal [objective\|clear] [--check <command>] | Set or clear the session goal; with `--check`, a command decides when it is met |
+| `/review` | /review [focus] | One reviewer reads the uncommitted changes and leaves review notes |
 | `/plan` | /plan [off] | Turn plan mode on or off |
 | `/tree` | /tree | Show which sessions were forked from which |
 | `/export` | /export [--raw] [path] | Save the transcript as Markdown |

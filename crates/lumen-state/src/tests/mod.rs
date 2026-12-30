@@ -87,6 +87,7 @@ mod plugin_contrib;
 mod plugin_host;
 mod pref_readers;
 mod rail;
+mod ranking;
 mod restore_safety;
 mod save_cost;
 mod save_worker;

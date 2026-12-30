@@ -6,6 +6,7 @@
 //! consent: the new content hash makes any earlier grant stale. Where the plugin came from is
 //! recorded in `plugins.lock.json`.
 
+use super::agent_package;
 use super::consent;
 use super::lock::{self, Provenance, SourceKind};
 use super::manifest::{Format, ManifestV2, parse_text};
@@ -514,6 +515,9 @@ fn install_staged(
             let _ = fs::remove_dir_all(unpacked.join(".git"));
             commit = Some(head);
         }
+    }
+    if let Some(root) = agent_package::find(&unpacked) {
+        agent_package::convert(&root, data_dir)?;
     }
     let (root, format) = manifest_root(&unpacked)?;
     let manifest = read_manifest(&root, format)?;

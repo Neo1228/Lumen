@@ -112,7 +112,7 @@ The macOS first-key Hangul issue is repaired in `framework/src/window/first_key.
 | --- | --- |
 | `--snap PATH` | Render the same scene into an offscreen wgpu texture and write PNG |
 | `--tree [PATH]` | Print element tree, layout rects, keys, roles, labels, handlers |
-| `--script FILE.json` | Replay `click`, `wait`, `frames`, `snap` on a virtual clock |
+| `--script FILE.json` | Replay `click`, `expect`, `wait`, `frames`, `snap` on a virtual clock; `click`, `context`, `focus` and `expect` take a `key` or a `role` and `label` |
 | `--scene NAME` | Apply a named state modifier before rendering |
 | `--size WxH` | Logical viewport size |
 | `--scale N` | Snapshot scale |

@@ -2,8 +2,10 @@ name: extended
 
 # Slow, platform-specific and opt-in checks kept out of the pull request path:
 #   push to main    -> macOS nextest (5 slices, the macOS concurrency limit)
-#   nightly on main -> macOS release budgets (the release build alone takes 11 minutes)
-#   manual dispatch -> macOS nextest, plus budgets, flaky hunt and real tools by input
+#   nightly on main -> macOS release budgets with their trend (the release build alone takes
+#                      11 minutes), line coverage, and one slice of the mutation tests
+#   manual dispatch -> macOS nextest, plus budgets, coverage, mutants, flaky hunt and real tools
+#                      by input
 # Pixel/structure gates and runtime e2e run locally: scripts/regression_gate.sh,
 # scripts/e2e/. They are too flaky and minutes-heavy on hosted runners.
 on:
@@ -26,6 +28,14 @@ on:
     inputs:
       perf:
         description: Run the macOS release budgets (startup, memory, idle CPU)
+        type: boolean
+        default: false
+      coverage:
+        description: Measure line coverage (Linux)
+        type: boolean
+        default: false
+      mutants:
+        description: Run today's slice of the mutation tests
         type: boolean
         default: false
       flaky_hunt:
@@ -114,6 +124,10 @@ jobs:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.perf)
     runs-on: macos-latest
     timeout-minutes: 90
+    permissions:
+      contents: read
+      # To fetch the trend file of the previous run.
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
@@ -128,10 +142,121 @@ jobs:
       - name: Binary size budget (macOS arm64)
         run: scripts/ci/size_budget.sh target/release/lumen
       - name: Startup, memory and idle budgets (release)
+        shell: bash
         env:
           BIN: target/release/lumen
           LUMEN_PERF_INTERACTIVE: "1"
-        run: python3 scripts/ci/perf_budget.py
+        run: python3 scripts/ci/perf_budget.py | tee perf.log
+      - name: Previous trend
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          mkdir -p perf-trend
+          for run in $(gh run list --workflow extended.yml --branch "$BRANCH" --limit 20 --json databaseId --jq '.[].databaseId'); do
+            if gh run download "$run" --name perf-trend --dir perf-trend 2>/dev/null; then break; fi
+          done
+      - name: Trend
+        if: ${{ !cancelled() }}
+        run: python3 scripts/ci/perf_trend.py perf.log perf-trend/history.jsonl "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload trend
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: perf-trend
+          path: perf-trend/history.jsonl
+          if-no-files-found: ignore
+          retention-days: 90
+
+  # Line coverage of the whole workspace: a report to read, not a gate.
+  coverage:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.coverage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libssl-dev pkg-config libx11-dev libxkbcommon-dev libwayland-dev libxcb1-dev libasound2-dev libclang-dev libpipewire-0.3-dev libxrandr-dev libdbus-1-dev libegl-dev libgbm-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+          components: llvm-tools-preview
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-coverage
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-nextest@0.9.154,cargo-llvm-cov@0.9.4
+      - name: Coverage
+        env:
+          LUMEN_FONTS: bundled
+        run: |
+          cargo llvm-cov nextest --locked --workspace --profile ci --no-fail-fast --lcov --output-path lcov.info
+          { echo '```'; cargo llvm-cov report --summary-only; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload coverage
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-lcov
+          path: lcov.info
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Mutation tests of the logic crates. All of them at once would take days, so each night runs
+  # 4 of 112 slices and every mutant is tried once in 28 nights. A missed mutant is a finding to
+  # read, not a failed run.
+  mutants:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.mutants)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libssl-dev pkg-config libdbus-1-dev
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux-mutants
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.part == 0 }}
+          cache-on-failure: true
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: cargo-mutants@27.1.0
+      - name: Mutants
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          slice=$(( ($(date -u +%s) / 86400 % 28) * 4 + PART ))
+          status=0
+          cargo mutants --in-place --no-shuffle --shard "$slice/112" --timeout 300 \
+            -p lumen-core -p lumen-common -p lumen-git -p lumen-orchestration -p lumen-keymap || status=$?
+          if [ -f mutants.out/missed.txt ]; then
+            { echo "Slice $slice/112, missed mutants:"; echo '```'; cat mutants.out/missed.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          # 2: mutants were missed; 3: some timed out. Anything else is a broken run.
+          case "$status" in 0 | 2 | 3) ;; *) exit "$status" ;; esac
+      - name: Upload mutants report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mutants-${{ matrix.part }}
+          path: mutants.out/
+          if-no-files-found: ignore
+          retention-days: 14
 
   flaky-hunt:
     if: github.event_name == 'workflow_dispatch' && inputs.flaky_hunt

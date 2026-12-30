@@ -145,6 +145,10 @@ When a file changes on disk while the buffer has unsaved edits a warning banner 
 - Explorer undo history keeps up to 50 reversible file steps.
 - Recent files are capped at 16 entries and restored across restarts.
 
+## Tests
+
+In a cargo, go or pytest project the inspector has a Tests tab. Projects in subfolders (`backend/`, `crates/*`, `packages/*`) are found too and run in their own folder. Tests are read from the source, so listing runs nothing. Run all, one file or one test; a failed row opens where it failed. Running executes the folder's code, so a folder with unreviewed files asks for review first. Runs follow the command sandbox level.
+
 ## Related pages
 
 - [Editor and Vim](editor-vim.md)

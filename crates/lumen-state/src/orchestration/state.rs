@@ -37,6 +37,14 @@ impl State {
             OrchestrationNumber::Concurrency => {
                 config.max_concurrent = step_u32(config.max_concurrent, delta, 1, 16);
             }
+            OrchestrationNumber::Agents => {
+                config.max_agents = step_u32(config.max_agents, delta, 1, 32);
+            }
+            OrchestrationNumber::Budget => {
+                // Whole dollars, in millionths; 0 is no limit.
+                config.budget_microusd =
+                    step_u64(config.budget_microusd, delta, 0, 1_000_000_000, 1_000_000);
+            }
             OrchestrationNumber::Retries => {
                 config.max_retries = step_u32(config.max_retries, delta, 0, 8);
             }
@@ -728,6 +736,9 @@ impl State {
             read: false,
             delivered: true,
             held: false,
+            reply_to: None,
+            key: None,
+            repeat: false,
         };
         run.messages.push(message);
         run.permissions.push(PermissionRequest {

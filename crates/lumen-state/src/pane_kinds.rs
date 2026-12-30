@@ -230,6 +230,7 @@ fn open_sharing(s: &mut State) {
 
 fn open_agent(s: &mut State) {
     s.accounts_reload();
+    s.prefill_sandbox_hosts();
 }
 
 fn open_voice(s: &mut State) {
@@ -553,6 +554,12 @@ panes! {
             key: "notes",
             label_id: "scm.tab.notes",
             available: |_| true,
+        },
+        /// Tests found in source, when the folder is a cargo, go or pytest project.
+        Tests => InspectorSpec {
+            key: "tests",
+            label_id: "tests.tab",
+            available: State::tests_available,
         },
         /// Panels contributed by plugins.
         Plugins => InspectorSpec {

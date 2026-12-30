@@ -157,6 +157,8 @@ Chat	crates/lumen-state/src/dictation/*
 Chat	crates/lumen-state/src/draft.rs
 Chat	crates/lumen-state/src/evidence/*
 Chat	crates/lumen-state/src/goal_check.rs
+Chat	crates/lumen-state/src/goal_loop.rs
+Chat	crates/lumen-state/src/goal_loop/*
 Chat	crates/lumen-state/src/history_cli.rs
 Chat	crates/lumen-state/src/image_lightbox.rs
 Chat	crates/lumen-state/src/restore_guard.rs
@@ -270,6 +272,9 @@ Workspace	apps/lumen/src/view/inspector/files.rs
 Workspace	apps/lumen/src/view/inspector/fit_path.rs
 Workspace	apps/lumen/src/view/inspector/notes.rs
 Workspace	apps/lumen/src/view/inspector/search.rs
+Workspace	apps/lumen/src/view/inspector/test_explorer.rs
+Workspace	apps/lumen/src/view/tests/test_explorer.rs
+Workspace	crates/lumen-state/src/test_explorer.rs
 Workspace	apps/lumen/src/view/shell/workspaces*
 Workspace	apps/lumen/src/view/shell/dock.rs
 Workspace	apps/lumen/src/view/shell/new_tab.rs
@@ -355,6 +360,7 @@ Workspace	crates/lumen-workspace/src/projects.rs
 Workspace	crates/lumen-workspace/src/quick/*
 Workspace	crates/lumen-workspace/src/search/*
 Workspace	crates/lumen-workspace/src/task_group/*
+Workspace	crates/lumen-workspace/src/testing/*
 Workspace	crates/lumen-workspace/src/tool_pipeline.rs
 Workspace	crates/lumen-workspace/src/watch/*
 # ---- Git

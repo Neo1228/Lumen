@@ -9,6 +9,7 @@
 //! [`lumen_editor::search::regex`].
 
 pub(crate) mod glob;
+mod ranked;
 mod rg;
 mod structural;
 mod walker;
@@ -22,6 +23,7 @@ use std::sync::atomic::AtomicBool;
 use lumen_editor::search::{FindOptions, Finder};
 
 use self::glob::GlobSet;
+pub use self::ranked::{RankedFile, rank_files};
 pub use self::structural::{RepoMap, StructuralMatch, StructuralQuery, repo_map};
 
 /// Default cap on matches returned across the workspace.

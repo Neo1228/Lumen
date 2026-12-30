@@ -87,6 +87,7 @@ impl State {
             own: 0,
             subagent: self.subagent_token_budget(),
             parallel: self.subagent_parallel(),
+            cost_microusd: 0,
         }
     }
 
@@ -96,6 +97,7 @@ impl State {
             own: self.subagent_token_budget(),
             subagent: self.subagent_token_budget(),
             parallel: self.subagent_parallel(),
+            cost_microusd: 0,
         }
     }
 }

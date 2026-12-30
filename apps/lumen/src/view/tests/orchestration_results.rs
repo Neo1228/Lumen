@@ -1,0 +1,167 @@
+//! A held result's card, its two answers and what is announced about a run.
+
+use super::*;
+use crate::state::{OrchestrationTaskState as TaskState, State};
+use crate::view::i18n::tr;
+use lumen_common::testutil::TestDir;
+
+fn held_run(dir: &TestDir) -> State {
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.orchestration_seed_held_run().expect("a stored run");
+    state
+}
+
+#[test]
+fn a_held_result_says_why_and_accept_releases_it() {
+    let dir = TestDir::with_prefix("lumen-view-held", "accept");
+    let state = held_run(&dir);
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    let drawn = runtime.tree_text().to_owned();
+    for text in [
+        crate::view::i18n::tr_args(
+            "orchestration.result.checks_changed",
+            &[("files", lumen_i18n::Arg::Str("tests/upload.rs"))],
+        ),
+        crate::view::i18n::tr_args(
+            "orchestration.result.left_out",
+            &[("files", lumen_i18n::Arg::Str(".env"))],
+        ),
+        tr("orchestration.held.accept"),
+    ] {
+        assert!(drawn.contains(&text), "missing {text}: {drawn}");
+    }
+    click(&mut runtime, "orchestration.held.first.accept");
+    let run = runtime.state().orchestration_view_run().unwrap();
+    assert!(run.task("first").unwrap().result.as_ref().unwrap().accepted);
+    assert!(!runtime.tree_text().contains("orchestration.held.first"));
+}
+
+#[test]
+fn cancelling_the_waiting_tasks_takes_two_presses() {
+    let dir = TestDir::with_prefix("lumen-view-held", "cancel");
+    let state = held_run(&dir);
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    let state_of = |runtime: &Runtime<State>| {
+        let run = runtime.state().orchestration_view_run().unwrap();
+        run.task("next").unwrap().state
+    };
+    click(&mut runtime, "orchestration.held.first.cancel");
+    assert_eq!(state_of(&runtime), TaskState::Pending);
+    assert!(
+        runtime
+            .tree_text()
+            .contains(&tr("orchestration.held.cancel_confirm"))
+    );
+    click(&mut runtime, "orchestration.held.first.cancel");
+    assert_eq!(state_of(&runtime), TaskState::Cancelled);
+}
+
+#[test]
+fn a_run_announces_each_change_once() {
+    let dir = TestDir::with_prefix("lumen-view-held", "announce");
+    let mut state = held_run(&dir);
+    let said = crate::view::orchestration::announcements;
+    assert!(said(&state).is_empty(), "the first look says nothing");
+    state.orchestration_seed_failure().expect("a stored task");
+    assert_eq!(said(&state).len(), 1);
+    assert!(said(&state).is_empty());
+}
+
+#[test]
+fn a_run_out_of_budget_says_so_and_a_press_adds_to_it() {
+    let dir = TestDir::with_prefix("lumen-view-held", "budget");
+    let state = held_run(&dir);
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    let title = crate::view::i18n::tr_args(
+        "orchestration.budget.title",
+        &[("n", lumen_i18n::Arg::Usize(1))],
+    );
+    assert!(runtime.tree_text().contains(&title));
+    click(&mut runtime, "orchestration.budget.add");
+    let state = runtime.state();
+    assert_eq!(state.status(), tr("orchestration.budget.added"));
+    assert_eq!(state.orchestration_added_budget(), 5_000_000);
+    let run = state.orchestration_view_run().unwrap();
+    assert!(run.task("paid").unwrap().blocked.is_none(), "lifted");
+}
+
+#[test]
+fn the_agent_is_asked_to_resolve_a_conflict() {
+    let dir = TestDir::with_prefix("lumen-view-held", "resolve");
+    let mut runtime = runtime_for(held_run(&dir), (1568.0, 1005.0));
+    click(&mut runtime, "orchestration.conflicts.joined.resolve");
+    let run = runtime.state().orchestration_view_run().unwrap();
+    assert!(run.task("joined").unwrap().resolve_conflicts);
+}
+
+#[test]
+fn resume_takes_up_an_interrupted_run() {
+    let dir = TestDir::with_prefix("lumen-view-held", "resume");
+    let mut runtime = runtime_for(held_run(&dir), (1568.0, 1005.0));
+    assert!(runtime.state().orchestration_interrupted());
+    click(&mut runtime, "orchestration.resume");
+    lumen_common::testutil::wait_for("the run to be taken up", || {
+        runtime.state_mut().tick();
+        !runtime.state().orchestration_interrupted()
+    });
+}
+
+#[test]
+fn a_row_opens_into_its_card() {
+    let dir = TestDir::with_prefix("lumen-view-held", "row");
+    let mut runtime = runtime_for(held_run(&dir), (1568.0, 1400.0));
+    let card = crate::view::i18n::tr("orchestration.no_dependencies");
+    assert!(!runtime.tree_text().contains(&card));
+    click(&mut runtime, "orchestration.task.first");
+    assert!(runtime.tree_text().contains(&card));
+}
+
+#[test]
+fn the_settings_step_the_agents_of_this_computer() {
+    let dir = TestDir::with_prefix("lumen-view-held", "agents");
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state.show_settings_anchor(crate::state::SettingsPane::Orchestration, "orchestration-parallel");
+    let before = state.orchestration_config().max_agents;
+    let mut runtime = runtime_for(state, (1568.0, 2400.0));
+    click(&mut runtime, "settings.orch.agents.up");
+    assert_eq!(
+        runtime.state().orchestration_config().max_agents,
+        before + 1
+    );
+    click(&mut runtime, "settings.orch.budget.up");
+    assert_eq!(
+        runtime.state().orchestration_config().budget_microusd,
+        1_000_000
+    );
+}
+
+#[test]
+fn apply_and_undo_change_the_files_of_a_real_repository() {
+    use lumen_common::testutil::{git, init_repo};
+    let dir = TestDir::with_prefix("lumen-view-held", "apply");
+    let repo = dir.join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    init_repo(&repo);
+    let file = repo.join("a.txt");
+    let commit = |text: &str| {
+        std::fs::write(&file, text).unwrap();
+        git(&repo, &["add", "-A"]);
+        git(&repo, &["commit", "-qm", "step"]);
+        git(&repo, &["rev-parse", "HEAD"]).trim().to_owned()
+    };
+    let base = commit("one\n");
+    let result = commit("two\n");
+    git(&repo, &["reset", "-q", "--hard", &base]);
+    let mut state = State::new_with_data_dir(dir.join("data"));
+    state
+        .orchestration_seed_ended_run(&repo, &base, &result)
+        .expect("a stored run");
+    finish_background_work(&mut state);
+    let mut runtime = runtime_for(state, (1568.0, 1005.0));
+    for expected in ["two\n", "one\n"] {
+        click(&mut runtime, "orchestration.apply.button");
+        finish_background_work(runtime.state_mut());
+        runtime.frame(0.0);
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), expected);
+    }
+}

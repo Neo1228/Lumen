@@ -331,3 +331,56 @@ fn resume_and_cancel_end_a_stubborn_leftover_off_the_ui_thread() {
         assert!(waiter.join().is_ok());
     }
 }
+
+/// A report over the endpoint keeps the task's work in git, so a worker records it and the
+/// window thread only carries on from the answer.
+#[cfg(unix)]
+#[test]
+fn a_report_over_the_endpoint_is_recorded_off_the_window_thread() {
+    use lumen_platform::ipc::{Client, Server};
+
+    let dir = lumen_common::testutil::short_temp_dir();
+    let data = dir.join("d");
+    let work = dir.join("w");
+    std::fs::create_dir_all(&work).expect("workspace");
+    let mut state = State::new_with_data_dir(data);
+    state.app.platform.ipc = Server::start(&state.host.data_dir, "9.9.9").ok();
+    let data = state.host.data_dir.clone();
+    let mut task = lumen_orchestration::TaskSpec {
+        id: "a".to_owned(),
+        title: "a".to_owned(),
+        prompt: "a".to_owned(),
+        deps: Vec::new(),
+        agent: String::new(),
+        gates: Vec::new(),
+        max_retries: None,
+        timeout_secs: None,
+    };
+    task.prompt.push_str(" by hand");
+    let run_id = lumen_orchestration::Orchestrator::open(&data)
+        .start_with_specs("goal", None, None, vec![task], work)
+        .expect("run")
+        .meta
+        .id;
+    let client = std::thread::spawn(move || {
+        let mut client = Client::connect(&data).expect("connect");
+        client
+            .call(
+                "orchestration.done",
+                serde_json::json!({ "run": run_id, "task": "a", "ok": true }),
+            )
+            .expect("done")
+    });
+    let started = Instant::now();
+    let mut on_worker = false;
+    while !client.is_finished() || !state.app.platform.ipc_workers.is_empty() {
+        state.serve_ipc_calls();
+        on_worker |= !state.app.platform.ipc_workers.is_empty();
+        state.poll_ipc_workers();
+        assert!(started.elapsed() < Duration::from_secs(30), "no reply");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let reply = client.join().expect("client thread");
+    assert!(on_worker, "answered on the window thread");
+    assert_eq!(reply["tasks"][0]["state"], "passed", "{reply}");
+}

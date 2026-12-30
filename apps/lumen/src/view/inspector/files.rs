@@ -348,6 +348,11 @@ pub(in crate::view) fn inspector_files_body(state: &State, width: f32, height: f
         );
         return body;
     }
+    body = body
+        .key("inspector.files.tree")
+        .role("group")
+        .label(tr("scm.tab.files"))
+        .access(lumen_framework::AccessInfo::default().with_wheel_scroll());
     let target = state.file_drag_target();
     let cursor = state.file_cursor();
     for entry in rows.iter().skip(start).take(visible) {

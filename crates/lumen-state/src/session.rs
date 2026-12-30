@@ -639,6 +639,7 @@ impl State {
 
     pub(crate) fn delete_current_now(&mut self, batch: bool) {
         self.stop_turn_here();
+        self.halt_goal_check(&self.active_session_id());
         let index = self.active_index();
         if self.chats.sessions.len() <= 1 {
             if let Some(kept) = self.active_session().cloned()

@@ -37,6 +37,8 @@ pub(crate) struct GoalProgress {
     pub(crate) last_check: Option<String>,
     /// The banner shows the full goal and the last check.
     pub(crate) expanded: bool,
+    /// The command that decides the goal, from `/goal --check`.
+    pub(crate) check: Option<crate::goal_loop::CheckLoop>,
 }
 
 /// The line the agent ends a reply with when a goal is active.
@@ -151,13 +153,20 @@ impl State {
             self.goal_status(),
             Some(GoalStatus::Paused | GoalStatus::Met)
         ) {
-            self.transcript.chat_extras.goal_progress.status = GoalStatus::Active;
+            let progress = &mut self.transcript.chat_extras.goal_progress;
+            progress.status = GoalStatus::Active;
+            if let Some(check) = progress.check.as_mut() {
+                check.rearm();
+            }
             self.mark_dirty();
         }
     }
 
     /// A new goal starts from nothing.
     pub(crate) fn reset_goal_progress(&mut self) {
+        if let Some(check) = self.transcript.chat_extras.goal_progress.check.as_mut() {
+            check.cancel();
+        }
         self.transcript.chat_extras.goal_progress = GoalProgress::default();
     }
 
@@ -182,13 +191,28 @@ impl State {
         self.goal_elapsed_secs() != before
     }
 
+    /// What the check decided: the banner's status and its last-check text.
+    pub(crate) fn settle_goal(&mut self, status: GoalStatus, note: String) {
+        let progress = &mut self.transcript.chat_extras.goal_progress;
+        progress.status = status;
+        progress.last_check = Some(lumen_core::textutil::head(&note, CHECK_CHARS).to_owned());
+        if status != GoalStatus::Active {
+            progress.last_tick = None;
+        }
+        self.mark_dirty();
+    }
+
     /// The check after a turn ended well: reads the agent's `Goal check:` line, falling back to the
     /// end of the reply, and marks the goal met when the agent says so.
-    pub(crate) fn goal_check_after_turn(&mut self, reply: &str) {
+    pub(crate) fn goal_check_after_turn(&mut self, session: &str, reply: &str) {
         if self.goal_for_prompt().is_none() {
             return;
         }
         self.goal_tick();
+        if self.goal_has_check() {
+            self.run_goal_check(session);
+            return;
+        }
         let (met, text) = match parse_goal_check(reply) {
             Some(found) => found,
             None => {
@@ -267,7 +291,7 @@ fn goal_measure(text: &str, bold: bool) -> f32 {
     lumen_input::measure_text(text, 12.0, bold, false)
 }
 
-fn elapsed_text(secs: u64) -> String {
+pub(crate) fn elapsed_text(secs: u64) -> String {
     let (hours, minutes) = (secs / 3600, secs % 3600 / 60);
     if hours > 0 {
         format!("{hours}h {minutes}m")

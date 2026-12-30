@@ -222,6 +222,14 @@ pub(super) fn run_computer(
     dir: &Path,
     out: Out,
 ) -> Result<i32, CliError> {
+    // Stopping needs no workspace and works with computer use switched off. There
+    // is deliberately no verb that releases it: an agent could run that.
+    if sub == "stop" {
+        lumen_computer::engage_kill_switch(dir).map_err(|err| CliError::coded("io", err))?;
+        return out.emit(&json!({"stopped": true}), || {
+            println!("computer use stopped; release it in Settings > Browser & computer use");
+        });
+    }
     let root = workspace(parsed)?;
     let mut args = Map::new();
     let point = [("--x", "x", true), ("--y", "y", true)];

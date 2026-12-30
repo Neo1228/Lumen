@@ -1,14 +1,17 @@
 //! Ranking paths against a Quick Open query: our path tiers, ordered within by `frizbee`.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashSet};
+use std::collections::{BinaryHeap, HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use frizbee::{Config, Matcher};
+use frizbee::{Config, Match, Matcher, SortStrategy};
 
 use super::{QuickIndex, parse_location};
 
 /// Shorter queries are too easy to find with a character wrong.
 const MIN_TYPO_QUERY: usize = 4;
+/// Paths ranked between two looks at the stop flag.
+const CHUNK: usize = 4096;
 
 /// Score a candidate path against a fuzzy query.
 ///
@@ -18,7 +21,13 @@ const MIN_TYPO_QUERY: usize = 4;
 pub fn fuzzy_score(path: &str, query: &str) -> Option<i32> {
     let query = PreparedQuery::new(query);
     let mut scratch = String::new();
-    score_prepared(path, &query, &mut scratch, &mut Grades::default())
+    let mut grades = Grades::default();
+    score_prepared(path, &query, &mut scratch, &mut grades, None).or_else(|| {
+        if !query.allows_typos() {
+            return None;
+        }
+        grades.typo(file_name(path), &query.text)
+    })
 }
 
 /// The `frizbee` matchers of one query, built when a path first needs one. They order the paths
@@ -37,20 +46,35 @@ impl Grades {
             .get_or_insert_with(|| Matcher::new(query, &Config::default()));
         matcher
             .match_one(haystack, 0)
-            .map_or(0, |found| (i32::from(found.score) / 2).min(cap))
+            .map_or(0, |found| graded(found.score, cap))
     }
 
     /// The score of a file name that holds `query` with one character wrong or missing.
     fn typo(&mut self, filename: &str, query: &str) -> Option<i32> {
-        if query.chars().count() < MIN_TYPO_QUERY {
-            return None;
-        }
-        let matcher = self
-            .typo
-            .get_or_insert_with(|| Matcher::new(query, &Config::default().max_typos(Some(1))));
-        let found = matcher.match_one(filename, 0)?;
-        Some(30 + (i32::from(found.score) / 4).min(29))
+        let matcher = self.typo.get_or_insert_with(|| typo_matcher(query));
+        matcher.match_one(filename, 0).map(typo_score)
     }
+}
+
+fn graded(score: u16, cap: i32) -> i32 {
+    (i32::from(score) / 2).min(cap)
+}
+
+fn typo_matcher(query: &str) -> Matcher {
+    Matcher::new(query, &batch_config().max_typos(Some(1)))
+}
+
+fn typo_score(found: Match) -> i32 {
+    30 + (i32::from(found.score) / 4).min(29)
+}
+
+/// Results in the order of the haystacks: our own heap orders them.
+fn batch_config() -> Config {
+    Config::default().sort(SortStrategy::IndexAsc)
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
 /// Query normalised once per keystroke (`mem-reuse-collections`, `perf-profile-first` R9).
@@ -62,6 +86,10 @@ struct PreparedQuery {
 }
 
 impl PreparedQuery {
+    fn allows_typos(&self) -> bool {
+        !self.text.contains('/') && self.text.chars().count() >= MIN_TYPO_QUERY
+    }
+
     fn new(raw: &str) -> Self {
         let text = normalize_query(raw);
         let segments = if text.contains('/') {
@@ -109,6 +137,7 @@ fn score_prepared(
     query: &PreparedQuery,
     scratch: &mut String,
     grades: &mut Grades,
+    whole: Option<u16>,
 ) -> Option<i32> {
     if query.text.is_empty() {
         return Some(0);
@@ -120,16 +149,13 @@ fn score_prepared(
     if query.segments.is_empty() && !query.text.contains('/') {
         // Every single-segment branch implies the query is a subsequence of
         // the whole path: reject misses in one pass.
-        // The name as written, so that `frizbee` sees its word boundaries.
-        let written = path.rsplit(['/', '\\']).next().unwrap_or(path);
         if !is_subsequence(path_lower, &query.text, query.ascii) {
-            return grades.typo(written, &query.text);
+            return None;
         }
         return Some(score_single(
-            path, written, path_lower, filename, query, grades,
+            path, path_lower, filename, query, grades, whole,
         ));
     }
-
     if query.segments.is_empty() {
         return Some(0);
     }
@@ -184,76 +210,154 @@ impl PartialOrd for RankKey<'_> {
 /// use case-insensitive fuzzy matching with a recency bonus and a penalty for
 /// ignored paths.
 pub fn rank(index: &QuickIndex, query: &str, recent: &[String], limit: usize) -> Vec<String> {
+    rank_until(index, query, recent, limit, &AtomicBool::new(false)).unwrap_or_default()
+}
+
+/// [`rank`] that gives up with `None` soon after `stop` is set.
+pub fn rank_until(
+    index: &QuickIndex,
+    query: &str,
+    recent: &[String],
+    limit: usize,
+    stop: &AtomicBool,
+) -> Option<Vec<String>> {
     if limit == 0 {
-        return Vec::new();
+        return Some(Vec::new());
     }
     let query = PreparedQuery::new(&parse_location(query).query);
     if query.text.is_empty() {
-        let known: HashSet<&str> = index
-            .tracked
-            .iter()
-            .chain(index.ignored.iter())
-            .map(String::as_str)
-            .collect();
-        let mut out = Vec::new();
-        let mut seen: HashSet<&str> = HashSet::new();
-        for entry in recent {
-            if out.len() >= limit {
-                break;
+        return Some(recent_first(index, recent, limit));
+    }
+    let mut ranking = Ranking::new(&query, recent, limit, index);
+    for (list, ignored) in [(&index.tracked, false), (&index.ignored, true)] {
+        for chunk in list.chunks(CHUNK) {
+            if stop.load(Ordering::Relaxed) {
+                return None;
             }
-            if known.contains(entry.as_str()) && seen.insert(entry.as_str()) {
-                out.push(entry.clone());
-            }
+            ranking.add(chunk, ignored);
         }
-        for entry in index.tracked.iter().chain(index.ignored.iter()) {
-            if out.len() >= limit {
-                break;
-            }
-            if seen.insert(entry.as_str()) {
-                out.push(entry.clone());
-            }
+    }
+    Some(ranking.best())
+}
+
+fn recent_first(index: &QuickIndex, recent: &[String], limit: usize) -> Vec<String> {
+    let all = || index.tracked.iter().chain(index.ignored.iter());
+    let known: HashSet<&str> = all().map(String::as_str).collect();
+    let mut seen: HashSet<&str> = HashSet::new();
+    recent
+        .iter()
+        .filter(|entry| known.contains(entry.as_str()))
+        .chain(all())
+        .filter(|entry| seen.insert(entry.as_str()))
+        .take(limit)
+        .cloned()
+        .collect()
+}
+
+/// One query over the index, a chunk at a time.
+struct Ranking<'q, 'p> {
+    query: &'q PreparedQuery,
+    /// `frizbee`'s batch filter and whole-path score.
+    matcher: Matcher,
+    typos: Option<Matcher>,
+    recent: HashMap<&'p str, usize>,
+    limit: usize,
+    /// Bounded top-k: min-heap of the best `limit` keys (`mem-with-capacity`).
+    heap: BinaryHeap<Reverse<RankKey<'p>>>,
+    scratch: String,
+    grades: Grades,
+}
+
+impl<'q, 'p> Ranking<'q, 'p> {
+    fn new(
+        query: &'q PreparedQuery,
+        recent: &'p [String],
+        limit: usize,
+        index: &QuickIndex,
+    ) -> Self {
+        // Segments are matched in order by the tiers; the filter only needs their letters.
+        let needle = if query.segments.is_empty() {
+            query.text.replace('/', "")
+        } else {
+            query.segments.concat()
+        };
+        let total = index.tracked.len() + index.ignored.len();
+        Self {
+            query,
+            matcher: Matcher::new(needle.as_str(), &batch_config()),
+            typos: query.allows_typos().then(|| typo_matcher(&query.text)),
+            recent: recent
+                .iter()
+                .enumerate()
+                .map(|(i, entry)| (entry.as_str(), i))
+                .collect(),
+            limit,
+            heap: BinaryHeap::with_capacity(limit.min(total) + 1),
+            scratch: String::new(),
+            grades: Grades::default(),
         }
-        return out;
     }
 
-    let recent_pos: std::collections::HashMap<&str, usize> = recent
-        .iter()
-        .enumerate()
-        .map(|(i, entry)| (entry.as_str(), i))
-        .collect();
-
-    // Bounded top-k: min-heap of the best `limit` keys (`mem-with-capacity`).
-    let mut heap: BinaryHeap<Reverse<RankKey<'_>>> =
-        BinaryHeap::with_capacity(limit.min(index.tracked.len() + index.ignored.len()) + 1);
-    let mut scratch = String::new();
-    let mut grades = Grades::default();
-    for (list, ignored) in [(&index.tracked, false), (&index.ignored, true)] {
-        for path in list {
-            let Some(mut score) = score_prepared(path, &query, &mut scratch, &mut grades) else {
+    fn add(&mut self, paths: &'p [String], ignored: bool) {
+        let found = self.matcher.match_list(paths);
+        for hit in &found {
+            let Some(path) = paths.get(hit.index as usize) else {
                 continue;
             };
-            if ignored {
-                score = score.saturating_sub(120);
+            let score = score_prepared(
+                path,
+                self.query,
+                &mut self.scratch,
+                &mut self.grades,
+                Some(hit.score),
+            );
+            if let Some(score) = score {
+                self.push(path, score, ignored);
             }
-            if let Some(pos) = recent_pos.get(path.as_str()) {
-                score = score.saturating_add(recency_bonus(*pos));
-            }
-            let key = RankKey {
-                score,
-                ignored,
-                path: path.as_str(),
-            };
-            if heap.len() < limit {
-                heap.push(Reverse(key));
-            } else if heap.peek().is_some_and(|worst| key > worst.0) {
-                heap.pop();
-                heap.push(Reverse(key));
+        }
+        let Some(typos) = self.typos.as_mut() else {
+            return;
+        };
+        let mut matched = found.iter().map(|hit| hit.index as usize).peekable();
+        let missed: Vec<&String> = paths
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| matched.next_if_eq(at).is_none())
+            .map(|(_, path)| path)
+            .collect();
+        let names: Vec<&str> = missed.iter().map(|path| file_name(path)).collect();
+        for hit in typos.match_list(&names) {
+            if let Some(&path) = missed.get(hit.index as usize) {
+                self.push(path, typo_score(hit), ignored);
             }
         }
     }
-    let mut best = heap.into_vec();
-    best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
-    best.into_iter().map(|key| key.0.path.to_string()).collect()
+
+    fn push(&mut self, path: &'p str, mut score: i32, ignored: bool) {
+        if ignored {
+            score = score.saturating_sub(120);
+        }
+        if let Some(pos) = self.recent.get(path) {
+            score = score.saturating_add(recency_bonus(*pos));
+        }
+        let key = RankKey {
+            score,
+            ignored,
+            path,
+        };
+        if self.heap.len() < self.limit {
+            self.heap.push(Reverse(key));
+        } else if self.heap.peek().is_some_and(|worst| key > worst.0) {
+            self.heap.pop();
+            self.heap.push(Reverse(key));
+        }
+    }
+
+    fn best(self) -> Vec<String> {
+        let mut best = self.heap.into_vec();
+        best.sort_unstable_by(|a, b| b.0.cmp(&a.0));
+        best.into_iter().map(|key| key.0.path.to_string()).collect()
+    }
 }
 
 fn recency_bonus(position: usize) -> i32 {
@@ -263,11 +367,11 @@ fn recency_bonus(position: usize) -> i32 {
 
 fn score_single(
     path: &str,
-    written: &str,
     path_lower: &str,
     filename: &str,
     prepared: &PreparedQuery,
     grades: &mut Grades,
+    whole: Option<u16>,
 ) -> i32 {
     let (query, ascii) = (prepared.text.as_str(), prepared.ascii);
     let length_penalty = i32::try_from(filename.chars().count()).unwrap_or(0) / 8;
@@ -297,10 +401,11 @@ fn score_single(
         return 220;
     }
     if is_subsequence(filename, query, ascii) {
-        return 160 + grades.exact(written, query, 59);
+        // The name as written, so that `frizbee` sees its word boundaries.
+        return 160 + grades.exact(file_name(path), query, 59);
     }
     // Caller verified the whole path is a subsequence of the query.
-    90 + grades.exact(path, query, 69)
+    90 + whole.map_or_else(|| grades.exact(path, query, 69), |score| graded(score, 69))
 }
 
 fn score_segment(segment: &str, query: &str, ascii: bool) -> Option<i32> {

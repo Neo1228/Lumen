@@ -176,7 +176,7 @@ impl State {
             return;
         }
         match &command.action {
-            Some(Action::Slash(line)) => self.handle_command(&line.clone()),
+            Some(Action::Slash(line)) => self.run_plugin_slash(&line.clone()),
             Some(Action::OpenPanel(id)) => self.open_plugin_surface(plugin_id, false, id),
             Some(Action::OpenPage(id)) => self.open_plugin_surface(plugin_id, true, id),
             None => {

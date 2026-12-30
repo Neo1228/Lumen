@@ -423,6 +423,19 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
         tr("settings.orchestration_concurrency_desc"),
         config.max_concurrent
     );
+    let max_agents = format!(
+        "{} {}",
+        tr("orchestration.settings.max_agents_desc"),
+        config.max_agents
+    );
+    let budget = match config.budget_microusd {
+        0 => tr("orchestration.settings.budget_off"),
+        amount => format!(
+            "{} ${}",
+            tr("orchestration.settings.budget_desc"),
+            amount / 1_000_000
+        ),
+    };
     let retries = format!(
         "{} {}",
         tr("settings.orchestration_retries_desc"),
@@ -520,6 +533,24 @@ pub(in crate::view) fn orchestration_rows(state: &State, cols: SettingsCols, kp:
                 concurrency,
                 OrchestrationNumber::Concurrency,
             ),
+        ),
+        step_row(
+            state,
+            cols,
+            kp,
+            "agents",
+            "orchestration.settings.max_agents",
+            max_agents,
+            OrchestrationNumber::Agents,
+        ),
+        step_row(
+            state,
+            cols,
+            kp,
+            "budget",
+            "orchestration.settings.budget",
+            budget,
+            OrchestrationNumber::Budget,
         ),
         step_row(
             state,

@@ -11,7 +11,7 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 | Decider | Decides | Asked from |
 | --- | --- | --- |
 | `AdminPolicy::check_tool` (`common/src/admin_policy/mod.rs`, matcher `command.rs`) | administrator deny of a tool or shell command | `Pipeline::forbidden`; `native/gate.rs` (`screening`); `native/approval.rs`; `native/agent_tools.rs`; `mcp/manager.rs`; `agentproto/acp.rs`; `lumen-orchestration/src/check.rs` |
-| `Pipeline::admit` (`lumen-workspace/src/tool_pipeline.rs`) | administrator deny, then gate hooks: allow, ask or deny | `native/agent_loop.rs`; `direct.rs`; `agentproto/claude.rs`; `codex.rs`; `acp.rs`; `mcp/proxy.rs`; `native/gate.rs` (`screening`); `lumen-cli/src/cli/hook.rs` |
+| `Pipeline::admit` (`lumen-workspace/src/tool_pipeline.rs`) | administrator deny, then gate hooks: allow, ask or deny | `native/agent_loop.rs` (every built-in provider); `agentproto/claude.rs`; `codex.rs`; `acp.rs`; `mcp/proxy.rs`; `native/gate.rs` (`screening`); `lumen-cli/src/cli/hook.rs` |
 | `ProviderRegistry::check_policy` (`provider/src/registry/mod.rs`) | whether a turn may start: provider, mode, endpoint | every turn |
 | `AdminPolicy::check_agent_command` (`mod.rs`), `claude_flags` (`mod.rs`) | whether a configured agent CLI may run unattended, and the deny flags Claude Code enforces itself | `lumen-orchestration/src/agent.rs`, `check.rs`; `claude.rs`; `agentproto/claude.rs` |
 | `lumen_agents` `admin::allowed` (`lumen-agents/src/admin.rs`) | launch preset and arguments of a terminal agent | agent launch |
@@ -22,7 +22,7 @@ A *policy decision point* (PDP) evaluates policy and renders the decision; a *po
 
 | Caller | What it supplies |
 | --- | --- |
-| `native/approval.rs` (`request_approval`, used by the built-in agent and `direct.rs`) | effect of the call; secrets and network access are explicit. `plan_denied` refuses Plan mutations first |
+| `native/approval.rs` (`request_approval`, used by the built-in agent) | effect of the call; secrets and network access are explicit. `plan_denied` refuses Plan mutations first |
 | `agentproto/codex.rs` (commands, file changes, permission escalation) | gate verdict; in Full, a screened call is settled |
 | `agentproto/acp.rs` (permission requests, file writes, terminals) | gate verdict; earlier allows are settled |
 | `native/gate.rs` (`screening`) | the one wrapper around the hook of an agent CLI: gate hooks, then administrator deny, then the hook. "Always" becomes a single approval |

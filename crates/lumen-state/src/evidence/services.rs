@@ -3,14 +3,17 @@
 //! workers.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Once};
 
-use lumen_orchestration::agent::AgentOutput;
+use lumen_orchestration::agent::{AgentBlock, AgentOutput};
+use lumen_orchestration::model::{SessionRef, Usage};
 use lumen_orchestration::{ProviderHost, ProviderTask};
-use lumen_provider::record::Recording;
+use lumen_provider::record::{Recording, TurnRecord};
 use lumen_provider::{
-    ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, ChatEvent, ChatMessage,
-    ChatRequest, Effort, HarnessMode, ProviderRegistry, Role,
+    AgentSession, ApprovalDecision, ApprovalHook, ApprovalKind, ApprovalRequest, BUDGET_STOP,
+    ChatEvent, ChatMessage, ChatRequest, Effort, FailureCause, HarnessMode, ProviderRegistry, Role,
+    TokenBudget,
 };
 
 use crate::State;
@@ -83,7 +86,43 @@ fn failed(error: String) -> AgentOutput {
         stdout: String::new(),
         stderr: error,
         timed_out: false,
+        usage: None,
+        session: None,
+        blocked: None,
     }
+}
+
+/// The usage a turn recorded; `None` when the backend reported none, which is not zero.
+fn usage_of(record: &TurnRecord, stopped: bool) -> Option<Usage> {
+    let measured = record.input_tokens > 0 || record.output_tokens > 0 || record.cost_usd > 0.0;
+    measured.then(|| Usage {
+        input_tokens: record.input_tokens,
+        output_tokens: record.output_tokens,
+        cached_input_tokens: record.cached_input_tokens,
+        // Rounded to the unit the run log keeps; a negative or absurd price is none.
+        cost_microusd: microusd(record.cost_usd),
+        incomplete: stopped,
+        capped: false,
+    })
+}
+
+/// What a failed turn waits for. A short rate window without a reset time is only tried again.
+fn blocked_by(cause: FailureCause, reset: Option<u64>) -> Option<AgentBlock> {
+    match cause {
+        FailureCause::UsageLimit => Some(AgentBlock { until: reset }),
+        FailureCause::Auth => Some(AgentBlock { until: None }),
+        FailureCause::RateLimit => reset.map(|until| AgentBlock { until: Some(until) }),
+        FailureCause::Cancelled | FailureCause::Server | FailureCause::Other => None,
+    }
+}
+
+/// Dollars in the unit the run log keeps; nothing, a negative or an absurd amount is none.
+fn microusd(usd: f64) -> Option<u64> {
+    (usd > 0.0 && usd < 1e9).then(|| (usd * 1e6).round() as u64)
+}
+
+fn dollars(microusd: u64) -> f64 {
+    microusd as f64 / 1e6
 }
 
 impl ProviderHost for RegistryHost {
@@ -101,6 +140,12 @@ impl ProviderHost for RegistryHost {
         let Some(model) = model else {
             return failed(format!("no model of {} is available", task.provider));
         };
+        // The session of an earlier dispatch is gone on with; a new one is remembered.
+        let earlier = task.session.clone().unwrap_or_default();
+        let session = Arc::new(AgentSession::resumed(
+            (!earlier.id.is_empty()).then_some(earlier.id),
+            earlier.cost_microusd.map(dollars),
+        ));
         let request = ChatRequest {
             provider: task.provider.clone(),
             model,
@@ -117,10 +162,13 @@ impl ProviderHost for RegistryHost {
             }],
             cancel: Arc::clone(&task.cancel),
             approval: Some(worker_hook(task)),
-            agent_session: None,
+            agent_session: Some(Arc::clone(&session)),
             diagnostics: None,
             mcp_servers: Vec::new(),
-            budget: Default::default(),
+            budget: TokenBudget {
+                cost_microusd: task.cost_cap_microusd,
+                ..TokenBudget::default()
+            },
             side: false,
             env: task.env.clone(),
         };
@@ -132,24 +180,56 @@ impl ProviderHost for RegistryHost {
         let mut text = String::new();
         let mut done = String::new();
         let mut failure = None;
-        let (result, _) = registry.send_recorded(&request, &recording, &mut |event| match event {
-            ChatEvent::Delta(delta) => text.push_str(&delta),
-            ChatEvent::Done { text } => done = text,
-            ChatEvent::Error(error) => failure = Some(error.message),
-            _ => {}
+        let mut cause = FailureCause::Other;
+        let mut reset = None;
+        let (result, record) =
+            registry.send_recorded(&request, &recording, &mut |event| {
+                task.heard
+                    .store(lumen_orchestration::now_secs(), Ordering::Relaxed);
+                match event {
+                ChatEvent::Delta(delta) => text.push_str(&delta),
+                ChatEvent::Done { text } => done = text,
+                ChatEvent::Error(error) => {
+                    cause = error.cause;
+                    failure = Some(error.message);
+                }
+                ChatEvent::ResponseHeaders(headers) => {
+                    reset = headers.rate_limit_reset.or(reset);
+                }
+                _ => {}
+                }
+            });
+        // Kept for a failed turn too: a stopped agent keeps the usage it reported.
+        let mut usage = usage_of(&record, task.cancel.load(Ordering::Relaxed));
+        let mut output = match (result, failure) {
+            (Err(err), failure) => failed(failure.unwrap_or_else(|| err.to_string())),
+            (Ok(()), Some(error)) => failed(error),
+            (Ok(()), None) => AgentOutput {
+                code: Some(0),
+                stdout: if done.is_empty() { text } else { done },
+                stderr: String::new(),
+                timed_out: false,
+                usage: None,
+                session: None,
+                blocked: None,
+            },
+        };
+        if output.stderr.contains(BUDGET_STOP) {
+            usage.get_or_insert_default().capped = true;
+        }
+        if output.code != Some(0) {
+            output.blocked = blocked_by(cause, reset);
+        }
+        output.usage = usage;
+        output.session = session.id().map(|id| SessionRef {
+            id,
+            cost_microusd: session.cost().and_then(microusd),
         });
-        if let Err(err) = result {
-            return failed(failure.unwrap_or_else(|| err.to_string()));
-        }
-        if let Some(error) = failure {
-            return failed(error);
-        }
-        AgentOutput {
-            code: Some(0),
-            stdout: if done.is_empty() { text } else { done },
-            stderr: String::new(),
-            timed_out: false,
-        }
+        output
+    }
+
+    fn takes_cost_cap(&self, provider: &str) -> bool {
+        ChatRequest::takes_cost_cap(provider)
     }
 
     fn append_ledger(&self, path: &Path, lines: &str) -> std::io::Result<()> {
@@ -166,6 +246,17 @@ mod tests {
     use lumen_provider::ModelSpec;
 
     use super::*;
+
+    #[test]
+    fn a_limit_or_a_sign_in_blocks_and_a_crash_does_not() {
+        let until = |cause, reset| blocked_by(cause, reset).map(|block| block.until);
+        assert_eq!(until(FailureCause::UsageLimit, Some(9)), Some(Some(9)));
+        assert_eq!(until(FailureCause::UsageLimit, None), Some(None));
+        assert_eq!(until(FailureCause::Auth, Some(9)), Some(None));
+        assert_eq!(until(FailureCause::RateLimit, Some(9)), Some(Some(9)));
+        assert_eq!(until(FailureCause::RateLimit, None), None);
+        assert_eq!(until(FailureCause::Server, Some(9)), None);
+    }
 
     fn scripted(data_dir: &Path) -> ProviderRegistry {
         let mut registry = ProviderRegistry::discover_in(data_dir);
@@ -221,6 +312,9 @@ mod tests {
                 }
             }),
             env: Default::default(),
+            cost_cap_microusd: 0,
+            session: None,
+            heard: Default::default(),
         };
         let output = RegistryHost { registry: scripted }.run(&task);
         assert_eq!(output.code, Some(0), "{}", output.stderr);

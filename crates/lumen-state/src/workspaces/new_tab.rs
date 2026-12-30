@@ -6,9 +6,13 @@ use lumen_core::textfield::TextField;
 use lumen_input::KeyInput;
 
 use crate::State;
+use crate::palette::ranker::Ask;
 use crate::status::StatusMessage;
 
 use super::dialog::{NavOverlay, edit_field, field};
+
+/// File rows the omnibox lists at most.
+const OMNIBOX_ROWS: usize = 6;
 
 /// What activating a row runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -342,44 +346,43 @@ impl State {
         rows
     }
 
-    /// Files matching an omnibox query: the quick index when built, else a bounded scan.
+    /// Files matching an omnibox query: from the quick index, else the recently opened ones
+    /// until the index is built.
     fn omnibox_files(&self, query: &str) -> Vec<String> {
         let location = lumen_workspace::quick::parse_location(query);
         let path_query = location.query.to_ascii_lowercase();
         if path_query.is_empty() {
             return Vec::new();
         }
-        if !self.palette.quick_index.tracked.is_empty()
-            || !self.palette.quick_index.ignored.is_empty()
-        {
-            return lumen_workspace::quick::rank(
-                &self.palette.quick_index,
-                &location.query,
-                &self.ws.recent_files,
-                6,
-            );
+        let root = self.real_cwd();
+        if self.palette.quick_root.as_deref() == Some(root.as_path()) {
+            return self
+                .palette
+                .omnibox_rank
+                .rows(Ask {
+                    root: &root,
+                    index: &self.palette.quick_index,
+                    query: &location.query,
+                    recent: &self.ws.recent_files,
+                    limit: OMNIBOX_ROWS,
+                })
+                .rows;
         }
-        let root =
-            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
-        let mut matched: Vec<String> = self
-            .ws
+        self.ws
             .recent_files
             .iter()
             .filter(|path| path.to_ascii_lowercase().contains(&path_query))
-            .take(3)
+            .take(OMNIBOX_ROWS / 2)
             .cloned()
-            .collect();
-        let mut scanned = Vec::new();
-        crate::palette::quick_scan(&root, &root, &path_query, 0, &mut scanned);
-        for path in scanned {
-            if matched.len() >= 6 {
-                break;
-            }
-            if !matched.contains(&path) {
-                matched.push(path);
-            }
+            .collect()
+    }
+
+    /// Build the file index off the UI thread when the omnibox has none for this workspace.
+    fn ensure_omnibox_index(&mut self) {
+        let root = self.real_cwd();
+        if self.palette.quick_root.as_deref() != Some(root.as_path()) {
+            self.start_quick_job(&root, false);
         }
-        matched
     }
 
     fn new_tab_recent_items(&self) -> Vec<NewTabRow> {
@@ -611,7 +614,9 @@ impl State {
             }
             KeyInput::Enter => {
                 if let Some(row) = rows.get(self.ws.nav.new_tab.cursor) {
-                    if row.submenu {
+                    // A file row of an earlier query is never opened.
+                    if row.kind == NewTabRowKind::File && self.palette.omnibox_rank.outdated() {
+                    } else if row.submenu {
                         if let Some(NewTabAction::LaunchAgent(id, _)) = &row.action {
                             self.ws.nav.new_tab.submenu = Some(id.clone());
                             self.ws.nav.new_tab.submenu_cursor = 0;
@@ -628,6 +633,7 @@ impl State {
                 if edit_field(&mut self.ws.nav.new_tab.query, key)
                     && self.ws.nav.new_tab.query.text() != before
                 {
+                    self.ensure_omnibox_index();
                     self.ws.nav.new_tab.keyboard = false;
                     let rows = self.new_tab_rows();
                     self.ws.nav.new_tab.cursor =

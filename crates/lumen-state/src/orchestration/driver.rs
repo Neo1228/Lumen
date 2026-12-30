@@ -259,7 +259,9 @@ impl State {
 
     /// True while any orchestration work started by this app is in flight.
     pub(crate) fn orchestration_pending(&self) -> bool {
-        !self.fleet.orchestration.drivers.is_empty() || !self.fleet.orchestration.resumes.is_empty()
+        !self.fleet.orchestration.drivers.is_empty()
+            || !self.fleet.orchestration.resumes.is_empty()
+            || self.orchestration_results_busy()
     }
 
     /// Reload the dashboard while runs advance and report scheduler errors.
@@ -292,6 +294,7 @@ impl State {
             self.status = StatusMessage::error(err);
         }
         self.orchestration_finish_resumes();
+        self.orchestration_finish_results();
         self.orchestration_refresh();
         true
     }
@@ -320,5 +323,6 @@ impl State {
                     .map(|run| run.id.clone())
             });
         self.fleet.orchestration.run = shown.and_then(|id| store.load_run(&id).ok());
+        self.orchestration_note_run();
     }
 }

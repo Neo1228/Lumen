@@ -47,4 +47,5 @@ pub mod table;
 pub mod table_edit;
 pub mod transaction;
 pub mod vim;
-pub mod webp;
+#[cfg(test)]
+mod webp;

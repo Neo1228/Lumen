@@ -14,7 +14,7 @@ use lumen_core::proc::{self, CaptureLimits, WaitOutcome};
 
 mod rank;
 
-pub use rank::{fuzzy_score, rank};
+pub use rank::{fuzzy_score, rank, rank_until};
 
 const MAX_GIT_OUTPUT_BYTES: usize = 32 * 1024 * 1024;
 const MAX_PRIMARY_PATHS: usize = 50_000;

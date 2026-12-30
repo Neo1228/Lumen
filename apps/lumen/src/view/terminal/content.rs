@@ -270,6 +270,7 @@ pub(super) fn terminal_content(
         .key(format!("{key_prefix}terminal.grid"))
         .role("group")
         .label(tr("terminal.output_aria"))
+        .access(lumen_framework::AccessInfo::default().with_wheel_scroll())
         .size(Size::Fixed(grid_w), Size::Fixed(grid_h))
         .gap(0.0);
     for (index, cells) in live

@@ -2,8 +2,10 @@
 //! the adapters and shown in the Accounts pane and the composer footer tooltip.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use lumen_provider::ResponseHeaders;
+use serde::{Deserialize, Serialize};
 
 use crate::State;
 
@@ -14,8 +16,27 @@ pub(crate) struct ProviderHeadersState {
     received_at: u64,
     /// The headers of each chat's latest turn: a limit banner must not quote another chat's.
     pub(crate) by_chat: BTreeMap<String, (ResponseHeaders, u64)>,
+    /// The newest window an earlier run stored, read once when nothing newer has arrived.
+    stored: std::sync::OnceLock<Option<Window>>,
     /// The usage-limit banner raised by the last 402/429 turn.
     pub(crate) notices: Vec<crate::usage_limit::UsageLimitNotice>,
+}
+
+/// The last rate limit window of each provider, kept beside the usage ledger.
+const WINDOWS_FILE: &str = "rate-limits.json";
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+struct Window {
+    headers: ResponseHeaders,
+    received_at: u64,
+}
+
+/// An unreadable file holds nothing: the next response rewrites it.
+fn stored_windows(data_dir: &Path) -> BTreeMap<String, Window> {
+    std::fs::read(data_dir.join(WINDOWS_FILE))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 /// Short relative duration for reset windows and ages.
@@ -154,6 +175,7 @@ impl State {
     /// Headers of chat `session`'s turn: the footer's newest and that chat's own.
     pub(crate) fn record_chat_headers(&mut self, session: &str, headers: ResponseHeaders) {
         let now = self.display_now_secs();
+        self.keep_window(session, &headers, now);
         self.models
             .provider_headers
             .by_chat
@@ -163,18 +185,18 @@ impl State {
 
     /// Last captured response headers, if any.
     pub fn provider_headers(&self) -> Option<&ResponseHeaders> {
-        self.models.provider_headers.headers.as_ref()
+        self.latest_window().map(|(headers, _)| headers)
     }
 
     /// Compact footer tooltip text for the last provider response headers.
     pub fn provider_headers_tooltip(&self) -> Option<String> {
-        let headers = self.models.provider_headers.headers.as_ref()?;
+        let (headers, received_at) = self.latest_window()?;
         let now = self.display_now_secs();
         let summary = headers_summary(headers, now);
         if summary.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.models.provider_headers.received_at);
+        let age = now.saturating_sub(received_at);
         Some(lumen_i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &summary), ("age", &format_span(age))],
@@ -184,7 +206,7 @@ impl State {
     /// Compact chip label for the footer: remaining count when sent, else `429` retry hint,
     /// else the request id tail.
     pub fn provider_headers_chip(&self) -> Option<String> {
-        let headers = self.models.provider_headers.headers.as_ref()?;
+        let headers = self.provider_headers()?;
         if let Some(remaining) = headers.rate_limit_remaining {
             return Some(match headers.rate_limit_limit {
                 Some(limit) => format!("{remaining}/{limit}"),
@@ -205,17 +227,69 @@ impl State {
 
     /// Accounts pane detail row for the last provider response headers.
     pub fn provider_headers_detail(&self) -> Option<String> {
-        let headers = self.models.provider_headers.headers.as_ref()?;
+        let (headers, received_at) = self.latest_window()?;
         let now = self.display_now_secs();
         let detail = headers_detail(headers, now);
         if detail.is_empty() {
             return None;
         }
-        let age = now.saturating_sub(self.models.provider_headers.received_at);
+        let age = now.saturating_sub(received_at);
         Some(lumen_i18n::tr_with(
             "korean.provider.received_ago",
             &[("summary", &detail), ("age", &format_span(age))],
         ))
+    }
+
+    /// The headers of this run's latest response, else the newest stored window.
+    fn latest_window(&self) -> Option<(&ResponseHeaders, u64)> {
+        let state = &self.models.provider_headers;
+        if let Some(headers) = &state.headers {
+            return Some((headers, state.received_at));
+        }
+        state
+            .stored
+            .get_or_init(|| {
+                stored_windows(&self.host.data_dir)
+                    .into_values()
+                    .max_by_key(|window| window.received_at)
+            })
+            .as_ref()
+            .map(|window| (&window.headers, window.received_at))
+    }
+
+    /// Keep the window `headers` state for the provider of chat `session`'s turn, so that it
+    /// outlasts a restart. Headers without one change nothing.
+    fn keep_window(&mut self, session: &str, headers: &ResponseHeaders, now: u64) {
+        if headers.rate_limit_remaining.is_none() && headers.rate_limit_reset.is_none() {
+            return;
+        }
+        let provider = self
+            .chat
+            .turn
+            .chat(session)
+            .and_then(|machine| machine.current())
+            .map(|run| run.provider.clone())
+            .filter(|provider| !provider.is_empty())
+            .unwrap_or_else(|| self.models.provider.clone());
+        let mut windows = stored_windows(&self.host.data_dir);
+        windows.insert(
+            provider,
+            Window {
+                headers: ResponseHeaders {
+                    request_id: None,
+                    ..headers.clone()
+                },
+                received_at: now,
+            },
+        );
+        let written = serde_json::to_vec(&windows)
+            .map_err(std::io::Error::other)
+            .and_then(|text| {
+                lumen_common::fs_atomic::write_atomic(&self.host.data_dir.join(WINDOWS_FILE), text)
+            });
+        if let Err(err) = written {
+            self.host.note(err.to_string());
+        }
     }
 }
 
@@ -256,5 +330,16 @@ mod tests {
         );
         assert_eq!(format_span(3_725), "1h 2m");
         assert_eq!(format_span(90), "1m 30s");
+    }
+
+    #[test]
+    fn the_last_window_outlasts_a_restart() {
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-headers", "restart");
+        let mut state = State::headless_with_data_dir(dir.to_path_buf());
+        state.record_chat_headers("chat", headers());
+        let again = State::headless_with_data_dir(dir.to_path_buf());
+        let kept = again.provider_headers().expect("stored window");
+        assert_eq!(kept.rate_limit_remaining, Some(42));
+        assert_eq!(kept.request_id, None);
     }
 }

@@ -21,7 +21,7 @@ impl State {
                 let body = text("body");
                 self.push_toast(crate::notify::ToastKind::Job, &title, &body, "", None);
             }
-            "commands.run" => self.handle_command(&text("command")),
+            "commands.run" => self.run_plugin_slash(&text("command")),
             "terminal.sendText" => {
                 if self.terms.term.session.is_some() {
                     self.terminal_leave_remote();

@@ -37,6 +37,8 @@ pub enum SettingsField {
     NotifyCustomFile,
     HttpProxyUrl,
     HttpProxyBypass,
+    /// Hosts the command sandbox lets through without network.
+    SandboxHosts,
     GitBranchPrefix,
     GitCommitHint,
     GitCommitPrompt,
@@ -146,6 +148,7 @@ impl SettingsField {
             Self::NotifyCustomFile => "notify-custom-file",
             Self::HttpProxyUrl => "http-proxy-url",
             Self::HttpProxyBypass => "http-proxy-bypass",
+            Self::SandboxHosts => "sandbox-hosts",
             Self::GitBranchPrefix => "git-branch-prefix",
             Self::GitCommitHint => "git-commit-hint",
             Self::GitCommitPrompt => "git-commit-prompt",
@@ -217,7 +220,42 @@ impl SettingsField {
         }
     }
 
-    pub const ALL: [Self; 99] = [
+    /// Whether the field belongs to the bot pages.
+    pub(super) const fn is_bot(self) -> bool {
+        matches!(
+            self,
+            Self::BotName
+                | Self::BotInstructions
+                | Self::BotMemoryAdd
+                | Self::BotTokenA
+                | Self::BotTokenB
+                | Self::BotTokenC
+                | Self::BotAvatarPath
+                | Self::BotChats
+                | Self::BotUsers
+                | Self::BotScopePath
+                | Self::BotCron
+                | Self::BotPrompt
+                | Self::BotTemplateSearch
+                | Self::BotItemAdd
+                | Self::BotItemTitle
+                | Self::BotItemDetail
+                | Self::BotItemComment
+                | Self::BotItemLink
+                | Self::BotItemDue
+                | Self::BotLookSchedule
+                | Self::BotLookPrompt
+                | Self::BotRoomName
+                | Self::BotRoomChat
+                | Self::BotTools
+                | Self::BotMcpServers
+                | Self::BotPrRepos
+                | Self::BotPrToken
+                | Self::BotWebhookSecret
+        )
+    }
+
+    pub const ALL: [Self; 100] = [
         Self::Search,
         Self::McpName,
         Self::McpTarget,
@@ -249,6 +287,7 @@ impl SettingsField {
         Self::NotifyCustomFile,
         Self::HttpProxyUrl,
         Self::HttpProxyBypass,
+        Self::SandboxHosts,
         Self::GitBranchPrefix,
         Self::GitCommitHint,
         Self::GitCommitPrompt,

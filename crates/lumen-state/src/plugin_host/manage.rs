@@ -319,6 +319,15 @@ impl State {
                 &[("list", Arg::Str(&adds.join(", ")))],
             ));
         }
+        let programs = programs::program_lines(&v2.manifest.contributes);
+        if !programs.is_empty() {
+            body.push_str("\n\n");
+            body.push_str(&tr("plugins.consent.programs"));
+            for line in programs {
+                body.push('\n');
+                body.push_str(&line);
+            }
+        }
         let warning = localized_warnings(&v2, summary.profile).into_iter().next();
         let stale = summary.stale.is_some();
         self.set_confirm(crate::ConfirmState {

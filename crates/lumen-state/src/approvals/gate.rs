@@ -216,6 +216,21 @@ impl ApprovalGate {
         self.next_id.fetch_add(1, Ordering::Relaxed) + 1
     }
 
+    /// [`Self::request`], except for a command that stays inside the sandbox in the mode that
+    /// asks only about leaving it.
+    pub(crate) fn request_unless_contained(
+        &self,
+        owner: Owner,
+        request: ApprovalRequest,
+    ) -> ApprovalDecision {
+        let context = &request.context;
+        if request.kind == ApprovalKind::Tool && context.contained && !context.explicit {
+            self.note_auto(Some(owner), None, &request, "sandbox");
+            return ApprovalDecision::Approve;
+        }
+        self.request(owner, request)
+    }
+
     pub(crate) fn request(&self, owner: Owner, request: ApprovalRequest) -> ApprovalDecision {
         if let (ApprovalKind::Secret(_), Some(why)) = (&request.kind, self.no_secrets.get()) {
             return ApprovalDecision::DenyWith((*why).to_owned());

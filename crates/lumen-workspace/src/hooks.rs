@@ -333,6 +333,22 @@ pub fn run_shell_streaming(
     stream_child(shell, command, event, payload, timeout, cancel, sink)
 }
 
+/// [`run_shell_streaming`] under the command sandbox level chosen for `data_dir`, for a command
+/// Lumen runs over files an agent may have written.
+pub fn run_sandboxed_streaming(
+    script: &Script<'_>,
+    data_dir: &Path,
+    event: &str,
+    timeout: Duration,
+    cancel: &AtomicBool,
+    sink: &mut dyn FnMut(HookStream, &str),
+) -> HookOutcome {
+    match sandbox::load_level(data_dir) {
+        Level::Off => run_shell_streaming(script, event, "", timeout, cancel, sink),
+        level => run_confined_streaming(script, level, data_dir, event, "", timeout, cancel, sink),
+    }
+}
+
 /// Like [`run_shell_streaming`], with the shell confined to `script.cwd` at the sandbox
 /// `level`. When the level cannot be enforced the command does not run and the outcome is a
 /// failure that says why.

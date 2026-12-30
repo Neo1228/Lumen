@@ -68,6 +68,10 @@ pub enum ConfirmKind {
     SwitchUnsaved {
         path: PathBuf,
     },
+    /// Run the command line a plugin sent.
+    PluginSlash {
+        line: String,
+    },
     /// The per-plugin consent dialog for a format-2 plugin.
     PluginConsent {
         id: String,
@@ -671,6 +675,7 @@ impl State {
             ConfirmKind::QuitUnsaved | ConfirmKind::QuitBusy => self.quit_discarding(),
             ConfirmKind::SwitchUnsaved { path } => self.switch_discarding(&path),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
+            ConfirmKind::PluginSlash { line } => self.run_confirmed_slash(&line),
         }
     }
 

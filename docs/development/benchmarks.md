@@ -45,6 +45,10 @@ Apple M3 Pro, macOS, with other builds running.
 | `symbol_map`, first call | Rank symbols in a repository of about 2,480 source files | 286 ms |
 | `symbol_map`, repeat call | The same, reading only changed files | 121 to 137 ms |
 
+## Nightly trend
+
+`perf-macos` appends each run's budget values to `history.jsonl` (artifact `perf-trend`, last 180 runs) and prints the last 14 in the run summary. The same nightly workflow reports line coverage and runs one of 28 slices of the mutation tests.
+
 ## Binary size
 
 `scripts/ci/size_budget.sh` is a nightly alarm, not a gate. The `perf-macos` job of `extended.yml`

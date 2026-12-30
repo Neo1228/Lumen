@@ -24,6 +24,7 @@ pub(super) mod source_control_refs;
 pub(super) mod source_control_scope;
 mod source_control_secrets;
 pub(super) mod source_control_widgets;
+pub(super) mod test_explorer;
 pub(super) mod viewer;
 pub(super) mod viewer_editor;
 pub(super) mod viewer_editor_lsp;
@@ -102,7 +103,7 @@ fn inspector_tabs(state: &State, width: f32, height: f32) -> El {
     } else {
         let mut tab = state.inspector_tab();
         // The plugins tab leaves with its last panel; show the files instead.
-        if tab == InspectorTab::Plugins && !tab.available(state) {
+        if matches!(tab, InspectorTab::Plugins | InspectorTab::Tests) && !tab.available(state) {
             tab = InspectorTab::Files;
         }
         let view = inspector_view(tab);

@@ -2,11 +2,10 @@
 //! is ranked with the Quick Open fuzzy scorer and the best rows are offered. Up/Down select,
 //! Tab/Enter insert `@path `, Escape dismisses until the token changes.
 
-use std::cell::RefCell;
-
 use lumen_input::KeyInput;
 
 use crate::State;
+use crate::palette::ranker::Ask;
 
 /// Rows offered at once.
 pub const MENTION_ROWS: usize = 8;
@@ -29,12 +28,7 @@ pub(crate) struct MentionPopupState {
     dismissed: Option<(usize, String)>,
     /// Query the selection belongs to; a new query resets the selection.
     last_query: Option<String>,
-    /// Rows for (query, indexed path count, recent count).
-    cache: RefCell<Option<(MentionCacheKey, Vec<MentionRow>)>>,
 }
-
-/// Cache key: (query, indexed path count, recent count).
-type MentionCacheKey = (String, usize, usize);
 
 /// The `@token` around byte offset `caret`: `(start, end, query)` where `query` is the text between
 /// the `@` and the caret. The `@` must start the text or follow whitespace or an opening bracket.
@@ -100,16 +94,19 @@ impl State {
     /// True while an `@token` is being typed but the workspace index is still being built.
     #[must_use]
     pub fn mention_popup_loading(&self) -> bool {
-        self.mention_token().is_some() && !self.mention_index_ready()
+        if self.mention_token().is_none() {
+            return false;
+        }
+        // Also while the first rows of a large index are being ranked.
+        !self.mention_index_ready()
+            || (self.palette.mention_rank.busy() && self.mention_popup_rows().is_empty())
     }
 
     fn mention_index_ready(&self) -> bool {
         if self.active_remote_chat().is_some() {
             return self.remote_mention_paths(&self.mention_query()).is_some();
         }
-        let root =
-            lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
-        self.palette.quick_root.as_deref() == Some(root.as_path())
+        self.palette.quick_root.as_deref() == Some(self.real_cwd().as_path())
     }
 
     /// Files matching the `@token` at the caret, best first (empty when there is no token, the
@@ -139,39 +136,37 @@ impl State {
                 })
                 .collect();
         }
-        let key = (
-            query.clone(),
-            self.palette.quick_index.tracked.len() + self.palette.quick_index.ignored.len(),
-            self.ws.recent_files.len(),
-        );
-        if let Some((cached, rows)) = &*self.composer.mention_popup.cache.borrow()
-            && *cached == key
-        {
-            return rows.clone();
-        }
-        let rows: Vec<MentionRow> = lumen_workspace::quick::rank(
-            &self.palette.quick_index,
-            &query,
-            &self.ws.recent_files,
-            MENTION_ROWS * 4,
-        )
-        .into_iter()
-        // A path with whitespace cannot be written as one `@token`.
-        .filter(|path| !path.chars().any(char::is_whitespace))
-        .take(MENTION_ROWS)
-        .map(|path| {
-            let (dir, name) = path
-                .rsplit_once('/')
-                .map_or(("", path.as_str()), |(dir, name)| (dir, name));
-            MentionRow {
-                name: name.to_owned(),
-                dir: dir.to_owned(),
-                path: path.clone(),
-            }
-        })
-        .collect();
-        *self.composer.mention_popup.cache.borrow_mut() = Some((key, rows.clone()));
-        rows
+        self.ranked_mentions(&query).0
+    }
+
+    /// The rows on screen and whether they answer the typed query.
+    fn ranked_mentions(&self, query: &str) -> (Vec<MentionRow>, bool) {
+        let root = self.real_cwd();
+        let ranked = self.palette.mention_rank.rows(Ask {
+            root: &root,
+            index: &self.palette.quick_index,
+            query,
+            recent: &self.ws.recent_files,
+            limit: MENTION_ROWS * 4,
+        });
+        let rows = ranked
+            .rows
+            .iter()
+            // A path with whitespace cannot be written as one `@token`.
+            .filter(|path| !path.chars().any(char::is_whitespace))
+            .take(MENTION_ROWS)
+            .map(|path| {
+                let (dir, name) = path
+                    .rsplit_once('/')
+                    .map_or(("", path.as_str()), |(dir, name)| (dir, name));
+                MentionRow {
+                    name: name.to_owned(),
+                    dir: dir.to_owned(),
+                    path: path.clone(),
+                }
+            })
+            .collect();
+        (rows, ranked.current)
     }
 
     /// Selected row index (clamped to the current rows).
@@ -235,7 +230,10 @@ impl State {
                 true
             }
             KeyInput::Tab | KeyInput::Enter => {
-                self.mention_popup_accept(current);
+                // Rows of an earlier query are never inserted.
+                if !self.palette.mention_rank.outdated() {
+                    self.mention_popup_accept(current);
+                }
                 true
             }
             KeyInput::Escape => {
@@ -267,9 +265,7 @@ impl State {
             changed = true;
         }
         if !self.mention_index_ready() {
-            let root = lumen_common::paths::canonicalize(&self.ws.cwd)
-                .unwrap_or_else(|_| self.ws.cwd.clone());
-            self.start_quick_job(&root, false);
+            self.start_quick_job(&self.real_cwd(), false);
             changed = true;
         }
         changed
@@ -280,8 +276,11 @@ impl State {
     fn scene_mention_files(&mut self, draft: &str, files: &[&str]) {
         let root =
             lumen_common::paths::canonicalize(&self.ws.cwd).unwrap_or_else(|_| self.ws.cwd.clone());
-        self.palette.quick_index.tracked = files.iter().map(|file| (*file).to_string()).collect();
-        self.palette.quick_index.ignored.clear();
+        std::sync::Arc::make_mut(&mut self.palette.quick_index).tracked =
+            files.iter().map(|file| (*file).to_string()).collect();
+        std::sync::Arc::make_mut(&mut self.palette.quick_index)
+            .ignored
+            .clear();
         self.palette.quick_root = Some(root);
         self.composer.draft = draft.into();
         self.composer.caret_to_end();

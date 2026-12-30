@@ -82,6 +82,7 @@ impl State {
                     self.stop_turn_here();
                 } else if self.chat.turn.busy_in(&session) {
                     self.stop_chat_turn(&session);
+                    self.halt_goal_check(&session);
                     self.save();
                 }
             }

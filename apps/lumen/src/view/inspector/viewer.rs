@@ -41,6 +41,7 @@ use crate::view::widgets::{
 use lumen_core::textfield::code::{max_chars_for, wrap_code_line, wrap_code_line_count_with};
 use lumen_i18n::Arg;
 
+mod access;
 mod banners;
 mod code;
 mod image;
@@ -48,6 +49,7 @@ mod row_marks;
 mod split;
 mod svg;
 
+use access::EditorText;
 pub(in crate::view) use banners::viewer_prompt_and_body;
 use code::debug_height;
 pub(super) use code::viewer_code_body;
@@ -56,6 +58,7 @@ pub(super) use image::{
     unpremultiply,
 };
 use image::{image_fingerprint, viewer_image_body};
+use lumen_framework::TextLines;
 use row_marks::{RowGeom, editor_row_marks};
 pub(super) use split::split_code_body;
 #[cfg(test)]

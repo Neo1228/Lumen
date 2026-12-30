@@ -17,6 +17,8 @@ const READS: &[&str] = &[
     "automations runs",
     "bot list",
     "computer capabilities",
+    // Writes the stop sentinel and nothing else.
+    "computer stop",
     "diagnostics memory",
     "file open-changed",
     "host list",
@@ -170,4 +172,14 @@ fn account_select_and_rm_change_the_managed_store() {
         Ok(0)
     );
     assert!(!stored().contains("claude-1"), "{}", stored());
+}
+
+#[test]
+fn computer_stop_engages_the_kill_switch() {
+    let data = TestDir::with_prefix("lumen-cli", "computer-stop");
+    let kill = lumen_computer::kill_switch_path(&data);
+    assert!(!kill.exists());
+    let args = ["computer".to_owned(), "stop".to_owned()];
+    assert_eq!(run_with_data_dir(&args, Some(&data)).unwrap(), 0);
+    assert!(kill.exists());
 }

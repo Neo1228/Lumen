@@ -227,6 +227,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
         None
     };
     let mut caret_anchor: Option<(f32, f32)> = None;
+    let mut text = EditorText::default();
     if viewer.lines.is_empty() && !extra_row {
         children.push(
             El::text(tr("inspector.viewer.empty_file"), FS_LABEL, muted())
@@ -418,6 +419,10 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
                 if editing {
                     // Clicks place the caret: the key carries the row's line and character range.
                     let key = format!("edit.{line_index}.{}.{}", chunk_range.0, chunk_range.1);
+                    let last = chunk_index + 1 == chunk_count;
+                    // The code starts after the row's padding and the 40 px gutter.
+                    let x = SPACE_LG + 40.0;
+                    text.push(&key, line_index, chunk_range, &chunk, last, x);
                     line_row = text_line(line_row, key, line_index);
                 } else if chunk_index == 0 {
                     let key = format!("viewline.{line_index}");
@@ -546,6 +551,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
             .min(total_rows.saturating_sub(1));
         8.0 + (view_h - 4.0) * (row as f32 / total_rows as f32)
     };
+    let marks_at = marks;
     let mut marks: Vec<(f32, Color, String)> = Vec::new();
     let current_match = viewer.search_matches.get(viewer.search_index).copied();
     if !viewer.search_matches.is_empty() {
@@ -624,6 +630,15 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
             overlays.push(hover_popup(hover, width, x, y));
         }
     }
+    // The rows together are one text field while editing; reading, they scroll.
+    let face = TextLines {
+        font_size,
+        mono: true,
+        family: prefs.editor_font_family().map(Into::into),
+        holds_caret: !state.terminal_has_focus(),
+        ..TextLines::default()
+    };
+    let code_rows = text.field(viewer.path.as_str(), marks_at.as_ref(), face);
     if !wrap {
         let widest = viewer
             .lines
@@ -633,7 +648,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
             .unwrap_or(0);
         let content_w = 50.0 + widest as f32 * mono_width("M", font_size);
         if content_w > width - 16.0 {
-            let inner = col()
+            let inner = code_rows(col())
                 .size(Size::Fixed(content_w), Size::Fixed(body_h))
                 .children(children);
             let scroller = col()
@@ -652,7 +667,7 @@ pub(in crate::view::inspector) fn viewer_code_body(state: &State, width: f32, bo
     }
     // The rows are clipped to the body so a long file cannot paint under the footer (and, with
     // a minimap, stop at the code width); popups stay outside the clip.
-    let rows = col()
+    let rows = code_rows(col())
         .size(
             if minimap_w > 0.0 {
                 Size::Fixed(width)

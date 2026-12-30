@@ -72,6 +72,15 @@ fn inside_plugin_dir(dir: &std::path::Path, token: &str) -> Option<String> {
         .then(|| candidate.to_string_lossy().into_owned())
 }
 
+/// [`inside_plugin_dir`] for an argument, also where the path follows a flag (`--require=./x`).
+fn anchored_arg(dir: &std::path::Path, arg: &str) -> Option<String> {
+    if arg.starts_with('-') {
+        let (flag, value) = arg.split_once('=')?;
+        return Some(format!("{flag}={}", inside_plugin_dir(dir, value)?));
+    }
+    inside_plugin_dir(dir, arg)
+}
+
 /// Servers run in the workspace, so a plugin's `python3 server.py` would look for the script
 /// there: point the command and arguments at the plugin's own files and export its directory.
 fn anchor_to_plugin_dir(plugin: &Plugin, server: &mut PluginMcpServer) {
@@ -88,7 +97,7 @@ fn anchor_to_plugin_dir(plugin: &Plugin, server: &mut PluginMcpServer) {
         server.command = resolved;
     }
     for arg in &mut server.args {
-        if let Some(resolved) = inside_plugin_dir(&dir, arg) {
+        if let Some(resolved) = anchored_arg(&dir, arg) {
             *arg = resolved;
         }
     }
@@ -142,6 +151,20 @@ mod tests {
     use crate::plugins::discover::discover;
     use crate::plugins::test_support::{test_dir, trust_current, write_manifest};
     use std::fs;
+
+    #[test]
+    fn a_path_joined_to_a_flag_is_anchored_to_the_plugin_folder() {
+        let dir = test_dir("anchor-flag");
+        fs::write(dir.join("hook.js"), "").expect("write");
+        let root = lumen_common::paths::canonicalize(&dir).expect("canonical");
+        let found = anchored_arg(&root, "--require=./hook.js");
+        assert_eq!(
+            found,
+            Some(format!("--require={}", root.join("hook.js").display()))
+        );
+        assert_eq!(anchored_arg(&root, "--name=value"), None);
+        assert_eq!(anchored_arg(&root, "--root=/etc"), None);
+    }
 
     #[test]
     fn mcp_name_and_alias_collisions_are_deterministic() {

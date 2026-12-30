@@ -6,8 +6,8 @@ use fs::*;
 mod events;
 mod git;
 mod workspace;
-pub(crate) use events::Served;
 use events::*;
+pub(crate) use events::{After, Served};
 use git::GitRead;
 
 use std::path::{Path, PathBuf};
@@ -57,6 +57,20 @@ impl State {
             if let Some(read) = GitRead::parse(&self.ws.cwd, &method, &call.params) {
                 let job = serve_on_worker(call, move || read.run());
                 self.app.platform.ipc_workers.push(job);
+                continue;
+            }
+            // A report keeps the task's work in git, which takes as long as the worktree is big.
+            if method == "orchestration.done" {
+                match self.orchestration_done_job(&call.params) {
+                    Ok(work) => {
+                        let job = serve_then(call, work);
+                        self.app.platform.ipc_workers.push(job);
+                    }
+                    Err(refusal) => {
+                        call.reply(Err(refusal));
+                        published.push((event_topic(&method).to_owned(), method, false));
+                    }
+                }
                 continue;
             }
             // The process size needs `ps` on some systems.

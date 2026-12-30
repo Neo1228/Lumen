@@ -4,13 +4,14 @@
 
 use std::path::PathBuf;
 
-use lumen_orchestration::OrchestrationError;
 use lumen_orchestration::actor::{Action, Actor, Caller};
 use lumen_orchestration::model::{GateSpec, MessageKind, OrchestrationConfig, TaskSpec};
 use lumen_orchestration::store::{RunSummary, Store};
+use lumen_orchestration::{OrchestrationError, Outgoing};
 use lumen_platform::ipc::RpcError;
 use serde_json::{Value, json};
 
+use super::ipc_calls::After;
 use crate::State;
 
 type Reply = Result<Value, RpcError>;
@@ -133,6 +134,9 @@ fn spec_param(params: &Value, config: &OrchestrationConfig) -> Result<TaskSpec, 
         timeout_secs: params.get("timeout_secs").and_then(Value::as_u64),
     })
 }
+
+/// The reply to a recorded report, and what it leaves the window to do.
+type Reported = (Reply, Option<Box<After>>);
 
 impl State {
     /// Run one `orchestration.*` IPC method; `None` for any other method.
@@ -336,9 +340,21 @@ impl State {
         let subject = optional_text(params, "subject").unwrap_or_default();
         let body = optional_text(params, "body").unwrap_or_default();
         let task = optional_text(params, "task");
+        let reply_to = optional_text(params, "reply_to");
+        let key = optional_text(params, "key");
+        let mail = Outgoing {
+            from: &from,
+            to: &to,
+            kind,
+            subject: &subject,
+            body: &body,
+            task_id: task.as_deref(),
+            reply_to: reply_to.as_deref(),
+            key: key.as_deref(),
+        };
         let message = self
             .orchestration_engine()
-            .send(&run_id, &from, &to, kind, &subject, &body, task.as_deref())
+            .post(&run_id, mail)
             .map_err(failed)?;
         Ok(json!(message))
     }
@@ -357,6 +373,27 @@ impl State {
     }
 
     fn orchestration_done(&mut self, params: &Value) -> Reply {
+        let (reply, after) = (self.done_work(params)?)();
+        if let Some(after) = after {
+            after(self);
+        }
+        reply
+    }
+
+    /// A report over the endpoint, to be recorded on a worker.
+    pub(crate) fn orchestration_done_job(
+        &mut self,
+        params: &Value,
+    ) -> Result<impl FnOnce() -> Reported + Send + use<>, RpcError> {
+        self.orchestration_permit("orchestration.done", params)?;
+        self.orchestration_engine().nest_under(None);
+        self.done_work(params)
+    }
+
+    fn done_work(
+        &mut self,
+        params: &Value,
+    ) -> Result<impl FnOnce() -> Reported + Send + use<>, RpcError> {
         let run_id = resolve_run(self, params)?;
         let task = text_param(params, "task")?.to_owned();
         let ok = match params.get("ok").and_then(Value::as_bool) {
@@ -371,15 +408,30 @@ impl State {
         };
         let summary = optional_text(params, "summary").or_else(|| optional_text(params, "body"));
         let dispatch = optional_text(params, "dispatch");
-        let (run, next) = self
-            .orchestration_engine()
-            .record_done_from(&run_id, &task, dispatch.as_deref(), ok, summary.as_deref())
-            .map_err(failed)?;
-        // The reply goes out now; a tests gate would outlast the caller and freeze the window.
-        if let Some(next) = next {
-            self.orchestration_reported(next);
-        }
-        Ok(json!(run))
+        let dir = self.data_dir().to_path_buf();
+        Ok(move || {
+            let recorded = lumen_orchestration::Orchestrator::open(&dir).record_done_from(
+                &run_id,
+                &task,
+                dispatch.as_deref(),
+                ok,
+                summary.as_deref(),
+            );
+            match recorded {
+                Err(err) => (Err(failed(err)), None),
+                Ok((run, next)) => {
+                    let after: Box<After> = Box::new(move |state: &mut State| {
+                        // A tests gate would outlast the caller and freeze the window.
+                        if let Some(next) = next {
+                            state.orchestration_reported(next);
+                        }
+                        state.note_feature("orchestration");
+                        state.orchestration_refresh();
+                    });
+                    (Ok(json!(run)), Some(after))
+                }
+            }
+        })
     }
 
     fn orchestration_gate(&mut self, params: &Value) -> Reply {

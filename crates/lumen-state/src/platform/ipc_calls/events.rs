@@ -9,18 +9,31 @@ use super::*;
 pub(crate) struct Served {
     method: String,
     ok: bool,
+    /// What the reply leaves the window thread to carry on.
+    after: Option<Box<After>>,
 }
+
+pub(crate) type After = dyn FnOnce(&mut State) + Send;
 
 /// Hand `call` to a worker, which computes the answer and replies.
 pub(super) fn serve_on_worker(
     call: Call,
     work: impl FnOnce() -> Reply + Send + 'static,
 ) -> Job<Served> {
+    serve_then(call, move || (work(), None))
+}
+
+/// [`serve_on_worker`] for a change the window has to follow up on.
+pub(super) fn serve_then(
+    call: Call,
+    work: impl FnOnce() -> (Reply, Option<Box<After>>) + Send + 'static,
+) -> Job<Served> {
     Job::spawn(move || {
-        let reply = work();
+        let (reply, after) = work();
         let served = Served {
             method: call.method.clone(),
             ok: reply.is_ok(),
+            after,
         };
         call.reply(reply);
         served
@@ -136,6 +149,11 @@ impl State {
                 JobPoll::Lost => false,
             });
         let changed = !done.is_empty();
+        for served in &mut done {
+            if let Some(after) = served.after.take() {
+                after(self);
+            }
+        }
         if let Some(server) = &self.app.platform.ipc {
             for served in done {
                 server.publish(

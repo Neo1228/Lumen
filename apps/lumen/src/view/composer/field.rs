@@ -3,7 +3,8 @@
 use super::{selection_fill, selection_ink};
 use crate::icons::{self, AppIcon};
 use crate::state::{
-    COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y, composer_measure,
+    COMPOSER_FONT_PX, COMPOSER_LINE_H, ComposerGeometry, ComposerPaint, FIELD_PAD_Y,
+    composer_measure,
 };
 use crate::theme_tokens::{SPACE_2XS, SPACE_SM, SPACE_XS};
 use crate::view::i18n::{tr, tr_args};
@@ -15,7 +16,7 @@ use crate::view::theme::{ICON_SM, ICON_XS, RADIUS_LG};
 use crate::view::widgets::ElExt as _;
 use crate::view::widgets::controls::IconButtonSpec;
 use crate::view::widgets::spacer;
-use lumen_framework::AccessInfo;
+use lumen_framework::{AccessInfo, TextLine, TextLines};
 use lumen_i18n::Arg;
 
 /// Staged image chips above the composer field: name, size and a remove button.
@@ -120,12 +121,41 @@ pub(super) fn composer_access(paint: &ComposerPaint) -> AccessInfo {
         Some(selection) => (selection.end.min(display.len()), caret),
         None => (caret, caret),
     };
+    let lines = &paint.geometry.layout.lines;
+    // A line's bytes run to the next line's start, so the break or the wrap
+    // space belongs to the line it ends.
+    let boxes = lines
+        .iter()
+        .enumerate()
+        .map(|(index, line)| TextLine {
+            range: line.start
+                ..lines
+                    .get(index + 1)
+                    .map_or(display.len(), |next| next.start),
+            anchor: Some(FIELD_KEY.to_owned()),
+            x: FIELD_PAD_X,
+            y: FIELD_PAD_Y + index as f32 * COMPOSER_LINE_H - paint.scroll,
+            h: COMPOSER_LINE_H,
+        })
+        .collect();
     AccessInfo::default()
+        .with_wheel_scroll()
+        .with_text_lines(TextLines {
+            lines: boxes,
+            font_size: COMPOSER_FONT_PX,
+            holds_caret: paint.caret_visible,
+            ..TextLines::default()
+        })
         .with_value(display.clone())
         .with_selection(anchor, focus)
         .with_multiline(true)
         .with_description(tr("chat.composer.placeholder"))
 }
+
+/// Key of the painted text area, which line boxes are measured from.
+const FIELD_KEY: &str = "composer.field";
+/// Editor `px-2` inside the card's 7 px edge.
+const FIELD_PAD_X: f32 = 8.0;
 
 /// The text area: wrapped lines, selection, IME underline and caret, clipped to the field and
 /// scrolled by `paint.scroll`. Positions come from the same `ComposerGeometry` the pointer
@@ -140,10 +170,10 @@ pub(super) fn composer_field(state: &State, paint: &ComposerPaint) -> El {
     } else {
         t().chat_foreground_strong
     };
-    // Editor `px-2` inside the card's 7 px edge.
-    let x0 = 8.0_f32;
+    let x0 = FIELD_PAD_X;
     let top = FIELD_PAD_Y;
     let mut field = row()
+        .key(FIELD_KEY)
         .size(Size::Grow(1.0), Size::Fixed(geometry.field_h))
         .align(Align::Start)
         .clip();

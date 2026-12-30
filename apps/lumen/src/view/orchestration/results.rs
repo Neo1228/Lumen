@@ -1,0 +1,385 @@
+//! What the run's results ask of a person: a held result to accept, what each finished task
+//! changed and what to doubt about it, and applying the work to their files.
+
+use super::{button_width, decision_button};
+use crate::state::{
+    ORCHESTRATION_BUDGET_STEP, OrchestrationRun as Run, OrchestrationSpend as Spend,
+    OrchestrationTask as Task, OrchestrationTaskState as TaskState, orchestration_holds,
+    orchestration_out_of_budget,
+};
+use crate::view::i18n::{tr, tr_args};
+use crate::view::prelude::*;
+use crate::view::text::wrap_to_width;
+use crate::view::theme::{
+    FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, SPACE_XL, edges, fg_text, muted, over, red, yellow,
+};
+use crate::view::widgets::{fixed_label, spacer};
+use lumen_i18n::Arg;
+
+/// Paths named on one line.
+const NAMED: usize = 5;
+const LINE_H: f32 = 18.0;
+const BUTTON_ROW_H: f32 = 28.0;
+
+fn listed(paths: &[String]) -> String {
+    let mut text = paths
+        .iter()
+        .take(NAMED)
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    if paths.len() > NAMED {
+        text.push_str(&format!(", +{}", paths.len() - NAMED));
+    }
+    text
+}
+
+/// Why a result holds its dependents: each kind with its paths.
+fn hold_lines(task: &Task) -> Vec<(String, Color)> {
+    let Some(result) = &task.result else {
+        return Vec::new();
+    };
+    [
+        (
+            "orchestration.result.checks_changed",
+            &result.checks_changed,
+        ),
+        ("orchestration.result.left_out", &result.left_out),
+        ("orchestration.result.incomplete", &result.incomplete),
+    ]
+    .into_iter()
+    .filter(|(_, paths)| !paths.is_empty())
+    .map(|(key, paths)| {
+        (
+            tr_args(key, &[("files", Arg::Str(&listed(paths)))]),
+            fg_text(),
+        )
+    })
+    .collect()
+}
+
+/// The files of a result and what to doubt about it. `held` leaves out what the held card says.
+fn result_lines(task: &Task, held: bool) -> Vec<(String, Color)> {
+    let mut lines = Vec::new();
+    if let Some(result) = &task.result {
+        if result.file_count > 0 {
+            let n = usize::try_from(result.file_count).unwrap_or(usize::MAX);
+            lines.push((
+                tr_args(
+                    "orchestration.result.files",
+                    &[
+                        ("n", Arg::Usize(n)),
+                        ("files", Arg::Str(&listed(&result.files))),
+                    ],
+                ),
+                muted(),
+            ));
+        }
+        if !held {
+            lines.extend(hold_lines(task));
+        }
+        for (key, paths, color) in [
+            ("orchestration.result.ignored", &result.ignored, muted()),
+            (
+                "orchestration.result.conflicts_base",
+                &result.conflicts_with_base,
+                red(),
+            ),
+            (
+                "orchestration.result.conflicts_with",
+                &result.conflicts_with,
+                red(),
+            ),
+            (
+                "orchestration.result.unchecked",
+                &result.conflicts_unknown,
+                yellow(),
+            ),
+        ] {
+            if !paths.is_empty() {
+                lines.push((tr_args(key, &[("files", Arg::Str(&listed(paths)))]), color));
+            }
+        }
+        if result.tests_prove_nothing {
+            lines.push((tr("orchestration.result.proves_nothing"), yellow()));
+        }
+    }
+    if task.flaky {
+        lines.push((tr("orchestration.result.flaky"), yellow()));
+    }
+    lines
+}
+
+/// `lines` wrapped to `width`, one label per row, and their height.
+fn wrapped(lines: &[(String, Color)], width: f32) -> (Vec<El>, f32) {
+    let rows: Vec<El> = lines
+        .iter()
+        .flat_map(|(text, color)| {
+            wrap_to_width(text, FS_SMALL, width, false)
+                .into_iter()
+                .map(|line| fixed_label(&line, FS_SMALL, *color, LINE_H))
+        })
+        .collect();
+    let height = rows.len() as f32 * LINE_H;
+    (rows, height)
+}
+
+fn card(key: String, rows: Vec<El>, height: f32, width: f32, border: Color) -> (El, f32) {
+    let height = height + 2.0 * SPACE_LG;
+    let card = col()
+        .key(key)
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .padding(edges(SPACE_XL, SPACE_LG, SPACE_XL, SPACE_LG))
+        .fill(t().card)
+        .border(over(border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .children(rows);
+    (card, height)
+}
+
+/// The files and doubts of one finished task, below its card. `None` when there is nothing.
+pub(super) fn result_card(run: &Run, task: &Task, width: f32) -> Option<(El, f32)> {
+    if task.state != TaskState::Passed {
+        return None;
+    }
+    let lines = result_lines(task, orchestration_holds(run, task));
+    if lines.is_empty() {
+        return None;
+    }
+    let (rows, height) = wrapped(&lines, width - 2.0 * SPACE_XL);
+    let key = format!("orchestration.result.{}", task.id);
+    Some(card(key, rows, height, width, t().border))
+}
+
+/// A passed task whose result keeps others waiting, with the one way to let them start.
+pub(super) fn held_card(state: &State, run: &Run, task: &Task, width: f32) -> (El, f32) {
+    let inner = width - 2.0 * SPACE_XL;
+    let waiting = run
+        .tasks
+        .iter()
+        .filter(|next| !next.state.is_terminal() && next.deps.contains(&task.id))
+        .count();
+    let title = tr_args(
+        "orchestration.held.title",
+        &[("task", Arg::Str(&task.id)), ("n", Arg::Usize(waiting))],
+    );
+    let mut lines = vec![(title, fg_text())];
+    lines.extend(hold_lines(task));
+    let (mut rows, mut height) = wrapped(&lines, inner);
+    let accept = tr("orchestration.held.accept");
+    let armed = state.orchestration_dependents_armed(&task.id);
+    let cancel = tr(if armed {
+        "orchestration.held.cancel_confirm"
+    } else {
+        "orchestration.held.cancel"
+    });
+    let accept_w = button_width(&accept, 72.0, inner / 2.0);
+    let cancel_w = button_width(&cancel, 72.0, inner - accept_w - SPACE_MD);
+    let (yes, no) = (task.id.clone(), task.id.clone());
+    rows.push(
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
+            .gap(SPACE_MD)
+            .align(Align::Center)
+            .child(spacer())
+            .child(decision_button(
+                state,
+                &format!("orchestration.held.{}.cancel", task.id),
+                &cancel,
+                false,
+                cancel_w,
+                move |s: &mut State| s.orchestration_cancel_dependents(&no),
+            ))
+            .child(decision_button(
+                state,
+                &format!("orchestration.held.{}.accept", task.id),
+                &accept,
+                true,
+                accept_w,
+                move |s: &mut State| s.orchestration_decide_gate(&yes, true),
+            )),
+    );
+    height += BUTTON_ROW_H;
+    let key = format!("orchestration.held.{}", task.id);
+    card(key, rows, height, width, yellow())
+}
+
+/// A note with one button at its end.
+fn action_card(
+    state: &State,
+    key: &str,
+    lines: &[(String, Color)],
+    label: &str,
+    button_key: &str,
+    width: f32,
+    press: impl Fn(&mut State) + 'static,
+) -> (El, f32) {
+    let inner = width - 2.0 * SPACE_XL;
+    let (mut rows, height) = wrapped(lines, inner);
+    let button_w = button_width(label, 72.0, inner);
+    rows.push(
+        row()
+            .size(Size::Fixed(inner), Size::Fixed(BUTTON_ROW_H))
+            .align(Align::Center)
+            .child(spacer())
+            .child(decision_button(
+                state, button_key, label, true, button_w, press,
+            )),
+    );
+    card(
+        key.to_owned(),
+        rows,
+        height + BUTTON_ROW_H,
+        width,
+        t().border,
+    )
+}
+
+/// A task whose dependencies' results conflict, with the way to let its agent resolve them.
+pub(super) fn conflict_card(state: &State, task: &Task, width: f32) -> (El, f32) {
+    let line = tr_args(
+        "orchestration.conflicts.title",
+        &[
+            ("task", Arg::Str(&task.id)),
+            ("files", Arg::Str(&listed(&task.conflicts))),
+        ],
+    );
+    let id = task.id.clone();
+    action_card(
+        state,
+        &format!("orchestration.conflicts.{}", task.id),
+        &[(line, fg_text())],
+        &tr("orchestration.conflicts.resolve"),
+        &format!("orchestration.conflicts.{}.resolve", task.id),
+        width,
+        move |s: &mut State| s.orchestration_retry_task(&id),
+    )
+}
+
+/// The combined preview, with apply or undo. `None` while there is nothing to apply.
+pub(super) fn apply_card(state: &State, width: f32) -> Option<(El, f32)> {
+    let applied = state.orchestration_applied();
+    let preview = state.orchestration_preview();
+    if !applied && preview.is_none() {
+        return None;
+    }
+    let mut lines = vec![(tr("orchestration.apply.title"), fg_text())];
+    let mut blocked = false;
+    match preview {
+        Some(Ok(combined)) => {
+            if let Some((task, files)) = &combined.conflict {
+                blocked = true;
+                let line = tr_args(
+                    "orchestration.apply.preview_conflict",
+                    &[
+                        ("task", Arg::Str(task)),
+                        ("files", Arg::Str(&listed(files))),
+                    ],
+                );
+                lines.push((line, red()));
+            } else if !combined.tested {
+                lines.push((tr("orchestration.apply.untested"), yellow()));
+            }
+        }
+        Some(Err(why)) => {
+            blocked = true;
+            let line = tr_args("orchestration.apply.failed", &[("why", Arg::Str(why))]);
+            lines.push((line, red()));
+        }
+        None => {}
+    }
+    if blocked && !applied {
+        let (rows, height) = wrapped(&lines, width - 2.0 * SPACE_XL);
+        let key = "orchestration.apply".to_owned();
+        return Some(card(key, rows, height, width, t().border));
+    }
+    let label = tr(if state.orchestration_applying() {
+        "orchestration.apply.running"
+    } else if applied {
+        "orchestration.apply.undo"
+    } else {
+        "orchestration.apply.apply"
+    });
+    Some(action_card(
+        state,
+        "orchestration.apply",
+        &lines,
+        &label,
+        "orchestration.apply.button",
+        width,
+        move |s: &mut State| s.orchestration_apply(applied),
+    ))
+}
+
+/// The run stopped for money: how much waits, and the one way to add to it.
+pub(super) fn budget_card(state: &State, run: &Run, width: f32) -> Option<(El, f32)> {
+    let waiting = run
+        .tasks
+        .iter()
+        .filter(|task| orchestration_out_of_budget(task))
+        .count();
+    if waiting == 0 {
+        return None;
+    }
+    let amount = dollars(ORCHESTRATION_BUDGET_STEP);
+    let line = tr_args("orchestration.budget.title", &[("n", Arg::Usize(waiting))]);
+    Some(action_card(
+        state,
+        "orchestration.budget",
+        &[(line, fg_text())],
+        &tr_args("orchestration.budget.add", &[("amount", Arg::Str(&amount))]),
+        "orchestration.budget.add",
+        width,
+        |s: &mut State| s.orchestration_add_budget(),
+    ))
+}
+
+fn dollars(microusd: u64) -> String {
+    let cents = microusd.saturating_add(5_000) / 10_000;
+    format!("${}.{:02}", cents / 100, cents % 100)
+}
+
+/// What the dispatches cost, claiming no more than is known. `None` while nothing has ended.
+pub(super) fn cost_text(spend: Spend) -> Option<String> {
+    let assumed = (spend.assumed_microusd > 0).then(|| {
+        let amount = dollars(spend.assumed_microusd);
+        tr_args("orchestration.cost.assumed", &[("cost", Arg::Str(&amount))])
+    });
+    let with = |text: String| match &assumed {
+        Some(assumed) => format!("{text} · {assumed}"),
+        None => text,
+    };
+    if spend.measured == 0 {
+        return (spend.not_measured > 0).then(|| with(tr("orchestration.cost.unknown")));
+    }
+    let amount = dollars(spend.cost_microusd);
+    let cost = ("cost", Arg::Str(&amount));
+    Some(with(if spend.not_measured > 0 {
+        let n = Arg::Usize(spend.not_measured as usize);
+        tr_args("orchestration.cost.at_least_missing", &[cost, ("n", n)])
+    } else if spend.incomplete > 0 {
+        tr_args("orchestration.cost.at_least_stopped", &[cost])
+    } else {
+        tr_args("orchestration.cost", &[cost])
+    }))
+}
+
+/// Resume for a run with work left that nothing carries on.
+pub(super) fn interrupted_card(state: &State, width: f32) -> Option<(El, f32)> {
+    state.orchestration_interrupted().then(|| {
+        action_card(
+            state,
+            "orchestration.interrupted",
+            &[(tr("orchestration.interrupted"), yellow())],
+            &tr("orchestration.resume"),
+            "orchestration.resume",
+            width,
+            |s: &mut State| s.orchestration_recover(),
+        )
+    })
+}
+
+/// The run title of a group of tasks.
+pub(super) fn group_title(key: &str, count: usize) -> String {
+    format!("{} ({count})", tr(key))
+}

@@ -66,6 +66,14 @@ impl State {
 
     pub(crate) fn slash_goal(&mut self, rest: &str) {
         let rest = rest.trim();
+        if let Some((objective, command)) = crate::goal_loop::split_check(rest) {
+            self.set_checked_goal(objective, command);
+            return;
+        }
+        // An agent with a goal loop of its own gets `/goal`, unless Lumen's goal is up.
+        if self.goal().is_none() && self.forward_native_command("/goal", rest) {
+            return;
+        }
         match rest {
             "" => {
                 self.status = StatusMessage::info(match self.goal() {

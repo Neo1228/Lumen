@@ -124,7 +124,8 @@ impl State {
             return;
         }
         self.terms.parked_terminals.last_poll = Some(now);
-        let mut events = Vec::new();
+        let now_ms = crate::agent_status::real_now_ms();
+        let status = &mut self.fleet.agent_status;
         for panes in self.terms.parked_terminals.workspaces.values_mut() {
             for (group, pane) in panes.iter_mut() {
                 let active = pane
@@ -139,22 +140,14 @@ impl State {
                     let _ = session.poll();
                     let _ = session.take_bells();
                     let _ = session.take_clipboard();
-                    let found = session.take_program_status();
-                    if found.is_empty() {
-                        continue;
-                    }
                     let key = agent
                         .map_or_else(|| format!("pane:{group}"), |agent| agent.pane_key.clone());
-                    events.extend(found.into_iter().map(|event| (key.clone(), event)));
+                    for event in session.take_program_status() {
+                        status.store.apply_program_status(&key, event, now_ms);
+                    }
+                    status.poll_screen(&key, session, now_ms);
                 }
             }
-        }
-        let now_ms = crate::agent_status::real_now_ms();
-        for (key, event) in events {
-            self.fleet
-                .agent_status
-                .store
-                .apply_program_status(&key, event, now_ms);
         }
     }
 

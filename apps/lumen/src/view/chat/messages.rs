@@ -308,6 +308,7 @@ pub(in crate::view) fn assistant_items(
                     "auto_mode" => "ui_polish.audit.auto_mode",
                     "full_access" => "ui_polish.audit.full_access",
                     "computer_setting" => "ui_polish.audit.computer_setting",
+                    "sandbox" => "ui_polish.audit.sandbox",
                     _ => "ui_polish.audit.saved_rule",
                 });
                 let call = decision_call(&decision.tool, &decision.detail);

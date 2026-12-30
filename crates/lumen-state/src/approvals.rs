@@ -208,6 +208,21 @@ mod audit_tests {
     }
 
     #[test]
+    fn only_the_ask_hook_answers_a_contained_command_itself() {
+        let (mut state, _data) = state_with_reply("contained");
+        for (mode, approved) in [(ApprovalMode::Ask, true), (ApprovalMode::Deny, false)] {
+            state.chat.approval_mode = mode;
+            let hook = state.approval_hook(state.turn_owner()).expect("hook");
+            let mut request = ApprovalRequest::tool("run_command", "run_command ls");
+            request.context.contained = true;
+            assert_eq!(hook(request).is_approved(), approved, "{mode:?}");
+        }
+        assert!(state.pending_approvals().is_empty());
+        assert!(state.record_auto_approvals());
+        assert_eq!(reasons(&state), ["sandbox"]);
+    }
+
+    #[test]
     fn a_call_the_mode_ran_is_listed_with_the_mode() {
         let (mut state, _data) = state_with_reply("full");
         let id = state.active_session_id();

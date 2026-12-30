@@ -81,7 +81,7 @@ Lumen keeps application state under the data directory and project-local configu
 | `companion-tailscale/` | Directory | Tailscale certificate and key fetched by `--tailscale-cert` (0600 in a 0700 directory) |
 | `design-annotations.json` | JSON | Design annotations keyed by workspace |
 | `browser-screenshots/` | Directory | Clipboard screenshots with generated names |
-| `command-sandbox.json` | JSON | The command sandbox level: `off`, `workspace` or `offline` |
+| `command-sandbox.json` | JSON | The command sandbox: `level` (`off`, `workspace` or `offline`), `ask` (`leave`) and `hosts` |
 
 `LUMEN_HOME` overrides the data directory. The complete lookup order is in [Configuration and data directories](../getting-started/configuration.md).
 

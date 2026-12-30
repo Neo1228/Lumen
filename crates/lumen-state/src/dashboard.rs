@@ -385,11 +385,16 @@ impl State {
         true
     }
 
-    /// A plain tool call with no diff to read and no high-risk command.
+    /// A shell command of literal words with no high-risk part, asking for nothing beyond the
+    /// run itself.
     fn approval_is_simple(&self, pending: &PendingApproval) -> bool {
+        let extra = self.chat.approval.gate.extra(pending.id);
         pending.preview.is_none()
-            && self.chat.approval.gate.extra(pending.id).kind == ApprovalKind::Tool
-            && lumen_provider::approval_risk::classify(&pending.tool, &pending.detail).is_none()
+            && extra.kind == ApprovalKind::Tool
+            && !extra.context.explicit
+            && !extra.context.network
+            && extra.context.secrets.is_empty()
+            && lumen_provider::approval_risk::allows_one_click(&pending.tool, &pending.detail)
     }
 
     /// Approve request `id` from its card. Refused unless it is still a simple one.
@@ -528,6 +533,18 @@ mod tests {
         assert!(card.approval.is_some_and(|call| !call.simple));
         assert!(!state.dashboard_approve(id));
         assert_eq!(state.pending_approvals().len(), 1);
+    }
+
+    #[test]
+    fn a_command_that_cannot_be_read_is_not_approved_from_its_card() {
+        for (tool, detail) in [
+            ("run_command", "run_command echo $(date)"),
+            ("Bash", "echo 'a b'"),
+            ("mcp__server__tool", "mcp__server__tool {}"),
+        ] {
+            let (_dir, mut state, id) = waiting_state(tool, detail);
+            assert!(!state.dashboard_approve(id), "{detail}");
+        }
     }
 
     #[test]

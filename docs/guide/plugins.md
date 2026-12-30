@@ -15,7 +15,7 @@ The 17 contribution points are `commands`, `keybindings`, `themes`, `terminalThe
 
 ## Consent, capabilities and audit
 
-Every plugin except `data` needs your consent. The dialog lists the profile, each capability (with its scope: folders, hosts, programs) and what the plugin adds. Consent binds to the content hash of every file in the plugin and to the declared capability set; any change makes it stale. Host API calls are checked against the granted capabilities and every decision is appended to `<data>/plugins/audit.log.jsonl` (owner-only, secret values never logged).
+Every plugin except `data` needs your consent. The dialog lists each program it can start with all arguments and variables, marking shells, downloads and variables that load code, the profile, each capability (with its scope: folders, hosts, programs) and what the plugin adds. Consent binds to the content hash of every file in the plugin and to the declared capability set; any change makes it stale. Host API calls are checked against the granted capabilities and every decision is appended to `<data>/plugins/audit.log.jsonl` (owner-only, secret values never logged).
 
 ### Sandbox for `command` plugins
 
@@ -35,6 +35,8 @@ Terminal profiles and agent entries are different: when you pick one, Lumen star
 ## Install, update, remove
 
 `lumen plugin install <git URL | folder | .zip>` stages, validates and moves the plugin into `<data>/plugins/<id>`, records provenance in `plugins.lock.json`, and never grants consent. `lumen plugin update [--check]` compares with the origin; an update needs consent again.
+
+The same command takes an [Agent Plugins](https://agent-plugins.org) 1.1 package (`plugin.json`, `skills/`, `mcp.json`). Its skills and MCP servers are imported. Portable hooks, `sse` servers, fixed HTTP headers and a server's own `cwd` are not supported; the plugin's description lists what was left out. A server command outside the package is skipped, and a package with a symbolic link is refused.
 
 ## Contributions in the app
 

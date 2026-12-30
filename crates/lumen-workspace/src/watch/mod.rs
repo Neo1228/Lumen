@@ -1,12 +1,12 @@
-//! Stat-based polling watcher for the workspace tree.
+//! Workspace change watching: system notifications ([`native`]), with a stat-based poller where
+//! there are none.
 //!
 //! Every tick stats what the app shows (visible tree rows and open files) and the repository's
 //! own state files, then a bounded slice of the rest of the workspace: directories whose mtime
 //! changed are re-listed (cheap add/remove detection) and known files are stat-checked
 //! round-robin for content edits. Work is capped per tick so a large repository never blocks the
 //! UI thread, and a forced rescan recovers from missed events. Uses only `std::fs` metadata, so
-//! it behaves the same on macOS, Linux and Windows with no extra dependency; the platform
-//! change APIs (`FSEvents`, inotify, `ReadDirectoryChangesW`) need one, or `unsafe`.
+//! it behaves the same on macOS, Linux and Windows and on network drives.
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::ffi::OsString;
@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
+mod native;
 mod poll;
 mod refs;
 mod thread;
@@ -623,5 +624,52 @@ mod thread_tests {
             !watcher.poll().is_empty()
         });
         assert_eq!(watcher.root(), root.as_path());
+    }
+}
+
+#[cfg(test)]
+mod native_tests {
+    use super::*;
+
+    /// Every batch until `path` is reported.
+    fn until(watcher: &WatchThread, path: &Path) -> Vec<WatchEvent> {
+        let mut seen = Vec::new();
+        lumen_common::testutil::wait_for("the change", || {
+            seen.extend(watcher.poll());
+            seen.iter().any(|event| event.path == path)
+        });
+        seen
+    }
+
+    #[test]
+    fn changes_are_notified_from_shown_folders_and_not_from_build_output() {
+        let dir = lumen_common::testutil::TestDir::new("watch-native");
+        let root = lumen_common::paths::canonicalize(&*dir).expect("canonical");
+        fs::create_dir(root.join("target")).expect("target");
+        let watcher = WatchThread::spawn(root.clone()).expect("thread");
+        let marker = root.join("ready");
+        lumen_common::testutil::wait_for("the watch", || {
+            fs::write(&marker, "x").expect("write");
+            !watcher.poll().is_empty()
+        });
+        fs::write(root.join("target/out"), "x").expect("build output");
+        fs::write(root.join("a.txt"), "x").expect("write");
+        let seen = until(&watcher, &root.join("a.txt"));
+        assert!(
+            !seen
+                .iter()
+                .any(|event| event.path == root.join("target/out"))
+        );
+
+        // The root is deleted and made again: changes in the new one still arrive.
+        fs::remove_dir_all(&root).expect("remove");
+        fs::create_dir(&root).expect("again");
+        lumen_common::testutil::wait_for("the new root", || {
+            fs::write(root.join("b.txt"), "x").expect("write");
+            watcher
+                .poll()
+                .iter()
+                .any(|event| event.path == root.join("b.txt"))
+        });
     }
 }

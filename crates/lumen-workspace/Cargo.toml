@@ -21,6 +21,7 @@ lumen-i18n.workspace = true
 lumen-common.workspace = true
 lumen-core.workspace = true
 lumen-editor.workspace = true
+notify.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true

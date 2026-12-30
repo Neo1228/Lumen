@@ -110,6 +110,7 @@ pub(crate) static JOBS: LazyLock<Vec<JobSlot>> = LazyLock::new(|| {
         editor::LSP_JOB,
         editor::DEBUG,
         editor::QUICK_JOB,
+        editor::RANKING,
         editor::GREP_JOB,
         chat::SEARCH_PANEL,
         editor::EDITOR_DISK,

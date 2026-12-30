@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use crate::State;
 
+pub(crate) mod agent_review;
 mod commands;
 mod diff_actions;
 pub(crate) use scm::ops::create_request;

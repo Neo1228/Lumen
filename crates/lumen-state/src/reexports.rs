@@ -59,6 +59,7 @@ pub use crate::sidebar_plan::{
     BOT_CHAT_H, BOT_GAP, BOT_ROW_H, BOTS_HEAD_H, BOTS_RULE_H, TASK_SIDEBAR_ROW_H,
 };
 pub use crate::starter_tasks::Starter;
+pub use crate::test_explorer::{TestRow, TestStatus};
 pub use crate::user_input_cards::{MIN_SECRET_CHARS, secret_field_key};
 pub use crate::workspaces::port_forward::{
     ForwardError, ForwardField, ForwardForm, PortForward, PortsDialog, parse_forward,
@@ -81,9 +82,10 @@ pub use lumen_orchestration::model::{
     Decider as OrchestrationDecider, GateSpec as OrchestrationGate,
     PermissionRequest as OrchestrationPermission,
     PermissionStatus as OrchestrationPermissionStatus, Run as OrchestrationRun,
-    RunState as OrchestrationRunState, Task as OrchestrationTask,
+    RunState as OrchestrationRunState, Spend as OrchestrationSpend, Task as OrchestrationTask,
     TaskState as OrchestrationTaskState,
 };
+pub use lumen_workspace::testing::{Runner as TestRunner, TestCase};
 /// The bot model and its parts, for the view.
 pub mod bots {
     pub use lumen_bots::connector::ConnectorStatus;
@@ -183,8 +185,9 @@ pub use crate::notify::{
 };
 pub use crate::onboarding::{OnboardingState, OnboardingStep, ProviderCheck};
 pub use crate::orchestration::{
-    ORCHESTRATION_AGENTS, ORCHESTRATION_STARTERS, OrchestrationNumber, OrchestrationStarter,
-    orchestration_agent_for, orchestration_next_agent,
+    ORCHESTRATION_AGENTS, ORCHESTRATION_BUDGET_STEP, ORCHESTRATION_STARTERS, OrchestrationNumber,
+    OrchestrationStarter, orchestration_agent_for, orchestration_conflicted, orchestration_holds,
+    orchestration_next_agent, orchestration_out_of_budget,
 };
 pub use crate::os::shift_prefix;
 pub use crate::overlay_dialogs::{

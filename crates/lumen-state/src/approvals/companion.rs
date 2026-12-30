@@ -32,7 +32,7 @@ pub(super) fn accept_edits_hook(gate: Arc<ApprovalGate>, owner: Owner) -> Approv
             gate.note_auto(Some(owner), None, &request, "accept_edits");
             ApprovalDecision::Approve
         } else {
-            gate.request(owner, request)
+            gate.request_unless_contained(owner, request)
         }
     })
 }
@@ -104,7 +104,9 @@ impl State {
                 ApprovalKind::Tool => ApprovalDecision::Deny,
                 _ => gate.request(owner, request),
             }),
-            ApprovalMode::Ask => Arc::new(move |request| gate.request(owner, request)),
+            ApprovalMode::Ask => {
+                Arc::new(move |request| gate.request_unless_contained(owner, request))
+            }
         })
     }
 

@@ -177,7 +177,7 @@ fn line_matches(line: &str, needle: &str) -> bool {
 }
 
 pub(crate) struct GrepJob {
-    pub(crate) job: Job<(Vec<String>, Option<lumen_workspace::quick::QuickIndex>)>,
+    pub(crate) job: Job<(Vec<String>, Option<Arc<lumen_workspace::quick::QuickIndex>>)>,
     pub(crate) root: PathBuf,
     pub(crate) query: String,
     /// Set when a newer `/find` (or leaving the job) supersedes this scan.
@@ -281,7 +281,7 @@ impl State {
             previous.cancel.store(true, Ordering::Relaxed);
         }
         let cached = (self.palette.quick_root.as_deref() == Some(root.as_path()))
-            .then(|| self.palette.quick_index.clone());
+            .then(|| Arc::clone(&self.palette.quick_index));
         let worker_root = root.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
@@ -294,8 +294,8 @@ impl State {
                 let (index, built) = match cached {
                     Some(index) => (index, None),
                     None => {
-                        let index = lumen_workspace::quick::build_index(&worker_root);
-                        (index.clone(), Some(index))
+                        let index = Arc::new(lumen_workspace::quick::build_index(&worker_root));
+                        (Arc::clone(&index), Some(index))
                     }
                 };
                 (

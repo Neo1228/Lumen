@@ -9,6 +9,7 @@
 //! Layout: `semver`, `fields`, `toml_json` (parsing helpers), `caps` (capabilities and consent
 //! fingerprints), `profile`, `contrib` (the 17 points), `ui_tree`, `manifest`.
 
+mod agent_package;
 pub mod audit;
 pub mod bridge;
 pub mod caps;

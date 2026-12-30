@@ -449,3 +449,72 @@ fn a_forged_sender_and_a_dropped_key_are_refused_on_the_command_line_and_the_app
             .is_err()
     );
 }
+
+#[test]
+fn keys_replies_prompts_and_a_budget_addition_work_from_the_command_line() {
+    let dir = TestDir::with_prefix("lumen-cli", "orch-options");
+    let data = dir.join("data");
+    std::fs::create_dir_all(&data).expect("data");
+    let plan = dir.join("plan.json");
+    std::fs::write(&plan, r#"{"tasks":[{"id":"t1","prompt":"p1"}]}"#).expect("plan");
+    let run = |args: &[&str]| {
+        let mut command = lumen_common::proc::command(cli_bin());
+        command
+            .arg("orchestrate")
+            .args(args)
+            .arg("--data-dir")
+            .arg(&data);
+        command.current_dir(&data);
+        for name in lumen_common::proc::ORCHESTRATION_VARS {
+            command.env_remove(name);
+        }
+        command.output().expect("CLI")
+    };
+    let plan = plan.to_str().expect("path");
+    let started = ok_json(&run(&["start", "--plan", plan, "--json"]));
+    let id = started["meta"]["id"].as_str().expect("run id");
+
+    let send = |extra: &[&str]| {
+        let mut args = vec!["send", "--run", id, "--to", "t1", "--body", "b", "--json"];
+        args.extend_from_slice(extra);
+        ok_json(&run(&args))
+    };
+    let first = send(&["--subject", "one", "--key", "k1"]);
+    let again = send(&["--subject", "other", "--key", "k1"]);
+    assert_eq!(first["id"], again["id"], "the key sends once");
+    let asked = first["id"].as_str().expect("id");
+    let reply = send(&["--subject", "re", "--reply-to", asked]);
+    assert_eq!(reply["reply_to"], asked);
+    let unknown = run(&["send", "--run", id, "--to", "t1", "--reply-to", "m99"]);
+    assert!(!unknown.status.success());
+
+    let set = ok_json(&run(&[
+        "config",
+        "--coordinator-prompt",
+        "plan well",
+        "--json",
+    ]));
+    assert_eq!(set["coordinator_prompt"], "plan well");
+    let told =
+        |out: Output| String::from_utf8_lossy(&out.stdout).contains("note: your coordinator");
+    assert!(told(run(&["status", "--run", id])), "said once");
+    assert!(!told(run(&["status", "--run", id])), "and only once");
+    let set = ok_json(&run(&[
+        "config",
+        "--worker-prompt",
+        "work well",
+        "--reviewer-prompt",
+        "review well",
+        "--json",
+    ]));
+    assert_eq!(set["worker_prompt"], "work well");
+    assert_eq!(set["reviewer_prompt"], "review well");
+
+    let add = ["budget", "--run", id, "--add", "2.50"];
+    assert!(!run(&add).status.success(), "money without a person");
+    approve_at_a_terminal(&data, &add);
+    let added = lumen_orchestration::Store::new(&data)
+        .added_budget(id)
+        .expect("budget");
+    assert_eq!(added, 2_500_000);
+}

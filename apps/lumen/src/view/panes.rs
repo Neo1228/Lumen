@@ -214,7 +214,9 @@ impl InspectorView {
 }
 
 pub(in crate::view) fn inspector_view(tab: InspectorTab) -> InspectorView {
-    use crate::view::inspector::{agent_sessions, files, notes, search, source_control};
+    use crate::view::inspector::{
+        agent_sessions, files, notes, search, source_control, test_explorer,
+    };
     match tab {
         InspectorTab::Files => InspectorView {
             subheader: Some(files::inspector_path_row),
@@ -244,6 +246,11 @@ pub(in crate::view) fn inspector_view(tab: InspectorTab) -> InspectorView {
             AppIcon::FileText,
             &menu_icons::FILE_TEXT,
             notes::inspector_notes_body,
+        ),
+        InspectorTab::Tests => InspectorView::new(
+            AppIcon::CircleCheck,
+            &menu_icons::CIRCLE_CHECK,
+            test_explorer::inspector_tests_body,
         ),
         InspectorTab::Plugins => InspectorView::new(
             AppIcon::Plug,

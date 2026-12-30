@@ -11,6 +11,12 @@ pub(super) const ENTRIES: &[SettingsEntry] = &[
         "seatbelt bubblewrap isolation confine network secrets shell",
     ),
     entry(
+        P::Agent,
+        "web-search",
+        "Web search",
+        "internet search provider queries cost",
+    ),
+    entry(
         P::General,
         "confirm-close-pinned",
         "Closing a pinned tab",

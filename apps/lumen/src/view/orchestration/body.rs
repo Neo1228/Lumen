@@ -1,13 +1,13 @@
 //! The page body: run summary and controls, what needs a person, the task graph and the mailbox.
 
-use super::cards::{spec_card, task_card};
-use super::gates::{REVIEW_H, gate_line, gate_row, review_card};
+use super::gates::{gate_line, gate_row};
+use super::list::{needs_you, task_groups};
 use super::permission::{newest_answers, permission_card};
+use super::results::{apply_card, cost_text, interrupted_card};
 use super::{button_width, section_title};
 use crate::icons::AppIcon;
 use crate::state::i18n::format_datetime;
 use crate::state::{
-    OrchestrationPermission as Permission, OrchestrationPermissionStatus as PermissionStatus,
     OrchestrationRole, OrchestrationRun as Run, OrchestrationRunState as RunState,
     OrchestrationTask as Task, OrchestrationTaskState as TaskState,
 };
@@ -20,7 +20,6 @@ use crate::view::widgets::controls::{Button, ButtonSize, ButtonSpec, ButtonVaria
 use crate::view::widgets::{
     fixed_label, fixed_label_semibold, icon_button, segment_group, segment_group_height, spacer,
 };
-use lumen_framework::{AccessInfo, Live};
 use lumen_i18n::Arg;
 use lumen_i18n::current;
 
@@ -92,46 +91,6 @@ fn run_controls(state: &State, width: f32, runs: usize, running: bool) -> El {
     controls
 }
 
-/// What waits for a person in `run`, above everything else: permission requests first, then the
-/// tasks to review. `None` when nothing does.
-fn needs_you(state: &State, run: &Run, width: f32) -> Option<(El, f32)> {
-    let requests: Vec<&Permission> = run
-        .permissions
-        .iter()
-        .filter(|request| request.status == PermissionStatus::Pending)
-        .collect();
-    let reviews: Vec<&Task> = run
-        .tasks
-        .iter()
-        .filter(|task| task.state == TaskState::Review)
-        .collect();
-    let count = requests.len() + reviews.len();
-    if count == 0 {
-        return None;
-    }
-    let title = tr_args("surfaces.attention.needs_you", &[("n", Arg::Usize(count))]);
-    let mut blocks = vec![section_title(&title, width)];
-    let mut height = 26.0;
-    for (place, request) in requests.into_iter().enumerate() {
-        let (card, h) = permission_card(state, request, place, width);
-        blocks.push(card);
-        height += h + 8.0;
-    }
-    for task in reviews {
-        blocks.push(review_card(state, &task.id, &gate_line(task), width));
-        height += REVIEW_H + 8.0;
-    }
-    let block = col()
-        .key("orchestration.needs_you")
-        .role("group")
-        .label(title)
-        .access(AccessInfo::default().with_live(Live::Polite))
-        .size(Size::Fixed(width), Size::Fixed(height))
-        .gap(SPACE_MD)
-        .children(blocks);
-    Some((block, height))
-}
-
 /// The worker's and the reviewer's kind: a command of their own, which nothing screens, or a
 /// provider turn behind Lumen's checks.
 fn agent_kinds(state: &State, width: f32) -> (El, f32) {
@@ -196,56 +155,63 @@ fn agent_kinds(state: &State, width: f32) -> (El, f32) {
     (block, height)
 }
 
-pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
-    let run = state.orchestration_view_run();
-    let Some(run) = run else {
-        let mut actions = row()
-            .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
-            .gap(SPACE_MD)
-            .justify(Justify::Center)
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &tr("chat.tool.copy_command"),
-                    "orchestration.empty.copy",
-                    112.0,
-                )
-                .on_press(|s: &mut State| {
-                    let command = s.orchestration_start_command();
-                    s.copy_text(&command, "command");
-                }),
+/// The blocks of the page from the top, and their height.
+#[derive(Default)]
+pub(super) struct Stack {
+    pub(super) blocks: Vec<El>,
+    pub(super) total: f32,
+}
+
+/// No run yet: how to start one.
+fn empty_page(state: &State, width: f32) -> (El, f32) {
+    let mut actions = row()
+        .size(Size::Fixed(width.min(360.0)), Size::Fixed(24.0))
+        .gap(SPACE_MD)
+        .justify(Justify::Center)
+        .child(
+            crate::view::widgets::small_button(
+                state,
+                &tr("chat.tool.copy_command"),
+                "orchestration.empty.copy",
+                112.0,
             )
-            .child(
-                crate::view::widgets::small_button(
-                    state,
-                    &tr("fixup.palette.open_terminal"),
-                    "orchestration.empty.terminal",
-                    96.0,
-                )
-                .on_press(|s: &mut State| s.open_terminal()),
-            );
-        actions = actions.key("orchestration.empty.actions");
-        let body = col()
-            .size(Size::Fixed(width), Size::Fixed(200.0))
-            .center()
-            .gap(SPACE_MD)
-            .child(El::text(
-                tr("orchestration.empty_title"),
-                FS_BODY,
-                fg_text(),
-            ))
-            .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()))
-            .child(actions);
-        let (kinds, kinds_h) = agent_kinds(state, width);
-        let height = 200.0 + kinds_h;
-        let body = col()
-            .size(Size::Fixed(width), Size::Fixed(height))
-            .child(body)
-            .child(kinds);
-        return (body, height);
-    };
-    let mut blocks: Vec<El> = Vec::new();
-    let mut total = 0.0_f32;
+            .on_press(|s: &mut State| {
+                let command = s.orchestration_start_command();
+                s.copy_text(&command, "command");
+            }),
+        )
+        .child(
+            crate::view::widgets::small_button(
+                state,
+                &tr("fixup.palette.open_terminal"),
+                "orchestration.empty.terminal",
+                96.0,
+            )
+            .on_press(|s: &mut State| s.open_terminal()),
+        );
+    actions = actions.key("orchestration.empty.actions");
+    let body = col()
+        .size(Size::Fixed(width), Size::Fixed(200.0))
+        .center()
+        .gap(SPACE_MD)
+        .child(El::text(
+            tr("orchestration.empty_title"),
+            FS_BODY,
+            fg_text(),
+        ))
+        .child(El::text(tr("orchestration.empty_hint"), FS_SMALL, muted()))
+        .child(actions);
+    let (kinds, kinds_h) = agent_kinds(state, width);
+    let height = 200.0 + kinds_h;
+    let body = col()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .child(body)
+        .child(kinds);
+    (body, height)
+}
+
+/// Run totals, cost, goal, the run picker and what the last recovery requeued.
+fn header(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let running = run.state == RunState::Running;
     let runs = state.orchestration_runs().len();
     let passed = run
@@ -274,7 +240,7 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
             ("failed", Arg::Usize(failed)),
         ],
     );
-    blocks.push(
+    stack.blocks.push(
         row()
             .key("orchestration.summary")
             .size(Size::Fixed(width), Size::Fixed(28.0))
@@ -282,19 +248,25 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
             .gap(SPACE_MD)
             .child(fixed_label(&summary, FS_SMALL, muted(), 17.0)),
     );
-    total += 28.0;
+    stack.total += 28.0;
+    if let Some(line) = cost_text(run.spend()) {
+        stack
+            .blocks
+            .push(fixed_label(&line, FS_SMALL, muted(), 18.0));
+        stack.total += 18.0 + 8.0;
+    }
     let goal = fit_text(&run.meta.goal, FS_BODY, width - 8.0, false);
-    blocks.push(
+    stack.blocks.push(
         row()
             .size(Size::Fixed(width), Size::Fixed(26.0))
             .align(Align::Center)
             .child(fixed_label_semibold(&goal, FS_BODY, fg_text(), 20.0)),
     );
-    total += 26.0 + 8.0;
+    stack.total += 26.0 + 8.0;
 
     if runs > 1 || running {
-        blocks.push(run_controls(state, width, runs, running));
-        total += 28.0 + 8.0;
+        stack.blocks.push(run_controls(state, width, runs, running));
+        stack.total += 28.0 + 8.0;
     }
     let recovered = state.orchestration_recovered();
     if !recovered.is_empty() {
@@ -302,7 +274,7 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
             "orchestration.recovered",
             &[("tasks", Arg::Str(&recovered.join(", ")))],
         );
-        blocks.push(
+        stack.blocks.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(24.0))
                 .align(Align::Center)
@@ -313,20 +285,18 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
                     18.0,
                 )),
         );
-        total += 24.0;
+        stack.total += 24.0;
     }
-    total += 6.0;
+    stack.total += 6.0;
+}
 
-    if let Some((block, h)) = needs_you(state, run, width) {
-        blocks.push(block);
-        total += h + 8.0;
-    }
-
+/// The ledger button and the tasks in their groups.
+fn task_graph(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     let judged = run.tasks.iter().any(|task| !task.criteria.is_empty());
     if judged {
         let label = tr("chat_agents.spec.ledger");
         let button_w = button_width(&label, 96.0, width / 2.0);
-        blocks.push(
+        stack.blocks.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(28.0))
                 .align(Align::Center)
@@ -340,13 +310,15 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
                     .on_press(|s: &mut State| s.orchestration_open_ledger()),
                 ),
         );
-        total += 28.0 + 8.0;
+        stack.total += 28.0 + 8.0;
     }
 
-    blocks.push(section_title(&tr("orchestration.task_graph"), width));
-    total += 26.0;
+    stack
+        .blocks
+        .push(section_title(&tr("orchestration.task_graph"), width));
+    stack.total += 26.0;
     if run.tasks.is_empty() {
-        blocks.push(
+        stack.blocks.push(
             row()
                 .size(Size::Fixed(width), Size::Fixed(32.0))
                 .align(Align::Center)
@@ -357,25 +329,13 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
                     18.0,
                 )),
         );
-        total += 32.0;
+        stack.total += 32.0;
     }
-    for task in &run.tasks {
-        let ended = |state: TaskState| matches!(state, TaskState::Failed | TaskState::Cancelled);
-        // Offered where the engine will take it: nothing it waits for has ended without passing.
-        let retry = ended(task.state)
-            && !run
-                .tasks
-                .iter()
-                .any(|dep| task.deps.contains(&dep.id) && ended(dep.state));
-        let (card, h) = task_card(state, task, retry, width);
-        blocks.push(card);
-        total += h + 8.0;
-        if let Some((card, h)) = spec_card(task, width) {
-            blocks.push(card);
-            total += h + 8.0;
-        }
-    }
+    task_groups(state, run, width, stack);
+}
 
+/// Gates still running, answered permission requests and the mailbox.
+fn history(state: &State, run: &Run, width: f32, stack: &mut Stack) {
     // Gates still running their checks; the ones to review are at the top.
     let gates: Vec<&Task> = run
         .tasks
@@ -383,37 +343,43 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
         .filter(|task| task.state == TaskState::Verifying)
         .collect();
     if !gates.is_empty() {
-        total += 12.0;
-        blocks.push(section_title(&tr("orchestration.gates_waiting"), width));
-        total += 26.0;
+        stack.total += 12.0;
+        stack
+            .blocks
+            .push(section_title(&tr("orchestration.gates_waiting"), width));
+        stack.total += 26.0;
         for task in gates {
-            blocks.push(gate_row(&gate_line(task), width));
-            total += 28.0 + 4.0;
+            stack.blocks.push(gate_row(&gate_line(task), width));
+            stack.total += 28.0 + 4.0;
         }
     }
 
     // Answered worker permission requests, as history; waiting ones are at the top.
     let answered = newest_answers(&run.permissions);
     if !answered.is_empty() {
-        total += 12.0;
-        blocks.push(section_title(&tr("orchestration.permissions"), width));
-        total += 26.0;
+        stack.total += 12.0;
+        stack
+            .blocks
+            .push(section_title(&tr("orchestration.permissions"), width));
+        stack.total += 26.0;
         for request in answered {
             let (card, h) = permission_card(state, request, 0, width);
-            blocks.push(card);
-            total += h + 8.0;
+            stack.blocks.push(card);
+            stack.total += h + 8.0;
         }
     }
 
     // Mailbox.
     if !run.messages.is_empty() {
-        total += 12.0;
-        blocks.push(section_title(&tr("orchestration.messages"), width));
-        total += 26.0;
+        stack.total += 12.0;
+        stack
+            .blocks
+            .push(section_title(&tr("orchestration.messages"), width));
+        stack.total += 26.0;
         for message in run.messages.iter().rev().take(8) {
             let line = format!("{} → {}: {}", message.from, message.to, message.subject);
             let text = fit_text(&line, FS_SMALL, width - 170.0, false);
-            blocks.push(
+            stack.blocks.push(
                 row()
                     .size(Size::Fixed(width), Size::Fixed(24.0))
                     .gap(SPACE_MD)
@@ -430,19 +396,38 @@ pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32
                     ))
                     .child(fixed_label(&text, FS_SMALL, muted(), 18.0)),
             );
-            total += 24.0 + 2.0;
+            stack.total += 24.0 + 2.0;
         }
     }
+}
 
-    total += 12.0;
+pub(in crate::view) fn orchestration_body(state: &State, width: f32) -> (El, f32) {
+    let Some(run) = state.orchestration_view_run() else {
+        return empty_page(state, width);
+    };
+    let mut stack = Stack::default();
+    header(state, run, width, &mut stack);
+    if let Some((block, h)) = needs_you(state, run, width) {
+        stack.blocks.push(block);
+        stack.total += h + 8.0;
+    }
+    for (card, h) in [interrupted_card(state, width), apply_card(state, width)]
+        .into_iter()
+        .flatten()
+    {
+        stack.blocks.push(card);
+        stack.total += h + 8.0;
+    }
+    task_graph(state, run, width, &mut stack);
+    history(state, run, width, &mut stack);
+    stack.total += 12.0;
     let (kinds, kinds_h) = agent_kinds(state, width);
-    blocks.push(kinds);
-    total += kinds_h + 8.0;
-
+    stack.blocks.push(kinds);
+    stack.total += kinds_h + 8.0;
     let body = col()
         .key("orchestration.body")
-        .size(Size::Fixed(width), Size::Fixed(total))
+        .size(Size::Fixed(width), Size::Fixed(stack.total))
         .gap(SPACE_MD)
-        .children(blocks);
-    (body, total)
+        .children(stack.blocks);
+    (body, stack.total)
 }

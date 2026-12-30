@@ -643,6 +643,9 @@ impl State {
         }
         if !completed.is_empty() {
             self.commit_finished_agent_checkpoints();
+            for (agent_id, ..) in &completed {
+                self.finish_review(*agent_id);
+            }
             let active_id = self
                 .active_session()
                 .map(|session| session.id.clone())

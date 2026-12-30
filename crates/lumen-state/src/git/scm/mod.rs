@@ -449,6 +449,9 @@ impl State {
         if tab == InspectorTab::Agents {
             self.refresh_agent_sessions();
         }
+        if tab == InspectorTab::Tests {
+            self.tests_refresh();
+        }
         if self.scm.tab != tab {
             self.scm.tab = tab;
             self.scm.scroll = 0.0;

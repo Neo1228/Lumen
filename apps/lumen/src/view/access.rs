@@ -365,6 +365,7 @@ pub(crate) fn announce(state: &mut State) -> Vec<Announce> {
             }
         }
         seen.outside = outside.iter().map(|item| item.id).collect();
+        out.extend(crate::view::orchestration::announcements(state));
 
         let streaming = state.streaming();
         let last_text = || {

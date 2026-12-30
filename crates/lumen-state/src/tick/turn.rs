@@ -108,7 +108,7 @@ impl State {
             }
         }
         if let Some(reply) = goal_reply {
-            self.goal_check_after_turn(&reply);
+            self.goal_check_after_turn(id, &reply);
         }
         if drain.finished {
             self.record_event(

@@ -9,7 +9,12 @@ pub use catalog::{
     orchestration_next_agent,
 };
 mod driver;
+mod money;
+mod results;
+mod results_scene;
 use driver::*;
+pub use money::{ORCHESTRATION_BUDGET_STEP, orchestration_out_of_budget};
+pub use results::{orchestration_conflicted, orchestration_holds};
 mod state;
 
 use crate::approval_reading::permission_subject;
@@ -36,6 +41,8 @@ use crate::status::StatusMessage;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OrchestrationNumber {
     Concurrency,
+    Agents,
+    Budget,
     Retries,
     Timeout,
     Depth,
@@ -63,4 +70,5 @@ pub(crate) struct OrchestrationUi {
     resumes: BTreeMap<String, JoinHandle<Result<Vec<String>, String>>>,
     /// When the drivers were last looked at.
     driven_at: Option<Instant>,
+    results: results::ResultsUi,
 }

@@ -660,12 +660,11 @@ impl State {
         let widths = self.layout_widths();
         let left_total = widths.rail + widths.sidebar;
         if x <= left_total && x > widths.rail && self.layout.sidebar_open {
-            if self
-                .frame
-                .hovered
-                .as_deref()
-                .is_some_and(|key| key.starts_with("ws.") || key.starts_with("workspaces."))
-            {
+            if self.frame.hovered.as_deref().is_some_and(|key| {
+                key == "sidebar.workspaces"
+                    || key.starts_with("ws.")
+                    || key.starts_with("workspaces.")
+            }) {
                 self.scroll_workspaces(delta);
             } else if self
                 .frame

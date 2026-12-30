@@ -68,6 +68,15 @@ pub(super) const QUICK_JOB: JobSlot = slot(
     true,
 );
 
+pub(super) const RANKING: JobSlot = slot(
+    "ranking",
+    &["RankJob.job", "Slot.pending"],
+    &["poll_ranking"],
+    Some(ranking_pending),
+    poll_ranking,
+    true,
+);
+
 pub(super) const GREP_JOB: JobSlot = slot(
     "grep_job",
     &["FileOps.grep_job", "GrepJob.job"],
@@ -179,6 +188,16 @@ fn poll_debug(state: &mut State) -> bool {
 
 fn poll_quick(state: &mut State) -> bool {
     state.poll_quick_job()
+}
+
+fn poll_ranking(state: &mut State) -> bool {
+    state.poll_ranking()
+}
+
+fn ranking_pending(state: &State) -> bool {
+    state.palette.quick_rank.busy()
+        || state.palette.mention_rank.busy()
+        || state.palette.omnibox_rank.busy()
 }
 
 fn quick_pending(state: &State) -> bool {

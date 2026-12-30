@@ -150,6 +150,7 @@ impl State {
         self.hydrate_session(&id);
         if self.chat.turn.busy_in(&id) {
             self.stop_chat_turn(&id);
+            self.halt_goal_check(&id);
         }
         if index == self.active_index() {
             self.delete_current_now(batch);

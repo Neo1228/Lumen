@@ -1,0 +1,119 @@
+//! A task as one row, two when the page is narrow. The row opens into the task's card.
+
+use super::results::cost_text;
+use super::{button_width, pill, state_color, state_label};
+use crate::state::{OrchestrationSpend as Spend, OrchestrationTask as Task};
+use crate::view::i18n::tr;
+use crate::view::prelude::*;
+use crate::view::text::{fit_text, text_width_px};
+use crate::view::theme::{FS_SMALL, RADIUS_LG, SPACE_LG, SPACE_MD, edges, fg_text, muted, over};
+use crate::view::widgets::{fixed_label, fixed_label_semibold, small_button, spacer};
+
+/// Below this width a row takes two lines.
+const ONE_LINE_W: f32 = 720.0;
+const LINE_H: f32 = 24.0;
+
+/// The task's facts after its title: why it waits, what it changed, how long and what it cost.
+fn facts(state: &State, task: &Task, reason: Option<String>) -> String {
+    let mut spend = Spend::default();
+    for dispatch in &task.dispatches {
+        spend.add(dispatch);
+    }
+    [reason, state.orchestration_age(task), cost_text(spend)]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+pub(super) fn task_row(
+    state: &State,
+    task: &Task,
+    reason: Option<String>,
+    retry: bool,
+    width: f32,
+) -> (El, f32) {
+    let narrow = width < ONE_LINE_W;
+    let retry_label = tr("fixup.orchestration.retry");
+    let retry_w = if retry {
+        button_width(&retry_label, 64.0, width / 3.0)
+    } else {
+        0.0
+    };
+    let main_w = width - if retry { retry_w + SPACE_MD } else { 0.0 };
+    let inner = main_w - 2.0 * SPACE_LG;
+    let status = state_label(task.state);
+    let pill_w = button_width(&status, 92.0, (inner / 3.0).max(92.0));
+    let facts = facts(state, task, reason);
+    let id_w = (text_width_px(&task.id, FS_SMALL, true) + 4.0).min(inner * 0.3);
+    let rest = inner - pill_w - id_w - 2.0 * SPACE_MD;
+    let facts_w = if narrow {
+        0.0
+    } else {
+        (text_width_px(&facts, FS_SMALL, false) + 4.0).min(rest * 0.6)
+    };
+    let title_w = (rest - facts_w - SPACE_MD).max(40.0);
+    let mut head = row()
+        .size(Size::Fixed(inner), Size::Fixed(LINE_H))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(pill(&status, state_color(task.state), pill_w))
+        .child(fixed_label_semibold(
+            &fit_text(&task.id, FS_SMALL, id_w, true),
+            FS_SMALL,
+            fg_text(),
+            18.0,
+        ))
+        .child(fixed_label(
+            &fit_text(&task.title, FS_SMALL, title_w, false),
+            FS_SMALL,
+            fg_text(),
+            18.0,
+        ))
+        .child(spacer());
+    if !narrow && !facts.is_empty() {
+        let line = fit_text(&facts, FS_SMALL, facts_w, false);
+        head = head.child(fixed_label(&line, FS_SMALL, muted(), 18.0));
+    }
+    let lines = if narrow && !facts.is_empty() {
+        2.0
+    } else {
+        1.0
+    };
+    let height = lines * LINE_H + 2.0 * 6.0;
+    let mut main = col()
+        .key(format!("orchestration.task.{}", task.id))
+        .role("button")
+        .label(format!("{} {} {status} {facts}", task.id, task.title))
+        .size(Size::Fixed(main_w), Size::Fixed(height))
+        .padding(edges(SPACE_LG, 6.0, SPACE_LG, 6.0))
+        .fill(t().card)
+        .border(over(t().border, t().card), 1.0)
+        .radius(RADIUS_LG)
+        .child(head);
+    if lines > 1.0 {
+        let line = fit_text(&facts, FS_SMALL, inner, false);
+        main = main.child(fixed_label(&line, FS_SMALL, muted(), LINE_H));
+    }
+    let id = task.id.clone();
+    let main = main.on_press(move |s: &mut State| s.orchestration_toggle_task(&id));
+    let mut line = row()
+        .size(Size::Fixed(width), Size::Fixed(height))
+        .gap(SPACE_MD)
+        .align(Align::Center)
+        .child(main);
+    if retry {
+        let id = task.id.clone();
+        line = line.child(
+            small_button(
+                state,
+                &retry_label,
+                &format!("orchestration.task.{}.retry", task.id),
+                retry_w,
+            )
+            .size(Size::Fixed(retry_w), Size::Fixed(LINE_H))
+            .on_press(move |s: &mut State| s.orchestration_retry_task(&id)),
+        );
+    }
+    (line, height)
+}

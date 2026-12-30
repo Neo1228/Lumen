@@ -57,7 +57,10 @@ Which code decides each call, and the planned consolidation: [tool-call policy](
 - The macOS profile denies by default. Writable: the workspace, temporary folders and Lumen's scratch folders. Denied again afterwards: credential paths, the data folder, `.git/config` and `.git/hooks`.
 - A linked worktree's shared git directory becomes writable only when it links back to the workspace and owns the named `worktrees` entry, so a rewritten `.git` file opens nothing.
 - Workspace gate hooks run under the same policy, rooted in the folder they run in, unless their trusted entry says `"sandbox": false`.
-- Network access for one command is an explicit approval (`ApprovalContext::network`).
+- Network access for one command is an explicit approval (`ApprovalContext::network`), and so is running outside the sandbox in the "ask to leave" mode. That mode marks other commands `ApprovalContext::contained`; only the desktop `ask` and `accept edits` hooks approve them unasked, so `deny` policies and other hosts keep their answer.
+- The host list (`common/src/sandbox/proxy.rs`, macOS only) opens one loopback port in the profile. Its limits: the proxy trusts the host name a client sends (domain fronting and uploads to a listed host are possible), any local process may use the port while the command runs, and a listed `localhost` reaches every local TCP service.
+- One-click approval (`approval_risk::allows_one_click`) reads a small subset of the shell and refuses the rest. It is a reading aid: a plain command still runs whatever the named program does.
+- Running unasked inside the sandbox (macOS only) protects the machine outside the workspace, not the workspace: commands may delete or rewrite project files. Entries that programs run by themselves (`macos.rs` `RUN_LATER`, and `.git/config` and `.git/hooks`) stay closed; build files, nested repositories and settings below the top folder do not.
 - Limits: reads outside the credential list are allowed; environment variables given to a command are readable by it; Linux at the Workspace level shares the network namespace; a kernel or `sandbox-exec` flaw is outside this model. Landlock is not used: it can only allow paths, so it cannot hide a credential folder inside a readable tree, and it does not control pathname Unix sockets.
 
 ## Secrets typed for a command

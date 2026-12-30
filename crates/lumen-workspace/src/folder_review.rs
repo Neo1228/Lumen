@@ -182,6 +182,15 @@ pub fn review(data_dir: &Path, root: &Path) -> Vec<Entry> {
     entries
 }
 
+/// Whether `root` holds something that can run or redirect which the user has not reviewed in
+/// these exact bytes. Code that runs the folder's own files waits for the review.
+#[must_use]
+pub fn needs_review(data_dir: &Path, root: &Path) -> bool {
+    review(data_dir, root)
+        .iter()
+        .any(|entry| matches!(entry.change, Change::New | Change::Changed))
+}
+
 /// Record `entries` (as shown to the user) as the reviewed state of `root`.
 ///
 /// # Errors
