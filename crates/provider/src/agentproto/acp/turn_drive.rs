@@ -62,10 +62,13 @@ pub(super) fn run_turn(
         written: HashSet::new(),
         cancel_at: None,
         replaying: false,
-        used: 0,
+        spent: None,
         cost: None,
         resumed: false,
-        saw_usage: false,
+        priced: false,
+        children: HashMap::new(),
+        reports: HashMap::new(),
+        compactions: HashMap::new(),
         session_info: Value::Null,
         left: false,
     };
@@ -160,6 +163,9 @@ impl Turn<'_> {
                 }
                 Err(CallErr::Fatal(err)) => return Err(err),
             };
+            if let Some(tokens) = usage::measured(&answer) {
+                self.spent = Some(self.spent.unwrap_or_default().add(tokens));
+            }
             let stop = answer
                 .get("stopReason")
                 .and_then(Value::as_str)
@@ -168,6 +174,7 @@ impl Turn<'_> {
             if stop != "end_turn" || self.cancel_at.is_some() || self.leaving() {
                 return self.finish(&stop);
             }
+            self.await_children()?;
             let cancel = &self.request.cancel;
             let cancelled_before = cancel.load(std::sync::atomic::Ordering::SeqCst);
             let feedback = self.pipeline.finish_turn();
@@ -393,6 +400,7 @@ impl Turn<'_> {
         if let Some(slot) = &self.request.agent_session {
             slot.set_held(false);
         }
+        self.settle_children();
         self.report_usage();
         match stop {
             "cancelled" => Err(ProviderError::Cancelled),
@@ -416,17 +424,21 @@ impl Turn<'_> {
         }
     }
 
+    /// Tokens come from the prompt's answer alone: the context size of `usage_update` is not
+    /// what a turn used. A turn with neither tokens nor a cost was not measured.
     pub(super) fn report_usage(&mut self) {
-        if self.saw_usage {
-            let used = self.used;
-            let cost = self.turn_cost();
-            self.emit(ChatEvent::Usage {
-                input_tokens: used,
-                output_tokens: 0,
-                cached_input_tokens: 0,
-                cost_usd: cost,
-            });
+        let spent = self.spent.take();
+        if spent.is_none() && !self.priced {
+            return;
         }
+        let tokens = spent.unwrap_or_default();
+        let cost = self.turn_cost();
+        self.emit(ChatEvent::Usage {
+            input_tokens: tokens.input,
+            output_tokens: tokens.output,
+            cached_input_tokens: tokens.cached,
+            cost_usd: cost,
+        });
     }
 
     pub(super) fn poll_waiters(&mut self) -> Result<(), ProviderError> {

@@ -1,6 +1,7 @@
-//! ACP has no core subagent update yet. Adapters mark a subagent's updates with the call that
-//! runs it (`_meta.claudeCode.parentToolUseId`, claude-agent-acp) or report a spawn as a call of
-//! its own (`spawnAgent` with `receiverThreadIds`, codex-acp).
+//! Subagents that report through the parent session: adapters mark a subagent's updates with the
+//! call that runs it (`_meta.claudeCode.parentToolUseId`, claude-agent-acp) or report a spawn as
+//! a call of its own (`spawnAgent` with `receiverThreadIds`, codex-acp). Child sessions of ACP
+//! v1 are in [`super::sessions`], which scopes their updates to the same shape.
 
 use serde_json::Value;
 
@@ -72,7 +73,7 @@ impl Turn<'_> {
         }
     }
 
-    fn subagent_said(&mut self, parent: &str, message: &str, chunk: &str) {
+    pub(super) fn subagent_said(&mut self, parent: &str, message: &str, chunk: &str) {
         if self.said.len() >= MAX_TRACKED_TOOLS && !self.said.contains_key(parent) {
             return;
         }

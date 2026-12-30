@@ -235,6 +235,8 @@ impl Turn<'_> {
 
     /// What an earlier answer still means for the rest of the turn.
     fn replay_answer(&mut self, method: &str, params: &Value, result: &Value) {
+        let scoped = self.child_request(method, params);
+        let params = scoped.as_ref().unwrap_or(params);
         match method {
             "fs/write_text_file" => {
                 // Already reported as a change by the run that wrote it.

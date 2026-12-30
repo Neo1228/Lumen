@@ -54,7 +54,7 @@ use crate::openai::MAX_RESPONSE_BYTES;
 
 use crate::types::{
     AgentQuestion, ApprovalContext, ApprovalDecision, ApprovalKind, ApprovalRequest, ChatEvent,
-    ChatRequest, Effort, FileChange, HarnessMode, ProviderError, ToolActivity,
+    ChatRequest, FileChange, HarnessMode, ProviderError, ToolActivity,
 };
 
 use crate::types::{ApprovalPreview, ChangeKind, PreviewFile, Unseen, UnseenWhy};
@@ -130,16 +130,6 @@ pub(crate) fn policy_for(mode: HarnessMode) -> (&'static str, &'static str) {
         // it, although Codex 0.149 retired it in config files.
         HarnessMode::Build | HarnessMode::AcceptEdits => ("untrusted", "workspace-write"),
         HarnessMode::Full => ("never", "danger-full-access"),
-    }
-}
-
-fn effort_arg(effort: Effort) -> &'static str {
-    match effort {
-        Effort::Minimal => "minimal",
-        Effort::Low => "low",
-        Effort::Medium => "medium",
-        Effort::High => "high",
-        Effort::XHigh | Effort::Ultra | Effort::Persistent | Effort::Max => "xhigh",
     }
 }
 

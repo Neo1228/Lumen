@@ -93,6 +93,8 @@ pub const SUBAGENT_BUDGET: &str = claude::SUBAGENT_BUDGET_ROW;
 /// The tool name of the row counting what one subagent of the built-in agent has spent; `detail`
 /// is `<input tokens> <output tokens> <cost in USD>`.
 pub const SUBAGENT_USAGE: &str = "subagent_usage";
+/// The tool name of the row saying why a reply stopped before its end; `detail` is the reason.
+pub const RESPONSE_STOPPED: &str = wire::STOP_NOTICE_ROW;
 /// Subagents the built-in agent runs at once unless the request names another number.
 pub const SUBAGENT_PARALLEL_DEFAULT: usize = 4;
 /// Most subagents the built-in agent runs at once, whatever the request asks for.

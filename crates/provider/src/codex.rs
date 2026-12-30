@@ -399,6 +399,32 @@ pub(crate) fn send_codex(
 mod tests {
     use super::*;
 
+    // The `model/list` reply is composed.
+    #[test]
+    fn the_top_efforts_are_offered_only_where_the_model_list_names_them() {
+        let reply = serde_json::json!({"id": 2, "result": {"data": [
+            {"model": "deep", "supportedReasoningEfforts": [{"reasoningEffort": "xhigh"},
+                {"reasoningEffort": "max"}, {"reasoningEffort": "ultra"},
+                {"reasoningEffort": "persistent"}]},
+            {"model": "plain"}
+        ]}});
+        let listed = crate::discovery::parse_codex_models(&reply).unwrap_or_default();
+        let offered = models(&None, &listed);
+        assert_eq!(
+            offered[0].efforts,
+            [
+                Effort::XHigh,
+                Effort::Max,
+                Effort::Ultra,
+                Effort::Persistent
+            ]
+        );
+        assert_eq!(
+            offered[1].efforts,
+            [Effort::Low, Effort::Medium, Effort::High, Effort::XHigh]
+        );
+    }
+
     #[test]
     fn accumulated_text_is_bounded() {
         let mut parser = CodexParser::new();

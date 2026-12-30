@@ -42,13 +42,14 @@ use crate::openai_compat::cost_with_cache_write;
 
 use crate::prefix::PrefixWatch;
 
-use crate::registry::{
-    FailureKind, classify_error, delay_before_retry, retry_base_ms, retry_jitter,
-};
+use crate::http::Retries;
 
 use crate::types::{ChatEvent, ChatRequest, HarnessMode, ProviderError, Role, ToolActivity};
 
-use crate::wire::{content_text, messages_json, reasoning_text, usage_numbers};
+use crate::wire::{
+    CONTINUE_PROMPT, Stop, content_text, emit_stop_notice, messages_json, reasoning_text,
+    stop_message, stop_of, usage_numbers,
+};
 
 use lumen_common::ToolStatus;
 
@@ -62,9 +63,6 @@ use serde_json::{Value, json};
 pub(crate) const DEFAULT_MAX_TURNS: usize = 50;
 
 const MAX_TURNS_LIMIT: usize = 200;
-
-/// Requests one subagent makes for one model turn before a transient failure ends it.
-const SUBAGENT_ATTEMPTS: u32 = 4;
 
 /// Longest tool result kept in the transcript and replayed on later turns.
 const TOOL_RESULT_KEEP_CHARS: usize = 2_000;

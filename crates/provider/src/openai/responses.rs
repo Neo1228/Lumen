@@ -7,14 +7,12 @@
 //! tool results, so the model does not reason from nothing after each call.
 
 use std::collections::VecDeque;
-use std::io::BufReader;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::http::{is_success, response_headers, send_json, status_error};
-use crate::sse::SseReader;
+use crate::http::{cut_stream, exchange, is_success, parse_event, response_headers};
 use crate::types::{ProviderError, ResponseHeaders};
 use crate::wire::{content_text, error_text_from_value};
 
@@ -312,6 +310,14 @@ pub(crate) fn early_stop(answer: &Value) -> Option<String> {
     })
 }
 
+/// Why an answer of [`post`] or a chat completions one stopped, under either name.
+pub(crate) fn finish_reason(answer: &Value) -> Option<&str> {
+    answer
+        .get(INCOMPLETE_KEY)
+        .or_else(|| answer.pointer("/choices/0/finish_reason"))
+        .and_then(Value::as_str)
+}
+
 fn stream_error(error: &Value) -> ProviderError {
     let message = error_text_from_value(error);
     // The code names the failure (`context_length_exceeded`, `rate_limit_exceeded`).
@@ -397,10 +403,7 @@ impl Collector {
     /// The answer in the shape of a chat completions response.
     fn finish(mut self, source: &str) -> Result<Value, ProviderError> {
         if !self.finished {
-            return Err(ProviderError::Stream {
-                message: "stream ended before response.completed".to_owned(),
-                status: None,
-            });
+            return Err(cut_stream("stream ended before response.completed"));
         }
         // A call that was cut off has cut off arguments: it is never run. In a cut-off answer
         // only an item that says it is complete counts.
@@ -530,53 +533,44 @@ pub(crate) fn post(
             .header("Authorization", &format!("Bearer {}", target.key))
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream");
-        send_json(builder, &turn.body(&source, replay_reasoning))
+        // `response.completed` carries every output item on one line.
+        exchange(
+            builder,
+            &turn.body(&source, replay_reasoning),
+            target.cancel,
+            MAX_ITEM_BYTES as u64,
+            Some(MAX_ITEM_BYTES),
+        )
     };
     let mut resp = send(true)?;
-    let mut status = resp.status().as_u16();
-    if !is_success(status) {
-        let error = status_error(&mut resp, status);
+    if !is_success(resp.status) {
+        let error = resp.failure();
         // A key of another organisation or a rerouted gateway cannot read earlier reasoning.
-        if status != 400 || !error.to_string().contains("encrypted") {
+        if resp.status != 400 || !error.to_string().contains("encrypted") {
             return Err(error);
         }
         resp = send(false)?;
-        status = resp.status().as_u16();
-        if !is_success(status) {
-            return Err(status_error(&mut resp, status));
+        if !is_success(resp.status) {
+            return Err(resp.failure());
         }
     }
-    *headers_out = response_headers(resp.headers());
-    let is_stream = resp
-        .headers()
-        .get("content-type")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
+    *headers_out = response_headers(&resp.headers);
     let mut answer = Collector::default();
-    if !is_stream {
-        let text = crate::http::read_body_text(&mut resp, MAX_ITEM_BYTES as u64)?;
+    if !resp.is_stream {
+        let text = resp.text()?;
         answer.complete(&serde_json::from_str(&text).map_err(ProviderError::Json)?)?;
         return Ok((answer.finish(&source)?, false));
     }
-    // `response.completed` carries every output item on one line.
-    let mut events =
-        SseReader::with_line_limit(BufReader::new(resp.body_mut().as_reader()), MAX_ITEM_BYTES);
     while !answer.finished
-        && let Some(payload) = events.next_payload()?
+        && let Some(payload) = resp.next()?
     {
-        if target.cancel.load(Ordering::Relaxed) {
-            return Err(ProviderError::Cancelled);
-        }
         if payload.trim() == "[DONE]" {
             break;
         }
-        let event: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
+        let event = parse_event(&payload)?;
         if let Some(text) = answer.push(&event)? {
             on_text(&text);
         }
-    }
-    if target.cancel.load(Ordering::Relaxed) {
-        return Err(ProviderError::Cancelled);
     }
     Ok((answer.finish(&source)?, true))
 }

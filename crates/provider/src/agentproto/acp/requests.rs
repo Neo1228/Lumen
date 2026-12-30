@@ -7,6 +7,8 @@ impl Turn<'_> {
         method: &str,
         params: &Value,
     ) -> Result<(), ProviderError> {
+        let scoped = self.child_request(method, params);
+        let params = scoped.as_ref().unwrap_or(params);
         if self.cancel_at.is_some() {
             match method {
                 "session/request_permission" => {

@@ -56,8 +56,7 @@ pub(crate) use cancel::current as cancel_current;
 pub(crate) use cancel::scope as cancel_scope;
 pub use context::head_tail;
 pub(crate) use context::{
-    Limits, Repeat, RepeatGuard, chars, is_context_overflow, send_with_retry, tool_round,
-    trim_after_overflow,
+    Limits, Repeat, RepeatGuard, chars, is_context_overflow, tool_round, trim_after_overflow,
 };
 pub(crate) use defs::escape_controls;
 pub(crate) use defs::{approval_detail, native_models, tool_definitions_for, tool_summary};

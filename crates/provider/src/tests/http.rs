@@ -120,3 +120,32 @@ fn error_body_reads_stop_at_the_cap() {
     assert_eq!(text.len() as u64, MAX_ERROR_BODY_BYTES);
     assert_eq!(read_capped(&b"short"[..]), "short");
 }
+
+#[test]
+fn a_cut_gateway_answer_goes_on_and_a_length_stop_is_said() {
+    let sse = |text: &str, finish: &str| {
+        let body = format!(
+            "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{text}\"}},\"finish_reason\":{finish}}}]}}\n\n"
+        );
+        lumen_common::testutil::http::http_reply("200 OK", "text/event-stream", &[], &body)
+    };
+    let base = lumen_common::testutil::http::serve_replies(
+        vec![
+            sse("a", "null"),
+            sse("b", "\"length\""),
+            sse("c", "\"length\""),
+        ],
+        |_| {},
+    );
+    let (result, events) = run(&base);
+    result.unwrap();
+    assert!(
+        events
+            .iter()
+            .any(|event| matches!(event, ChatEvent::Done { text } if text == "abc"))
+    );
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ChatEvent::Status(status) if status == "response stopped at the output token limit"
+    )));
+}

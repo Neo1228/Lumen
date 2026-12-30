@@ -209,6 +209,7 @@ fn perf_stream_of_many_deltas() {
         json!({"id":"c","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"word "},"finish_reason":null}]});
         DELTAS
     ]);
+    let openai = (openai.0, openai.1 + "data: [DONE]\n\n");
     let mut request = request_with_cwd(&cwd);
     request.messages[0].images.clear();
     for (name, reply) in [("anthropic", anthropic), ("openai", openai)] {

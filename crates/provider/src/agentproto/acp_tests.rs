@@ -111,7 +111,12 @@ fn streams_text_tools_plan_and_usage() {
             json!({"sessionUpdate": "usage_update", "used": 53000,
             "size": 200000, "cost": {"amount": 0.045, "currency": "USD"}}),
         );
-        end_turn(&mut agent, &prompt, "end_turn");
+        answer(
+            &mut agent,
+            &prompt["id"],
+            json!({"stopReason": "end_turn",
+                "usage": {"inputTokens": 900, "outputTokens": 120, "totalTokens": 1020}}),
+        );
     });
     let mut events = Vec::new();
     let req = request(HarnessMode::Build, None);
@@ -136,7 +141,7 @@ fn streams_text_tools_plan_and_usage() {
     assert!(read[2].result.contains("Found 3 configuration files"));
     let plan = tools.iter().find(|t| t.name == "plan").unwrap();
     assert!(plan.result.contains("[ ] Check for syntax errors"));
-    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 53000, cost_usd, .. } if (*cost_usd - 0.045).abs() < 1e-9)));
+    assert!(events.iter().any(|e| matches!(e, ChatEvent::Usage { input_tokens: 900, output_tokens: 120, cost_usd, .. } if (*cost_usd - 0.045).abs() < 1e-9)));
     assert!(
         matches!(events.last(), Some(ChatEvent::Done { text }) if text == "I'll analyze your code.")
     );

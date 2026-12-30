@@ -53,6 +53,12 @@ pub(super) fn run_steps(
         .flatten();
 
     let max_turns = max_turns();
+    let mut retries = Retries::default();
+    // Text of this reply that a cut answer left, whether the next text goes on from it, and
+    // whether its one continue round is used.
+    let mut carried = String::new();
+    let mut continuing = false;
+    let mut continued = false;
     for turn in 0..max_turns {
         if sibling.is_some_and(Sibling::stopped) || is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -98,19 +104,19 @@ pub(super) fn run_steps(
         // Tokens reach the UI as they arrive. Text of an earlier tool turn is already in the transcript:
         // the first piece of this turn starts a new paragraph.
         let mut turn_text = String::new();
-        let mut attempt = 0;
+        let mut thought_shown = false;
         let outcome = loop {
             if sibling.is_some_and(|sibling| !sibling.wait_to_send()) {
                 return Err(ProviderError::Cancelled);
             }
             let mut first_piece = true;
-            let streamed_before = streamed_text;
+            let new_paragraph = streamed_text && !continuing;
             let mut headers = None;
             let result = {
                 // Both stream callbacks emit, so the sink is shared between them.
                 let sink = std::cell::RefCell::new(&mut *emit);
                 let mut on_text = |piece: &str| {
-                    let shown = if first_piece && streamed_before {
+                    let shown = if first_piece && new_paragraph {
                         format!("\n\n{piece}")
                     } else {
                         piece.to_string()
@@ -146,28 +152,34 @@ pub(super) fn run_steps(
                         &request.cancel,
                         &mut headers,
                         &mut on_text,
-                        &mut |thought| (sink.borrow_mut())(ChatEvent::Thought(thought.to_string())),
+                        &mut |thought| {
+                            thought_shown = true;
+                            (sink.borrow_mut())(ChatEvent::Thought(thought.to_string()));
+                        },
                     )
                 }
             };
             if let Some(headers) = headers {
                 emit(ChatEvent::ResponseHeaders(headers));
             }
-            // A subagent sits out a rate limit or a server fault itself: there is no key rotation
-            // behind it, and its siblings must not lose their work to one refused request.
-            if let (Some(sibling), Err(err)) = (sibling, &result)
+            // Nothing was shown yet: the same request goes again. The gateway's first request
+            // is left to the key and base rotation behind this loop.
+            if let Err(err) = &result
                 && turn_text.is_empty()
-                && attempt + 1 < SUBAGENT_ATTEMPTS
-                && classify_error(err) == FailureKind::Transient
             {
-                sibling.back_off(delay_before_retry(
-                    attempt,
-                    retry_base_ms(),
-                    err.retry_after(),
-                    retry_jitter(),
-                ));
-                attempt += 1;
-                continue;
+                let rotated = turn == 0
+                    && !thought_shown
+                    && [crate::OPENGATEWAY_ID, crate::NATIVE_ID]
+                        .contains(&request.provider.as_str());
+                // A subagent has no rotation, and its siblings wait out the same limit.
+                if let Some(sibling) = sibling {
+                    if let Some(delay) = retries.delay(err) {
+                        sibling.back_off(delay);
+                        continue;
+                    }
+                } else if !rotated && retries.wait(err, &request.cancel, emit)? {
+                    continue;
+                }
             }
             break result;
         };
@@ -192,8 +204,18 @@ pub(super) fn run_steps(
                 crate::openai::responses::strip_items(&mut messages);
                 continue;
             }
+            // The answer broke off after text was shown: it stays, and the model goes on from it.
+            Err(err) if !turn_text.is_empty() && retries.wait(&err, &request.cancel, emit)? => {
+                carried.push_str(&turn_text);
+                last_content.clone_from(&carried);
+                push_cut_answer(&mut messages, &turn_text);
+                streamed_text = true;
+                continuing = true;
+                continue;
+            }
             Err(err) => return Err(crate::openai::responses::explain(base, &request.model, err)),
         };
+        retries = Retries::default();
         if streamed && !turn_text.is_empty() {
             streamed_text = true;
         }
@@ -201,7 +223,10 @@ pub(super) fn run_steps(
             counted = (usage_numbers(usage).input_tokens, messages.len());
             totals.add(usage, emit);
         }
-        if let Some(status) = crate::openai::responses::early_stop(&response) {
+        let stop = stop_of(crate::openai::responses::finish_reason(&response));
+        if stop == Stop::Complete
+            && let Some(status) = crate::openai::responses::early_stop(&response)
+        {
             emit(ChatEvent::Status(status));
         }
         let Some(message) = response.pointer("/choices/0/message") else {
@@ -214,12 +239,9 @@ pub(super) fn run_steps(
             emit(ChatEvent::Thought(thought.to_string()));
         }
         let content = content_text(message.get("content"));
-        if !content.is_empty() && streamed {
-            last_content = content.clone();
-        } else if !content.is_empty() {
-            last_content = content.clone();
+        if !content.is_empty() && !streamed {
             // Text of an earlier tool turn is already in the transcript: start a new paragraph.
-            let delta = if streamed_text {
+            let delta = if streamed_text && !continuing {
                 format!("\n\n{content}")
             } else {
                 content.clone()
@@ -227,12 +249,32 @@ pub(super) fn run_steps(
             streamed_text = true;
             emit(ChatEvent::Delta(delta));
         }
-
-        let tool_calls: Vec<Value> = message
+        // The calls of a cut answer may be cut too: none of them runs.
+        if stop == Stop::Length && !continued {
+            continued = true;
+            carried.push_str(&content);
+            last_content.clone_from(&carried);
+            continuing = !content.is_empty() || continuing;
+            push_cut_answer(&mut messages, &content);
+            continue;
+        }
+        continued = false;
+        continuing = false;
+        // The whole reply, with what earlier cut answers of it said.
+        let said = std::mem::take(&mut carried) + &content;
+        if !said.is_empty() {
+            last_content.clone_from(&said);
+        }
+        let mut tool_calls: Vec<Value> = message
             .get("tool_calls")
             .and_then(Value::as_array)
             .cloned()
             .unwrap_or_default();
+        // A reply that was cut or refused is told to the user, and its calls do not run.
+        if let Some(notice) = stop_message(&stop) {
+            emit_stop_notice(emit, notice);
+            tool_calls.clear();
+        }
         // A side request offers no tools: whatever the model asks for is not run.
         if tool_calls.is_empty() || request.side {
             // Siblings take turns: a check must not run over another subagent's half-done edit.
@@ -240,7 +282,7 @@ pub(super) fn run_steps(
             let feedback = gate::finish_turn(&mut ctx.pipeline, request, emit)?;
             drop(turn_held);
             let Some(feedback) = feedback else {
-                return Ok(content);
+                return Ok(said);
             };
             messages.push(json!({"role": "assistant", "content": content}));
             messages.push(json!({"role": "user", "content": feedback}));
@@ -352,6 +394,14 @@ pub(super) fn run_steps(
         )));
         Ok(last_content)
     }
+}
+
+/// Send back the text of an answer that was cut, and ask for the rest.
+fn push_cut_answer(messages: &mut Vec<Value>, text: &str) {
+    if !text.is_empty() {
+        messages.push(json!({"role": "assistant", "content": text}));
+    }
+    messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
 }
 
 /// Gate a `task` call: the delegation itself may be denied or need the user.

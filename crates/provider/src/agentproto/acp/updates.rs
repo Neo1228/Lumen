@@ -49,7 +49,26 @@ impl Turn<'_> {
             );
             return;
         }
-        if self.replaying || self.subagent_update(kind, update) {
+        // Children are registered during a replay too: their live updates follow it.
+        if kind == "subagent_update" {
+            self.child_update(params.get("sessionId"), update);
+            return;
+        }
+        if self.replaying {
+            return;
+        }
+        let scoped;
+        let update = match self.child_of(params) {
+            Some(child) => match self.child_session_update(&child, kind, update) {
+                Some(rewritten) => {
+                    scoped = rewritten;
+                    &scoped
+                }
+                None => return,
+            },
+            None => update,
+        };
+        if self.subagent_update(kind, update) {
             return;
         }
         match kind {
@@ -72,10 +91,6 @@ impl Turn<'_> {
             "tool_call_update" => self.tool_call(update, true),
             "plan" => self.plan(update),
             "usage_update" => {
-                if let Some(used) = update.get("used").and_then(Value::as_u64) {
-                    self.used = used;
-                    self.saw_usage = true;
-                }
                 if let Some(size) = update.get("size").and_then(Value::as_u64) {
                     self.report_window(size);
                 }
@@ -84,7 +99,7 @@ impl Turn<'_> {
                     && let Some(amount) = cost.get("amount").and_then(Value::as_f64)
                 {
                     self.cost = Some(amount);
-                    self.saw_usage = true;
+                    self.priced = true;
                 }
             }
             "current_mode_update" => {
@@ -93,11 +108,12 @@ impl Turn<'_> {
                     self.hold_asking_mode(mode);
                 }
             }
-            "notice" => {
-                if let Some(title) = update.get("title").and_then(Value::as_str) {
-                    self.emit(ChatEvent::Status(truncate_chars(title, 160)));
-                }
-            }
+            "notice" => self.notice(update),
+            "compaction_update" => self.compaction(update),
+            "compaction_summary_chunk" => self.compaction_chunk(update),
+            "plan_update" => self.plan_update(update),
+            "plan_removed" => self.plan_removed(update),
+            "session_message" | "session_message_chunk" => self.child_report(kind, update),
             _ => {}
         }
     }
@@ -117,9 +133,13 @@ impl Turn<'_> {
     }
 
     pub(super) fn plan(&mut self, update: &Value) {
-        let Some(entries) = update.get("entries").and_then(Value::as_array) else {
-            return;
-        };
+        if let Some(entries) = update.get("entries").and_then(Value::as_array) {
+            self.checklist(String::new(), entries);
+        }
+    }
+
+    /// Show a checklist as the plan row `id`.
+    pub(super) fn checklist(&mut self, id: String, entries: &[Value]) {
         let mut lines = Vec::new();
         let mut done = 0usize;
         for entry in entries {
@@ -141,17 +161,22 @@ impl Turn<'_> {
             };
             lines.push(format!("{mark} {content}"));
         }
+        let status = if done == entries.len() && !entries.is_empty() {
+            ToolStatus::Done
+        } else {
+            ToolStatus::Running
+        };
+        self.plan_row(id, status, &lines.join("\n"));
+    }
+
+    pub(super) fn plan_row(&mut self, id: String, status: ToolStatus, text: &str) {
         self.emit(ChatEvent::Tool(ToolActivity {
-            id: String::new(),
+            id,
             parent: String::new(),
             name: "plan".to_string(),
             detail: "Agent plan".to_string(),
-            status: if done == entries.len() && !entries.is_empty() {
-                ToolStatus::Done
-            } else {
-                ToolStatus::Running
-            },
-            result: truncate_chars(&lines.join("\n"), RESULT_CHARS),
+            status,
+            result: truncate_chars(text, RESULT_CHARS),
         }));
     }
 

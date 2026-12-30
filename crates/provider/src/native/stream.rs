@@ -5,15 +5,14 @@
 //!
 //! Limits: at most [`MAX_CALLS`] tool calls per message, [`MAX_ARGUMENT_BYTES`] of arguments per call and
 //! [`MAX_TEXT_BYTES`] of text; a stream past them fails instead of growing without bound. Cancellation is
-//! checked between events; dropping the response closes the socket.
+//! seen while the server is silent too. A stream that ends with neither `[DONE]`
+//! nor a finish reason was cut.
 
-use std::io::BufReader;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use crate::http::{is_success, response_headers, send_json, status_error};
-use crate::sse::SseReader;
+use crate::http::{cut_stream, exchange, is_success, parse_event, response_headers};
 use crate::types::{ProviderError, ResponseHeaders};
 use crate::wire::{content_text, error_text_from_value};
 
@@ -36,6 +35,7 @@ pub(super) struct Assembler {
     text: String,
     calls: Vec<PartialCall>,
     usage: Option<Value>,
+    finish_reason: Option<String>,
 }
 
 /// What one chunk added that the UI should show now.
@@ -61,6 +61,12 @@ impl Assembler {
             self.usage = Some(usage.clone());
         }
         let mut shown = Shown::default();
+        if let Some(reason) = chunk
+            .pointer("/choices/0/finish_reason")
+            .and_then(Value::as_str)
+        {
+            self.finish_reason = Some(reason.to_owned());
+        }
         let Some(delta) = chunk.pointer("/choices/0/delta") else {
             return Ok(shown);
         };
@@ -137,6 +143,9 @@ impl Assembler {
             message["tool_calls"] = Value::Array(tool_calls);
         }
         let mut response = json!({"choices": [{"message": message}]});
+        if let Some(reason) = self.finish_reason {
+            response["choices"][0]["finish_reason"] = Value::String(reason);
+        }
         if let Some(usage) = self.usage {
             response["usage"] = usage;
         }
@@ -167,33 +176,25 @@ pub(super) fn post_chat_stream<B: serde::Serialize + ?Sized>(
         .header("Authorization", &format!("Bearer {key}"))
         .header("Content-Type", "application/json")
         .header("Accept", "text/event-stream");
-    let mut resp = send_json(builder, body)?;
-    *headers_out = response_headers(resp.headers());
-    let status = resp.status().as_u16();
-    if !is_success(status) {
-        return Err(status_error(&mut resp, status));
+    let mut resp = exchange(builder, body, cancel, MAX_TEXT_BYTES as u64, None)?;
+    *headers_out = response_headers(&resp.headers);
+    if !is_success(resp.status) {
+        return Err(resp.failure());
     }
-    let is_stream = resp
-        .headers()
-        .get("content-type")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
-    if !is_stream {
-        let text = crate::http::read_body_text(&mut resp, MAX_TEXT_BYTES as u64)?;
+    if !resp.is_stream {
+        let text = resp.text()?;
         return serde_json::from_str(&text)
             .map(|value| (value, false))
             .map_err(ProviderError::Json);
     }
     let mut assembler = Assembler::default();
-    let mut events = SseReader::new(BufReader::new(resp.body_mut().as_reader()));
-    while let Some(payload) = events.next_payload()? {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(ProviderError::Cancelled);
-        }
+    let mut done = false;
+    while let Some(payload) = resp.next()? {
         if payload.trim() == "[DONE]" {
+            done = true;
             break;
         }
-        let chunk: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
+        let chunk = parse_event(&payload)?;
         let shown = assembler.push(&chunk)?;
         if let Some(thought) = shown.thought {
             on_thought(&thought);
@@ -202,8 +203,8 @@ pub(super) fn post_chat_stream<B: serde::Serialize + ?Sized>(
             on_text(&text);
         }
     }
-    if cancel.load(Ordering::Relaxed) {
-        return Err(ProviderError::Cancelled);
+    if !done && assembler.finish_reason.is_none() {
+        return Err(cut_stream("stream ended before the answer was complete"));
     }
     Ok((assembler.finish(), true))
 }
@@ -214,6 +215,7 @@ mod tests {
     use std::io::Write;
     use std::net::TcpListener;
     use std::sync::Arc;
+    use std::sync::atomic::Ordering;
     use std::time::Duration;
 
     fn chunk(value: Value) -> String {
@@ -409,5 +411,78 @@ mod tests {
             closed.load(Ordering::Relaxed),
             "the server never saw the connection close"
         );
+    }
+
+    #[test]
+    fn a_stream_without_done_or_a_finish_reason_is_cut_and_either_one_is_enough() {
+        let text = chunk(json!({"choices":[{"delta":{"content":"half"}}]}));
+        let finished = chunk(json!({"choices":[{"delta":{},"finish_reason":"stop"}]}));
+        for (pieces, complete) in [
+            (vec![text.clone()], false),
+            (vec![text.clone(), finished], true),
+            (vec![text, "data: [DONE]\n\n".to_string()], true),
+        ] {
+            let (base, _) = serve(pieces, false);
+            let mut texts = Vec::new();
+            let result = post_chat_stream(
+                &agent(),
+                &base,
+                "k",
+                &json!({"stream": true}),
+                &AtomicBool::new(false),
+                &mut None,
+                &mut |t| texts.push(t.to_string()),
+                &mut |_| {},
+            );
+            assert_eq!(result.is_ok(), complete, "{result:?}");
+            assert_eq!(texts, vec!["half"]);
+        }
+    }
+
+    #[test]
+    fn stop_is_seen_while_the_server_says_nothing_before_and_after_the_headers() {
+        for head in [
+            "",
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n",
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+            let base = format!("http://{}", listener.local_addr().expect("addr"));
+            let (release, held) = std::sync::mpsc::channel::<()>();
+            std::thread::spawn(move || {
+                let Ok((mut stream, _)) = listener.accept() else {
+                    return;
+                };
+                let _ = lumen_common::testutil::read_http_request(&mut stream);
+                let _ = stream.write_all(head.as_bytes());
+                let _ = held.recv();
+            });
+            let cancel = Arc::new(AtomicBool::new(false));
+            let stop = Arc::clone(&cancel);
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                stop.store(true, Ordering::Relaxed);
+            });
+            let started = std::time::Instant::now();
+            let result = post_chat_stream(
+                &agent(),
+                &base,
+                "k",
+                &json!({"stream": true}),
+                &cancel,
+                &mut None,
+                &mut |_| {},
+                &mut |_| {},
+            );
+            assert!(
+                matches!(result, Err(ProviderError::Cancelled)),
+                "{result:?}"
+            );
+            assert!(
+                started.elapsed() < Duration::from_millis(300),
+                "idle within 200 ms of Stop: {:?}",
+                started.elapsed()
+            );
+            drop(release);
+        }
     }
 }

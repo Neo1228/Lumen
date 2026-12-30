@@ -2,18 +2,17 @@
 
 use crate::native::{images_to_drop, split_image_result};
 use crate::wire::{call_arguments, closing_text};
-use std::io::BufReader;
 
 use serde_json::{Value, json};
 
 use crate::config::{self, truncate_chars};
 use crate::direct::{LoopEnd, LoopUsage, ToolRuntime, function_object};
 use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
-use crate::http::{emit_response_headers, is_success, read_body_text, status_error};
-use crate::sse::SseReader;
+use crate::http::{Retries, cut_stream, emit_response_headers, exchange, is_success, parse_event};
 use crate::types::{
     ChatEvent, ChatMessage, ChatRequest, Effort, ImageAttachment, ModelSpec, ProviderError, Role,
 };
+use crate::wire::{CONTINUE_PROMPT, Stop, emit_stop_notice, stop_message, stop_of};
 
 pub(crate) const PROVIDER_ID: &str = "gemini";
 /// Response body budget for a non-streamed fallback answer.
@@ -293,6 +292,10 @@ fn run_turns(
     let prefix = crate::prefix::PrefixWatch::new(request);
     // The input tokens of the last request and the messages it held.
     let mut counted = (0, 0);
+    let mut retries = Retries::default();
+    // Text of this reply that a cut answer left, and whether its one continue round is used.
+    let mut carried = String::new();
+    let mut continued = false;
     for turn in 0..max_turns {
         if is_cancelled(request) {
             return Err(ProviderError::Cancelled);
@@ -317,7 +320,8 @@ fn run_turns(
         if let Some(prefix) = &prefix {
             prefix.observe(request, &body["tools"], &contents, emit);
         }
-        let outcome = match stream_turn(agent, base, key, &body, request, emit) {
+        let mut shown = String::new();
+        let outcome = match stream_turn(agent, base, key, &body, request, emit, &mut shown) {
             Err(err)
                 if !overflowed
                     && crate::native::is_context_overflow(&err)
@@ -327,16 +331,45 @@ fn run_turns(
                 counted = (0, 0);
                 continue;
             }
+            Err(err) if retries.wait(&err, &request.cancel, emit)? => {
+                // What was shown stays: the model is asked to go on from there.
+                if !shown.is_empty() {
+                    carried.push_str(&shown);
+                    push_cut_answer(&mut contents, &shown);
+                }
+                continue;
+            }
             other => other?,
         };
+        retries = Retries::default();
         counted = (outcome.input_tokens, contents.len());
         used.add(
             outcome.input_tokens,
             outcome.output_tokens,
             outcome.cached_tokens,
         );
-        if !outcome.text.is_empty() {
-            last_text = outcome.text;
+        let stop = outcome.stop();
+        // The calls of a cut answer may be cut too: none of them runs.
+        if stop == Stop::Length && !continued {
+            continued = true;
+            carried.push_str(&outcome.text);
+            last_text.clone_from(&carried);
+            push_cut_answer(&mut contents, &outcome.text);
+            continue;
+        }
+        let text = std::mem::take(&mut carried) + &outcome.text;
+        if !text.is_empty() {
+            last_text = text;
+        }
+        continued = false;
+        let mut outcome = outcome;
+        // A reply that was cut or refused is told to the user, and its calls do not run.
+        if let Some(message) = stop_message(&stop) {
+            emit_stop_notice(emit, message);
+            outcome.calls.clear();
+            outcome
+                .model_parts
+                .retain(|part| part.get("functionCall").is_none());
         }
         // A side request offers no tools: whatever the model asks for is not run.
         if outcome.calls.is_empty() || request.side {
@@ -400,6 +433,14 @@ fn run_turns(
     }
 }
 
+/// Send back the text of an answer that was cut, and ask for the rest.
+fn push_cut_answer(contents: &mut Vec<Value>, text: &str) {
+    if !text.is_empty() {
+        contents.push(json!({"role": "model", "parts": [{"text": text}]}));
+    }
+    contents.push(json!({"role": "user", "parts": [{"text": CONTINUE_PROMPT}]}));
+}
+
 struct FunctionCall {
     id: String,
     name: String,
@@ -413,6 +454,14 @@ struct TurnOutcome {
     input_tokens: u64,
     output_tokens: u64,
     cached_tokens: u64,
+    /// The candidate's `finishReason`, or why the prompt was blocked.
+    finish_reason: Option<String>,
+}
+
+impl TurnOutcome {
+    fn stop(&self) -> Stop {
+        stop_of(self.finish_reason.as_deref())
+    }
 }
 
 fn stream_turn(
@@ -422,45 +471,46 @@ fn stream_turn(
     body: &Value,
     request: &ChatRequest,
     emit: &mut dyn FnMut(ChatEvent),
+    shown: &mut String,
 ) -> Result<TurnOutcome, ProviderError> {
+    // Text events are also collected: a retry must not say them again.
+    let mut emit = |event: ChatEvent| {
+        if let ChatEvent::Delta(piece) = &event {
+            shown.push_str(piece);
+        }
+        emit(event);
+    };
+    let emit: &mut dyn FnMut(ChatEvent) = &mut emit;
     let url = format!(
         "{}/v1beta/models/{}:streamGenerateContent?alt=sse",
         base.trim_end_matches('/'),
         lumen_common::percent::encode(&request.model, b"")
     );
-    let mut resp = crate::native::send_with_retry(&request.cancel, body, || {
-        agent
-            .post(&url)
-            .header("x-goog-api-key", key)
-            .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-    })?;
-    emit_response_headers(resp.headers(), emit);
-    let status = resp.status().as_u16();
-    if !is_success(status) {
-        let error = status_error(&mut resp, status);
+    let builder = agent
+        .post(&url)
+        .header("x-goog-api-key", key)
+        .header("Content-Type", "application/json")
+        .header("Accept", "text/event-stream");
+    let mut resp = exchange(builder, body, &request.cancel, MAX_BODY_BYTES, None)?;
+    emit_response_headers(&resp.headers, emit);
+    if !is_success(resp.status) {
         return Err(crate::model_table::model_error(
-            error,
+            resp.failure(),
             PROVIDER_ID,
             &request.model,
         ));
     }
-    let is_stream = resp
-        .headers()
-        .get("content-type")
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.to_ascii_lowercase().contains("text/event-stream"));
-    if !is_stream {
-        let text = read_body_text(&mut resp, MAX_BODY_BYTES)?;
-        let value: Value = serde_json::from_str(&text).map_err(ProviderError::Json)?;
-        let mut outcome = TurnOutcome {
-            text: String::new(),
-            calls: Vec::new(),
-            model_parts: Vec::new(),
-            input_tokens: 0,
-            output_tokens: 0,
-            cached_tokens: 0,
-        };
+    let mut outcome = TurnOutcome {
+        text: String::new(),
+        calls: Vec::new(),
+        model_parts: Vec::new(),
+        input_tokens: 0,
+        output_tokens: 0,
+        cached_tokens: 0,
+        finish_reason: None,
+    };
+    if !resp.is_stream {
+        let value = parse_event(&resp.text()?)?;
         if let Some(value) = value.as_array() {
             for chunk in value {
                 absorb_chunk(chunk, &mut outcome, emit)?;
@@ -470,28 +520,21 @@ fn stream_turn(
         }
         return Ok(outcome);
     }
-    let mut outcome = TurnOutcome {
-        text: String::new(),
-        calls: Vec::new(),
-        model_parts: Vec::new(),
-        input_tokens: 0,
-        output_tokens: 0,
-        cached_tokens: 0,
-    };
-    let mut events = SseReader::new(BufReader::new(resp.body_mut().as_reader()));
-    while let Some(payload) = events.next_payload()? {
-        if is_cancelled(request) {
-            return Err(ProviderError::Cancelled);
-        }
+    let mut done = false;
+    while let Some(payload) = resp.next()? {
         let payload = payload.trim();
-        if payload.is_empty() || payload == "[DONE]" {
+        if payload.is_empty() {
             continue;
         }
-        let value: Value = serde_json::from_str(payload).map_err(ProviderError::Json)?;
+        if payload == "[DONE]" {
+            done = true;
+            continue;
+        }
+        let value = parse_event(payload)?;
         absorb_chunk(&value, &mut outcome, emit)?;
     }
-    if is_cancelled(request) {
-        return Err(ProviderError::Cancelled);
+    if !done && outcome.finish_reason.is_none() {
+        return Err(cut_stream("stream ended without a finishReason"));
     }
     Ok(outcome)
 }
@@ -521,6 +564,14 @@ fn absorb_chunk(
         if let Some(cached) = usage.get("cachedContentTokenCount").and_then(Value::as_u64) {
             outcome.cached_tokens = outcome.cached_tokens.max(cached);
         }
+    }
+    if let Some(reason) = value
+        .pointer("/candidates/0/finishReason")
+        .and_then(Value::as_str)
+    {
+        outcome.finish_reason = Some(reason.to_string());
+    } else if value.pointer("/promptFeedback/blockReason").is_some() {
+        outcome.finish_reason = Some("SAFETY".to_string());
     }
     let Some(parts) = value
         .pointer("/candidates/0/content/parts")
@@ -669,6 +720,7 @@ mod effort_tests {
             input_tokens: 0,
             output_tokens: 0,
             cached_tokens: 0,
+            finish_reason: None,
         };
         for output in [3, 10] {
             let chunk = json!({"usageMetadata": {"promptTokenCount": 7,
@@ -712,5 +764,63 @@ mod replay_tests {
             "a.rs"
         );
         assert_eq!(contents[3]["parts"][0]["text"], "found");
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use lumen_common::testutil::http;
+
+    fn sse(text: &str, finish: Option<&str>) -> String {
+        let chunk = json!({"candidates": [{"content": {"parts": [{"text": text}]},
+            "finishReason": finish}]});
+        let body = format!("data: {chunk}\n\n");
+        http::http_reply("200 OK", "text/event-stream", &[], &body)
+    }
+
+    fn run(replies: Vec<String>) -> (Vec<ChatEvent>, usize) {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let base = http::serve_replies(replies, move |_| {
+            let _ = tx.send(());
+        });
+        let dir = lumen_common::testutil::TestDir::with_prefix("lumen-gemini", "recovery");
+        let request = ChatRequest {
+            provider: PROVIDER_ID.into(),
+            cwd: dir.to_path_buf(),
+            side: true,
+            ..ChatRequest::for_test()
+        };
+        let agent = crate::http::new_agent(|config| {
+            config.timeout_global(Some(std::time::Duration::from_secs(20)))
+        });
+        let mut events = Vec::new();
+        let _ = send_gemini_at(&agent, &base, "k", &request, &mut |e| events.push(e));
+        (events, rx.try_iter().count())
+    }
+
+    fn done(events: &[ChatEvent], expected: &str) -> bool {
+        events
+            .iter()
+            .any(|event| matches!(event, ChatEvent::Done { text } if text == expected))
+    }
+
+    #[test]
+    fn a_cut_stream_and_a_length_stop_go_on_and_a_safety_stop_is_shown() {
+        let (events, requests) = run(vec![sse("Hel", None), sse("lo", Some("STOP"))]);
+        assert!(done(&events, "Hello"), "{events:?}");
+        assert_eq!(requests, 2);
+        let (events, requests) = run(vec![
+            sse("a", Some("MAX_TOKENS")),
+            sse("b", Some("MAX_TOKENS")),
+        ]);
+        assert!(done(&events, "ab"), "{events:?}");
+        assert_eq!(requests, 2);
+        let (events, requests) = run(vec![sse("no", Some("SAFETY"))]);
+        assert_eq!(requests, 1);
+        assert!(events.iter().any(|event| matches!(
+            event,
+            ChatEvent::Status(status) if status.contains("safety filter: SAFETY")
+        )));
     }
 }

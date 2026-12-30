@@ -1,5 +1,7 @@
 //! Helpers for OpenAI-compatible JSON bodies shared by the provider adapters.
 
+use crate::types::{ChatEvent, ToolActivity};
+use lumen_common::ToolStatus;
 use std::collections::HashSet;
 
 use lumen_core::session::ToolRound;
@@ -233,6 +235,64 @@ pub(crate) fn usage_numbers(usage: &Value) -> UsageNumbers {
         cached_input_tokens,
         cost_usd,
     }
+}
+
+/// Why a model stopped writing, from the reason its provider gives.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    Complete,
+    /// The output limit: the text is cut and its tool calls may be too.
+    Length,
+    /// The provider refused to go on, with its own name for why.
+    Safety(String),
+}
+
+pub(crate) fn stop_of(reason: Option<&str>) -> Stop {
+    match reason {
+        Some(
+            "length"
+            | "max_tokens"
+            | "max_output_tokens"
+            | "MAX_TOKENS"
+            | "model_context_window_exceeded",
+        ) => Stop::Length,
+        Some(
+            raw @ ("content_filter" | "refusal" | "SAFETY" | "RECITATION" | "BLOCKLIST"
+            | "PROHIBITED_CONTENT" | "SPII" | "IMAGE_SAFETY"),
+        ) => Stop::Safety(raw.to_string()),
+        _ => Stop::Complete,
+    }
+}
+
+/// Asks a model whose answer was cut to go on; what it wrote is sent back just before.
+pub(crate) const CONTINUE_PROMPT: &str = "Your previous reply was cut off. Continue exactly where \
+    it stopped, without repeating any of it. Make any tool call again from the start.";
+
+/// The transcript row that says why a reply stopped early.
+pub(crate) const STOP_NOTICE_ROW: &str = "response_stopped";
+
+/// The words of a stop that the user has to be told about.
+pub(crate) fn stop_message(stop: &Stop) -> Option<String> {
+    match stop {
+        Stop::Complete => None,
+        Stop::Length => Some("response stopped at the output token limit".to_string()),
+        Stop::Safety(reason) => Some(format!(
+            "response stopped by the provider's safety filter: {reason}"
+        )),
+    }
+}
+
+/// Say on the status line and on a transcript row, which outlasts it, why the reply stopped.
+pub(crate) fn emit_stop_notice(emit: &mut dyn FnMut(ChatEvent), message: String) {
+    emit(ChatEvent::Status(message.clone()));
+    emit(ChatEvent::Tool(ToolActivity {
+        id: String::new(),
+        parent: String::new(),
+        name: STOP_NOTICE_ROW.to_string(),
+        detail: message,
+        status: ToolStatus::Done,
+        result: String::new(),
+    }));
 }
 
 #[cfg(test)]

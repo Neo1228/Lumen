@@ -249,15 +249,8 @@ pub(crate) static PROVIDERS: &[Provider] = &[
         runs_own_tools: true,
         snapshots_commands: false,
         family: Some(ModelFamily::OpenAi),
-        efforts: &[
-            Effort::Low,
-            Effort::Medium,
-            Effort::High,
-            Effort::XHigh,
-            Effort::Ultra,
-            Effort::Persistent,
-            Effort::Max,
-        ],
+        // Max, Ultra and Persistent only where the account's model list names them.
+        efforts: &[Effort::Low, Effort::Medium, Effort::High, Effort::XHigh],
         endpoint: Endpoint::CliEnv("OPENAI_BASE_URL"),
         privacy: Some((5, |registry, out| {
             if registry.codex_path.is_some() {
@@ -496,7 +489,7 @@ mod tests {
         use Effort::{High, Low, Max, Medium, Minimal, Persistent, Ultra, XHigh};
         const GATEWAY: &[Effort] = &[Minimal, Low, Medium, High, XHigh, Max];
         const ALL: &[Effort] = &[Minimal, Low, Medium, High, XHigh, Ultra, Persistent, Max];
-        const CODEX: &[Effort] = &[Low, Medium, High, XHigh, Ultra, Persistent, Max];
+        const CODEX: &[Effort] = &[Low, Medium, High, XHigh];
         let expected: [(&str, &[Effort], &str, Option<u8>); 9] = [
             ("opengateway", GATEWAY, "gateway", Some(0)),
             ("lumen-native", GATEWAY, "gateway", None),

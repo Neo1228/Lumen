@@ -2,12 +2,16 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::emit::{cancelled, check_cancel, fail, is_cancelled};
+use crate::emit::{cancelled, check_cancel, fail};
 use crate::http::{
-    emit_response_headers, is_success, new_agent, read_body_text, send_json, status_error,
+    Retries, cut_stream, emit_response_headers, exchange, is_success, new_agent, parse_event,
+    read_body_text,
 };
 use crate::types::{ChatEvent, ChatRequest, Effort, ModelSpec, ProviderError};
-use crate::wire::{extract_api_error, messages_json};
+use crate::wire::{
+    CONTINUE_PROMPT, Stop, emit_stop_notice, extract_api_error, messages_json, stop_message,
+    stop_of,
+};
 
 pub(crate) const PROVIDER_ID: &str = "ollama";
 const DISCOVER_TIMEOUT: Duration = Duration::from_millis(600);
@@ -128,33 +132,78 @@ pub(crate) fn send_ollama(
     emit: &mut dyn FnMut(ChatEvent),
 ) -> Result<(), ProviderError> {
     check_cancel(request, emit)?;
+    match answer(agent, base, request, emit) {
+        Ok(text) => {
+            emit(ChatEvent::Done { text });
+            Ok(())
+        }
+        Err(ProviderError::Cancelled) => cancelled(emit),
+        Err(err) => fail(emit, err),
+    }
+}
+
+/// The whole reply, with one more round when the output limit cut it.
+fn answer(
+    agent: &ureq::Agent,
+    base: &str,
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<String, ProviderError> {
     let url = format!("{base}/api/chat");
+    let mut messages = messages_json(&request.system, &request.messages);
+    let mut reply = String::new();
+    let mut retries = Retries::default();
+    let mut continued = false;
+    loop {
+        let (content, stop) = match ask(agent, &url, &messages, request, emit) {
+            Ok(answered) => answered,
+            Err(err) if retries.wait(&err, &request.cancel, emit)? => continue,
+            Err(err) => return Err(err),
+        };
+        reply.push_str(&content);
+        if stop == Stop::Length && !continued {
+            continued = true;
+            retries = Retries::default();
+            if !content.is_empty() {
+                messages.push(json!({"role": "assistant", "content": content}));
+            }
+            messages.push(json!({"role": "user", "content": CONTINUE_PROMPT}));
+            continue;
+        }
+        if let Some(message) = stop_message(&stop) {
+            emit_stop_notice(emit, message);
+        }
+        return Ok(reply);
+    }
+}
+
+/// One `/api/chat` request.
+fn ask(
+    agent: &ureq::Agent,
+    url: &str,
+    messages: &[Value],
+    request: &ChatRequest,
+    emit: &mut dyn FnMut(ChatEvent),
+) -> Result<(String, Stop), ProviderError> {
     let body = json!({
         "model": request.model,
-        "messages": messages_json(&request.system, &request.messages),
+        "messages": messages,
         "stream": false,
     });
-    let builder = agent.post(&url).header("Content-Type", "application/json");
-    let mut resp = match send_json(builder, &body) {
-        Ok(resp) => resp,
-        Err(err) => return fail(emit, err),
-    };
-    emit_response_headers(resp.headers(), emit);
-    let status = resp.status().as_u16();
-    if !is_success(status) {
-        return fail(emit, status_error(&mut resp, status));
+    let builder = agent.post(url).header("Content-Type", "application/json");
+    let mut resp = exchange(
+        builder,
+        &body,
+        &request.cancel,
+        MAX_CHAT_RESPONSE_BYTES,
+        None,
+    )?;
+    emit_response_headers(&resp.headers, emit);
+    if !is_success(resp.status) {
+        return Err(resp.failure());
     }
-    let text = match read_body_text(&mut resp, MAX_CHAT_RESPONSE_BYTES) {
-        Ok(text) => text,
-        Err(err) => return fail(emit, err),
-    };
-    if is_cancelled(request) {
-        return cancelled(emit);
-    }
-    let value = match serde_json::from_str::<Value>(&text) {
-        Ok(v) => v,
-        Err(err) => return fail(emit, ProviderError::Json(err)),
-    };
+    let text = resp.text()?;
+    let value = parse_event(&text)?;
     if let Some(err) = value.get("error")
         && !err.is_null()
     {
@@ -162,7 +211,10 @@ pub(crate) fn send_ollama(
             .as_str()
             .map(str::to_string)
             .unwrap_or_else(|| extract_api_error(&text));
-        return fail(emit, ProviderError::Api(message));
+        return Err(ProviderError::Api(message));
+    }
+    if value.get("done").and_then(Value::as_bool) == Some(false) {
+        return Err(cut_stream("the answer was not finished"));
     }
     let content = value
         .pointer("/message/content")
@@ -185,8 +237,8 @@ pub(crate) fn send_ollama(
             cost_usd: 0.0,
         });
     }
-    emit(ChatEvent::Done { text: content });
-    Ok(())
+    let stop = stop_of(value.get("done_reason").and_then(Value::as_str));
+    Ok((content, stop))
 }
 
 #[cfg(test)]
@@ -239,6 +291,34 @@ mod cache_tests {
             started.elapsed() < Duration::from_secs(5),
             "{:?}",
             started.elapsed()
+        );
+    }
+}
+
+#[cfg(test)]
+mod recovery_tests {
+    use super::*;
+    use lumen_common::testutil::http;
+
+    #[test]
+    fn a_server_fault_is_retried_and_a_length_stop_goes_on_once() {
+        let answer = |text: &str| {
+            let body = json!({"message": {"content": text}, "done": true,
+                "done_reason": "length"});
+            http::http_reply("200 OK", "application/json", &[], &body.to_string())
+        };
+        let fault = http::http_reply("503 Service Unavailable", "application/json", &[], "{}");
+        let base = http::serve_replies(vec![fault, answer("a"), answer("b")], |_| {});
+        let agent = new_agent(|config| config.timeout_global(Some(Duration::from_secs(20))));
+        let mut events = Vec::new();
+        let result = send_ollama(&agent, &base, &ChatRequest::for_test(), &mut |e| {
+            events.push(e);
+        });
+        assert!(result.is_ok(), "{result:?}");
+        assert!(
+            events
+                .iter()
+                .any(|event| matches!(event, ChatEvent::Done { text } if text == "ab"))
         );
     }
 }

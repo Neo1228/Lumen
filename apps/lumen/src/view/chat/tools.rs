@@ -225,10 +225,16 @@ pub(in crate::view) fn activity_row_from_note(
         Some(tr("chat_agents.subagent.said"))
     } else if tool.name == lumen_provider::SUBAGENT_BUDGET {
         Some(tr("chat_agents.subagent.budget_row"))
+    } else if tool.name == lumen_provider::RESPONSE_STOPPED {
+        Some(tr("chat_agents.response_stopped"))
     } else {
         tool_row_verb(category, phase)
     };
-    let target_text = tool_row_target(category, &tool.name, &tool.detail);
+    let target_text = if tool.name == lumen_provider::RESPONSE_STOPPED {
+        lumen_i18n::error_text::localize(&tool.detail)
+    } else {
+        tool_row_target(category, &tool.name, &tool.detail)
+    };
     let command_alone =
         category == icons::ToolCategory::Command && verb_text.is_some() && !target_text.is_empty();
     let mcp_parts: Option<(&str, &str)> = if category == icons::ToolCategory::Mcp {

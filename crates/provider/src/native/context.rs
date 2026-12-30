@@ -592,43 +592,6 @@ pub(crate) fn tool_round(messages: &[Value]) -> Option<ToolRound> {
     Some(round)
 }
 
-/// Attempts for one request, and the longest the server's `retry-after` is honored.
-const SEND_ATTEMPTS: u32 = 3;
-const RETRY_AFTER_MAX: std::time::Duration = std::time::Duration::from_secs(30);
-
-/// POST `body`, trying again on a rate limit or server error before anything was streamed.
-pub(crate) fn send_with_retry(
-    cancel: &std::sync::atomic::AtomicBool,
-    body: &Value,
-    request: impl Fn() -> ureq::RequestBuilder<ureq::typestate::WithBody>,
-) -> Result<ureq::http::Response<ureq::Body>, ProviderError> {
-    let base_ms = crate::registry::retry_base_ms();
-    let mut attempt = 0;
-    loop {
-        let response = crate::http::send_json(request(), body)?;
-        let status = response.status().as_u16();
-        attempt += 1;
-        if attempt >= SEND_ATTEMPTS || !(status == 429 || (500..600).contains(&status)) {
-            return Ok(response);
-        }
-        let after = response
-            .headers()
-            .get("retry-after")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().parse().ok())
-            .map(|secs| std::time::Duration::from_secs(secs).min(RETRY_AFTER_MAX));
-        let wait = crate::registry::delay_before_retry(
-            attempt - 1,
-            base_ms,
-            after,
-            crate::registry::retry_jitter(),
-        );
-        if !crate::registry::sleep_with_cancel(wait, cancel) {
-            return Err(ProviderError::Cancelled);
-        }
-    }
-}
-
 /// What to do about a call that keeps failing the same way.
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum Repeat {

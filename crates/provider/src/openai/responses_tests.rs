@@ -1,4 +1,5 @@
 use super::*;
+use crate::sse::SseReader;
 use crate::types::{ChatEvent, ChatRequest, Effort, HarnessMode};
 use lumen_common::testutil::{TestDir, http};
 use std::sync::mpsc;
@@ -257,20 +258,20 @@ fn a_cut_off_answer_says_why_and_runs_no_cut_off_call() {
         json!({"type": "response.output_item.done", "item": {"type": "function_call", "status": "incomplete", "call_id": "c1", "name": "write_file", "arguments": "{\"path\":\"a\",\"content\":\"ha"}}),
         json!({"type": "response.incomplete", "response": {"status": "incomplete", "incomplete_details": {"reason": "max_output_tokens"}}}),
     ]);
-    let (base, requests) = server(vec![cut]);
+    // One round asks the model to go on; a second cut ends the turn.
+    let (base, requests) = server(vec![cut.clone(), cut]);
     let (result, events) = run(&base);
     result.unwrap();
     assert!(events.iter().any(|event| matches!(
         event,
         ChatEvent::Status(status) if status == "response stopped at the output token limit"
     )));
-    assert!(
-        !events
-            .iter()
-            .any(|event| matches!(event, ChatEvent::Tool(_)))
-    );
-    // Nothing ran, so nothing was sent back.
-    assert_eq!(requests.try_iter().count(), 1);
+    // The only row is the notice: no call ran.
+    assert!(events.iter().all(|event| !matches!(
+        event,
+        ChatEvent::Tool(row) if row.name != crate::wire::STOP_NOTICE_ROW
+    )));
+    assert_eq!(requests.try_iter().count(), 2);
 }
 
 #[test]
@@ -283,7 +284,8 @@ fn a_failed_response_and_a_cut_stream_are_errors() {
         (failed, "context_length_exceeded"),
         (cut, "before response.completed"),
     ] {
-        let (base, _requests) = server(vec![reply]);
+        // A cut answer is retried; every attempt is cut again.
+        let (base, _requests) = server(vec![reply; 4]);
         let (result, _) = run(&base);
         let error = result.unwrap_err().to_string();
         assert!(error.contains(expected), "{error}");
