@@ -371,7 +371,9 @@ impl State {
             side: false,
             env: Default::default(),
         };
-        self.evidence_agent_started(id, &request.model);
+        self.chat
+            .evidence
+            .evidence_agent_started(id, &request.model);
         self.note_agent_model(id, &request.provider, &request.model);
         let rx = spawn_chat_turn(providers, request, prep);
         let title = shorten(prompt.lines().next().unwrap_or(prompt), 42);
