@@ -291,7 +291,7 @@ fn goal_measure(text: &str, bold: bool) -> f32 {
     lumen_input::measure_text(text, 12.0, bold, false)
 }
 
-pub(crate) fn elapsed_text(secs: u64) -> String {
+fn elapsed_text(secs: u64) -> String {
     let (hours, minutes) = (secs / 3600, secs % 3600 / 60);
     if hours > 0 {
         format!("{hours}h {minutes}m")

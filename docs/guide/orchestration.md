@@ -113,6 +113,8 @@ In a plan file, add `spec` to the task. `check` is a command line split at space
 - With `"verify":"session"` the reviewer agent is started afresh to judge those criteria one by one. A criterion it does not approve by number fails. You may still answer first.
 - An approval never replaces a check, and an agent of the run cannot approve a gate with `lumen orchestrate gate`.
 
+Commands that a planning agent put into its plan, or that an agent added with a task, wait for your yes; your settings' own test command and your plan files do not. The app's **Go** is that yes. `run` in a terminal lists them and asks once; without a terminal, pass `--allow-plan-commands` (also on `tick`), else nothing of those tasks starts. Over a running app, approve in its window. An agent can never say yes, also for a run it started itself. An agent's plan names only known or configured agents; your own plan file may name a program by path.
+
 Check commands, including those of `tests` gates, run like an agent's own commands. The [administrator policy](administrator-policy.md) can refuse them, the trusted [hook gates](agent-chat.md) of the repository can deny them (a hook that asks for a person counts as a denial), and they run under the [command sandbox](agent-chat.md) level you chose. A command that cannot be confined does not run.
 
 Each judgement is recorded in the run's [evidence ledger](evidence-and-costs.md). **View evidence** on the Orchestration page opens it.

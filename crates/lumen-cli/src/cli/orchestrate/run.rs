@@ -251,7 +251,7 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         "--parent-run",
         "--parent-task",
     ];
-    let switches = ["--json", "--recover", "--no-recover"];
+    let switches = ["--json", "--recover", "--no-recover", plan_commands::ALLOW];
     let args = Args::parse(rest, &valued, &switches)?;
     let goal = args
         .value("--goal")
@@ -300,7 +300,16 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         let started = live_run(value)?;
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
-        let run = if drive {
+        // The app holds them: only its window can say yes.
+        let held = !started.unapproved_commands().is_empty();
+        let how = if plan_file.is_some() {
+            "the running app cannot know the plan file is yours: look at the Lumen window and \
+             approve them there"
+        } else {
+            "approve them in the Lumen window"
+        };
+        plan_commands::say_waiting(&started, how);
+        let run = if drive && !held {
             let recover = !args.switch("--no-recover");
             drive_live(dir, &started.meta.id, timeout, poll, recover)?
         } else {
@@ -317,8 +326,9 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         return Ok(if run.state == RunState::Failed { 1 } else { 0 });
     }
     let mut orchestrator = Orchestrator::open(dir);
-    if let Actor::Agent(agent) = actor {
-        orchestrator.nest_under(agent);
+    if let Actor::Agent(agent) = &actor {
+        orchestrator.nest_under(agent.clone());
+        orchestrator.on_an_agents_behalf();
     }
     let run = orchestrator
         .start(
@@ -330,7 +340,10 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
         )
         .map_err(runtime)?;
     let run_id = run.meta.id.clone();
-    let run = if drive {
+    let allow = args.switch(plan_commands::ALLOW);
+    let may_start =
+        plan_commands::allow_commands(&mut orchestrator, &run_id, &actor, allow, drive)?;
+    let run = if drive && may_start {
         permit(dir, Some(&run_id), Action::Drive)?;
         let timeout = parse_u64(args.value("--timeout"), 0, "--timeout")?;
         let poll = parse_u64(args.value("--poll-ms"), 40, "--poll-ms")?;
@@ -349,7 +362,11 @@ pub(crate) fn cmd_start(rest: &[String], dir: &Path, drive: bool) -> Result<i32,
             println!("{}", task_line(task));
         }
     }
-    Ok(if run.state == RunState::Failed { 1 } else { 0 })
+    Ok(match run.state {
+        RunState::Failed => 1,
+        _ if drive && !may_start => 2,
+        _ => 0,
+    })
 }
 
 pub(crate) fn parse_u64(value: Option<&str>, default: u64, flag: &str) -> Result<u64, CliError> {
@@ -393,7 +410,7 @@ pub(crate) fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError>
     let args = Args::parse(rest, &valued, &["--json"])?;
     let run_id = args.required("--run")?;
     let spec = task_spec_from_args(&args)?;
-    permit(dir, Some(run_id), Action::Change)?;
+    let actor = permit(dir, Some(run_id), Action::Change)?;
     let live_params = json!({
         "run": run_id,
         "spec": serde_json::to_value(&spec).map_err(runtime)?,
@@ -409,6 +426,10 @@ pub(crate) fn cmd_add_task(rest: &[String], dir: &Path) -> Result<i32, CliError>
         return Ok(0);
     }
     let mut orchestrator = Orchestrator::open(dir);
+    if let Actor::Agent(agent) = actor {
+        orchestrator.nest_under(agent);
+        orchestrator.on_an_agents_behalf();
+    }
     let task = orchestrator.add_task(run_id, spec).map_err(runtime)?;
     if args.json() {
         print_json(&json!(task))?;

@@ -133,7 +133,7 @@ pub(super) fn pr_dialog(state: &State, width: f32, height: f32) -> Option<El> {
     if let Some(url) = &dialog.created {
         body = body.child(created_card(state, url, inner));
     }
-    body = body.children(dialog_buttons(state, inner));
+    body = body.children(action_buttons(state, inner));
     Some(panel.child(body))
 }
 
@@ -405,7 +405,7 @@ fn created_card(state: &State, url: &str, inner: f32) -> El {
         )
 }
 
-fn dialog_buttons(state: &State, inner: f32) -> Option<El> {
+fn action_buttons(state: &State, inner: f32) -> Option<El> {
     let dialog = state.scm_depth().pr()?;
     // Buttons.
     let regenerate = tr("git.pr.regenerate");

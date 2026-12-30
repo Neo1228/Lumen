@@ -9,3 +9,5 @@ section: Added
 - A run that waits for you also shows in the inbox, the dashboard and the Dock badge.
 - Each result, and the combined preview, opens in the diff viewer before you accept or apply.
 - Apply a finished run's changes to your files and undo it; an interrupted run offers Resume.
+- The plan review shows every check command in full with hidden characters spelled out, flags risky ones, names a non-default agent, and removes a planner's command on its own.
+- The goal and task instructions are multi-line fields; Cmd/Ctrl+Enter plans or starts.

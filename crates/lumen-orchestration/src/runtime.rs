@@ -15,16 +15,16 @@ use lumen_workspace::worktree_scan::{self, CreateSpec, snapshot};
 use crate::actor::{self, Action, Actor, AgentId, Caller, PROOF_VAR};
 use crate::agent::{AgentEnv, AgentOutput, launch_agent};
 use crate::check::command_line;
-use crate::decompose::{decompose_with_agent, load_plan_file};
+use crate::decompose::{check_agent_names, decompose_with_agent, load_plan_file};
 use crate::error::OrchestrationError;
 use crate::graph::{self, FEEDBACK_HEAD_CHARS, FEEDBACK_TAIL_CHARS, Outcome};
 use crate::ledger::{self, Judged};
 use crate::model::task_name;
 use crate::model::{
-    AcceptanceSpec, AgentKind, CriterionJudge, CriterionResult, Decider, Dispatch, DispatchKind,
-    DispatchStatus, Event, Failure, GateRun, GateSpec, Message, MessageKind, OrchestrationConfig,
-    PermissionRequest, PermissionStatus, RUN_FORMAT, Run, RunMeta, RunState, SpecVerifier, Task,
-    TaskSpec, TaskState, clip, truncate,
+    AcceptanceSpec, AgentKind, CommandOrigin, CriterionJudge, CriterionResult, Decider, Dispatch,
+    DispatchKind, DispatchStatus, Event, Failure, GateRun, GateSpec, Message, MessageKind,
+    OrchestrationConfig, PermissionRequest, PermissionStatus, RUN_FORMAT, Run, RunMeta, RunState,
+    SpecVerifier, Task, TaskSpec, TaskState, clip, truncate,
 };
 use crate::provider::{
     PERMISSION_WAIT, ProviderHost, ProviderTask, installed_host, permission_queue, provider_of,
@@ -34,6 +34,7 @@ use crate::store::{DriverLock, PermissionWaiter, Store, fresh_id, now_secs};
 
 mod capacity;
 mod checks;
+mod commands;
 mod creating;
 mod folder;
 mod gates;
@@ -159,6 +160,8 @@ pub struct Orchestrator {
     /// Results and gates not yet applied, oldest first.
     backlog: VecDeque<Owed>,
     creations: creating::Creations,
+    /// Whose plans and tasks the next starts and additions are.
+    author: CommandOrigin,
     /// Runs `kind: provider` agents and writes their ledger.
     host: Option<Arc<dyn ProviderHost>>,
     permission_wait: Duration,
@@ -196,6 +199,7 @@ impl Orchestrator {
             step_hook: None,
             backlog: VecDeque::new(),
             creations: creating::Creations::default(),
+            author: CommandOrigin::Person,
             host: installed_host(),
             permission_wait: PERMISSION_WAIT,
         }
@@ -230,6 +234,11 @@ impl Orchestrator {
     /// deep comes from the agent's dispatch, never from what it asks, and it may lower the
     /// limits of its parent, not raise them.
     pub fn nest_under(&mut self, agent: Option<AgentId>) {
+        self.author = if agent.is_some() {
+            CommandOrigin::Agent
+        } else {
+            CommandOrigin::Person
+        };
         self.nested = agent;
     }
 
@@ -366,13 +375,17 @@ impl Orchestrator {
             if run.task(&spec.id).is_some() {
                 return Err(format!("task '{}' already exists", spec.id).into());
             }
+            if self.author == CommandOrigin::Agent {
+                check_agent_names(std::slice::from_ref(&spec), &self.config)?;
+            }
             let order = u64::try_from(run.tasks.len()).unwrap_or(u64::MAX);
-            let task = graph::task_from_spec(
+            let mut task = graph::task_from_spec(
                 &spec,
                 order,
                 self.config.max_retries,
                 self.config.timeout_secs,
             );
+            task.command_origin = self.author;
             store.append_event(run_id, &Event::TaskAdded { task: task.clone() })?;
             run.tasks.push(task);
             for id in graph::refresh_ready(&mut run) {

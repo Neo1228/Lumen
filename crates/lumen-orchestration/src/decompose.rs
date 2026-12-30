@@ -44,7 +44,12 @@ pub(crate) fn decompose_until(
 ) -> Result<Vec<TaskSpec>, String> {
     let prompt = coordinator_prompt(config, goal);
     let answer = ask_coordinator(config, &prompt, cwd, run_id, stop)?;
-    match parse_plan(&answer, config) {
+    let planned = |answer: &str| {
+        let tasks = parse_plan(answer, config)?;
+        check_agent_names(&tasks, config)?;
+        Ok::<_, String>(tasks)
+    };
+    match planned(&answer) {
         Ok(tasks) => Ok(tasks),
         // Once more, told what was wrong with the answer.
         Err(refusal) => {
@@ -52,9 +57,35 @@ pub(crate) fn decompose_until(
                 "{prompt}\n\nYour last answer was refused: {refusal}\nAnswer with the whole \
                  corrected plan."
             );
-            parse_plan(&ask_coordinator(config, &again, cwd, run_id, stop)?, config)
+            planned(&ask_coordinator(config, &again, cwd, run_id, stop)?)
         }
     }
+}
+
+/// An agent's plan names agents, never programs: each `agent` is empty, one of the settings'
+/// or one Lumen knows.
+pub(crate) fn check_agent_names(
+    tasks: &[TaskSpec],
+    config: &OrchestrationConfig,
+) -> Result<(), String> {
+    let configured = [
+        &config.coordinator_agent.program,
+        &config.worker_agent.program,
+        &config.reviewer_agent.program,
+    ];
+    for task in tasks {
+        let name = task.agent.trim();
+        let known = name.is_empty()
+            || configured.iter().any(|program| program.as_str() == name)
+            || lumen_agents::spec(name).is_some();
+        if !known {
+            return Err(format!(
+                "task '{}' names the unknown agent '{name}': use a known agent or leave it empty",
+                task.id
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// What the coordinator agent prints for `prompt`.

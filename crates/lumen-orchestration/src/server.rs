@@ -631,6 +631,8 @@ fn permit(request: &Request, state: &ServerState, segments: &[&str]) -> Result<(
         Actor::Agent(agent) => agent,
         _ => None,
     });
+    // Nobody who reaches this surface is a person.
+    orchestrator.on_an_agents_behalf();
     Ok(())
 }
 

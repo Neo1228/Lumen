@@ -6,7 +6,7 @@ use crate::icons::{self, AppIcon};
 use crate::state::{State, TestRow, TestStatus};
 use crate::view::i18n::{tr, tr_args};
 use crate::view::prelude::*;
-use crate::view::theme::{FS_TINY, SPACE_2XS, SPACE_MD, edges, muted};
+use crate::view::theme::{FS_TINY, ICON_SM, SPACE_2XS, SPACE_MD, edges, muted};
 use crate::view::widgets::list_row::ListRow;
 use crate::view::widgets::{
     ScrollThumb, fixed_label, icon_button, inline_empty, scroll_thumb, small_button, spacer,
@@ -143,7 +143,7 @@ fn run_button(state: &State, key: &str, name: &str) -> El {
         AppIcon::Play,
         key,
         &tr_args("tests.run", &[("name", lumen_i18n::Arg::Str(name))]),
-        12.0,
+        ICON_SM,
         muted(),
     )
 }

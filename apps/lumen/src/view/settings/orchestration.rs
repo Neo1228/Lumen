@@ -4,7 +4,7 @@
 use crate::icons::{self, AppIcon};
 use crate::state::{
     ORCHESTRATION_STARTERS, OrchestrationConfig, OrchestrationNumber, OrchestrationRole,
-    SettingsField,
+    SettingsField, orchestration_usd,
 };
 use crate::theme_tokens::HAIRLINE;
 use crate::theme_tokens::{SPACE_2XL, SPACE_MD_PLUS};
@@ -513,9 +513,9 @@ fn runtime_rows(
     let budget = match config.budget_microusd {
         0 => tr("orchestration.settings.budget_off"),
         amount => format!(
-            "{} ${}",
+            "{} {}",
             tr("orchestration.settings.budget_desc"),
-            amount / 1_000_000
+            orchestration_usd(amount)
         ),
     };
     let retries = format!(

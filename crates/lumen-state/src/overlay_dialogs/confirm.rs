@@ -79,6 +79,10 @@ pub enum ConfirmKind {
     PluginConsent {
         id: String,
     },
+    /// Save orchestration settings another program asked for.
+    OrchestrationSettings {
+        config: String,
+    },
 }
 
 impl ConfirmKind {
@@ -619,6 +623,9 @@ impl State {
             ConfirmKind::RestoreUnsaved => self.restore_unsaved(),
             ConfirmKind::PluginConsent { id } => self.grant_plugin_consent(&id),
             ConfirmKind::PluginSlash { line } => self.run_confirmed_slash(&line),
+            ConfirmKind::OrchestrationSettings { config } => {
+                self.save_confirmed_orchestration_settings(&config);
+            }
         }
     }
 
