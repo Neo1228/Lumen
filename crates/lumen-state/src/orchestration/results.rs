@@ -286,7 +286,7 @@ impl State {
             .is_terminal()
             .then(|| task.dispatches.iter().filter_map(|d| d.finished_at).max())
             .flatten();
-        let until = ended.unwrap_or_else(lumen_orchestration::now_secs);
+        let until = ended.unwrap_or_else(|| self.display_now_secs());
         Some(until.saturating_sub(started))
     }
 
@@ -299,7 +299,7 @@ impl State {
             .filter(|dispatch| dispatch.status == DispatchStatus::Running)
             .filter_map(|dispatch| dispatch.heard_at)
             .max()?;
-        let quiet = lumen_orchestration::now_secs().saturating_sub(heard);
+        let quiet = self.display_now_secs().saturating_sub(heard);
         (quiet >= SILENT_AFTER).then_some(quiet / 60)
     }
 

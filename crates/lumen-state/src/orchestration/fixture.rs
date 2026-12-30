@@ -168,6 +168,7 @@ fn docs_task() -> Task {
 impl State {
     /// Build a deterministic task graph for scene renders and tests (no store reads).
     pub fn scene_orchestration_fixture(&mut self) {
+        self.transcript.chat_extras.clock_pin = Some(1_700_000_600);
         let config = OrchestrationConfig::default();
         let meta = RunMeta {
             id: "r-7f3a".to_owned(),
