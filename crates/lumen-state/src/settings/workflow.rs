@@ -411,19 +411,19 @@ impl State {
 
     pub fn settings_set_tasks_source(&mut self, source: TaskSourceFilter) {
         self.app.settings_ui.workflow.tasks_source = source_id(source).to_owned();
-        self.set_tasks_source(source);
+        self.forge.set_tasks_source(source);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_kind(&mut self, kind: TaskKindFilter) {
         self.app.settings_ui.workflow.tasks_kind = kind_id(kind).to_owned();
-        self.set_tasks_kind(kind);
+        self.forge.set_tasks_kind(kind);
         self.save_workflow();
     }
 
     pub fn settings_set_tasks_state(&mut self, state: TaskStateFilter) {
         self.app.settings_ui.workflow.tasks_state = state_id(state).to_owned();
-        self.set_tasks_state_filter(state);
+        self.forge.set_tasks_state_filter(state);
         self.save_workflow();
     }
 

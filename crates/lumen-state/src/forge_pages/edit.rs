@@ -3,6 +3,7 @@
 //! the request's diff (the same path as the commit message). Every host call goes through
 //! [`State::spawn_task`]; the page reloads when a change lands.
 
+use crate::forge_pages::ForgeUi;
 use crate::git::secrets::{self, StopKind, Warnings};
 use lumen_common::secrets::outgoing::Scan;
 use lumen_common::secrets::scan::Leak;
@@ -122,77 +123,34 @@ fn diff_text(files: &[lumen_integrations::forge::PrFile]) -> String {
 }
 
 impl State {
-    /// Whether the open page can be edited.
-    pub fn forge_pr_edit_supported(&self) -> bool {
-        self.forge.pr.source.is_empty() && self.forge_pr_caps().edit
-    }
-
     /// Whether `scope` can be edited: Bitbucket takes no people or labels, Azure no people.
     pub fn forge_pr_scope_editable(&self, scope: PrEditScope) -> bool {
-        self.forge_pr_edit_supported()
-            && match self.forge_pr_host() {
-                Some(ForgeKind::Bitbucket) => scope == PrEditScope::Description,
-                Some(ForgeKind::AzureDevOps) => {
-                    matches!(scope, PrEditScope::Description | PrEditScope::Labels)
-                }
-                _ => true,
-            }
+        self.forge.forge_pr_scope_editable(scope)
     }
 
     /// Whether the open page takes reactions (GitHub and GitLab).
     pub fn forge_pr_react_supported(&self) -> bool {
-        self.forge.pr.source.is_empty() && self.forge_pr_cli_host()
+        self.forge.forge_pr_react_supported()
     }
 
     /// The open editor, if any.
     pub fn forge_pr_editor(&self) -> Option<&PrEditor> {
-        self.forge.pr.editor.as_ref()
+        self.forge.forge_pr_editor()
     }
 
     /// Open an editor for `scope` (a second press on the same scope closes it).
     pub fn pr_edit_open(&mut self, scope: PrEditScope) {
-        if self
-            .forge
-            .pr
-            .editor
-            .as_ref()
-            .is_some_and(|e| e.scope == scope)
-        {
-            self.forge.pr.editor = None;
-            return;
-        }
-        if !self.forge_pr_scope_editable(scope) || self.forge.pr.action.is_some() {
-            return;
-        }
-        if scope == PrEditScope::Reviewers && self.forge.pr.kind == TaskKind::Issue {
-            return;
-        }
-        let Some(detail) = self.forge.pr.detail.as_ref() else {
-            return;
-        };
-        self.forge.pr.editor = Some(PrEditor::new(scope, detail));
-        self.forge.pr.draft = None;
-        self.forge.pr.react_picker = None;
-        self.forge.pr.action_error = None;
+        self.forge.pr_edit_open(scope)
     }
 
     /// Close the editor without saving.
     pub fn pr_edit_cancel(&mut self) {
-        self.forge.pr.editor = None;
-        self.forge.pr.action_error = None;
+        self.forge.pr_edit_cancel()
     }
 
     /// Move typing to `field`.
     pub fn pr_edit_focus(&mut self, field: PrEditField) {
-        if let Some(editor) = self.forge.pr.editor.as_mut() {
-            let valid = match field {
-                PrEditField::List => editor.scope != PrEditScope::Description,
-                _ => editor.scope == PrEditScope::Description,
-            };
-            if valid {
-                editor.focus = field;
-            }
-        }
+        self.forge.pr_edit_focus(field)
     }
 
     /// Send the editor's changes to the host.
@@ -408,7 +366,7 @@ impl State {
 
     /// Whether an agent turn is drafting the title and description.
     pub fn forge_pr_ai_pending(&self) -> bool {
-        self.forge.pr.ai.is_some()
+        self.forge.forge_pr_ai_pending()
     }
 
     /// When the drafting turn ended, fill the editor with its reply. `true` when the pending
@@ -473,49 +431,7 @@ impl State {
 
     /// Show or hide the reaction picker of `spot`.
     pub fn pr_toggle_react_picker(&mut self, spot: ReactSpot) {
-        if !self.forge_pr_react_supported() {
-            return;
-        }
-        if self.forge.pr.react_picker.as_ref() == Some(&spot) {
-            self.forge.pr.react_picker = None;
-        } else {
-            self.forge.pr.react_picker = Some(spot);
-        }
-    }
-
-    fn react_target(&self, spot: &ReactSpot) -> Option<ReactTarget> {
-        let page = &self.forge.pr;
-        let detail = page.detail.as_ref()?;
-        let gitlab = parse_remote(&detail.pr.url)?.kind == ForgeKind::GitLab;
-        let (url, id) = match spot {
-            ReactSpot::Body => (detail.pr.url.clone(), String::new()),
-            ReactSpot::Comment(index) => {
-                let comment = detail.comments.get(*index)?;
-                let id = if gitlab {
-                    note_id(&comment.url)
-                } else {
-                    String::new()
-                };
-                if comment.url.is_empty() && id.is_empty() {
-                    return None;
-                }
-                (comment.url.clone(), id)
-            }
-            ReactSpot::Thread(comment_id) => {
-                let comment = page
-                    .threads
-                    .iter()
-                    .flat_map(|thread| thread.comments.iter())
-                    .find(|comment| comment.id == *comment_id)?;
-                (comment.url.clone(), comment.id.clone())
-            }
-        };
-        Some(ReactTarget {
-            kind: page.kind,
-            number: detail.pr.number,
-            url,
-            id,
-        })
+        self.forge.pr_toggle_react_picker(spot)
     }
 
     /// Toggle the viewer's reaction `content` on `spot`.
@@ -524,7 +440,7 @@ impl State {
         if !self.forge_pr_react_supported() || self.forge.pr.action.is_some() {
             return;
         }
-        let Some(target) = self.react_target(&spot) else {
+        let Some(target) = self.forge.react_target(&spot) else {
             return;
         };
         self.forge.pr.action = Some(tr("git.forge.pr.react.working"));
@@ -587,15 +503,136 @@ impl State {
                 if let Ok(list) = result {
                     s.forge.pr.reactions = list;
                     s.forge.pr.reactions_loaded = true;
-                    s.merge_pr_reactions();
+                    s.forge.merge_pr_reactions();
                 }
             },
         );
     }
+}
+
+impl ForgeUi {
+    /// Whether the open page can be edited.
+    pub(crate) fn forge_pr_edit_supported(&self) -> bool {
+        self.pr.source.is_empty() && self.forge_pr_caps().edit
+    }
+
+    /// Whether `scope` can be edited: Bitbucket takes no people or labels, Azure no people.
+    pub(crate) fn forge_pr_scope_editable(&self, scope: PrEditScope) -> bool {
+        self.forge_pr_edit_supported()
+            && match self.forge_pr_host() {
+                Some(ForgeKind::Bitbucket) => scope == PrEditScope::Description,
+                Some(ForgeKind::AzureDevOps) => {
+                    matches!(scope, PrEditScope::Description | PrEditScope::Labels)
+                }
+                _ => true,
+            }
+    }
+
+    /// Whether the open page takes reactions (GitHub and GitLab).
+    pub(crate) fn forge_pr_react_supported(&self) -> bool {
+        self.pr.source.is_empty() && self.forge_pr_cli_host()
+    }
+
+    /// The open editor, if any.
+    pub(crate) fn forge_pr_editor(&self) -> Option<&PrEditor> {
+        self.pr.editor.as_ref()
+    }
+
+    /// Open an editor for `scope` (a second press on the same scope closes it).
+    pub(crate) fn pr_edit_open(&mut self, scope: PrEditScope) {
+        if self.pr.editor.as_ref().is_some_and(|e| e.scope == scope) {
+            self.pr.editor = None;
+            return;
+        }
+        if !self.forge_pr_scope_editable(scope) || self.pr.action.is_some() {
+            return;
+        }
+        if scope == PrEditScope::Reviewers && self.pr.kind == TaskKind::Issue {
+            return;
+        }
+        let Some(detail) = self.pr.detail.as_ref() else {
+            return;
+        };
+        self.pr.editor = Some(PrEditor::new(scope, detail));
+        self.pr.draft = None;
+        self.pr.react_picker = None;
+        self.pr.action_error = None;
+    }
+
+    /// Close the editor without saving.
+    pub(crate) fn pr_edit_cancel(&mut self) {
+        self.pr.editor = None;
+        self.pr.action_error = None;
+    }
+
+    /// Move typing to `field`.
+    pub(crate) fn pr_edit_focus(&mut self, field: PrEditField) {
+        if let Some(editor) = self.pr.editor.as_mut() {
+            let valid = match field {
+                PrEditField::List => editor.scope != PrEditScope::Description,
+                _ => editor.scope == PrEditScope::Description,
+            };
+            if valid {
+                editor.focus = field;
+            }
+        }
+    }
+
+    /// Whether an agent turn is drafting the title and description.
+    pub(crate) fn forge_pr_ai_pending(&self) -> bool {
+        self.pr.ai.is_some()
+    }
+
+    /// Show or hide the reaction picker of `spot`.
+    pub(crate) fn pr_toggle_react_picker(&mut self, spot: ReactSpot) {
+        if !self.forge_pr_react_supported() {
+            return;
+        }
+        if self.pr.react_picker.as_ref() == Some(&spot) {
+            self.pr.react_picker = None;
+        } else {
+            self.pr.react_picker = Some(spot);
+        }
+    }
+
+    fn react_target(&self, spot: &ReactSpot) -> Option<ReactTarget> {
+        let page = &self.pr;
+        let detail = page.detail.as_ref()?;
+        let gitlab = parse_remote(&detail.pr.url)?.kind == ForgeKind::GitLab;
+        let (url, id) = match spot {
+            ReactSpot::Body => (detail.pr.url.clone(), String::new()),
+            ReactSpot::Comment(index) => {
+                let comment = detail.comments.get(*index)?;
+                let id = if gitlab {
+                    note_id(&comment.url)
+                } else {
+                    String::new()
+                };
+                if comment.url.is_empty() && id.is_empty() {
+                    return None;
+                }
+                (comment.url.clone(), id)
+            }
+            ReactSpot::Thread(comment_id) => {
+                let comment = page
+                    .threads
+                    .iter()
+                    .flat_map(|thread| thread.comments.iter())
+                    .find(|comment| comment.id == *comment_id)?;
+                (comment.url.clone(), comment.id.clone())
+            }
+        };
+        Some(ReactTarget {
+            kind: page.kind,
+            number: detail.pr.number,
+            url,
+            id,
+        })
+    }
 
     /// Put the reactions read from the host on the description, comments and thread comments.
     pub(super) fn merge_pr_reactions(&mut self) {
-        let page = &mut self.forge.pr;
+        let page = &mut self.pr;
         if !page.reactions_loaded {
             return;
         }

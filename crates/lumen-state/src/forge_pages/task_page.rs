@@ -1,6 +1,7 @@
 //! Tasks page interactions: tabs, the search box and Filters popover, opening an item and
 //! starting a workspace from it.
 
+use crate::forge_pages::ForgeUi;
 use lumen_input::KeyInput;
 use lumen_integrations::forge::{ForgeTask, TaskKind};
 
@@ -43,16 +44,6 @@ pub(crate) fn seed_name(text: &str) -> String {
 }
 
 impl State {
-    /// The state word the next fetch asks the forge for: `all` when the query names a finished
-    /// state (or any), else the page's own Open/All setting.
-    pub(crate) fn tasks_fetch_state(&self) -> &'static str {
-        match self.forge.tasks.parsed_query().state {
-            Some(QueryState::Closed | QueryState::Merged | QueryState::Any) => "all",
-            Some(QueryState::Open) => "open",
-            None => self.forge.tasks.state.api_state(),
-        }
-    }
-
     /// Switch the page to the pull request or issue tab; the query returns to that tab's preset.
     pub fn set_tasks_tab(&mut self, kind: TaskKind) {
         let tasks = &mut self.forge.tasks;
@@ -83,34 +74,12 @@ impl State {
 
     /// Choose the source the page lists (GitHub, GitLab, Linear or Jira).
     pub fn set_tasks_provider(&mut self, source: super::model::TaskSourceFilter) {
-        let tasks = &mut self.forge.tasks;
-        tasks.source = source;
-        tasks.scroll = 0.0;
-        tasks.page = 0;
-        if tasks.projects_tab && !matches!(source, super::model::TaskSourceFilter::GitHub) {
-            tasks.projects_tab = false;
-        }
-        // Linear and Jira hold issues only.
-        if matches!(
-            source,
-            super::model::TaskSourceFilter::Linear | super::model::TaskSourceFilter::Jira
-        ) && tasks.tab_kind() == TaskKind::PullRequest
-        {
-            tasks.kind = TaskKindFilter::Issues;
-            tasks.query = preset_query(TaskKind::Issue).to_owned();
-        }
+        self.forge.set_tasks_provider(source)
     }
 
     /// Put the cursor in the search box.
     pub fn tasks_query_focus(&mut self) {
-        let text = if self.forge.tasks.query.trim().is_empty() {
-            self.forge.tasks.parsed_query().serialize()
-        } else {
-            self.forge.tasks.query.clone()
-        };
-        self.forge.tasks.query_draft = Some(text);
-        self.forge.tasks.filters_open = false;
-        self.forge.tasks.scope_open = false;
+        self.forge.tasks_query_focus()
     }
 
     /// Apply the typed query.
@@ -121,11 +90,6 @@ impl State {
             self.forge.tasks.page = 0;
             self.tasks_query_changed();
         }
-    }
-
-    /// Leave the search box without applying.
-    pub fn tasks_query_cancel(&mut self) {
-        self.forge.tasks.query_draft = None;
     }
 
     /// Empty the search box and return to the tab's preset.
@@ -172,20 +136,16 @@ impl State {
 
     /// Open or close the Filters popover.
     pub fn toggle_tasks_filters(&mut self) {
-        self.forge.tasks.filters_open = !self.forge.tasks.filters_open;
-        self.forge.tasks.query_draft = None;
-        self.forge.tasks.scope_open = false;
+        self.forge.toggle_tasks_filters()
     }
 
     /// Open or close the repository scope menu.
     pub fn toggle_tasks_scope(&mut self) {
-        self.forge.tasks.scope_open = !self.forge.tasks.scope_open;
-        self.forge.tasks.filters_open = false;
-        self.forge.tasks.query_draft = None;
+        self.forge.toggle_tasks_scope()
     }
 
     pub fn close_tasks_scope(&mut self) {
-        self.forge.tasks.scope_open = false;
+        self.forge.close_tasks_scope()
     }
 
     /// Show rows from every known repository again.
@@ -230,20 +190,15 @@ impl State {
 
     /// Pagination: show page `page` of the visible list.
     pub fn tasks_goto_page(&mut self, page: usize) {
-        let pages = self.forge.tasks.page_count();
-        let next = page.min(pages.saturating_sub(1));
-        if next != self.forge.tasks.page {
-            self.forge.tasks.page = next;
-            self.forge.tasks.scroll = 0.0;
-        }
+        self.forge.tasks_goto_page(page)
     }
 
     pub fn tasks_next_page(&mut self) {
-        self.tasks_goto_page(self.forge.tasks.page + 1);
+        self.forge.tasks_next_page()
     }
 
     pub fn tasks_prev_page(&mut self) {
-        self.tasks_goto_page(self.forge.tasks.page.saturating_sub(1));
+        self.forge.tasks_prev_page()
     }
 
     /// The header's external-link button: open the selected repository (or the project view).
@@ -272,7 +227,7 @@ impl State {
     }
 
     pub fn close_tasks_filters(&mut self) {
-        self.forge.tasks.filters_open = false;
+        self.forge.close_tasks_filters()
     }
 
     /// Toggle an `author`, `assignee`, `label` or `review-requested` qualifier.
@@ -339,7 +294,7 @@ impl State {
                 true
             }
             KeyInput::Escape => {
-                self.tasks_query_cancel();
+                self.forge.tasks_query_cancel();
                 true
             }
             _ => false,
@@ -358,27 +313,16 @@ impl State {
 
     /// Open the More menu of row `index`, or close it when it is the open one.
     pub fn forge_tasks_toggle_menu(&mut self, index: usize) {
-        let tasks = &mut self.forge.tasks;
-        tasks.start_menu = if tasks.start_menu == Some(index) {
-            None
-        } else {
-            Some(index)
-        };
-        tasks.filters_open = false;
+        self.forge.forge_tasks_toggle_menu(index)
     }
 
     pub fn forge_tasks_close_menu(&mut self) {
-        self.forge.tasks.start_menu = None;
-    }
-
-    /// The visible row at `index`.
-    fn task_at(&self, index: usize) -> Option<ForgeTask> {
-        self.forge.tasks.visible_tasks().into_iter().nth(index)
+        self.forge.forge_tasks_close_menu()
     }
 
     /// Open a task's link in the system browser.
     pub fn open_task_in_browser(&mut self, index: usize) {
-        let Some(task) = self.task_at(index) else {
+        let Some(task) = self.forge.task_at(index) else {
             return;
         };
         if task.url.is_empty() {
@@ -392,7 +336,7 @@ impl State {
 
     /// Copy a task's link.
     pub fn copy_task_link(&mut self, index: usize) {
-        if let Some(task) = self.task_at(index)
+        if let Some(task) = self.forge.task_at(index)
             && !task.url.is_empty()
         {
             self.copy_text(&task.url, "link");
@@ -403,7 +347,7 @@ impl State {
     /// request linked (GitHub, GitLab), or with the task named and quoted as the first prompt
     /// (Linear, Jira).
     pub fn start_workspace_from_task(&mut self, index: usize) {
-        let Some(task) = self.task_at(index) else {
+        let Some(task) = self.forge.task_at(index) else {
             return;
         };
         self.forge.tasks.start_menu = None;
@@ -456,7 +400,7 @@ impl State {
 
     /// Open a task: pull requests and issues share the detail page; the page loads the right one.
     pub fn open_forge_task(&mut self, index: usize) {
-        let Some(task) = self.task_at(index) else {
+        let Some(task) = self.forge.task_at(index) else {
             return;
         };
         let selector = task
@@ -483,5 +427,114 @@ impl State {
             return String::new();
         };
         lumen_i18n::relative_time(self.lang(), then, self.forge.tasks.now() as i64)
+    }
+}
+
+impl ForgeUi {
+    /// The state word the next fetch asks the forge for: `all` when the query names a finished
+    /// state (or any), else the page's own Open/All setting.
+    pub(crate) fn tasks_fetch_state(&self) -> &'static str {
+        match self.tasks.parsed_query().state {
+            Some(QueryState::Closed | QueryState::Merged | QueryState::Any) => "all",
+            Some(QueryState::Open) => "open",
+            None => self.tasks.state.api_state(),
+        }
+    }
+
+    /// Choose the source the page lists (GitHub, GitLab, Linear or Jira).
+    pub(crate) fn set_tasks_provider(&mut self, source: super::model::TaskSourceFilter) {
+        let tasks = &mut self.tasks;
+        tasks.source = source;
+        tasks.scroll = 0.0;
+        tasks.page = 0;
+        if tasks.projects_tab && !matches!(source, super::model::TaskSourceFilter::GitHub) {
+            tasks.projects_tab = false;
+        }
+        // Linear and Jira hold issues only.
+        if matches!(
+            source,
+            super::model::TaskSourceFilter::Linear | super::model::TaskSourceFilter::Jira
+        ) && tasks.tab_kind() == TaskKind::PullRequest
+        {
+            tasks.kind = TaskKindFilter::Issues;
+            tasks.query = preset_query(TaskKind::Issue).to_owned();
+        }
+    }
+
+    /// Put the cursor in the search box.
+    pub(crate) fn tasks_query_focus(&mut self) {
+        let text = if self.tasks.query.trim().is_empty() {
+            self.tasks.parsed_query().serialize()
+        } else {
+            self.tasks.query.clone()
+        };
+        self.tasks.query_draft = Some(text);
+        self.tasks.filters_open = false;
+        self.tasks.scope_open = false;
+    }
+
+    /// Leave the search box without applying.
+    pub(crate) fn tasks_query_cancel(&mut self) {
+        self.tasks.query_draft = None;
+    }
+
+    /// Open or close the Filters popover.
+    pub(crate) fn toggle_tasks_filters(&mut self) {
+        self.tasks.filters_open = !self.tasks.filters_open;
+        self.tasks.query_draft = None;
+        self.tasks.scope_open = false;
+    }
+
+    /// Open or close the repository scope menu.
+    pub(crate) fn toggle_tasks_scope(&mut self) {
+        self.tasks.scope_open = !self.tasks.scope_open;
+        self.tasks.filters_open = false;
+        self.tasks.query_draft = None;
+    }
+
+    pub(crate) fn close_tasks_scope(&mut self) {
+        self.tasks.scope_open = false;
+    }
+
+    /// Pagination: show page `page` of the visible list.
+    pub(crate) fn tasks_goto_page(&mut self, page: usize) {
+        let pages = self.tasks.page_count();
+        let next = page.min(pages.saturating_sub(1));
+        if next != self.tasks.page {
+            self.tasks.page = next;
+            self.tasks.scroll = 0.0;
+        }
+    }
+
+    pub(crate) fn tasks_next_page(&mut self) {
+        self.tasks_goto_page(self.tasks.page + 1);
+    }
+
+    pub(crate) fn tasks_prev_page(&mut self) {
+        self.tasks_goto_page(self.tasks.page.saturating_sub(1));
+    }
+
+    pub(crate) fn close_tasks_filters(&mut self) {
+        self.tasks.filters_open = false;
+    }
+
+    /// Open the More menu of row `index`, or close it when it is the open one.
+    pub(crate) fn forge_tasks_toggle_menu(&mut self, index: usize) {
+        let tasks = &mut self.tasks;
+        tasks.start_menu = if tasks.start_menu == Some(index) {
+            None
+        } else {
+            Some(index)
+        };
+        tasks.filters_open = false;
+    }
+
+    pub(crate) fn forge_tasks_close_menu(&mut self) {
+        self.tasks.start_menu = None;
+    }
+
+    /// The visible row at `index`.
+    fn task_at(&self, index: usize) -> Option<ForgeTask> {
+        self.tasks.visible_tasks().into_iter().nth(index)
     }
 }

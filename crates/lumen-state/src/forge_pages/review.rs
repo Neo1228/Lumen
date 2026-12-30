@@ -2,6 +2,7 @@
 //! viewed marks kept per request, inline diffs), review threads (resolve, reply), file comments
 //! and the auto-merge toggle. Every host call runs through [`State::spawn_task`].
 
+use crate::forge_pages::ForgeUi;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -56,18 +57,9 @@ fn viewed_key(cwd: &Path, number: u64) -> String {
 }
 
 impl State {
-    fn pr_number(&self) -> Option<u64> {
-        self.forge
-            .pr
-            .detail
-            .as_ref()
-            .map(|d| d.pr.number)
-            .filter(|n| *n > 0 && self.forge.pr.kind == TaskKind::PullRequest)
-    }
-
     /// Read review threads and comment reactions of the open request.
     pub(super) fn load_pr_threads(&mut self) {
-        let Some(number) = self.pr_number() else {
+        let Some(number) = self.forge.pr_number() else {
             return;
         };
         let generation = self.forge.pr.generation;
@@ -81,7 +73,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok(read) => s.apply_pr_threads(read),
+                    Ok(read) => s.forge.apply_pr_threads(read),
                     Err(err) => {
                         s.forge.pr.threads_load =
                             PrLoad::Failed(lumen_i18n::error_text::localize(&err))
@@ -91,30 +83,9 @@ impl State {
         );
     }
 
-    fn apply_pr_threads(&mut self, read: PrThreads) {
-        let pr = &mut self.forge.pr;
-        if let Some(detail) = pr.detail.as_mut() {
-            for comment in &mut detail.comments {
-                if let Some((_, reactions)) = read
-                    .comment_reactions
-                    .iter()
-                    .find(|(url, _)| *url == comment.url)
-                {
-                    comment.reactions.clone_from(reactions);
-                }
-            }
-            if detail.head_oid.is_empty() {
-                detail.head_oid = read.head_oid;
-            }
-        }
-        pr.threads = read.threads;
-        pr.threads_load = PrLoad::Ready;
-        self.merge_pr_reactions();
-    }
-
     /// Read the changed files of the open request (and the viewed marks kept for it).
     pub(super) fn load_pr_files(&mut self) {
-        let Some(number) = self.pr_number() else {
+        let Some(number) = self.forge.pr_number() else {
             return;
         };
         let generation = self.forge.pr.generation;
@@ -134,7 +105,7 @@ impl State {
                     return;
                 }
                 match result {
-                    Ok((files, key, viewed)) => s.apply_pr_files(files, key, viewed),
+                    Ok((files, key, viewed)) => s.forge.apply_pr_files(files, key, viewed),
                     Err(err) => {
                         s.forge.pr.files.load =
                             PrLoad::Failed(lumen_i18n::error_text::localize(&err))
@@ -144,76 +115,9 @@ impl State {
         );
     }
 
-    fn apply_pr_files(&mut self, files: Vec<PrFile>, key: String, viewed: BTreeSet<String>) {
-        let base = self
-            .forge
-            .pr
-            .detail
-            .as_ref()
-            .map(|d| d.pr.base_ref.clone())
-            .unwrap_or_default();
-        let state = &mut self.forge.pr.files;
-        // A refresh of the same PR keeps the user's view choices (layout, filter, collapsed dirs,
-        // expanded files); switching PRs starts from the defaults.
-        let same_pr = !state.key.is_empty() && state.key == key;
-        let previous_expanded: BTreeSet<String> = if same_pr {
-            state
-                .files
-                .iter()
-                .filter(|f| f.expanded)
-                .map(|f| f.file.path.clone())
-                .collect()
-        } else {
-            state.layout = DiffLayout::Inline;
-            state.query.clear();
-            state.filter_focus = false;
-            state.tree_collapsed = false;
-            state.collapsed_dirs.clear();
-            BTreeSet::new()
-        };
-        state.key = key;
-        // A file changed since it was viewed shows up again: keep marks of paths still listed.
-        state.viewed = viewed
-            .into_iter()
-            .filter(|path| files.iter().any(|f| f.path == *path))
-            .collect();
-        state.files = files
-            .into_iter()
-            .enumerate()
-            .map(|(index, file)| {
-                let expanded = if same_pr {
-                    previous_expanded.contains(&file.path) && !state.viewed.contains(&file.path)
-                } else {
-                    index < 3 && !state.viewed.contains(&file.path)
-                };
-                let diff = expanded.then(|| build_diff(&file, &base, state.layout));
-                PrFileView {
-                    file,
-                    diff,
-                    expanded,
-                }
-            })
-            .collect();
-        state.load = PrLoad::Ready;
-    }
-
     /// Expand or collapse the diff of file `index`.
     pub fn pr_toggle_file(&mut self, index: usize) {
-        let base = self
-            .forge
-            .pr
-            .detail
-            .as_ref()
-            .map(|d| d.pr.base_ref.clone())
-            .unwrap_or_default();
-        let layout = self.forge.pr.files.layout;
-        let Some(view) = self.forge.pr.files.files.get_mut(index) else {
-            return;
-        };
-        view.expanded = !view.expanded;
-        if view.expanded && view.diff.is_none() {
-            view.diff = Some(build_diff(&view.file, &base, layout));
-        }
+        self.forge.pr_toggle_file(index)
     }
 
     /// Mark file `index` viewed or not; a viewed file collapses. Saved off the UI thread.
@@ -248,102 +152,52 @@ impl State {
 
     /// Number of files marked viewed.
     pub fn pr_viewed_count(&self) -> usize {
-        let files = &self.forge.pr.files;
-        files
-            .files
-            .iter()
-            .filter(|f| files.viewed.contains(&f.file.path))
-            .count()
+        self.forge.pr_viewed_count()
     }
 
     /// Show or hide the file tree panel of the Files tab.
     pub fn pr_toggle_file_tree(&mut self) {
-        self.forge.pr.files.tree_collapsed = !self.forge.pr.files.tree_collapsed;
+        self.forge.pr_toggle_file_tree()
     }
 
     /// Open and focus the file tree filter.
     pub fn pr_focus_file_filter(&mut self) {
-        self.forge.pr.files.filter_focus = true;
+        self.forge.pr_focus_file_filter()
     }
 
     /// Clear the file tree filter and drop its focus.
     pub fn pr_clear_file_filter(&mut self) {
-        self.forge.pr.files.query.clear();
-        self.forge.pr.files.filter_focus = false;
+        self.forge.pr_clear_file_filter()
     }
 
     /// Collapse or expand a directory row of the file tree.
     pub fn pr_toggle_dir(&mut self, path: &str) {
-        let dirs = &mut self.forge.pr.files.collapsed_dirs;
-        if !dirs.remove(path) {
-            dirs.insert(path.to_owned());
-        }
+        self.forge.pr_toggle_dir(path)
     }
 
     /// Switch the Files tab diff layout; rebuilt diffs follow the choice.
     pub fn pr_set_file_layout(&mut self, layout: DiffLayout) {
-        let base = self
-            .forge
-            .pr
-            .detail
-            .as_ref()
-            .map(|d| d.pr.base_ref.clone())
-            .unwrap_or_default();
-        let files = &mut self.forge.pr.files;
-        if files.layout == layout {
-            return;
-        }
-        files.layout = layout;
-        for view in &mut files.files {
-            if view.expanded {
-                view.diff = Some(build_diff(&view.file, &base, layout));
-            }
-        }
+        self.forge.pr_set_file_layout(layout)
     }
 
     /// Collapse or expand every file section while showing the list.
     pub fn pr_toggle_all_files(&mut self) {
-        let base = self
-            .forge
-            .pr
-            .detail
-            .as_ref()
-            .map(|d| d.pr.base_ref.clone())
-            .unwrap_or_default();
-        let files = &mut self.forge.pr.files;
-        let layout = files.layout;
-        let any_open = files.files.iter().any(|f| f.expanded);
-        for view in &mut files.files {
-            view.expanded = !any_open && !files.viewed.contains(&view.file.path);
-            if view.expanded && view.diff.is_none() {
-                view.diff = Some(build_diff(&view.file, &base, layout));
-            }
-        }
+        self.forge.pr_toggle_all_files()
     }
 
     /// Open or close a review thread (resolved ones start closed).
     pub fn pr_toggle_thread(&mut self, id: &str) {
-        let toggled = &mut self.forge.pr.thread_toggled;
-        if !toggled.remove(id) {
-            toggled.insert(id.to_owned());
-        }
+        self.forge.pr_toggle_thread(id)
     }
 
     /// Whether the thread's comments show: open threads by default, resolved ones when toggled.
     pub fn pr_thread_open(&self, id: &str) -> bool {
-        let resolved = self
-            .forge
-            .pr
-            .threads
-            .iter()
-            .find(|t| t.id == id)
-            .is_some_and(|t| t.resolved);
-        resolved == self.forge.pr.thread_toggled.contains(id)
+        self.forge.pr_thread_open(id)
     }
 
     /// Resolve or reopen a thread.
     pub fn pr_resolve_thread(&mut self, id: &str) {
-        let Some(number) = self.pr_number() else {
+        let Some(number) = self.forge.pr_number() else {
             return;
         };
         let Some(thread) = self.forge.pr.threads.iter().find(|t| t.id == id) else {
@@ -372,24 +226,11 @@ impl State {
 
     /// Start typing a reply or file comment (a second press on the same target closes it).
     pub fn pr_open_draft(&mut self, target: PrDraftTarget) {
-        if self
-            .forge
-            .pr
-            .draft
-            .as_ref()
-            .is_some_and(|d| d.target == target)
-        {
-            self.forge.pr.draft = None;
-            return;
-        }
-        self.forge.pr.draft = Some(PrDraft {
-            target,
-            text: String::new(),
-        });
+        self.forge.pr_open_draft(target)
     }
 
     pub fn pr_cancel_draft(&mut self) {
-        self.forge.pr.draft = None;
+        self.forge.pr_cancel_draft()
     }
 
     /// Send the draft.
@@ -398,7 +239,7 @@ impl State {
             return;
         };
         let body = draft.text.trim().to_owned();
-        let Some(number) = self.pr_number() else {
+        let Some(number) = self.forge.pr_number() else {
             return;
         };
         if body.is_empty() || self.forge.pr.action.is_some() {
@@ -447,7 +288,7 @@ impl State {
 
     /// Arm auto-merge with the chosen method, or disarm it when it is armed.
     pub fn pr_toggle_auto_merge(&mut self) {
-        let Some(number) = self.pr_number() else {
+        let Some(number) = self.forge.pr_number() else {
             return;
         };
         if self.forge.pr.action.is_some() {
@@ -556,4 +397,213 @@ fn build_diff(file: &PrFile, base: &str, layout: DiffLayout) -> PrDiff {
         layout,
         file.patch.clone(),
     ))
+}
+
+impl ForgeUi {
+    fn pr_number(&self) -> Option<u64> {
+        self.pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.number)
+            .filter(|n| *n > 0 && self.pr.kind == TaskKind::PullRequest)
+    }
+
+    fn apply_pr_threads(&mut self, read: PrThreads) {
+        let pr = &mut self.pr;
+        if let Some(detail) = pr.detail.as_mut() {
+            for comment in &mut detail.comments {
+                if let Some((_, reactions)) = read
+                    .comment_reactions
+                    .iter()
+                    .find(|(url, _)| *url == comment.url)
+                {
+                    comment.reactions.clone_from(reactions);
+                }
+            }
+            if detail.head_oid.is_empty() {
+                detail.head_oid = read.head_oid;
+            }
+        }
+        pr.threads = read.threads;
+        pr.threads_load = PrLoad::Ready;
+        self.merge_pr_reactions();
+    }
+
+    fn apply_pr_files(&mut self, files: Vec<PrFile>, key: String, viewed: BTreeSet<String>) {
+        let base = self
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let state = &mut self.pr.files;
+        // A refresh of the same PR keeps the user's view choices (layout, filter, collapsed dirs,
+        // expanded files); switching PRs starts from the defaults.
+        let same_pr = !state.key.is_empty() && state.key == key;
+        let previous_expanded: BTreeSet<String> = if same_pr {
+            state
+                .files
+                .iter()
+                .filter(|f| f.expanded)
+                .map(|f| f.file.path.clone())
+                .collect()
+        } else {
+            state.layout = DiffLayout::Inline;
+            state.query.clear();
+            state.filter_focus = false;
+            state.tree_collapsed = false;
+            state.collapsed_dirs.clear();
+            BTreeSet::new()
+        };
+        state.key = key;
+        // A file changed since it was viewed shows up again: keep marks of paths still listed.
+        state.viewed = viewed
+            .into_iter()
+            .filter(|path| files.iter().any(|f| f.path == *path))
+            .collect();
+        state.files = files
+            .into_iter()
+            .enumerate()
+            .map(|(index, file)| {
+                let expanded = if same_pr {
+                    previous_expanded.contains(&file.path) && !state.viewed.contains(&file.path)
+                } else {
+                    index < 3 && !state.viewed.contains(&file.path)
+                };
+                let diff = expanded.then(|| build_diff(&file, &base, state.layout));
+                PrFileView {
+                    file,
+                    diff,
+                    expanded,
+                }
+            })
+            .collect();
+        state.load = PrLoad::Ready;
+    }
+
+    /// Expand or collapse the diff of file `index`.
+    pub(crate) fn pr_toggle_file(&mut self, index: usize) {
+        let base = self
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let layout = self.pr.files.layout;
+        let Some(view) = self.pr.files.files.get_mut(index) else {
+            return;
+        };
+        view.expanded = !view.expanded;
+        if view.expanded && view.diff.is_none() {
+            view.diff = Some(build_diff(&view.file, &base, layout));
+        }
+    }
+
+    /// Number of files marked viewed.
+    pub(crate) fn pr_viewed_count(&self) -> usize {
+        let files = &self.pr.files;
+        files
+            .files
+            .iter()
+            .filter(|f| files.viewed.contains(&f.file.path))
+            .count()
+    }
+
+    /// Show or hide the file tree panel of the Files tab.
+    pub(crate) fn pr_toggle_file_tree(&mut self) {
+        self.pr.files.tree_collapsed = !self.pr.files.tree_collapsed;
+    }
+
+    /// Open and focus the file tree filter.
+    pub(crate) fn pr_focus_file_filter(&mut self) {
+        self.pr.files.filter_focus = true;
+    }
+
+    /// Clear the file tree filter and drop its focus.
+    pub(crate) fn pr_clear_file_filter(&mut self) {
+        self.pr.files.query.clear();
+        self.pr.files.filter_focus = false;
+    }
+
+    /// Collapse or expand a directory row of the file tree.
+    pub(crate) fn pr_toggle_dir(&mut self, path: &str) {
+        let dirs = &mut self.pr.files.collapsed_dirs;
+        if !dirs.remove(path) {
+            dirs.insert(path.to_owned());
+        }
+    }
+
+    /// Switch the Files tab diff layout; rebuilt diffs follow the choice.
+    pub(crate) fn pr_set_file_layout(&mut self, layout: DiffLayout) {
+        let base = self
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let files = &mut self.pr.files;
+        if files.layout == layout {
+            return;
+        }
+        files.layout = layout;
+        for view in &mut files.files {
+            if view.expanded {
+                view.diff = Some(build_diff(&view.file, &base, layout));
+            }
+        }
+    }
+
+    /// Collapse or expand every file section while showing the list.
+    pub(crate) fn pr_toggle_all_files(&mut self) {
+        let base = self
+            .pr
+            .detail
+            .as_ref()
+            .map(|d| d.pr.base_ref.clone())
+            .unwrap_or_default();
+        let files = &mut self.pr.files;
+        let layout = files.layout;
+        let any_open = files.files.iter().any(|f| f.expanded);
+        for view in &mut files.files {
+            view.expanded = !any_open && !files.viewed.contains(&view.file.path);
+            if view.expanded && view.diff.is_none() {
+                view.diff = Some(build_diff(&view.file, &base, layout));
+            }
+        }
+    }
+
+    /// Open or close a review thread (resolved ones start closed).
+    pub(crate) fn pr_toggle_thread(&mut self, id: &str) {
+        let toggled = &mut self.pr.thread_toggled;
+        if !toggled.remove(id) {
+            toggled.insert(id.to_owned());
+        }
+    }
+
+    /// Whether the thread's comments show: open threads by default, resolved ones when toggled.
+    pub(crate) fn pr_thread_open(&self, id: &str) -> bool {
+        let resolved = self
+            .pr
+            .threads
+            .iter()
+            .find(|t| t.id == id)
+            .is_some_and(|t| t.resolved);
+        resolved == self.pr.thread_toggled.contains(id)
+    }
+
+    /// Start typing a reply or file comment (a second press on the same target closes it).
+    pub(crate) fn pr_open_draft(&mut self, target: PrDraftTarget) {
+        if self.pr.draft.as_ref().is_some_and(|d| d.target == target) {
+            self.pr.draft = None;
+            return;
+        }
+        self.pr.draft = Some(PrDraft {
+            target,
+            text: String::new(),
+        });
+    }
+
+    pub(crate) fn pr_cancel_draft(&mut self) {
+        self.pr.draft = None;
+    }
 }

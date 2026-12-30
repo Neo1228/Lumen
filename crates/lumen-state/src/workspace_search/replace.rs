@@ -2,6 +2,7 @@
 //! line, running off the UI thread, with an in-memory undo checkpoint holding the original text
 //! of every file it wrote.
 
+use crate::workspace_search::SearchPanel;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
@@ -376,7 +377,7 @@ impl State {
                 StatusMessage::info(lumen_i18n::tr("state.msg.replace_is_already_running"));
             return;
         }
-        let options = self.search_options();
+        let options = self.files.search_panel.search_options();
         if options.query.trim().is_empty() {
             self.status = StatusMessage::info(lumen_i18n::tr("state.msg.nothing_to_replace"));
             return;
@@ -596,30 +597,7 @@ impl State {
     /// The preview line for a match when preview is on: the displayed line with that match
     /// replaced. `None` when preview is off, replace is closed, or the match no longer matches.
     pub fn search_preview_for(&self, m: &SearchMatch) -> Option<String> {
-        if !self.files.search_panel.preview || !self.files.search_panel.replace_open {
-            return None;
-        }
-        let options = self.search_options();
-        if options.query.trim().is_empty() {
-            return None;
-        }
-        if options.structural {
-            return structural_preview(m);
-        }
-        let replacement = self.files.search_panel.replacement.text();
-        // Every listed row asks, so the pattern is compiled once per set of options.
-        let mut cache = self.files.search_panel.preview_pattern.borrow_mut();
-        if cache.as_ref().is_none_or(|(known, _)| *known != options) {
-            let pattern = LinePattern::new(&options).ok();
-            *cache = Some((options, pattern));
-        }
-        cache.as_ref()?.1.as_ref()?.replace_match(
-            &m.line_content,
-            1,
-            m.display_column,
-            m.display_length,
-            replacement,
-        )
+        self.files.search_panel.search_preview_for(m)
     }
 }
 
@@ -644,6 +622,37 @@ fn structural_preview(m: &SearchMatch) -> Option<String> {
             format!("{before}{first}{after}")
         },
     )
+}
+
+impl SearchPanel {
+    /// The preview line for a match when preview is on: the displayed line with that match
+    /// replaced. `None` when preview is off, replace is closed, or the match no longer matches.
+    pub fn search_preview_for(&self, m: &SearchMatch) -> Option<String> {
+        if !self.preview || !self.replace_open {
+            return None;
+        }
+        let options = self.search_options();
+        if options.query.trim().is_empty() {
+            return None;
+        }
+        if options.structural {
+            return structural_preview(m);
+        }
+        let replacement = self.replacement.text();
+        // Every listed row asks, so the pattern is compiled once per set of options.
+        let mut cache = self.preview_pattern.borrow_mut();
+        if cache.as_ref().is_none_or(|(known, _)| *known != options) {
+            let pattern = LinePattern::new(&options).ok();
+            *cache = Some((options, pattern));
+        }
+        cache.as_ref()?.1.as_ref()?.replace_match(
+            &m.line_content,
+            1,
+            m.display_column,
+            m.display_length,
+            replacement,
+        )
+    }
 }
 
 #[cfg(test)]

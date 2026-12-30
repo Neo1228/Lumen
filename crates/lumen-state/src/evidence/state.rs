@@ -1,4 +1,5 @@
 use super::*;
+use crate::evidence::EvidenceState;
 
 impl State {
     pub(super) fn evidence_on(&self) -> bool {
@@ -14,7 +15,11 @@ impl State {
             item,
         };
         let path = ledger_path(&self.host.data_dir, session);
-        if let Err(err) = self.write_evidence(session, &path, &record) {
+        if let Err(err) =
+            self.chat
+                .evidence
+                .write_evidence(&self.host.data_dir, session, &path, &record)
+        {
             // Once is enough; a full disk would otherwise report every tool call.
             if !std::mem::replace(&mut self.chat.evidence.write_failed, true) {
                 self.host.note(lumen_i18n::tr_args(
@@ -29,48 +34,6 @@ impl State {
         {
             records.push(record);
         }
-    }
-
-    pub(super) fn write_evidence(
-        &mut self,
-        session: &str,
-        path: &Path,
-        record: &EvidenceRecord,
-    ) -> std::io::Result<()> {
-        let mut line = serde_json::to_string(record).map_err(std::io::Error::other)?;
-        line.push('\n');
-        fs::create_dir_all(self.host.data_dir.join(DIR))?;
-        // Other writers of a ledger (bots, orchestration, another window) take the same lock,
-        // so trimming it cannot lose their append.
-        let _lock = lumen_common::fslock::lock_file(
-            &lumen_orchestration::ledger::lock_path(path),
-            LOCK_TIMEOUT,
-        )?;
-        let cache = self
-            .chat
-            .evidence
-            .cache
-            .get_mut()
-            .entry(session.to_owned())
-            .or_insert_with(|| load_cache(path));
-        if cache.bytes + line.len() as u64 > SESSION_MAX_BYTES
-            || cache.records >= SESSION_MAX_RECORDS
-        {
-            *cache = compact(path)?;
-        }
-        if path.exists() {
-            let mut file = fs::OpenOptions::new().read(true).append(true).open(path)?;
-            // A crash or a full disk can leave half a line: this record gets a line of its own.
-            if ends_mid_line(&mut file)? {
-                line.insert(0, '\n');
-            }
-            file.write_all(line.as_bytes())?;
-        } else {
-            lumen_core::fsutil::write_private(path, line.as_bytes())?;
-            prune(&self.host.data_dir.join(DIR), path);
-        }
-        cache.add(record, line.len() as u64);
-        Ok(())
     }
 
     /// A turn started in `session`.
@@ -133,14 +96,11 @@ impl State {
     /// computer that shows the chat (paths and counts, never file contents). Kept whether or
     /// not the evidence ledger is on.
     pub fn take_turn_records(&mut self) -> Vec<serde_json::Value> {
-        self.chat.evidence.feed.drain(..).collect()
+        self.chat.evidence.take_turn_records()
     }
 
     pub(super) fn feed(&mut self, record: serde_json::Value) {
-        if self.chat.evidence.feed.len() == FEED_MAX {
-            self.chat.evidence.feed.pop_front();
-        }
-        self.chat.evidence.feed.push_back(record);
+        self.chat.evidence.feed(record)
     }
 
     pub(crate) fn evidence_file(&mut self, session: &str, change: &FileChange) {
@@ -265,13 +225,6 @@ impl State {
                 used.cost_usd,
             );
         }
-    }
-
-    pub(crate) fn evidence_agent_started(&mut self, agent: u32, model: &str) {
-        self.chat
-            .evidence
-            .agent_models
-            .insert(agent, model.to_owned());
     }
 
     /// What a `/spawn` agent does counts for the chat it was started from.
@@ -448,24 +401,91 @@ impl State {
     /// The chat whose ledger the Evidence page shows.
     #[must_use]
     pub fn evidence_session(&self) -> Option<&str> {
-        self.chat
-            .evidence
-            .page
-            .as_ref()
-            .map(|(session, _)| session.as_str())
+        self.chat.evidence.evidence_session()
     }
 
     /// The records of the Evidence page, oldest first.
     #[must_use]
     pub fn evidence_records(&self) -> &[EvidenceRecord] {
-        self.chat
-            .evidence
-            .page
-            .as_ref()
-            .map_or(&[], |(_, records)| records.as_slice())
+        self.chat.evidence.evidence_records()
     }
 
     pub fn set_evidence_ledger(&mut self, on: bool) {
         self.edit_pane_prefs(|prefs| prefs.evidence_ledger = on);
+    }
+}
+
+impl EvidenceState {
+    pub(super) fn write_evidence(
+        &mut self,
+        data_dir: &Path,
+        session: &str,
+        path: &Path,
+        record: &EvidenceRecord,
+    ) -> std::io::Result<()> {
+        let mut line = serde_json::to_string(record).map_err(std::io::Error::other)?;
+        line.push('\n');
+        fs::create_dir_all(data_dir.join(DIR))?;
+        // Other writers of a ledger (bots, orchestration, another window) take the same lock,
+        // so trimming it cannot lose their append.
+        let _lock = lumen_common::fslock::lock_file(
+            &lumen_orchestration::ledger::lock_path(path),
+            LOCK_TIMEOUT,
+        )?;
+        let cache = self
+            .cache
+            .get_mut()
+            .entry(session.to_owned())
+            .or_insert_with(|| load_cache(path));
+        if cache.bytes + line.len() as u64 > SESSION_MAX_BYTES
+            || cache.records >= SESSION_MAX_RECORDS
+        {
+            *cache = compact(path)?;
+        }
+        if path.exists() {
+            let mut file = fs::OpenOptions::new().read(true).append(true).open(path)?;
+            // A crash or a full disk can leave half a line: this record gets a line of its own.
+            if ends_mid_line(&mut file)? {
+                line.insert(0, '\n');
+            }
+            file.write_all(line.as_bytes())?;
+        } else {
+            lumen_core::fsutil::write_private(path, line.as_bytes())?;
+            prune(&data_dir.join(DIR), path);
+        }
+        cache.add(record, line.len() as u64);
+        Ok(())
+    }
+
+    /// The spend and file changes since the last call, as the events a remote host sends the
+    /// computer that shows the chat (paths and counts, never file contents). Kept whether or
+    /// not the evidence ledger is on.
+    pub(crate) fn take_turn_records(&mut self) -> Vec<serde_json::Value> {
+        self.feed.drain(..).collect()
+    }
+
+    pub(super) fn feed(&mut self, record: serde_json::Value) {
+        if self.feed.len() == FEED_MAX {
+            self.feed.pop_front();
+        }
+        self.feed.push_back(record);
+    }
+
+    pub(crate) fn evidence_agent_started(&mut self, agent: u32, model: &str) {
+        self.agent_models.insert(agent, model.to_owned());
+    }
+
+    /// The chat whose ledger the Evidence page shows.
+    #[must_use]
+    pub(crate) fn evidence_session(&self) -> Option<&str> {
+        self.page.as_ref().map(|(session, _)| session.as_str())
+    }
+
+    /// The records of the Evidence page, oldest first.
+    #[must_use]
+    pub(crate) fn evidence_records(&self) -> &[EvidenceRecord] {
+        self.page
+            .as_ref()
+            .map_or(&[], |(_, records)| records.as_slice())
     }
 }
